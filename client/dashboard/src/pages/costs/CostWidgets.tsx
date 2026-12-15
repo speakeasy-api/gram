@@ -350,11 +350,13 @@ function SessionsCard({
   title,
   rows,
   loading,
+  emptyMessage,
   onOpenSession,
 }: {
   title: string;
   rows: SessionRow[];
   loading: boolean;
+  emptyMessage?: string;
   onOpenSession?: (id: string) => void;
 }): JSX.Element {
   const top = rows.slice(0, 5);
@@ -366,7 +368,9 @@ function SessionsCard({
         {loading ? (
           <RankedSkeleton />
         ) : top.length === 0 ? (
-          <div className="text-muted-foreground/60 text-sm">No sessions</div>
+          <div className="text-muted-foreground/60 text-sm">
+            {emptyMessage ?? "No sessions"}
+          </div>
         ) : (
           top.map((r, i) => {
             // Shade by rank, matching MixCard.
@@ -501,6 +505,8 @@ type SessionsCardSpec = {
   title: string;
   rows: SessionRow[];
   loading: boolean;
+  // Replaces "No sessions" when the list is empty for a reason worth naming.
+  emptyMessage?: string;
 };
 export type CardSpec = MixCardSpec | StatCardSpec | SessionsCardSpec;
 
@@ -533,6 +539,7 @@ function CardItem({
           title={card.title}
           rows={card.rows}
           loading={card.loading}
+          emptyMessage={card.emptyMessage}
           onOpenSession={onOpenSession}
         />
       );

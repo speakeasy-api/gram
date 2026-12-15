@@ -49,7 +49,6 @@ export function buildListToolUsageTracesQuery(
 } {
   return {
     queryKey: queryKeyListToolUsageTraces({
-      gramKey: request.gramKey,
       gramSession: request.gramSession,
       gramProject: request.gramProject,
     }),
@@ -79,7 +78,6 @@ export function buildListToolUsageTracesQuery(
 
 export function queryKeyListToolUsageTraces(
   parameters: {
-    gramKey?: string | undefined;
     gramSession?: string | undefined;
     gramProject?: string | undefined;
   },

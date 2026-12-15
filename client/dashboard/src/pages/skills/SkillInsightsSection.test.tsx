@@ -7,23 +7,40 @@ const state = vi.hoisted(() => ({
     scope: string;
     selectors?: Array<Record<string, string>>;
   }>,
-  query: vi.fn(() => ({ isPending: true })),
+  query: vi.fn((): Record<string, unknown> => ({ isPending: true })),
+  canReadContent: true,
+}));
+vi.mock("@/hooks/useCanReadContent", () => ({
+  useCanReadContent: () => state.canReadContent,
 }));
 vi.mock("@/contexts/Auth", () => ({ useProject: () => ({ id: "project-a" }) }));
-vi.mock("@/hooks/useRBAC", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/hooks/useRBAC")>()),
-  useRBAC: () => ({ isLoading: false, grants: state.grants }),
-}));
+vi.mock("@/hooks/useRBAC", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useRBAC")>();
+  return {
+    ...actual,
+    useRBAC: () => ({
+      isLoading: false,
+      grants: state.grants,
+      hasScope: (scope: Parameters<typeof actual.hasScopeInGrants>[1]) =>
+        actual.hasScopeInGrants(
+          state.grants as Parameters<typeof actual.hasScopeInGrants>[0],
+          scope,
+        ),
+    }),
+  };
+});
 vi.mock("@/contexts/Sdk", () => ({
   useSlugs: () => ({ orgSlug: "org", projectSlug: "project" }),
 }));
 vi.mock("@gram/client/react-query/skillEfficacyInsights.js", () => ({
   useSkillEfficacyInsights: state.query,
 }));
-import { SkillInsightsSection } from "./SkillInsightsSection";
+import { ScoredSessions, SkillInsightsSection } from "./SkillInsightsSection";
 afterEach(cleanup);
 beforeEach(() => {
-  state.query.mockClear();
+  state.query.mockReset();
+  state.query.mockImplementation(() => ({ isPending: true }));
+  state.canReadContent = true;
   state.grants = [
     {
       scope: "skill:read",
@@ -101,6 +118,49 @@ describe("skill insight collection permissions", () => {
       expect.any(Object),
       undefined,
       { throwOnError: false, enabled: false },
+    );
+  });
+});
+
+describe("scored sessions", () => {
+  const failed = () => ({
+    isPending: false,
+    isFetching: false,
+    error: new Error("forbidden"),
+    refetch: vi.fn(),
+  });
+
+  it("offers Retry when a readable request fails", () => {
+    state.grants = [{ scope: "chat:read" }];
+    state.query.mockImplementation(failed);
+    const { getByRole } = render(
+      <ScoredSessions skillId="skill-a" versionLabels={new Map()} />,
+      { wrapper: MemoryRouter },
+    );
+    expect(state.query).toHaveBeenLastCalledWith(
+      expect.any(Object),
+      undefined,
+      { throwOnError: false, enabled: true },
+    );
+    expect(getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  it("does not request or offer Retry when the session cannot read content", () => {
+    state.grants = [{ scope: "chat:read" }];
+    state.canReadContent = false;
+    state.query.mockImplementation(failed);
+    const { container, queryByRole } = render(
+      <ScoredSessions skillId="skill-a" versionLabels={new Map()} />,
+      { wrapper: MemoryRouter },
+    );
+    expect(state.query).toHaveBeenLastCalledWith(
+      expect.any(Object),
+      undefined,
+      { throwOnError: false, enabled: false },
+    );
+    expect(queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(container.textContent).toContain(
+      "Session rationale isn't available in a support session.",
     );
   });
 });

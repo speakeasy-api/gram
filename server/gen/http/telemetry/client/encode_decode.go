@@ -41,10 +41,6 @@ func EncodeSearchLogsRequest(encoder func(*http.Request) goahttp.Encoder) func(*
 		if !ok {
 			return goahttp.ErrInvalidType("telemetry", "searchLogs", "*telemetry.SearchLogsPayload", v)
 		}
-		if p.ApikeyToken != nil {
-			head := *p.ApikeyToken
-			req.Header.Set("Gram-Key", head)
-		}
 		if p.SessionToken != nil {
 			head := *p.SessionToken
 			req.Header.Set("Gram-Session", head)
@@ -283,10 +279,6 @@ func EncodeSearchToolCallsRequest(encoder func(*http.Request) goahttp.Encoder) f
 		if !ok {
 			return goahttp.ErrInvalidType("telemetry", "searchToolCalls", "*telemetry.SearchToolCallsPayload", v)
 		}
-		if p.ApikeyToken != nil {
-			head := *p.ApikeyToken
-			req.Header.Set("Gram-Key", head)
-		}
 		if p.SessionToken != nil {
 			head := *p.SessionToken
 			req.Header.Set("Gram-Session", head)
@@ -524,10 +516,6 @@ func EncodeSearchChatsRequest(encoder func(*http.Request) goahttp.Encoder) func(
 		p, ok := v.(*telemetry.SearchChatsPayload)
 		if !ok {
 			return goahttp.ErrInvalidType("telemetry", "searchChats", "*telemetry.SearchChatsPayload", v)
-		}
-		if p.ApikeyToken != nil {
-			head := *p.ApikeyToken
-			req.Header.Set("Gram-Key", head)
 		}
 		if p.SessionToken != nil {
 			head := *p.SessionToken
@@ -8272,10 +8260,6 @@ func EncodeListToolUsageTracesRequest(encoder func(*http.Request) goahttp.Encode
 		if !ok {
 			return goahttp.ErrInvalidType("telemetry", "listToolUsageTraces", "*telemetry.ListToolUsageTracesPayload", v)
 		}
-		if p.ApikeyToken != nil {
-			head := *p.ApikeyToken
-			req.Header.Set("Gram-Key", head)
-		}
 		if p.SessionToken != nil {
 			head := *p.SessionToken
 			req.Header.Set("Gram-Session", head)
@@ -9234,10 +9218,6 @@ func EncodeListHooksTracesRequest(encoder func(*http.Request) goahttp.Encoder) f
 		p, ok := v.(*telemetry.ListHooksTracesPayload)
 		if !ok {
 			return goahttp.ErrInvalidType("telemetry", "listHooksTraces", "*telemetry.ListHooksTracesPayload", v)
-		}
-		if p.ApikeyToken != nil {
-			head := *p.ApikeyToken
-			req.Header.Set("Gram-Key", head)
 		}
 		if p.SessionToken != nil {
 			head := *p.SessionToken

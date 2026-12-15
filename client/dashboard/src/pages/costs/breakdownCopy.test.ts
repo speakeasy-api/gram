@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { Dimension } from "@gram/client/models/components/queryfilter.js";
 import { describe, expect, it } from "vitest";
-import { breakdownCaption, breakdownTitle, scopePhrase } from "./breakdownCopy";
+import {
+  breakdownCaption,
+  breakdownTitle,
+  scopePhrase,
+  withheldSessionsMessage,
+} from "./breakdownCopy";
 import { type Crumb, PIVOTS, SESSIONS_AXIS } from "./taxonomy";
 
 // The copy is assembled from dimension labels and drill-path values, so both
@@ -327,5 +332,55 @@ describe("breakdown copy", () => {
       });
       expect(caption).not.toMatch(/\b(of|in) Adam\b/);
     }
+  });
+});
+
+describe("withheldSessionsMessage", () => {
+  it("counts withheld sessions when every row is withheld", () => {
+    expect(
+      withheldSessionsMessage({
+        scoped: true,
+        sessions: [],
+        totals: { sessionCount: 12 },
+      }),
+    ).toBe("12 sessions; details unavailable");
+  });
+
+  it("uses the singular for one session", () => {
+    expect(
+      withheldSessionsMessage({
+        scoped: true,
+        sessions: [],
+        totals: { sessionCount: 1 },
+      }),
+    ).toBe("1 session; details unavailable");
+  });
+
+  it("says nothing about a previous slice's response shown as a placeholder", () => {
+    expect(
+      withheldSessionsMessage(
+        { scoped: true, sessions: [], totals: { sessionCount: 12 } },
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "an unscoped empty result",
+      { scoped: false, sessions: [], totals: { sessionCount: 3 } },
+    ],
+    [
+      "a scoped result with rows",
+      { scoped: true, sessions: [{}], totals: { sessionCount: 3 } },
+    ],
+    [
+      "a scoped result with no matching sessions",
+      { scoped: true, sessions: [], totals: { sessionCount: 0 } },
+    ],
+    ["a scoped result without totals", { scoped: true, sessions: [] }],
+    ["no result", undefined],
+  ])("leaves the empty copy alone for %s", (_, result) => {
+    expect(withheldSessionsMessage(result)).toBeUndefined();
   });
 });

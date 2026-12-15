@@ -1422,7 +1422,6 @@ type ListFilterOptionsResult struct {
 // ListHooksTracesPayload is the payload type of the telemetry service
 // listHooksTraces method.
 type ListHooksTracesPayload struct {
-	ApikeyToken      *string
 	SessionToken     *string
 	ProjectSlugInput *string
 	// Start time in ISO 8601 format (e.g., '2025-12-19T10:00:00Z')
@@ -1488,7 +1487,6 @@ type ListSessionsResult struct {
 // ListToolUsageTracesPayload is the payload type of the telemetry service
 // listToolUsageTraces method.
 type ListToolUsageTracesPayload struct {
-	ApikeyToken      *string
 	SessionToken     *string
 	ProjectSlugInput *string
 	// Start time in ISO 8601 format
@@ -1936,7 +1934,6 @@ type SearchChatsFilter struct {
 // SearchChatsPayload is the payload type of the telemetry service searchChats
 // method.
 type SearchChatsPayload struct {
-	ApikeyToken      *string
 	SessionToken     *string
 	ProjectSlugInput *string
 	// Filter criteria for the search
@@ -1997,7 +1994,6 @@ type SearchLogsFilter struct {
 // SearchLogsPayload is the payload type of the telemetry service searchLogs
 // method.
 type SearchLogsPayload struct {
-	ApikeyToken      *string
 	SessionToken     *string
 	ProjectSlugInput *string
 	// Start time in ISO 8601 format (e.g., '2025-12-19T10:00:00Z')
@@ -2044,7 +2040,6 @@ type SearchToolCallsFilter struct {
 // SearchToolCallsPayload is the payload type of the telemetry service
 // searchToolCalls method.
 type SearchToolCallsPayload struct {
-	ApikeyToken      *string
 	SessionToken     *string
 	ProjectSlugInput *string
 	// Filter criteria for the search

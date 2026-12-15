@@ -47,7 +47,6 @@ export function buildListHooksTracesQuery(
 } {
   return {
     queryKey: queryKeyListHooksTraces({
-      gramKey: request.gramKey,
       gramSession: request.gramSession,
       gramProject: request.gramProject,
     }),
@@ -77,7 +76,6 @@ export function buildListHooksTracesQuery(
 
 export function queryKeyListHooksTraces(
   parameters: {
-    gramKey?: string | undefined;
     gramSession?: string | undefined;
     gramProject?: string | undefined;
   },

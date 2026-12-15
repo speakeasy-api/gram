@@ -48,7 +48,11 @@ type InfoResponseBody struct {
 	OrganizationOverride *bool `form:"organization_override,omitempty" json:"organization_override,omitempty" xml:"organization_override,omitempty"`
 	// Fixed expiration of the organization support session.
 	OrganizationOverrideExpiresAt *string `form:"organization_override_expires_at,omitempty" json:"organization_override_expires_at,omitempty" xml:"organization_override_expires_at,omitempty"`
-	ActiveOrganizationID          *string `form:"active_organization_id,omitempty" json:"active_organization_id,omitempty" xml:"active_organization_id,omitempty"`
+	// Whether this session may read sensitive content such as chat transcripts and
+	// tool logs, subject to its RBAC grants. False for support and impersonation
+	// sessions outside the demo organization.
+	ContentReadable      *bool   `form:"content_readable,omitempty" json:"content_readable,omitempty" xml:"content_readable,omitempty"`
+	ActiveOrganizationID *string `form:"active_organization_id,omitempty" json:"active_organization_id,omitempty" xml:"active_organization_id,omitempty"`
 	// Dashboard base URL of the platform host the active organization lives on.
 	// Set only for an ordinary session whose request arrived on a different
 	// platform host; the dashboard moves there.
@@ -3059,6 +3063,7 @@ func NewInfoResultOK(body *InfoResponseBody, sessionToken string, sessionCookie 
 		ImpersonatorEmail:              body.ImpersonatorEmail,
 		OrganizationOverride:           *body.OrganizationOverride,
 		OrganizationOverrideExpiresAt:  body.OrganizationOverrideExpiresAt,
+		ContentReadable:                body.ContentReadable,
 		ActiveOrganizationID:           *body.ActiveOrganizationID,
 		ActiveOrganizationDashboardURL: body.ActiveOrganizationDashboardURL,
 		GramAccountType:                *body.GramAccountType,

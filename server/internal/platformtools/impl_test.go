@@ -76,7 +76,6 @@ func TestExecuteSearchLogs_IgnoresInjectedAuthFields(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NotNil(t, fakeTelemetry.payload)
-	require.Nil(t, fakeTelemetry.payload.ApikeyToken)
 	require.Nil(t, fakeTelemetry.payload.SessionToken)
 	require.Nil(t, fakeTelemetry.payload.ProjectSlugInput)
 	require.NotNil(t, fakeTelemetry.payload.From)

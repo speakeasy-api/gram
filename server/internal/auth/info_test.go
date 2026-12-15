@@ -286,6 +286,8 @@ func TestService_Info(t *testing.T) {
 		require.NotNil(t, result)
 
 		require.True(t, result.IsAdmin)
+		require.NotNil(t, result.ContentReadable)
+		require.True(t, *result.ContentReadable, "an ordinary session reads content under its grants")
 		// Admin in their own org sees all real memberships so the org-switcher works.
 		// Only when overriding into a foreign org is the list collapsed to 1.
 		require.Len(t, result.Organizations, 2)
@@ -351,6 +353,8 @@ func TestService_Info(t *testing.T) {
 		require.True(t, result.OrganizationOverride)
 		require.NotNil(t, result.OrganizationOverrideExpiresAt)
 		require.Equal(t, expiresAt.UTC().Format(time.RFC3339), *result.OrganizationOverrideExpiresAt)
+		require.NotNil(t, result.ContentReadable)
+		require.False(t, *result.ContentReadable, "a support session cannot read sensitive content")
 	})
 
 	t.Run("info returns correct org after state param callback", func(t *testing.T) {

@@ -31,6 +31,10 @@ export type InfoResponseBody = {
    */
   activeOrganizationDashboardUrl?: string | undefined;
   activeOrganizationId: string;
+  /**
+   * Whether this session may read sensitive content such as chat transcripts and tool logs, subject to its RBAC grants. False for support and impersonation sessions outside the demo organization.
+   */
+  contentReadable?: boolean | undefined;
   gramAccountType: string;
   /**
    * Whether the organization has an active billing subscription
@@ -109,6 +113,7 @@ export const InfoResponseBody$inboundSchema: z.ZodMiniType<
     accepted_signup_offer_flow: z.optional(z.string()),
     active_organization_dashboard_url: z.optional(z.string()),
     active_organization_id: z.string(),
+    content_readable: z.optional(z.boolean()),
     gram_account_type: z.string(),
     has_active_subscription: z.boolean(),
     impersonator_email: z.optional(z.string()),
@@ -133,6 +138,7 @@ export const InfoResponseBody$inboundSchema: z.ZodMiniType<
       "accepted_signup_offer_flow": "acceptedSignupOfferFlow",
       "active_organization_dashboard_url": "activeOrganizationDashboardUrl",
       "active_organization_id": "activeOrganizationId",
+      "content_readable": "contentReadable",
       "gram_account_type": "gramAccountType",
       "has_active_subscription": "hasActiveSubscription",
       "impersonator_email": "impersonatorEmail",

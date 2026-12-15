@@ -18,19 +18,13 @@ import (
 
 // BuildSearchLogsPayload builds the payload for the telemetry searchLogs
 // endpoint from CLI flags.
-func BuildSearchLogsPayload(telemetrySearchLogsBody string, telemetrySearchLogsApikeyToken string, telemetrySearchLogsSessionToken string, telemetrySearchLogsProjectSlugInput string) (*telemetry.SearchLogsPayload, error) {
+func BuildSearchLogsPayload(telemetrySearchLogsBody string, telemetrySearchLogsSessionToken string, telemetrySearchLogsProjectSlugInput string) (*telemetry.SearchLogsPayload, error) {
 	var err error
 	var body SearchLogsRequestBody
 	{
 		err = json.Unmarshal([]byte(telemetrySearchLogsBody), &body)
 		if err != nil {
 			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"cursor\": \"abc123\",\n      \"filter\": {\n         \"deployment_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n         \"event_source\": \"abc123\",\n         \"external_user_id\": \"abc123\",\n         \"from\": \"2025-12-19T10:00:00Z\",\n         \"function_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n         \"gram_chat_id\": \"abc123\",\n         \"gram_urn\": \"abc123\",\n         \"gram_urns\": [\n            \"abc123\"\n         ],\n         \"http_method\": \"POST\",\n         \"http_route\": \"abc123\",\n         \"http_status_code\": 1,\n         \"service_name\": \"abc123\",\n         \"severity_text\": \"INFO\",\n         \"to\": \"2025-12-19T11:00:00Z\",\n         \"trace_id\": \"11111111111111111111111111111111\",\n         \"user_id\": \"abc123\"\n      },\n      \"filters\": [\n         {\n            \"operator\": \"not_eq\",\n            \"path\": \"@user.region\",\n            \"values\": [\n               \"abc123\",\n               \"abc123\",\n               \"abc123\"\n            ]\n         }\n      ],\n      \"from\": \"2025-12-19T10:00:00Z\",\n      \"limit\": 2,\n      \"sort\": \"desc\",\n      \"to\": \"2025-12-19T11:00:00Z\"\n   }'")
-		}
-	}
-	var apikeyToken *string
-	{
-		if telemetrySearchLogsApikeyToken != "" {
-			apikeyToken = &telemetrySearchLogsApikeyToken
 		}
 	}
 	var sessionToken *string
@@ -77,7 +71,6 @@ func BuildSearchLogsPayload(telemetrySearchLogsBody string, telemetrySearchLogsA
 			v.Limit = 50
 		}
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -86,19 +79,13 @@ func BuildSearchLogsPayload(telemetrySearchLogsBody string, telemetrySearchLogsA
 
 // BuildSearchToolCallsPayload builds the payload for the telemetry
 // searchToolCalls endpoint from CLI flags.
-func BuildSearchToolCallsPayload(telemetrySearchToolCallsBody string, telemetrySearchToolCallsApikeyToken string, telemetrySearchToolCallsSessionToken string, telemetrySearchToolCallsProjectSlugInput string) (*telemetry.SearchToolCallsPayload, error) {
+func BuildSearchToolCallsPayload(telemetrySearchToolCallsBody string, telemetrySearchToolCallsSessionToken string, telemetrySearchToolCallsProjectSlugInput string) (*telemetry.SearchToolCallsPayload, error) {
 	var err error
 	var body SearchToolCallsRequestBody
 	{
 		err = json.Unmarshal([]byte(telemetrySearchToolCallsBody), &body)
 		if err != nil {
 			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"cursor\": \"abc123\",\n      \"filter\": {\n         \"deployment_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n         \"event_source\": \"abc123\",\n         \"from\": \"2025-12-19T10:00:00Z\",\n         \"function_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n         \"gram_urn\": \"abc123\",\n         \"to\": \"2025-12-19T11:00:00Z\"\n      },\n      \"limit\": 2,\n      \"sort\": \"desc\"\n   }'")
-		}
-	}
-	var apikeyToken *string
-	{
-		if telemetrySearchToolCallsApikeyToken != "" {
-			apikeyToken = &telemetrySearchToolCallsApikeyToken
 		}
 	}
 	var sessionToken *string
@@ -133,7 +120,6 @@ func BuildSearchToolCallsPayload(telemetrySearchToolCallsBody string, telemetryS
 			v.Limit = 50
 		}
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -142,19 +128,13 @@ func BuildSearchToolCallsPayload(telemetrySearchToolCallsBody string, telemetryS
 
 // BuildSearchChatsPayload builds the payload for the telemetry searchChats
 // endpoint from CLI flags.
-func BuildSearchChatsPayload(telemetrySearchChatsBody string, telemetrySearchChatsApikeyToken string, telemetrySearchChatsSessionToken string, telemetrySearchChatsProjectSlugInput string) (*telemetry.SearchChatsPayload, error) {
+func BuildSearchChatsPayload(telemetrySearchChatsBody string, telemetrySearchChatsSessionToken string, telemetrySearchChatsProjectSlugInput string) (*telemetry.SearchChatsPayload, error) {
 	var err error
 	var body SearchChatsRequestBody
 	{
 		err = json.Unmarshal([]byte(telemetrySearchChatsBody), &body)
 		if err != nil {
 			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"cursor\": \"abc123\",\n      \"filter\": {\n         \"deployment_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n         \"external_user_id\": \"abc123\",\n         \"from\": \"2025-12-19T10:00:00Z\",\n         \"gram_urn\": \"abc123\",\n         \"to\": \"2025-12-19T11:00:00Z\",\n         \"user_id\": \"abc123\"\n      },\n      \"limit\": 2,\n      \"sort\": \"desc\"\n   }'")
-		}
-	}
-	var apikeyToken *string
-	{
-		if telemetrySearchChatsApikeyToken != "" {
-			apikeyToken = &telemetrySearchChatsApikeyToken
 		}
 	}
 	var sessionToken *string
@@ -189,7 +169,6 @@ func BuildSearchChatsPayload(telemetrySearchChatsBody string, telemetrySearchCha
 			v.Limit = 50
 		}
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -2921,7 +2900,7 @@ func BuildGetToolUsageTargetToolBreakdownPayload(telemetryGetToolUsageTargetTool
 
 // BuildListToolUsageTracesPayload builds the payload for the telemetry
 // listToolUsageTraces endpoint from CLI flags.
-func BuildListToolUsageTracesPayload(telemetryListToolUsageTracesBody string, telemetryListToolUsageTracesApikeyToken string, telemetryListToolUsageTracesSessionToken string, telemetryListToolUsageTracesProjectSlugInput string) (*telemetry.ListToolUsageTracesPayload, error) {
+func BuildListToolUsageTracesPayload(telemetryListToolUsageTracesBody string, telemetryListToolUsageTracesSessionToken string, telemetryListToolUsageTracesProjectSlugInput string) (*telemetry.ListToolUsageTracesPayload, error) {
 	var err error
 	var body ListToolUsageTracesRequestBody
 	{
@@ -2972,12 +2951,6 @@ func BuildListToolUsageTracesPayload(telemetryListToolUsageTracesBody string, te
 		}
 		if err != nil {
 			return nil, err
-		}
-	}
-	var apikeyToken *string
-	{
-		if telemetryListToolUsageTracesApikeyToken != "" {
-			apikeyToken = &telemetryListToolUsageTracesApikeyToken
 		}
 	}
 	var sessionToken *string
@@ -3087,7 +3060,6 @@ func BuildListToolUsageTracesPayload(telemetryListToolUsageTracesBody string, te
 			v.Limit = 100
 		}
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -3334,7 +3306,7 @@ func BuildGetOrgMcpServerActivityPayload(telemetryGetOrgMcpServerActivityBody st
 
 // BuildListHooksTracesPayload builds the payload for the telemetry
 // listHooksTraces endpoint from CLI flags.
-func BuildListHooksTracesPayload(telemetryListHooksTracesBody string, telemetryListHooksTracesApikeyToken string, telemetryListHooksTracesSessionToken string, telemetryListHooksTracesProjectSlugInput string) (*telemetry.ListHooksTracesPayload, error) {
+func BuildListHooksTracesPayload(telemetryListHooksTracesBody string, telemetryListHooksTracesSessionToken string, telemetryListHooksTracesProjectSlugInput string) (*telemetry.ListHooksTracesPayload, error) {
 	var err error
 	var body ListHooksTracesRequestBody
 	{
@@ -3367,12 +3339,6 @@ func BuildListHooksTracesPayload(telemetryListHooksTracesBody string, telemetryL
 		}
 		if err != nil {
 			return nil, err
-		}
-	}
-	var apikeyToken *string
-	{
-		if telemetryListHooksTracesApikeyToken != "" {
-			apikeyToken = &telemetryListHooksTracesApikeyToken
 		}
 	}
 	var sessionToken *string
@@ -3422,7 +3388,6 @@ func BuildListHooksTracesPayload(telemetryListHooksTracesBody string, telemetryL
 			v.Limit = 50
 		}
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 

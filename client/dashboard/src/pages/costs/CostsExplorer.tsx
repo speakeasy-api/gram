@@ -39,6 +39,7 @@ import { CostBreakdownChart } from "./CostBreakdownChart";
 import { type CardSpec, CostWidgets } from "./CostWidgets";
 import { EntityProfile } from "./EntityProfile";
 import { SessionTable, type SessionColumnId } from "./SessionTable";
+import { withheldSessionsMessage } from "./breakdownCopy";
 import { buildSessionCsv } from "./sessionCsv";
 import {
   type Axis,
@@ -617,7 +618,11 @@ export function CostsExplorer(): JSX.Element {
   // Top 5 sessions by cost for the "Most costly sessions" widget — shown on the
   // org/structure levels (not Agent/Model). Independent of sessionsMode so the
   // widget renders alongside the dimension breakdown.
-  const { data: topSessionsData, isFetching: topSessionsFetching } = useQuery({
+  const {
+    data: topSessionsData,
+    isFetching: topSessionsFetching,
+    isPlaceholderData: topSessionsPlaceholder,
+  } = useQuery({
     queryKey: [
       "costs-explorer-top-sessions",
       from.toISOString(),
@@ -1150,8 +1155,11 @@ export function CostsExplorer(): JSX.Element {
 
   // Zero-match copy for the session search. Over a capped slice, scope the
   // claim to what was actually searched — lower-ranked sessions may still match.
-  let sessionsEmptyMessage: string | undefined;
-  if (normalizedSearch) {
+  // When the server withholds every row (no chat:read on the projects in the
+  // slice), say how many sessions exist rather than claiming there are none;
+  // a search over no rows has nothing to report beyond that.
+  let sessionsEmptyMessage = withheldSessionsMessage(sessionsData);
+  if (normalizedSearch && sessionsEmptyMessage === undefined) {
     sessionsEmptyMessage = "No matches for your search.";
     if (allSessions.length >= SESSION_LIMIT) {
       sessionsEmptyMessage = `No matches in the ${SESSION_LIMIT} most expensive sessions.`;
@@ -1271,6 +1279,10 @@ export function CostsExplorer(): JSX.Element {
       cost: s.totalCost,
     })),
     loading: topSessionsFetching && !topSessionsData,
+    emptyMessage: withheldSessionsMessage(
+      topSessionsData,
+      topSessionsPlaceholder,
+    ),
   };
   const widgetCards = showSessionsWidget
     ? [sessionsCard, ...cards.slice(0, 1)]

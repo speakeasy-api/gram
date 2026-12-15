@@ -14,6 +14,7 @@ import { SkeletonTable } from "@/components/ui/SkeletonTable";
 import { Text } from "@/components/ui/Text";
 import { useProject } from "@/contexts/Auth";
 import { Markdown } from "@/elements/components/Markdown";
+import { useCanReadContent } from "@/hooks/useCanReadContent";
 import { hasScopeInGrants, useRBAC } from "@/hooks/useRBAC";
 import { dateTimeFormatters, HumanizeDateTime } from "@/lib/dates";
 import { SettingsSection } from "@/components/detail/settings-section";
@@ -256,7 +257,11 @@ export function ScoredSessions({
 }): JSX.Element {
   const project = useProject();
   const { hasScope, isLoading: isRBACLoading } = useRBAC();
-  const canReadChats = !isRBACLoading && hasScope("chat:read", project.id);
+  // A support session holds chat:read but cannot read transcripts, so the
+  // request would only fail; say so instead of offering a Retry.
+  const canReadContent = useCanReadContent();
+  const canReadChats =
+    canReadContent && !isRBACLoading && hasScope("chat:read", project.id);
   const [cursors, setCursors] = useState<Array<string | undefined>>([
     undefined,
   ]);
@@ -305,7 +310,12 @@ export function ScoredSessions({
               ))}
             </div>
           )}
-          {!canReadChats && (
+          {!canReadContent && (
+            <Text small muted>
+              Session rationale isn't available in a support session.
+            </Text>
+          )}
+          {canReadContent && !canReadChats && (
             <div className="flex flex-col items-start gap-2">
               <Text small muted>
                 The <code className="font-mono">chat:read</code> scope is

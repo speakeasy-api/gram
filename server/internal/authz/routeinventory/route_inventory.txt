@@ -952,14 +952,14 @@ telemetry.getUnproxiedMcpServerUserUsage | key(producer)+project, session+projec
 telemetry.getUserMetricsSummary | key(producer)+project, session+project | project:read (project slug), project:read
 telemetry.listAttributeKeys | key(producer)+project, session+project | project:read (project slug), project:read
 telemetry.listFilterOptions | key(producer)+project, session+project | project:read (project slug), project:read
-telemetry.listHooksTraces | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
+telemetry.listHooksTraces | session+project | project:read (project slug), ResolveReadScope
 telemetry.listSessions | session | chat:read, org:read
-telemetry.listToolUsageTraces | key(producer)+project, session+project | project:read (project slug), ResolveReadScope, agent:read, project:read
+telemetry.listToolUsageTraces | session+project | project:read (project slug), ResolveReadScope, agent:read, project:read
 telemetry.query | session | org:read
 telemetry.queryTumDetails | session | org:read
-telemetry.searchChats | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
-telemetry.searchLogs | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
-telemetry.searchToolCalls | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
+telemetry.searchChats | session+project | project:read (project slug), ResolveReadScope
+telemetry.searchLogs | session+project | project:read (project slug), ResolveReadScope
+telemetry.searchToolCalls | session+project | project:read (project slug), ResolveReadScope
 telemetry.searchUsers | key(producer)+project, session+project | project:read (project slug), ResolveReadScope
 templates.createTemplate | session+project, key(producer)+project | project:read (project slug), project:write
 templates.deleteTemplate | session+project, key(producer)+project | project:read (project slug), project:write

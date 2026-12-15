@@ -137,7 +137,11 @@ type InfoResult struct {
 	OrganizationOverride bool
 	// Fixed expiration of the organization support session.
 	OrganizationOverrideExpiresAt *string
-	ActiveOrganizationID          string
+	// Whether this session may read sensitive content such as chat transcripts and
+	// tool logs, subject to its RBAC grants. False for support and impersonation
+	// sessions outside the demo organization.
+	ContentReadable      *bool
+	ActiveOrganizationID string
 	// Dashboard base URL of the platform host the active organization lives on.
 	// Set only for an ordinary session whose request arrived on a different
 	// platform host; the dashboard moves there.

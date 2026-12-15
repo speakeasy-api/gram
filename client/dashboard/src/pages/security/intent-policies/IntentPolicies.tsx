@@ -11,6 +11,7 @@ import {
   TabsContent,
 } from "@/components/ui/Tabs";
 import { Text } from "@/components/ui/Text";
+import { useCanReadContent } from "@/hooks/useCanReadContent";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { FEATURE_FLAGS } from "@/lib/featureFlags";
 import { useSdkClient } from "@/contexts/Sdk";
@@ -94,8 +95,11 @@ export default function IntentPolicies(): JSX.Element {
   );
 }
 
-function Workbench(): JSX.Element {
+export function Workbench(): JSX.Element {
   const queryClient = useQueryClient();
+  // Replay reads session transcripts, which support and impersonation
+  // sessions cannot; they get the guardrail tab only.
+  const canReadContent = useCanReadContent();
   // Errors render inline (Retry) rather than taking down the page.
   const guardrailQuery = useIntentGuardrail(undefined, undefined, {
     throwOnError: false,
@@ -110,7 +114,7 @@ function Workbench(): JSX.Element {
       sortOrder: SortOrder.Desc,
     },
     undefined,
-    { placeholderData: keepPreviousData },
+    { placeholderData: keepPreviousData, enabled: canReadContent },
   );
   const [chatId, setChatId] = useState<string | undefined>();
   const [chatTitle, setChatTitle] = useState<string | undefined>();
@@ -280,92 +284,104 @@ function Workbench(): JSX.Element {
       </div>
 
       {/* Both tabs stay mounted so the replay keeps its place across switches. */}
-      <TabsContent
-        value="replay"
-        forceMount
-        className={cn(
-          "@container flex flex-col gap-6 data-[state=inactive]:hidden",
-          dragging && "outline-1 outline-offset-4 outline-dashed",
-        )}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <Combobox
-            items={items}
-            selected={selectedItem}
-            onSelectionChange={(item) => selectSession(item.value, item.label)}
-            onSearchChange={setSearch}
-            searchPlaceholder="Search sessions"
-            emptyMessage="No sessions match."
-            className="w-80 max-w-full justify-between"
-            contentClassName="w-[min(480px,calc(100vw-2rem))]"
-          >
-            <span className="truncate">
-              {selectedItem?.label ?? "Choose a session"}
-            </span>
-          </Combobox>
-          <Button
-            variant="secondary"
-            onClick={() => fileInput.current?.click()}
-            disabled={upload.isPending}
-          >
-            <Button.Text>
-              {upload.isPending ? "Uploading…" : "Upload transcript"}
-            </Button.Text>
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".json,.jsonl,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) void uploadFile(file);
-            }}
-          />
-          <SegmentedControl
-            ariaLabel="Evaluator"
-            value={evaluator}
-            onChange={setEvaluator}
-            options={EVALUATOR_OPTIONS}
-          />
-          {running ? (
-            <Button variant="secondary" onClick={stopAnalysis}>
-              <Button.Text>Stop</Button.Text>
-            </Button>
-          ) : (
-            <Button onClick={() => void runAnalysis()} disabled={!chatId}>
-              <Button.Text>Analyze</Button.Text>
-            </Button>
+      {canReadContent ? (
+        <TabsContent
+          value="replay"
+          forceMount
+          className={cn(
+            "@container flex flex-col gap-6 data-[state=inactive]:hidden",
+            dragging && "outline-1 outline-offset-4 outline-dashed",
           )}
-          <Button
-            variant="tertiary"
-            className="ml-auto"
-            onClick={downloadReport}
-            disabled={!analysis || running}
-          >
-            <Button.Text>Download report</Button.Text>
-          </Button>
-        </div>
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Combobox
+              items={items}
+              selected={selectedItem}
+              onSelectionChange={(item) =>
+                selectSession(item.value, item.label)
+              }
+              onSearchChange={setSearch}
+              searchPlaceholder="Search sessions"
+              emptyMessage="No sessions match."
+              className="w-80 max-w-full justify-between"
+              contentClassName="w-[min(480px,calc(100vw-2rem))]"
+            >
+              <span className="truncate">
+                {selectedItem?.label ?? "Choose a session"}
+              </span>
+            </Combobox>
+            <Button
+              variant="secondary"
+              onClick={() => fileInput.current?.click()}
+              disabled={upload.isPending}
+            >
+              <Button.Text>
+                {upload.isPending ? "Uploading…" : "Upload transcript"}
+              </Button.Text>
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".json,.jsonl,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void uploadFile(file);
+              }}
+            />
+            <SegmentedControl
+              ariaLabel="Evaluator"
+              value={evaluator}
+              onChange={setEvaluator}
+              options={EVALUATOR_OPTIONS}
+            />
+            {running ? (
+              <Button variant="secondary" onClick={stopAnalysis}>
+                <Button.Text>Stop</Button.Text>
+              </Button>
+            ) : (
+              <Button onClick={() => void runAnalysis()} disabled={!chatId}>
+                <Button.Text>Analyze</Button.Text>
+              </Button>
+            )}
+            <Button
+              variant="tertiary"
+              className="ml-auto"
+              onClick={downloadReport}
+              disabled={!analysis || running}
+            >
+              <Button.Text>Download report</Button.Text>
+            </Button>
+          </div>
 
-        {guardrailQuery.isError ? (
-          guardrailError
-        ) : (
-          <Results
-            chatId={chatId}
-            analysis={analysis}
-            guardrail={guardrailQuery.data}
-            progress={progress}
-            focus={focus}
+          {guardrailQuery.isError ? (
+            guardrailError
+          ) : (
+            <Results
+              chatId={chatId}
+              analysis={analysis}
+              guardrail={guardrailQuery.data}
+              progress={progress}
+              focus={focus}
+            />
+          )}
+        </TabsContent>
+      ) : (
+        <TabsContent value="replay">
+          <InlineEmptyState
+            icon="lock"
+            heading="Replay isn't available in a support session"
+            description="Replaying a session reads its transcript, which support and impersonation sessions can't open. The Guardrail tab still shows every rule."
           />
-        )}
-      </TabsContent>
+        </TabsContent>
+      )}
 
       <TabsContent
         value="guardrail"

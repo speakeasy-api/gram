@@ -104,3 +104,30 @@ export function breakdownCaption({
   }
   return `Showing ${scope} — ${costLabel} across ${groupCount} ${pluralLabel(groupBy)}.`;
 }
+
+/**
+ * Empty-state copy for a session list whose rows the server withheld. A
+ * `scoped` result lists only sessions from projects the caller may read, while
+ * its totals still count every matching session; with no rows left, "No
+ * sessions" would contradict those totals. Undefined when the result is not
+ * withheld-and-empty, so the caller keeps its own empty copy. Also undefined
+ * for a placeholder (the previous slice's response shown while the next one
+ * loads), whose count would describe the wrong slice.
+ */
+export function withheldSessionsMessage(
+  result:
+    | {
+        scoped: boolean;
+        sessions: readonly unknown[];
+        totals?: { sessionCount: number } | undefined;
+      }
+    | undefined,
+  isPlaceholder = false,
+): string | undefined {
+  if (isPlaceholder) return undefined;
+  if (!result?.scoped || result.sessions.length > 0) return undefined;
+  const count = result.totals?.sessionCount ?? 0;
+  if (count <= 0) return undefined;
+  const noun = count === 1 ? "session" : "sessions";
+  return `${count.toLocaleString()} ${noun}; details unavailable`;
+}

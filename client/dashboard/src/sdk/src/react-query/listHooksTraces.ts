@@ -111,7 +111,6 @@ export function setListHooksTracesData(
   client: QueryClient,
   queryKeyBase: [
     parameters: {
-      gramKey?: string | undefined;
       gramSession?: string | undefined;
       gramProject?: string | undefined;
     },
@@ -127,7 +126,6 @@ export function invalidateListHooksTraces(
   client: QueryClient,
   queryKeyBase: TupleToPrefixes<
     [parameters: {
-      gramKey?: string | undefined;
       gramSession?: string | undefined;
       gramProject?: string | undefined;
     }]

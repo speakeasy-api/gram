@@ -92137,13 +92137,6 @@ paths:
             operationId: listHooksTraces
             parameters:
                 - allowEmptyValue: true
-                  description: API Key header
-                  in: header
-                  name: Gram-Key
-                  schema:
-                    description: API Key header
-                    type: string
-                - allowEmptyValue: true
                   description: Session header
                   in: header
                   name: Gram-Session
@@ -92225,8 +92218,6 @@ paths:
                                 $ref: '#/components/schemas/Error'
                     description: 'gateway_error: an unexpected error occurred'
             security:
-                - apikey_header_Gram-Key: []
-                  project_slug_header_Gram-Project: []
                 - project_slug_header_Gram-Project: []
                   session_header_Gram-Session: []
             summary: listHooksTraces telemetry
@@ -92330,13 +92321,6 @@ paths:
             operationId: listToolUsageTraces
             parameters:
                 - allowEmptyValue: true
-                  description: API Key header
-                  in: header
-                  name: Gram-Key
-                  schema:
-                    description: API Key header
-                    type: string
-                - allowEmptyValue: true
                   description: Session header
                   in: header
                   name: Gram-Session
@@ -92418,8 +92402,6 @@ paths:
                                 $ref: '#/components/schemas/Error'
                     description: 'gateway_error: an unexpected error occurred'
             security:
-                - apikey_header_Gram-Key: []
-                  project_slug_header_Gram-Project: []
                 - project_slug_header_Gram-Project: []
                   session_header_Gram-Session: []
             summary: listToolUsageTraces telemetry
@@ -92611,13 +92593,6 @@ paths:
             operationId: searchChats
             parameters:
                 - allowEmptyValue: true
-                  description: API Key header
-                  in: header
-                  name: Gram-Key
-                  schema:
-                    description: API Key header
-                    type: string
-                - allowEmptyValue: true
                   description: Session header
                   in: header
                   name: Gram-Session
@@ -92699,8 +92674,6 @@ paths:
                                 $ref: '#/components/schemas/Error'
                     description: 'gateway_error: an unexpected error occurred'
             security:
-                - apikey_header_Gram-Key: []
-                  project_slug_header_Gram-Project: []
                 - project_slug_header_Gram-Project: []
                   session_header_Gram-Session: []
             summary: searchChats telemetry
@@ -92715,13 +92688,6 @@ paths:
             description: Search and list telemetry logs that match a search filter
             operationId: searchLogs
             parameters:
-                - allowEmptyValue: true
-                  description: API Key header
-                  in: header
-                  name: Gram-Key
-                  schema:
-                    description: API Key header
-                    type: string
                 - allowEmptyValue: true
                   description: Session header
                   in: header
@@ -92804,8 +92770,6 @@ paths:
                                 $ref: '#/components/schemas/Error'
                     description: 'gateway_error: an unexpected error occurred'
             security:
-                - apikey_header_Gram-Key: []
-                  project_slug_header_Gram-Project: []
                 - project_slug_header_Gram-Project: []
                   session_header_Gram-Session: []
             summary: searchLogs telemetry
@@ -92819,13 +92783,6 @@ paths:
             description: Search and list tool calls that match a search filter
             operationId: searchToolCalls
             parameters:
-                - allowEmptyValue: true
-                  description: API Key header
-                  in: header
-                  name: Gram-Key
-                  schema:
-                    description: API Key header
-                    type: string
                 - allowEmptyValue: true
                   description: Session header
                   in: header
@@ -92908,8 +92865,6 @@ paths:
                                 $ref: '#/components/schemas/Error'
                     description: 'gateway_error: an unexpected error occurred'
             security:
-                - apikey_header_Gram-Key: []
-                  project_slug_header_Gram-Project: []
                 - project_slug_header_Gram-Project: []
                   session_header_Gram-Session: []
             summary: searchToolCalls telemetry
@@ -126152,6 +126107,9 @@ components:
                     format: uri
                 active_organization_id:
                     type: string
+                content_readable:
+                    type: boolean
+                    description: Whether this session may read sensitive content such as chat transcripts and tool logs, subject to its RBAC grants. False for support and impersonation sessions outside the demo organization.
                 gram_account_type:
                     type: string
                 has_active_subscription:

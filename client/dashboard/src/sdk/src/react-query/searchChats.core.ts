@@ -47,7 +47,6 @@ export function buildSearchChatsQuery(
 } {
   return {
     queryKey: queryKeySearchChats({
-      gramKey: request.gramKey,
       gramSession: request.gramSession,
       gramProject: request.gramProject,
     }),
@@ -77,7 +76,6 @@ export function buildSearchChatsQuery(
 
 export function queryKeySearchChats(
   parameters: {
-    gramKey?: string | undefined;
     gramSession?: string | undefined;
     gramProject?: string | undefined;
   },

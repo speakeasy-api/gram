@@ -17,14 +17,12 @@ var _ = Service("telemetry", func() {
 
 	Method("searchLogs", func() {
 		Description("Search and list telemetry logs that match a search filter")
-		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("producer")
-		})
+		// Session-only: the route returns sensitive content, which is read
+		// under enforced RBAC grants (see authz.ResolveReadScope).
 		Security(security.Session, security.ProjectSlug)
 
 		Payload(func() {
 			Extend(SearchLogsPayload)
-			security.ByKeyPayload()
 			security.SessionPayload()
 			security.ProjectPayload()
 		})
@@ -33,7 +31,6 @@ var _ = Service("telemetry", func() {
 
 		HTTP(func() {
 			POST("/rpc/telemetry.searchLogs")
-			security.ByKeyHeader()
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)
@@ -46,14 +43,12 @@ var _ = Service("telemetry", func() {
 
 	Method("searchToolCalls", func() {
 		Description("Search and list tool calls that match a search filter")
-		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("producer")
-		})
+		// Session-only: the route returns sensitive content, which is read
+		// under enforced RBAC grants (see authz.ResolveReadScope).
 		Security(security.Session, security.ProjectSlug)
 
 		Payload(func() {
 			Extend(SearchToolCallsPayload)
-			security.ByKeyPayload()
 			security.SessionPayload()
 			security.ProjectPayload()
 		})
@@ -62,7 +57,6 @@ var _ = Service("telemetry", func() {
 
 		HTTP(func() {
 			POST("/rpc/telemetry.searchToolCalls")
-			security.ByKeyHeader()
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)
@@ -75,14 +69,12 @@ var _ = Service("telemetry", func() {
 
 	Method("searchChats", func() {
 		Description("Search and list chat session summaries that match a search filter")
-		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("producer")
-		})
+		// Session-only: the route returns sensitive content, which is read
+		// under enforced RBAC grants (see authz.ResolveReadScope).
 		Security(security.Session, security.ProjectSlug)
 
 		Payload(func() {
 			Extend(SearchChatsPayload)
-			security.ByKeyPayload()
 			security.SessionPayload()
 			security.ProjectPayload()
 		})
@@ -91,7 +83,6 @@ var _ = Service("telemetry", func() {
 
 		HTTP(func() {
 			POST("/rpc/telemetry.searchChats")
-			security.ByKeyHeader()
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)
@@ -1005,14 +996,12 @@ var _ = Service("telemetry", func() {
 
 	Method("listToolUsageTraces", func() {
 		Description("List target-aware MCP and tool usage traces")
-		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("producer")
-		})
+		// Session-only: the route returns sensitive content, which is read
+		// under enforced RBAC grants (see authz.ResolveReadScope).
 		Security(security.Session, security.ProjectSlug)
 
 		Payload(func() {
 			Extend(ListToolUsageTracesPayload)
-			security.ByKeyPayload()
 			security.SessionPayload()
 			security.ProjectPayload()
 		})
@@ -1021,7 +1010,6 @@ var _ = Service("telemetry", func() {
 
 		HTTP(func() {
 			POST("/rpc/telemetry.listToolUsageTraces")
-			security.ByKeyHeader()
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)
@@ -1117,14 +1105,12 @@ var _ = Service("telemetry", func() {
 
 	Method("listHooksTraces", func() {
 		Description("List hook traces aggregated by trace_id with user information")
-		Security(security.ByKey, security.ProjectSlug, func() {
-			Scope("producer")
-		})
+		// Session-only: the route returns sensitive content, which is read
+		// under enforced RBAC grants (see authz.ResolveReadScope).
 		Security(security.Session, security.ProjectSlug)
 
 		Payload(func() {
 			Extend(ListHooksTracesPayload)
-			security.ByKeyPayload()
 			security.SessionPayload()
 			security.ProjectPayload()
 		})
@@ -1133,7 +1119,6 @@ var _ = Service("telemetry", func() {
 
 		HTTP(func() {
 			POST("/rpc/telemetry.listHooksTraces")
-			security.ByKeyHeader()
 			security.SessionHeader()
 			security.ProjectHeader()
 			Response(StatusOK)

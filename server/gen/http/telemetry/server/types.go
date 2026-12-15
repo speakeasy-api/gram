@@ -16839,7 +16839,7 @@ func NewListHooksTracesGatewayErrorResponseBody(res *goa.ServiceError) *ListHook
 }
 
 // NewSearchLogsPayload builds a telemetry service searchLogs endpoint payload.
-func NewSearchLogsPayload(body *SearchLogsRequestBody, apikeyToken *string, sessionToken *string, projectSlugInput *string) *telemetry.SearchLogsPayload {
+func NewSearchLogsPayload(body *SearchLogsRequestBody, sessionToken *string, projectSlugInput *string) *telemetry.SearchLogsPayload {
 	v := &telemetry.SearchLogsPayload{
 		From:   body.From,
 		To:     body.To,
@@ -16870,7 +16870,6 @@ func NewSearchLogsPayload(body *SearchLogsRequestBody, apikeyToken *string, sess
 	if body.Limit == nil {
 		v.Limit = 50
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -16879,7 +16878,7 @@ func NewSearchLogsPayload(body *SearchLogsRequestBody, apikeyToken *string, sess
 
 // NewSearchToolCallsPayload builds a telemetry service searchToolCalls
 // endpoint payload.
-func NewSearchToolCallsPayload(body *SearchToolCallsRequestBody, apikeyToken *string, sessionToken *string, projectSlugInput *string) *telemetry.SearchToolCallsPayload {
+func NewSearchToolCallsPayload(body *SearchToolCallsRequestBody, sessionToken *string, projectSlugInput *string) *telemetry.SearchToolCallsPayload {
 	v := &telemetry.SearchToolCallsPayload{
 		Cursor: body.Cursor,
 	}
@@ -16898,7 +16897,6 @@ func NewSearchToolCallsPayload(body *SearchToolCallsRequestBody, apikeyToken *st
 	if body.Limit == nil {
 		v.Limit = 50
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -16907,7 +16905,7 @@ func NewSearchToolCallsPayload(body *SearchToolCallsRequestBody, apikeyToken *st
 
 // NewSearchChatsPayload builds a telemetry service searchChats endpoint
 // payload.
-func NewSearchChatsPayload(body *SearchChatsRequestBody, apikeyToken *string, sessionToken *string, projectSlugInput *string) *telemetry.SearchChatsPayload {
+func NewSearchChatsPayload(body *SearchChatsRequestBody, sessionToken *string, projectSlugInput *string) *telemetry.SearchChatsPayload {
 	v := &telemetry.SearchChatsPayload{
 		Cursor: body.Cursor,
 	}
@@ -16926,7 +16924,6 @@ func NewSearchChatsPayload(body *SearchChatsRequestBody, apikeyToken *string, se
 	if body.Limit == nil {
 		v.Limit = 50
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -18298,7 +18295,7 @@ func NewGetToolUsageTargetToolBreakdownPayload(body *GetToolUsageTargetToolBreak
 
 // NewListToolUsageTracesPayload builds a telemetry service listToolUsageTraces
 // endpoint payload.
-func NewListToolUsageTracesPayload(body *ListToolUsageTracesRequestBody, apikeyToken *string, sessionToken *string, projectSlugInput *string) *telemetry.ListToolUsageTracesPayload {
+func NewListToolUsageTracesPayload(body *ListToolUsageTracesRequestBody, sessionToken *string, projectSlugInput *string) *telemetry.ListToolUsageTracesPayload {
 	v := &telemetry.ListToolUsageTracesPayload{
 		From:        *body.From,
 		To:          *body.To,
@@ -18392,7 +18389,6 @@ func NewListToolUsageTracesPayload(body *ListToolUsageTracesRequestBody, apikeyT
 	if body.Limit == nil {
 		v.Limit = 100
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 
@@ -18529,7 +18525,7 @@ func NewGetOrgMcpServerActivityPayload(body *GetOrgMcpServerActivityRequestBody,
 
 // NewListHooksTracesPayload builds a telemetry service listHooksTraces
 // endpoint payload.
-func NewListHooksTracesPayload(body *ListHooksTracesRequestBody, apikeyToken *string, sessionToken *string, projectSlugInput *string) *telemetry.ListHooksTracesPayload {
+func NewListHooksTracesPayload(body *ListHooksTracesRequestBody, sessionToken *string, projectSlugInput *string) *telemetry.ListHooksTracesPayload {
 	v := &telemetry.ListHooksTracesPayload{
 		From:   *body.From,
 		To:     *body.To,
@@ -18563,7 +18559,6 @@ func NewListHooksTracesPayload(body *ListHooksTracesRequestBody, apikeyToken *st
 	if body.Limit == nil {
 		v.Limit = 50
 	}
-	v.ApikeyToken = apikeyToken
 	v.SessionToken = sessionToken
 	v.ProjectSlugInput = projectSlugInput
 

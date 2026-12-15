@@ -78,7 +78,6 @@ func (s *SearchLogs) Call(ctx context.Context, _ toolconfig.ToolCallEnv, payload
 	}
 
 	result, err := s.telemetry.SearchLogs(ctx, &telemetry.SearchLogsPayload{
-		ApikeyToken:      nil,
 		SessionToken:     nil,
 		ProjectSlugInput: nil,
 		From:             input.From,

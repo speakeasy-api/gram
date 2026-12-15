@@ -1465,6 +1465,12 @@ func (s *Service) Info(ctx context.Context, payload *gen.InfoPayload) (res *gen.
 		}
 	}
 
+	// The dashboard hides controls whose requests the content rule refuses.
+	contentReadable, err := s.authz.CanReadContent(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	// Offer metadata is optional presentation context, never billing authorization.
 	// Missing or edited offers must not prevent accepted promotions being used.
 	var acceptedSignupOfferFlow *string
@@ -1495,6 +1501,7 @@ func (s *Service) Info(ctx context.Context, payload *gen.InfoPayload) (res *gen.
 		ImpersonatorEmail:              conv.PtrEmpty(session.ImpersonatorEmail),
 		OrganizationOverride:           supportOverride,
 		OrganizationOverrideExpiresAt:  conv.PtrEmpty(supportExpiresAt),
+		ContentReadable:                &contentReadable,
 		Organizations:                  organizations,
 	}, nil
 }

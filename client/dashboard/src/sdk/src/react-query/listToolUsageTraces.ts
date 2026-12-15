@@ -114,7 +114,6 @@ export function setListToolUsageTracesData(
   client: QueryClient,
   queryKeyBase: [
     parameters: {
-      gramKey?: string | undefined;
       gramSession?: string | undefined;
       gramProject?: string | undefined;
     },
@@ -130,7 +129,6 @@ export function invalidateListToolUsageTraces(
   client: QueryClient,
   queryKeyBase: TupleToPrefixes<
     [parameters: {
-      gramKey?: string | undefined;
       gramSession?: string | undefined;
       gramProject?: string | undefined;
     }]

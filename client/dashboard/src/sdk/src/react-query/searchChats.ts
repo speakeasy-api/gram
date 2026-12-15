@@ -108,7 +108,6 @@ export function setSearchChatsData(
   client: QueryClient,
   queryKeyBase: [
     parameters: {
-      gramKey?: string | undefined;
       gramSession?: string | undefined;
       gramProject?: string | undefined;
     },
@@ -124,7 +123,6 @@ export function invalidateSearchChats(
   client: QueryClient,
   queryKeyBase: TupleToPrefixes<
     [parameters: {
-      gramKey?: string | undefined;
       gramSession?: string | undefined;
       gramProject?: string | undefined;
     }]
