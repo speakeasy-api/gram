@@ -720,6 +720,7 @@ var UserSessionIssuerRegisteredRedirectClient = Type("UserSessionIssuerRegistere
 	Attribute("name", String, "The registered client name.")
 	Attribute("source", UserSessionIssuerRegisteredRedirectClientSource)
 	Attribute("hosts", ArrayOf(String), "Distinct normalized HTTP and HTTPS hostnames or IP addresses.")
+	Attribute("uses_assistant_callback", Boolean, "True when the only redirect is a Speakeasy assistant callback. For display only.")
 	Attribute("has_unsupported_redirect", Boolean, "Whether at least one registered redirect cannot be represented by an allowed host.")
 	Required("id", "name", "source", "hosts", "has_unsupported_redirect")
 })

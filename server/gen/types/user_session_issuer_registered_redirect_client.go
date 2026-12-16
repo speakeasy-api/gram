@@ -17,6 +17,9 @@ type UserSessionIssuerRegisteredRedirectClient struct {
 	Source UserSessionIssuerRegisteredRedirectClientSource
 	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
 	Hosts []string
+	// True when the only redirect is a Speakeasy assistant callback. For display
+	// only.
+	UsesAssistantCallback *bool
 	// Whether at least one registered redirect cannot be represented by an allowed
 	// host.
 	HasUnsupportedRedirect bool

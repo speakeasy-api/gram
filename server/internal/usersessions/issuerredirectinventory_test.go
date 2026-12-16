@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"testing"
 	"time"
@@ -47,6 +48,47 @@ func TestOrganizationIssuerRedirectInventoryUsesCurrentInspectHosts(t *testing.T
 	require.Equal(t, []*types.UserSessionIssuerRegisteredRedirectClient{
 		{ID: client.ID.String(), Name: "Dashboard Inspect", Source: "registered", Hosts: []string{"current.example"}, HasUnsupportedRedirect: false},
 	}, view.RegisteredRedirectClients)
+}
+
+func TestOrganizationIssuerRedirectInventoryAssistantCallbacks(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	issuer, err := ti.service.CreateIssuer(ctx, &orggen.CreateIssuerPayload{
+		Slug: "assistant-inventory", AuthnChallengeMode: "chain", SessionDurationHours: 24,
+	})
+	require.NoError(t, err)
+	ti.service.SetAssistantCallbackOrigins(&url.URL{Scheme: "https", Host: "server.example"}, &url.URL{Scheme: "https", Host: "outbound.example"})
+	path := "/rpc/assistantMcpAuth/" + uuid.NewString() + "/oauth/callback"
+	callback := "https://outbound.example" + path
+	cases := []struct {
+		name      string
+		redirects []string
+		assistant bool
+	}{
+		{"Legacy registration", []string{"https://server.example" + path}, true},
+		{"Speakeasy Assistant: Support", []string{callback}, true},
+		{"Speakeasy Assistant: Helpdesk", []string{"https://other.example" + path}, false},
+		{"Other callback", []string{"https://outbound.example/callback"}, false},
+		{"Multiple callbacks", []string{callback, "https://other.example/callback"}, false},
+	}
+	for _, tc := range cases {
+		_, err := usersessionsrepo.New(ti.conn).CreateUserSessionClient(ctx, usersessionsrepo.CreateUserSessionClientParams{
+			UserSessionIssuerID: uuid.MustParse(issuer.ID), ClientID: uuid.NewString(),
+			ClientName: tc.name, TokenEndpointAuthMethod: "none", RedirectUris: tc.redirects,
+		})
+		require.NoError(t, err)
+	}
+	view, err := ti.service.GetIssuer(ctx, &orggen.GetIssuerPayload{ID: issuer.ID, IncludeRegisteredRedirectClients: new(true)})
+	require.NoError(t, err)
+	got := make(map[string]bool)
+	for _, client := range view.RegisteredRedirectClients {
+		got[client.Name] = client.UsesAssistantCallback != nil && *client.UsesAssistantCallback
+	}
+	require.Len(t, got, len(cases))
+	for _, tc := range cases {
+		require.Contains(t, got, tc.name)
+		require.Equal(t, tc.assistant, got[tc.name], tc.name)
+	}
 }
 
 func TestOrganizationIssuerRedirectInventory(t *testing.T) {

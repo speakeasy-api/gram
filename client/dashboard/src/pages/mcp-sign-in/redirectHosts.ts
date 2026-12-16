@@ -2,6 +2,7 @@ export type RedirectClient = {
   id: string;
   name: string;
   source: string;
+  usesAssistantCallback?: boolean | undefined;
   hosts: string[];
   hasUnsupportedRedirect: boolean;
 };
@@ -10,10 +11,16 @@ export const MAX_REDIRECT_HOSTS = 100;
 export const sortedHosts = (hosts: Iterable<string>): string[] =>
   [...new Set(hosts)].sort();
 
-// Many registrations share a name (each Cursor install registers its own
-// client), so list each distinct name once.
+// Only filter display names: every registration still counts for policy impact.
 export function clientNames(clients: Iterable<RedirectClient>): string {
-  return [...new Set(Array.from(clients, (client) => client.name))].join(", ");
+  const names = new Set<string>();
+  let hasAssistant = false;
+  for (const { name, usesAssistantCallback } of clients) {
+    if (usesAssistantCallback) hasAssistant = true;
+    else names.add(name);
+  }
+  if (hasAssistant && names.size === 0) return "Speakeasy assistants";
+  return [...names].join(", ");
 }
 
 export function indexRedirectClients(

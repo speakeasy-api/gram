@@ -32,6 +32,10 @@ export type UserSessionIssuerRegisteredRedirectClient = {
    * The registered client name.
    */
   name: string;
+  /**
+   * True when the only redirect is a Speakeasy assistant callback. For display only.
+   */
+  usesAssistantCallback?: boolean | undefined;
   source: UserSessionIssuerRegisteredRedirectClientSource;
 };
 
@@ -43,11 +47,13 @@ export const UserSessionIssuerRegisteredRedirectClient$inboundSchema:
       hosts: z.array(z.string()),
       id: z.string(),
       name: z.string(),
+      uses_assistant_callback: z.optional(z.boolean()),
       source: UserSessionIssuerRegisteredRedirectClientSource$inboundSchema,
     }),
     z.transform((v) => {
       return remap$(v, {
         "has_unsupported_redirect": "hasUnsupportedRedirect",
+        "uses_assistant_callback": "usesAssistantCallback",
       });
     }),
   );

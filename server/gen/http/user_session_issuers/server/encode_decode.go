@@ -1470,6 +1470,7 @@ func marshalTypesUserSessionIssuerRegisteredRedirectClientToUserSessionIssuerReg
 		ID:                     v.ID,
 		Name:                   v.Name,
 		Source:                 string(v.Source),
+		UsesAssistantCallback:  v.UsesAssistantCallback,
 		HasUnsupportedRedirect: v.HasUnsupportedRedirect,
 	}
 	if v.Hosts != nil {

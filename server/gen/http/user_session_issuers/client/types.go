@@ -1529,6 +1529,9 @@ type UserSessionIssuerRegisteredRedirectClientResponseBody struct {
 	Source *string `form:"source,omitempty" json:"source,omitempty" xml:"source,omitempty"`
 	// Distinct normalized HTTP and HTTPS hostnames or IP addresses.
 	Hosts []string `form:"hosts,omitempty" json:"hosts,omitempty" xml:"hosts,omitempty"`
+	// True when the only redirect is a Speakeasy assistant callback. For display
+	// only.
+	UsesAssistantCallback *bool `form:"uses_assistant_callback,omitempty" json:"uses_assistant_callback,omitempty" xml:"uses_assistant_callback,omitempty"`
 	// Whether at least one registered redirect cannot be represented by an allowed
 	// host.
 	HasUnsupportedRedirect *bool `form:"has_unsupported_redirect,omitempty" json:"has_unsupported_redirect,omitempty" xml:"has_unsupported_redirect,omitempty"`

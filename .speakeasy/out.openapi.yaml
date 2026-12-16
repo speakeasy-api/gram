@@ -131454,6 +131454,9 @@ components:
         name:
           type: string
           description: The registered client name.
+        uses_assistant_callback:
+          type: boolean
+          description: True when the only redirect is a Speakeasy assistant callback. For display only.
         source: {$ref: "#/components/schemas/UserSessionIssuerRegisteredRedirectClientSource"}
       description: A credential-free summary of redirect destinations for a registered OAuth client.
       required:

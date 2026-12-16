@@ -4259,6 +4259,7 @@ func unmarshalUserSessionIssuerRegisteredRedirectClientResponseBodyToTypesUserSe
 		ID:                     *v.ID,
 		Name:                   *v.Name,
 		Source:                 types.UserSessionIssuerRegisteredRedirectClientSource(*v.Source),
+		UsesAssistantCallback:  v.UsesAssistantCallback,
 		HasUnsupportedRedirect: *v.HasUnsupportedRedirect,
 	}
 	res.Hosts = make([]string, len(v.Hosts))

@@ -82,6 +82,7 @@ type Service struct {
 	// registration predates an origin change.
 	dashboardInspectClientID     string
 	dashboardInspectRedirectURIs []string
+	assistantCallbackPrefixes    []string
 
 	// cimdResolver backs the VerifyURL handler, which probes an
 	// operator-supplied CIMD document URL on demand. Guardian-backed, so the
@@ -151,6 +152,7 @@ func NewService(aiCatalog *aivendors.Store, logger *slog.Logger, tracerProvider 
 		sharedHosts:                  sharedHosts,
 		dashboardInspectClientID:     "",
 		dashboardInspectRedirectURIs: nil,
+		assistantCallbackPrefixes:    nil,
 		cimdResolver:                 cimd.NewResolver(guardianPolicy, meterProvider, logger),
 		revoker:                      remotesessions.NewUpstreamRevoker(logger, tracerProvider, meterProvider, db, enc, clientSecrets, upstreamTokens, guardianPolicy, tunnels, assertionSigners...),
 		verifyLimiter: ratelimit.New(verifyStore, "cimd-url-verify",

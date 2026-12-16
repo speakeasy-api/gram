@@ -153042,6 +153042,9 @@ components:
                         - registered
                     type: string
                     x-speakeasy-unknown-values: disallow
+                uses_assistant_callback:
+                    type: boolean
+                    description: True when the only redirect is a Speakeasy assistant callback. For display only.
             description: A credential-free summary of redirect destinations for a registered OAuth client.
             required:
                 - id

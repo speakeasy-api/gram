@@ -1995,6 +1995,7 @@ func newStartCommand() *cli.Command {
 			remoteSessionsService.SetServerConnectionTester(platformmcp.NewRemoteMCPReadinessProber(aiCatalog, logger, db, encryptionClient, guardianPolicy, remoteChallengeManager))
 			userSessionsService := usersessions.NewService(aiCatalog, logger, tracerProvider, meterProvider, db, sessionManager, chatSessionsManager, authzEngine, auditLogger, guardianPolicy, tunnelHTTPClient, encryptionClient, clientSecrets, upstreamTokens, usersessions.NewSigner(c.String(usersessions.JWTSigningKeyFlag)), serverURL.String(), sharedAuthorizationServerHosts, ratelimit.NewRedisStore(redisClient), mcpService.CodeModeAvailable, clientAssertionSigner)
 			userSessionsService.SetDashboardInspectClientRedirects(mcpService.DashboardInspectClientRedirects())
+			userSessionsService.SetAssistantCallbackOrigins(serverURL, callbackOrigins.Outbound)
 			usersessions.Attach(mux, userSessionsService)
 			connectionHealthService := mcpconnectionhealth.NewService(logger, tracerProvider, db, chReadDB, sessionManager, authzEngine, featureFlags, mcpconnectionhealth.LogsEnabled(logsEnabled), riskFingerprinter.DeriveCurrentKey)
 			mcpconnectionhealth.Attach(mux, connectionHealthService)

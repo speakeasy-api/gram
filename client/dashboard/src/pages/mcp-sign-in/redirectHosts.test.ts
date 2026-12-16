@@ -55,21 +55,41 @@ it("counts a client with only unsupported redirects as fully blocked", () => {
   expect(impact.unsupportedClients.size).toBe(2);
 });
 
-it("lists each client name once", () => {
-  const client = (id: string, name: string): RedirectClient => ({
-    id,
-    name,
-    source: "dcr",
-    hosts: [],
-    hasUnsupportedRedirect: false,
-  });
+const client = (
+  id: string,
+  name: string,
+  usesAssistantCallback = false,
+): RedirectClient => ({
+  usesAssistantCallback,
+  id,
+  name,
+  source: "dcr",
+  hosts: [],
+  hasUnsupportedRedirect: false,
+});
+
+it("lists each non-assistant client name once on shared hosts", () => {
   expect(
     clientNames([
       client("1", "Cursor"),
       client("2", "Claude Code"),
       client("3", "Cursor"),
-      client("4", "Cursor"),
+      client("4", "Speakeasy Assistant: Support", true),
+      client("5", "Speakeasy Assistant: Helpdesk"),
+      client("6", "Coding Assistant"),
     ]),
-  ).toBe("Cursor, Claude Code");
+  ).toBe(
+    "Cursor, Claude Code, Speakeasy Assistant: Helpdesk, Coding Assistant",
+  );
   expect(clientNames([])).toBe("");
+});
+
+it("labels assistant-only hosts without listing individual registrations", () => {
+  expect(
+    clientNames([
+      client("1", "Speakeasy Assistant", true),
+      client("2", "Speakeasy Assistant: Support", true),
+      client("3", "Legacy registration", true),
+    ]),
+  ).toBe("Speakeasy assistants");
 });
