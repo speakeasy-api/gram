@@ -1,8 +1,37 @@
 import { useFetcher } from "@/contexts/Fetcher";
+import { responseErrorMessage } from "@/lib/api-error";
 import { filenameFromContentDisposition } from "@/lib/download";
 import type { Platform } from "@gram/client/models/operations/downloadobservabilityplugin.js";
 import { useState } from "react";
 import { toast } from "sonner";
+
+const DOWNLOAD_FAILED = "Failed to download observability plugin";
+
+/**
+ * The toast for a refused download from the Plugins page's observability card.
+ * The server's reason wins when it sent one: a project with observability
+ * turned off, for example, is refused with a message saying how to turn it
+ * back on. Only org admins see that card, so a 403 there is not a missing role
+ * (a support session, for example) and the server's reason says what is wrong.
+ */
+export async function observabilityCardDownloadErrorMessage(
+  response: Response,
+): Promise<string> {
+  return (await responseErrorMessage(response)) ?? DOWNLOAD_FAILED;
+}
+
+/**
+ * The toast for a refused download from an install dialog, which non-admins
+ * can open too: a 403 there means the viewer is not an org admin.
+ */
+export async function observabilityDownloadErrorMessage(
+  response: Response,
+): Promise<string> {
+  if (response.status === 403) {
+    return "Downloading the observability plugin requires an org admin.";
+  }
+  return observabilityCardDownloadErrorMessage(response);
+}
 
 /**
  * Downloads the server-generated observability plugin ZIP. Platforms
@@ -23,11 +52,7 @@ export function useObservabilityPluginDownload(
         {},
       );
       if (!resp.ok) {
-        toast.error(
-          resp.status === 403
-            ? "Downloading the observability plugin requires an org admin."
-            : "Failed to download observability plugin",
-        );
+        toast.error(await observabilityDownloadErrorMessage(resp));
         return;
       }
       const blob = await resp.blob();
@@ -43,7 +68,7 @@ export function useObservabilityPluginDownload(
       // asynchronously and a same-task revoke aborts it.
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (err) {
-      toast.error("Failed to download observability plugin");
+      toast.error(DOWNLOAD_FAILED);
       console.error("observability plugin download failed", err);
     } finally {
       setIsDownloading(false);

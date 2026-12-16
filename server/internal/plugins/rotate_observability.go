@@ -78,7 +78,7 @@ func (s *Service) RotateObservabilityCredential(ctx context.Context, payload *ge
 		return nil, oops.E(oops.CodeUnexpected, err, "read observability plugin setting").LogError(ctx, s.logger)
 	}
 	if !observabilityEnabled {
-		return nil, oops.E(oops.CodeBadRequest, nil, "observability plugin is disabled for this project")
+		return nil, oops.E(oops.CodeBadRequest, nil, observabilityDisabledMessage)
 	}
 
 	// The cutoff is read before the replacement is minted: every key that existed

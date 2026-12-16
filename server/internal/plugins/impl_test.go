@@ -1157,6 +1157,34 @@ func TestPluginsService_DownloadObservabilityPluginVibe(t *testing.T) { //nolint
 	}
 }
 
+// A project that turned observability off is refused with a bad request whose
+// message says how to turn it back on: the dashboard shows that message as the
+// download's error. The refusal must not store a hooks key row.
+func TestPluginsService_DownloadObservabilityPlugin_RejectsDisabledObservability(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestPluginsService(t)
+
+	disabled := false
+	_, err := ti.service.UpdateMarketplaceSettings(ctx, &gen.UpdateMarketplaceSettingsPayload{
+		MarketplaceName:      nil,
+		ObservabilityEnabled: &disabled,
+		SessionToken:         nil,
+		ProjectSlugInput:     nil,
+	})
+	require.NoError(t, err)
+
+	_, _, err = ti.service.DownloadObservabilityPlugin(ctx, &gen.DownloadObservabilityPluginPayload{Platform: "pi"})
+	require.Error(t, err)
+
+	var oopsErr *oops.ShareableError
+	require.ErrorAs(t, err, &oopsErr)
+	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+	require.Contains(t, oopsErr.Error(), "Turn on the observability plugin")
+
+	require.Empty(t, listHooksKeys(t, ctx, ti.conn), "a refused download must not store a hooks key")
+}
+
 // platform=vibe download is a failed precondition — not a 500 — when the
 // pinned release lacks the vibe provider or the org name breaks the AP1.0
 // name schema, and neither shape may store a hooks key row. Not parallel:

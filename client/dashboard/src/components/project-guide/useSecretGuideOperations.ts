@@ -11,6 +11,7 @@ import { kindScopeForMessageTypes } from "@/pages/security/policy-scope";
 import { useOrganization } from "@/contexts/Auth";
 import { useFetcher } from "@/contexts/Fetcher";
 import { useProjectSlugForRequests } from "@/contexts/Sdk";
+import { responseErrorMessage } from "@/lib/api-error";
 import { downloadResponse } from "@/pages/plugins/downloadPluginPackage";
 import { getRuleTitleFallback } from "@/pages/security/risk-utils";
 import { useRoutes } from "@/routes";
@@ -472,12 +473,17 @@ export function useSecretGuideOperations(): {
         return;
       }
       downloadStartedFor.current = key;
+      // The server's reason for refusing the download, when it gave one.
+      let refusal: string | undefined;
       void authFetch(
         `/rpc/plugins.downloadObservabilityPlugin?platform=${client}`,
         {},
       )
         .then(async (response) => {
-          if (!response.ok) throw new Error("download failed");
+          if (!response.ok) {
+            refusal = await responseErrorMessage(response);
+            throw new Error("download failed");
+          }
           const fallback = `observability-${client}.zip`;
           const filename = responseFilename(response, fallback);
           await downloadResponse(response, fallback);
@@ -493,11 +499,14 @@ export function useSecretGuideOperations(): {
         .catch(() => {
           if (!isCurrentOperation(key)) return;
           updateActiveOperation(undefined);
+          // A refusal with a reason will not clear on retry, so it replaces
+          // the retry hint.
           operation.report({
             type: "error",
             scope: operation.scope,
-            message:
-              "Could not download the observability plugin. Retry the download step.",
+            message: refusal
+              ? `Could not download the observability plugin. ${refusal}`
+              : "Could not download the observability plugin. Retry the download step.",
           });
         });
     }, PROJECT_GUIDE_MICRO_STEP_DELAY_MS * 2);

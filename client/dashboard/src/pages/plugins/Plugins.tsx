@@ -68,6 +68,7 @@ import type { ObservabilityDownloadPlatform } from "./observability-platforms";
 import { OBSERVABILITY_DOWNLOAD_PLATFORMS } from "./observability-platforms";
 import { RotateObservabilityCredentialDialog } from "./RotateObservabilityCredentialDialog";
 import { downloadResponse } from "./downloadPluginPackage";
+import { observabilityCardDownloadErrorMessage } from "./useObservabilityPluginDownload";
 import {
   matchesPluginFilters,
   PLUGINS_FILTERS,
@@ -155,7 +156,7 @@ function PluginsContent({
         {},
       );
       if (!resp.ok) {
-        toast.error("Failed to download observability plugin");
+        toast.error(await observabilityCardDownloadErrorMessage(resp));
         return;
       }
       await downloadResponse(resp, `observability-${platform}.zip`);

@@ -1631,7 +1631,7 @@ func (s *Service) DownloadObservabilityPlugin(ctx context.Context, payload *gen.
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "read observability plugin setting").LogError(ctx, s.logger)
 	}
 	if !observabilityEnabled {
-		return nil, nil, oops.E(oops.CodeBadRequest, nil, "observability plugin is disabled for this project")
+		return nil, nil, oops.E(oops.CodeBadRequest, nil, observabilityDisabledMessage)
 	}
 
 	publishedHooksConfig, err := s.publishedHooksConfig(ctx, *ac.ProjectID)
@@ -1727,7 +1727,7 @@ func (s *Service) DownloadCodexInstallScript(ctx context.Context, payload *gen.D
 		return nil, nil, oops.E(oops.CodeUnexpected, err, "read observability plugin setting").LogError(ctx, s.logger)
 	}
 	if !observabilityEnabled {
-		return nil, nil, oops.E(oops.CodeBadRequest, nil, "observability plugin is disabled for this project")
+		return nil, nil, oops.E(oops.CodeBadRequest, nil, observabilityDisabledMessage)
 	}
 
 	conn, err = s.reconcileLegacyHooks(ctx, *ac.ProjectID, ac.ActiveOrganizationID, conn, legacyHooksCheck{rename: false, orgSlug: "", flatProof: nil})
@@ -3620,6 +3620,11 @@ func marketplaceSettingsEqual(a, b audit.MarketplaceSettingsSnapshot) bool {
 	return conv.PtrValOr(a.MarketplaceName, "") == conv.PtrValOr(b.MarketplaceName, "") &&
 		a.ObservabilityEnabled == b.ObservabilityEnabled
 }
+
+// observabilityDisabledMessage refuses an observability plugin download or
+// credential rotation for a project that turned the plugin off. The dashboard
+// shows it as is, so it says how to turn the plugin back on.
+const observabilityDisabledMessage = "Observability is turned off for this project. Turn on the observability plugin on the Plugins page, then try again."
 
 // projectObservabilityEnabled reports whether the project ships observability.
 // Both missing settings and NULL observability values require opt-in unless

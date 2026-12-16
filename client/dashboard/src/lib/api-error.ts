@@ -65,6 +65,23 @@ export function apiErrorMessage(error: unknown): string | undefined {
   return readMessage(error);
 }
 
+/**
+ * The API's own message from a failed raw `fetch` response, if it sent one.
+ * Only client errors (4xx) count: a server fault's message names an internal
+ * step, not something the user can act on. Reads a clone, so the caller can
+ * still consume the body.
+ */
+export async function responseErrorMessage(
+  response: Response,
+): Promise<string | undefined> {
+  if (response.status < 400 || response.status >= 500) return undefined;
+  try {
+    return readMessage(await response.clone().json());
+  } catch {
+    return undefined;
+  }
+}
+
 /** Turn an SDK error into inline copy; the API's own message wins when it has one. */
 export function describeApiError(error: unknown): ApiErrorDescription {
   const kind = kindForStatus(getHttpStatusCode(error));

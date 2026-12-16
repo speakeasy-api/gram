@@ -1,7 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { apiErrorMessage, describeApiError } from "./api-error";
+import {
+  apiErrorMessage,
+  describeApiError,
+  responseErrorMessage,
+} from "./api-error";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
 describe("describeApiError", () => {
   it("maps 412 to a precondition with the API message", () => {
@@ -89,5 +100,35 @@ describe("apiErrorMessage", () => {
     ).toBeUndefined();
     expect(apiErrorMessage({ statusCode: 412, message: " " })).toBeUndefined();
     expect(apiErrorMessage(new TypeError("Failed to fetch"))).toBeUndefined();
+  });
+});
+
+describe("responseErrorMessage", () => {
+  it("returns the API's message for a client error and leaves the body readable", async () => {
+    const response = jsonResponse(400, {
+      name: "bad_request",
+      message: "Observability is turned off for this project.",
+    });
+    expect(await responseErrorMessage(response)).toBe(
+      "Observability is turned off for this project.",
+    );
+    expect(await response.json()).toMatchObject({ name: "bad_request" });
+  });
+
+  it("returns nothing for a server fault, a success, or a body without a message", async () => {
+    expect(
+      await responseErrorMessage(
+        jsonResponse(500, { message: "persist hooks api key" }),
+      ),
+    ).toBeUndefined();
+    expect(
+      await responseErrorMessage(jsonResponse(200, { message: "ok" })),
+    ).toBeUndefined();
+    expect(
+      await responseErrorMessage(new Response("not json", { status: 400 })),
+    ).toBeUndefined();
+    expect(
+      await responseErrorMessage(jsonResponse(412, { message: " " })),
+    ).toBeUndefined();
   });
 });

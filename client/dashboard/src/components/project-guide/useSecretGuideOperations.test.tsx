@@ -384,6 +384,39 @@ describe("useSecretGuideOperations", () => {
     );
   });
 
+  it("reports the server's reason when the plugin download is refused", async () => {
+    vi.useFakeTimers();
+    const reason =
+      "Observability is turned off for this project. Turn on the observability plugin on the Plugins page, then try again.";
+    authFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ name: "bad_request", message: reason }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const report = vi.fn<(report: ProjectGuideOperationReport) => void>();
+    const { result: hook } = renderHook(() => useSecretGuideOperations());
+    const scope = { ...POLICY_SCOPE, step: 1, runId: 2 };
+
+    act(() => hook.current.setClient("claude"));
+    act(() => hook.current.handleSignal({ type: "start", scope }, report));
+
+    await act(async () => {
+      vi.advanceTimersByTime(PROJECT_GUIDE_MICRO_STEP_DELAY_MS * 2);
+    });
+    vi.useRealTimers();
+
+    await waitFor(() =>
+      expect(report).toHaveBeenCalledWith({
+        type: "error",
+        scope,
+        message: `Could not download the observability plugin. ${reason}`,
+      }),
+    );
+    expect(downloadResponse).not.toHaveBeenCalled();
+    expect(hook.current.downloadedFilename).toBeUndefined();
+  });
+
   it("waits for the plugin build substeps before starting the download", async () => {
     vi.useFakeTimers();
     const report = vi.fn<(report: ProjectGuideOperationReport) => void>();

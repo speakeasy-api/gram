@@ -290,6 +290,7 @@ func TestRotateObservabilityCredential_RejectsDisabledObservability(t *testing.T
 	var oopsErr *oops.ShareableError
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeBadRequest, oopsErr.Code)
+	require.Contains(t, oopsErr.Error(), "Turn on the observability plugin")
 
 	require.Empty(t, listHooksKeys(t, ctx, ti.conn), "a rejected rotation must not mint a credential")
 }
