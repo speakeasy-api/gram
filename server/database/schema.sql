@@ -6862,8 +6862,7 @@ WHERE identity_assertion_encrypted IS NULL AND refresh_token_encrypted IS NULL
 -- copies, for while either copy can be set. A query uses one only when its
 -- WHERE implies the index predicate, so write the same conditions. Dropping a
 -- column drops every index whose predicate names it, so these go away with the
--- platform-key columns; organization-key-only replacements must be created
--- before that drop.
+-- platform-key columns, and the organization-key-only indexes below remain.
 CREATE INDEX IF NOT EXISTS trusted_issuer_sessions_assertion_cleanup_v2_idx
 ON trusted_issuer_sessions (identity_assertion_expires_at NULLS FIRST, id)
 WHERE (identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL);
@@ -6878,6 +6877,19 @@ WHERE identity_assertion_encrypted IS NULL AND identity_assertion_org_encrypted 
     upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL
     OR nonce_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL
   );
+
+-- The same cleanup scans over the organization-key copies alone, for queries
+-- that no longer name the platform-key columns.
+CREATE INDEX IF NOT EXISTS trusted_issuer_sessions_assertion_cleanup_org_idx
+ON trusted_issuer_sessions (identity_assertion_expires_at NULLS FIRST, id)
+WHERE identity_assertion_org_encrypted IS NOT NULL;
+CREATE INDEX IF NOT EXISTS trusted_issuer_sessions_refresh_cleanup_org_idx
+ON trusted_issuer_sessions (refresh_expires_at, id)
+WHERE refresh_token_org_encrypted IS NOT NULL;
+CREATE INDEX IF NOT EXISTS trusted_issuer_sessions_metadata_cleanup_org_idx
+ON trusted_issuer_sessions (id)
+WHERE identity_assertion_org_encrypted IS NULL AND refresh_token_org_encrypted IS NULL
+  AND (upstream_subject_org_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL);
 
 -- One live credential per client and human, independent of downstream resources.
 CREATE UNIQUE INDEX IF NOT EXISTS trusted_issuer_sessions_client_subject_key
@@ -7069,8 +7081,8 @@ WHERE deleted IS FALSE
 -- organization-key refresh token copies, for while either copy can be set. A
 -- query uses one only when its WHERE implies the index predicate, so write the
 -- same conditions. Dropping a column drops every index whose predicate names
--- it, so these go away with the platform-key columns; organization-key-only
--- replacements must be created before that drop.
+-- it, so these go away with the platform-key columns, and the
+-- organization-key-only indexes below remain.
 CREATE INDEX IF NOT EXISTS remote_sessions_refresh_keepalive_due_v2_idx
 ON remote_sessions (updated_at, id)
 WHERE deleted IS FALSE
@@ -7087,6 +7099,19 @@ CREATE INDEX IF NOT EXISTS remote_sessions_recheck_due_v2_idx
 ON remote_sessions ((COALESCE(last_validated_at, created_at)), id)
 WHERE deleted IS FALSE
   AND refresh_token_encrypted IS NULL
+  AND refresh_token_org_encrypted IS NULL
+  AND refresh_expires_at IS NULL;
+
+-- The same claims over the organization-key refresh token alone, for queries
+-- that no longer name the platform-key column. The keepalive claim does not
+-- filter on auto_refresh, so its index must not either.
+CREATE INDEX IF NOT EXISTS remote_sessions_refresh_keepalive_due_org_idx
+ON remote_sessions (updated_at, id)
+WHERE deleted IS FALSE
+  AND refresh_token_org_encrypted IS NOT NULL;
+CREATE INDEX IF NOT EXISTS remote_sessions_recheck_due_org_idx
+ON remote_sessions ((COALESCE(last_validated_at, created_at)), id)
+WHERE deleted IS FALSE
   AND refresh_token_org_encrypted IS NULL
   AND refresh_expires_at IS NULL;
 
