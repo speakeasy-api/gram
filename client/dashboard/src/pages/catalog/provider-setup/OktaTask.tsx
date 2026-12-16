@@ -1,7 +1,7 @@
 import { AppWindow, Monitor } from "lucide-react";
 import { useNewRemoteSessionClientCallbackUrl } from "@gram/client/react-query/newRemoteSessionClientCallbackUrl.js";
 import { useSetup } from "./setup-context";
-import { oktaOrg, oktaScopeGuide } from "./okta";
+import { oktaOrg, oktaOverviewGuide, oktaScopeGuide } from "./okta";
 import {
   AppChoice,
   CallbackUrlStatus,
@@ -97,30 +97,19 @@ export function OktaTask(): JSX.Element {
   if (s.step === "enable")
     return (
       <>
-        <InProvider
-          actions={[
-            <>
-              In the Okta Admin Console, open{" "}
-              <strong>Settings → Features</strong>.
-            </>,
-            <>
-              Enable the Okta Managed MCP Server features you need:
-              <ul className="my-2 list-disc pl-6">
-                <li>
-                  <strong>Core Identity</strong> — users, groups, apps,
-                  policies, devices, and logs.
-                </li>
-                <li>
-                  <strong>Identity Governance</strong> — access requests, access
-                  reviews, entitlements, and resource ownership.
-                </li>
-              </ul>
-            </>,
-          ]}
-        />
-        <p className="mt-3 text-sm text-muted-foreground">
-          An Okta Managed MCP Server requires an eligible subscription.
+        <p className="text-sm text-muted-foreground">
+          Contact your Okta account team to turn on the Okta Managed MCP Server
+          for your organization. This Early Access feature requires an eligible
+          subscription.
         </p>
+        <a
+          href={oktaOverviewGuide}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 inline-block text-link-primary underline"
+        >
+          Review Okta Managed MCP Server requirements
+        </a>
       </>
     );
   if (s.step === "organization")

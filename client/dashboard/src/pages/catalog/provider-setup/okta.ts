@@ -1,5 +1,7 @@
 export const oktaGuide =
   "https://help.okta.com/mcp/en-us/content/topics/mcpserver/oidc-pkce-browser-based.htm";
+export const oktaOverviewGuide =
+  "https://help.okta.com/mcp/en-us/content/topics/mcpserver/mcpserver.htm";
 export const oktaScopeGuide =
   "https://help.okta.com/mcp/en-us/content/topics/mcpserver/scope-based-tool-loading.htm";
 export const oktaRemoteTemplate = "https://{yourOktaDomain}/mcp";

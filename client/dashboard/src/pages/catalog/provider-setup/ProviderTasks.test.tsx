@@ -804,6 +804,20 @@ function OktaTaskFixture({
   );
 }
 
+it("directs admins to Okta for Managed MCP Server enablement", () => {
+  render(<OktaTaskFixture step="enable" />);
+  expect(screen.getByText(/Contact your Okta account team/)).toBeDefined();
+  expect(
+    screen.getByRole("link", {
+      name: "Review Okta Managed MCP Server requirements",
+    }),
+  ).toHaveProperty(
+    "href",
+    "https://help.okta.com/mcp/en-us/content/topics/mcpserver/mcpserver.htm",
+  );
+  expect(screen.queryByText(/Settings → Features/)).toBeNull();
+});
+
 it.each(["web", "native"])(
   "shows only the chosen %s app creation or editing instructions",
   (appType) => {
