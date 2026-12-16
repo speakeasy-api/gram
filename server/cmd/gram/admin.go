@@ -635,7 +635,7 @@ func newAdminCommand() *cli.Command {
 				assistantIdentities = newAssistantIdentities(c, audit.NewLogger())
 				adminService.SetAssistantIdentities(assistantIdentities)
 			}
-			adminService.SetCatalogPromotionService(catalogpromotion.New(db, registryService, productFeatures, telemetry.NewMCPServerHealth(db, chDB), nil, guardianPolicy))
+			adminService.SetCatalogPromotionService(catalogpromotion.New(logger, db, registryService, productFeatures, telemetry.NewMCPServerHealth(db, chDB), nil, guardianPolicy))
 			adminService.SetRemoteMCPStaffService(remotemcp.NewStaffService(logger, db, guardianPolicy, audit.NewLogger()))
 			adminService.SetMCPServerURL(mcpServerURL)
 			adminService.SetCIMDInspector(cimd.NewResolver(guardianPolicy, meterProvider, logger))

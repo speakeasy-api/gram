@@ -20,9 +20,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections/provisiontest"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -83,13 +83,13 @@ func newFakeDiscovery() *fakeDiscovery {
 	}
 }
 
-func (d *fakeDiscovery) discover(_ context.Context, orgURL string) (remotesessions.DiscoveredIssuerMetadata, error) {
+func (d *fakeDiscovery) discover(_ context.Context, orgURL string) (wellknown.DiscoveredIssuerMetadata, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.err != nil {
-		return remotesessions.DiscoveredIssuerMetadata{}, d.err
+		return wellknown.DiscoveredIssuerMetadata{}, d.err
 	}
-	return remotesessions.DiscoveredIssuerMetadata{
+	return wellknown.DiscoveredIssuerMetadata{
 		Issuer:                                     d.issuerFor(orgURL),
 		AuthorizationEndpoint:                      orgURL + "/oauth2/v1/authorize",
 		TokenEndpoint:                              d.tokenEndpoint(orgURL),

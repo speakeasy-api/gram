@@ -23,7 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 )
 
 const (
@@ -620,7 +620,7 @@ func directRemoteAuthorizationServerMetadataURLs(issuer string) []string {
 	}
 	parsed.RawQuery = ""
 	parsed.ForceQuery = false
-	candidates, err := remotesessions.IssuerMetadataProbeCandidates(parsed.String())
+	candidates, err := wellknown.IssuerMetadataProbeCandidates(parsed.String(), wellknown.MergedIssuerDiscoveryMode)
 	if err != nil {
 		return nil
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/stretchr/testify/require"
 )
 
@@ -152,8 +153,12 @@ func TestFederatedOfflinePolicyDiscoveryPresence(t *testing.T) {
 			p := federatedFixture(t)
 			p.client.Scope = []string{"openid", "email", "offline_access"}
 			p.metadata.ScopesSupported = nil
-			require.NoError(t, json.Unmarshal([]byte(tc.document), &p.metadata))
-			p.metadata.raw = []byte(tc.document)
+			fixture, err := json.Marshal(p.metadata)
+			require.NoError(t, err)
+			doc := wellknown.IssuerDocumentFromRaw([]byte(tc.document))
+			require.NoError(t, json.Unmarshal(fixture, &doc))
+			require.NoError(t, json.Unmarshal([]byte(tc.document), &doc))
+			p.metadata = doc
 			normalizeFederatedScopePresence(&p.metadata)
 			policy, err := p.OfflinePolicy()
 			require.NoError(t, err)

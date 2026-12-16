@@ -29,6 +29,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
@@ -392,8 +393,8 @@ func (r *IssuerMetadataRefresher) reproject(ctx context.Context, existing repo.R
 	if err != nil {
 		logger.WarnContext(ctx, "stored issuer metadata document cannot be re-projected", attr.SlogError(err))
 		msg := "stored issuer metadata document could not be decoded"
-		if ude, ok := errors.AsType[*untrustedDocumentError](err); ok {
-			msg = ude.reason
+		if ude, ok := errors.AsType[*wellknown.UntrustedIssuerDocumentError](err); ok {
+			msg = ude.Reason
 		}
 		outcome, err := r.recordReprojectionFailure(ctx, existing, msg)
 		return r.record(ctx, existing.Issuer, reason, outcome), err
@@ -425,7 +426,7 @@ func (r *IssuerMetadataRefresher) reproject(ctx context.Context, existing repo.R
 func (r *IssuerMetadataRefresher) refresh(ctx context.Context, existing repo.RemoteSessionIssuer, reason remotesessionmetrics.IssuerMetadataRefreshReason) (remotesessionmetrics.IssuerMetadataRefreshOutcome, error) {
 	logger := r.logger.With(attr.SlogRemoteSessionIssuerID(existing.ID.String()), attr.SlogOAuthIssuer(existing.Issuer), attr.SlogOAuthIssuerMetadataRefreshReason(reason))
 
-	params, _, err := refreshIssuerMetadata(ctx, r.policy, r.jwksResolver, r.tunnels, existing)
+	params, _, err := refreshIssuerMetadata(ctx, r.logger, r.policy, r.jwksResolver, r.tunnels, existing)
 	if err != nil {
 		msg, _ := discoveryFailureMessage(err)
 		retryURL := discoveryRetryURL(err)
@@ -496,20 +497,20 @@ func issuerMetadataUseFromRow(row repo.RemoteSessionIssuer) IssuerMetadataUse {
 	}
 }
 
-func decodeStoredIssuerDocument(existing repo.RemoteSessionIssuer) (rfc8414Document, error) {
+func decodeStoredIssuerDocument(existing repo.RemoteSessionIssuer) (wellknown.IssuerDocument, error) {
 	requested, err := url.Parse(existing.Issuer)
 	if err != nil {
-		return rfc8414Document{}, fmt.Errorf("parse issuer url: %w", err)
+		return wellknown.IssuerDocument{}, fmt.Errorf("parse issuer url: %w", err)
 	}
 	if len(existing.Metadata) == 0 {
-		return rfc8414Document{}, errors.New("no stored metadata document")
+		return wellknown.IssuerDocument{}, errors.New("no stored metadata document")
 	}
-	doc, err := decodeIssuerDocumentWithLegacyNulls(existing.Metadata, requested, true)
+	doc, err := wellknown.DecodeStoredIssuerDocument(existing.Metadata, requested)
 	if err != nil {
-		return rfc8414Document{}, err
+		return wellknown.IssuerDocument{}, fmt.Errorf("decode stored issuer document: %w", err)
 	}
 	if err := vetDiscoveredDocument(doc, existing.Issuer); err != nil {
-		return rfc8414Document{}, err
+		return wellknown.IssuerDocument{}, err
 	}
 	return doc, nil
 }

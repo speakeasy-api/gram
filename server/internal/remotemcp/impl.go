@@ -42,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
@@ -497,6 +498,10 @@ func (s *Service) saveServerTx(ctx context.Context, dbtx pgx.Tx, logger *slog.Lo
 	return savedServer{before: existingServer, after: updatedServer, claimed: claimed}, nil
 }
 
+// remoteServerURLProbeIssuerDiscovery names the remote MCP server URL probe in
+// issuer discovery telemetry.
+const remoteServerURLProbeIssuerDiscovery wellknown.IssuerDiscoveryCaller = "remote_server_url_probe"
+
 func (s *Service) ProbeURL(ctx context.Context, payload *gen.ProbeURLPayload) (*gen.ProbeURLResult, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
@@ -527,7 +532,7 @@ func (s *Service) ProbeURL(ctx context.Context, payload *gen.ProbeURLPayload) (*
 	// metadata only and registers nothing. It gets its own deadline: the
 	// probe may have used most of the first one.
 	if result.Outcome == ProbeOutcomeAuthenticationRequired && result.ProtectedResourceMetadataURL != nil {
-		discovery := catalogauth.Discover(ctx, s.policy, payload.URL, "oauth")
+		discovery := catalogauth.Discover(ctx, s.logger, s.policy, remoteServerURLProbeIssuerDiscovery, payload.URL, "oauth")
 		result.SignInSetup = &discovery.AuthSetup
 	}
 	return result, nil

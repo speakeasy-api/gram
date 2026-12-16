@@ -13,6 +13,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 )
@@ -42,6 +43,9 @@ func (s *Service) recordCreateDiscovery(ctx context.Context, logger *slog.Logger
 			params.AuthorizationGrantProfilesSupported = []string{}
 		}
 	}()
+	// The probe records name only the issuer host, so they take the logger
+	// from before the full issuer URL is attached.
+	probeLogger := logger
 	logger = logger.With(attr.SlogOAuthIssuer(params.Issuer))
 	ctx, cancel := context.WithTimeout(ctx, s.createDiscoveryBudget)
 	defer cancel()
@@ -51,25 +55,26 @@ func (s *Service) recordCreateDiscovery(ctx context.Context, logger *slog.Logger
 		logger.WarnContext(ctx, "select create-time issuer discovery transport", attr.SlogError(err))
 		return
 	}
-	var doer httpDoer = issuerDiscoveryHTTPClient(s.policy)
-	if tunnel != nil {
-		doer = tunnel
-	}
-
-	discovered, err := discoverIssuerMetadataWithDoer(ctx, doer, params.Issuer)
+	discovered, err := wellknown.IssuerDiscoverer{
+		Caller: issuerCreateDiscovery,
+		Mode:   wellknown.MergedIssuerDiscoveryMode,
+		Client: tunnel,
+		Policy: s.policy,
+		Logger: probeLogger,
+	}.Discover(ctx, params.Issuer)
 	if err != nil {
 		logger.InfoContext(ctx, "create-time issuer discovery failed; creating undiscovered", attr.SlogError(err))
 		return
 	}
-	if discovered.unreadableErr != nil {
-		logger.InfoContext(ctx, "create-time issuer discovery was incomplete; creating undiscovered", attr.SlogError(discovered.unreadableErr))
+	if discovered.UnreadableErr != nil {
+		logger.InfoContext(ctx, "create-time issuer discovery was incomplete; creating undiscovered", attr.SlogError(discovered.UnreadableErr))
 		return
 	}
-	if discovered.originFallback {
+	if discovered.OriginFallback {
 		logger.InfoContext(ctx, "create-time issuer discovery used an origin-root document; creating undiscovered")
 		return
 	}
-	doc := discovered.doc
+	doc := discovered.Document
 	if err := vetDiscoveredDocument(doc, params.Issuer); err != nil {
 		logger.InfoContext(ctx, "create-time issuer discovery returned an untrusted document; creating undiscovered", attr.SlogError(err))
 		return
@@ -85,7 +90,7 @@ func (s *Service) recordCreateDiscovery(ctx context.Context, logger *slog.Logger
 	}
 
 	stamped = true
-	params.Metadata = retainableDocument(doc.raw)
+	params.Metadata = wellknown.RetainableIssuerDocument(doc.Raw())
 	params.MetadataFetchedAt = conv.ToPGTimestamptz(now)
 	params.AuthorizationGrantProfilesSupported = orEmptySlice(doc.AuthorizationGrantProfilesSupported)
 	params.AuthorizationEndpoint = projectOmittedText(params.AuthorizationEndpoint, doc.AuthorizationEndpoint)
@@ -133,7 +138,7 @@ func (s *Service) preflightCreateDiscoverySlug(ctx context.Context, logger *slog
 // with doc, or "" when none does. Omitted (empty or false) values never
 // disagree; they are filled from doc instead. oidc and passthrough are
 // Speakeasy behavior flags, not document members.
-func createFormDocumentMismatch(params *repo.CreateRemoteSessionIssuerParams, doc rfc8414Document) string {
+func createFormDocumentMismatch(params *repo.CreateRemoteSessionIssuerParams, doc wellknown.IssuerDocument) string {
 	texts := []struct {
 		field     string
 		submitted pgtype.Text

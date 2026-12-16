@@ -3,12 +3,12 @@ package catalogauth
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
 // discoveryTimeout bounds all public metadata requests for one staff review.
@@ -33,8 +33,9 @@ func Unknown() Discovery {
 }
 
 // Discover reads only public resource and issuer metadata through the outbound policy.
-// No OAuth clients are registered and no authentication is sent.
-func Discover(ctx context.Context, policy *guardian.Policy, endpoint, authMode string) Discovery {
+// No OAuth clients are registered and no authentication is sent. caller names
+// the workflow in issuer discovery telemetry.
+func Discover(ctx context.Context, logger *slog.Logger, policy *guardian.Policy, caller wellknown.IssuerDiscoveryCaller, endpoint, authMode string) Discovery {
 	if authMode == "none" {
 		return Discovery{SupportsDCR: false, SupportsCIMD: false, AuthSetup: "none", Status: "not_required"}
 	}
@@ -54,7 +55,14 @@ func Discover(ctx context.Context, policy *guardian.Policy, endpoint, authMode s
 		return result
 	}
 	issuer := resource.AuthorizationServers[0]
-	metadata, err := remotesessions.DiscoverIssuerMetadata(ctx, policy, issuer)
+	discovered, err := wellknown.IssuerDiscoverer{
+		Caller: caller,
+		Mode:   wellknown.MergedIssuerDiscoveryMode,
+		Client: nil,
+		Policy: policy,
+		Logger: logger,
+	}.Discover(ctx, issuer)
+	metadata := discovered.Discovered()
 	if err != nil || metadata.UnreadableURL != "" || metadata.Issuer != issuer || metadata.AuthorizationEndpoint == "" || metadata.TokenEndpoint == "" {
 		result.Status = "partial"
 		return result

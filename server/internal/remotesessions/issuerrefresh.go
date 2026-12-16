@@ -15,31 +15,18 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
-
-// untrustedDocumentError marks a discovery document that parsed but that Speakeasy
-// refuses to persist over an issuer's stored metadata. It is distinct from
-// *discoveryError, which means the document could not be fetched or read at
-// all: here the upstream answered, and what it said is the problem.
-//
-// Both map to a 4xx. The upstream is the customer's own identity provider, so
-// a document Speakeasy will not act on is a fact about their configuration to
-// surface, not a Speakeasy fault to page on.
-type untrustedDocumentError struct {
-	reason string
-}
-
-func (e *untrustedDocumentError) Error() string { return e.reason }
 
 // buildIssuerDraft projects a fetched metadata document into the draft the
 // three fetchMetadata handlers return. They differ only in what they authorize
 // against, so the projection lives here: the rule about which advertised values
 // are safe to carry into a create form should not be able to drift between
 // tiers.
-func buildIssuerDraft(doc rfc8414Document, issuerURL string, warnings []string) *types.RemoteSessionIssuerDraft {
+func buildIssuerDraft(doc wellknown.IssuerDocument, issuerURL string, warnings []string) *types.RemoteSessionIssuerDraft {
 	return &types.RemoteSessionIssuerDraft{
 		Issuer:                              conv.Default(doc.Issuer, issuerURL),
 		AuthorizationEndpoint:               conv.PtrEmpty(doc.AuthorizationEndpoint),
@@ -101,8 +88,8 @@ func buildIssuerDraft(doc rfc8414Document, issuerURL string, warnings []string) 
 // treat 4xx as terminal, which would make a thirty-second outage look permanent.
 func mapDiscoveryError(ctx context.Context, logger *slog.Logger, err error, unreachable oops.Code) error {
 	msg, _ := discoveryFailureMessage(err)
-	_, untrusted := errors.AsType[*untrustedDocumentError](err)
-	_, fetchFailed := errors.AsType[*discoveryError](err)
+	_, untrusted := errors.AsType[*wellknown.UntrustedIssuerDocumentError](err)
+	_, fetchFailed := errors.AsType[*wellknown.IssuerDiscoveryError](err)
 	_, keySetFetchFailed := errors.AsType[*keySetRefreshError](err)
 	switch {
 	case untrusted:
@@ -110,7 +97,7 @@ func mapDiscoveryError(ctx context.Context, logger *slog.Logger, err error, unre
 	case fetchFailed, keySetFetchFailed:
 		return oops.E(unreachable, err, "%s", msg).LogError(ctx, logger)
 	default:
-		// Unreachable today: discoverIssuerMetadata only ever returns the two
+		// Unreachable today: wellknown.DiscoverIssuerMetadata only ever returns the two
 		// types above. An unexpected error is Speakeasy's to explain rather than
 		// the caller's to correct.
 		return oops.E(oops.CodeUnexpected, err, "%s", msg).LogError(ctx, logger)
@@ -123,11 +110,11 @@ func mapDiscoveryError(ctx context.Context, logger *slog.Logger, err error, unre
 // transient reports whether the failure says nothing about what the issuer
 // serves, so a retry later may succeed.
 func discoveryFailureMessage(err error) (msg string, transient bool) {
-	if ude, ok := errors.AsType[*untrustedDocumentError](err); ok {
-		return ude.reason, false
+	if ude, ok := errors.AsType[*wellknown.UntrustedIssuerDocumentError](err); ok {
+		return ude.Reason, false
 	}
-	if de, ok := errors.AsType[*discoveryError](err); ok {
-		return de.UserMessage(), de.transient()
+	if de, ok := errors.AsType[*wellknown.IssuerDiscoveryError](err); ok {
+		return de.UserMessage(), de.Transient()
 	}
 	if ke, ok := errors.AsType[*keySetRefreshError](err); ok {
 		return fmt.Sprintf("Could not refresh the JWK Set at %s", ke.uri), true
@@ -155,33 +142,32 @@ func discoveryFailureMessage(err error) (msg string, transient bool) {
 // Speakeasy's own behavior and display fields cannot be expressed through them —
 // see UpdateRemoteSessionIssuerDiscoveredMetadata, which has no parameter for
 // slug, issuer, name, logo, client setup documentation, oidc, or passthrough.
-func refreshIssuerMetadata(ctx context.Context, policy *guardian.Policy, resolver *jwks.Resolver, tunnels *tunnelrouting.HTTPClient, issuer repo.RemoteSessionIssuer) (repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams, []string, error) {
+//
+// logger receives the discovery probe records, which name only the issuer
+// host; it must not already carry the full issuer URL.
+func refreshIssuerMetadata(ctx context.Context, logger *slog.Logger, policy *guardian.Policy, resolver *jwks.Resolver, tunnels *tunnelrouting.HTTPClient, issuer repo.RemoteSessionIssuer) (repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams, []string, error) {
 	var zero repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams
 
 	tunnel, err := issuerTunnelTransport(tunnels, issuer.TunneledMcpServerID)
 	if err != nil {
-		return zero, nil, &discoveryError{
-			WellKnownURL: issuer.Issuer,
-			Status:       0,
-			cause:        fmt.Errorf("select issuer discovery transport: %w", err),
-			definitive:   false,
-		}
+		return zero, nil, fmt.Errorf("discover issuer metadata: %w", wellknown.NewIssuerDiscoveryError(issuer.Issuer, wellknown.MergedIssuerDiscoveryMode, fmt.Errorf("select issuer discovery transport: %w", err)))
 	}
-	var doer httpDoer = issuerDiscoveryHTTPClient(policy)
-	if tunnel != nil {
-		doer = tunnel
-	}
-
-	discovered, err := discoverIssuerMetadataWithDoer(ctx, doer, issuer.Issuer)
+	discovered, err := wellknown.IssuerDiscoverer{
+		Caller: issuerRefreshDiscovery,
+		Mode:   wellknown.MergedIssuerDiscoveryMode,
+		Client: tunnel,
+		Policy: policy,
+		Logger: logger,
+	}.Discover(ctx, issuer.Issuer)
 	if err != nil {
-		return zero, nil, err
+		return zero, nil, fmt.Errorf("discover issuer metadata: %w", err)
 	}
 	// A partial read is useful for a draft, but cannot replace a complete
 	// stored snapshot: omitted members may belong to the unreadable family.
-	if discovered.unreadableErr != nil {
-		return zero, nil, discovered.unreadableErr
+	if discovered.UnreadableErr != nil {
+		return zero, nil, discovered.UnreadableErr
 	}
-	doc := discovered.doc
+	doc := discovered.Document
 
 	if err := vetDiscoveredDocument(doc, issuer.Issuer); err != nil {
 		return zero, nil, err
@@ -202,7 +188,7 @@ func refreshIssuerMetadata(ctx context.Context, policy *guardian.Policy, resolve
 		return zero, nil, err
 	}
 
-	return discoveredMetadataParams(doc, discovered.unreadable, discovered.unreadableErr, keySet, issuer), discovered.warnings, nil
+	return discoveredMetadataParams(doc, discovered.UnreadableURL, discovered.UnreadableErr, keySet, issuer), discovered.Warnings, nil
 }
 
 type refreshedIssuerKeySet struct {
@@ -220,7 +206,7 @@ func refreshIssuerKeySet(ctx context.Context, resolver *jwks.Resolver, tunnel ht
 
 	source, err := jwks.NewRemoteSource(jwksURI)
 	if err != nil {
-		return zero, &untrustedDocumentError{reason: fmt.Sprintf("metadata document advertises an invalid jwks_uri: %v", err)}
+		return zero, &wellknown.UntrustedIssuerDocumentError{Reason: fmt.Sprintf("metadata document advertises an invalid jwks_uri: %v", err)}
 	}
 	if tunnel != nil {
 		source = source.WithTransport(tunnel)
@@ -240,7 +226,7 @@ func refreshIssuerKeySet(ctx context.Context, resolver *jwks.Resolver, tunnel ht
 	result, err := resolver.Resolve(ctx, source, cache)
 	if err != nil {
 		if errors.Is(err, jwks.ErrKeySetInvalid) || errors.Is(err, jwks.ErrKeySetTooLarge) || errors.Is(err, jwks.ErrPrivateKeyMaterial) || errors.Is(err, jwks.ErrSymmetricKeyMaterial) {
-			return zero, &untrustedDocumentError{reason: "jwks_uri did not return a valid public JWK Set"}
+			return zero, &wellknown.UntrustedIssuerDocumentError{Reason: "jwks_uri did not return a valid public JWK Set"}
 		}
 		return zero, &keySetRefreshError{uri: jwksURI, cause: err}
 	}
@@ -288,23 +274,23 @@ func (e *keySetRefreshError) Unwrap() error { return e.cause }
 // better one, which on create leaves the operator to fill the endpoints in by
 // hand. Persisting it over an issuer that currently has working endpoints
 // would break every session it mints.
-func vetDiscoveredDocument(doc rfc8414Document, issuerURL string) error {
+func vetDiscoveredDocument(doc wellknown.IssuerDocument, issuerURL string) error {
 	switch {
 	case doc.Issuer == "":
-		return &untrustedDocumentError{
-			reason: fmt.Sprintf("metadata document at %s advertises no issuer", issuerURL),
+		return &wellknown.UntrustedIssuerDocumentError{
+			Reason: fmt.Sprintf("metadata document at %s advertises no issuer", issuerURL),
 		}
 	case doc.Issuer != issuerURL:
-		return &untrustedDocumentError{
-			reason: fmt.Sprintf("metadata document advertises issuer %q, but this identity provider is configured as %q; refusing to adopt another authorization server's metadata", truncateForMessage(doc.Issuer), issuerURL),
+		return &wellknown.UntrustedIssuerDocumentError{
+			Reason: fmt.Sprintf("metadata document advertises issuer %q, but this identity provider is configured as %q; refusing to adopt another authorization server's metadata", truncateForMessage(doc.Issuer), issuerURL),
 		}
 	case doc.AuthorizationEndpoint == "":
-		return &untrustedDocumentError{
-			reason: fmt.Sprintf("metadata document at %s advertises no authorization_endpoint", issuerURL),
+		return &wellknown.UntrustedIssuerDocumentError{
+			Reason: fmt.Sprintf("metadata document at %s advertises no authorization_endpoint", issuerURL),
 		}
 	case doc.TokenEndpoint == "":
-		return &untrustedDocumentError{
-			reason: fmt.Sprintf("metadata document at %s advertises no token_endpoint", issuerURL),
+		return &wellknown.UntrustedIssuerDocumentError{
+			Reason: fmt.Sprintf("metadata document at %s advertises no token_endpoint", issuerURL),
 		}
 	default:
 		return nil
@@ -314,7 +300,7 @@ func vetDiscoveredDocument(doc rfc8414Document, issuerURL string) error {
 // discoveredMetadataParams maps a vetted document onto the parameters that
 // persist it over issuer's row. unreadable is the well-known URL discovery
 // could not read this run, or "" when every candidate answered.
-func discoveredMetadataParams(doc rfc8414Document, unreadable string, unreadableErr *discoveryError, keySet refreshedIssuerKeySet, issuer repo.RemoteSessionIssuer) repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams {
+func discoveredMetadataParams(doc wellknown.IssuerDocument, unreadable string, unreadableErr *wellknown.IssuerDiscoveryError, keySet refreshedIssuerKeySet, issuer repo.RemoteSessionIssuer) repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams {
 	return repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams{
 		// An endpoint the issuer has stopped advertising arrives here as an
 		// empty string, which the query clears to NULL. Manual endpoint
@@ -363,11 +349,11 @@ func discoveredMetadataParams(doc rfc8414Document, unreadable string, unreadable
 		ClaimsSupported:                            orEmptySlice(doc.ClaimsSupported),
 		BackchannelLogoutSupported:                 doc.BackchannelLogoutSupported,
 		AuthorizationResponseIssParameterSupported: doc.AuthorizationResponseIssParameterSupported,
-		Metadata: string(retainableDocument(doc.raw)),
+		Metadata: string(wellknown.RetainableIssuerDocument(doc.Raw())),
 
 		// Record incomplete discovery without claiming that omitted members
 		// were definitively withdrawn by the unreadable candidate.
-		MetadataLastError:    unreadableCandidateMessage(unreadable, unreadableErr),
+		MetadataLastError:    wellknown.UnreadableCandidateMessage(unreadable, unreadableErr),
 		MetadataLastErrorUrl: unreadable,
 
 		// The identity the update re-asserts, so a concurrent move or issuer
@@ -392,7 +378,7 @@ func sameMetadataRefreshSnapshot(a, b repo.RemoteSessionIssuer) bool {
 
 // discoveryRetryURL is the well-known URL a transient failure left unread, or "" when the failure is definitive.
 func discoveryRetryURL(err error) string {
-	if de, ok := errors.AsType[*discoveryError](err); ok && de.transient() {
+	if de, ok := errors.AsType[*wellknown.IssuerDiscoveryError](err); ok && de.Transient() {
 		return de.WellKnownURL
 	}
 	if ke, ok := errors.AsType[*keySetRefreshError](err); ok {

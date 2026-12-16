@@ -23,6 +23,7 @@ import (
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urls"
@@ -633,12 +634,18 @@ func (s *Service) FetchGlobalIssuerMetadata(ctx context.Context, payload *adminr
 		return nil, oops.E(oops.CodeBadRequest, nil, "invalid issuer url").LogError(ctx, logger)
 	}
 
-	discovered, err := discoverIssuerMetadata(ctx, s.policy, issuerURL)
+	discovered, err := wellknown.IssuerDiscoverer{
+		Caller: issuerDraftDiscovery,
+		Mode:   wellknown.MergedIssuerDiscoveryMode,
+		Client: nil,
+		Policy: s.policy,
+		Logger: logger,
+	}.Discover(ctx, issuerURL)
 	if err != nil {
 		return nil, mapDiscoveryError(ctx, logger, err, oops.CodeBadRequest)
 	}
 
-	return buildIssuerDraft(discovered.doc, issuerURL, discovered.warnings), nil
+	return buildIssuerDraft(discovered.Document, issuerURL, discovered.Warnings), nil
 }
 
 // RefreshGlobalIssuerMetadata re-reads an existing global issuer's RFC 8414
@@ -672,7 +679,7 @@ func (s *Service) RefreshGlobalIssuerMetadata(ctx context.Context, payload *admi
 		return nil, oops.E(oops.CodeUnexpected, err, "get global Authorization Server").LogError(ctx, logger)
 	}
 
-	params, warnings, err := refreshIssuerMetadata(ctx, s.policy, s.jwksResolver, s.tunnels, existing)
+	params, warnings, err := refreshIssuerMetadata(ctx, logger, s.policy, s.jwksResolver, s.tunnels, existing)
 	if err != nil {
 		return nil, s.recordIssuerDiscoveryFailure(ctx, logger, existing, err)
 	}

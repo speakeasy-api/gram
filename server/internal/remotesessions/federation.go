@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
@@ -43,7 +44,7 @@ type FederatedProvider struct {
 	organizationID     string
 	client             repo.RemoteSessionClient
 	issuer             repo.RemoteSessionIssuer
-	metadata           rfc8414Document
+	metadata           wellknown.IssuerDocument
 	fingerprint        string
 	signingKeyRevision string
 }
@@ -122,7 +123,7 @@ func (m *ChallengeManager) LoadFederatedLoginProvider(ctx context.Context, organ
 		}
 	}
 	issuerURL, err := url.Parse(row.RemoteSessionIssuer.Issuer)
-	if err != nil || !validIssuerDiscoveryURL(issuerURL) || issuerURL.RawQuery != "" || issuerURL.Fragment != "" {
+	if err != nil || !wellknown.ValidIssuerDiscoveryURL(issuerURL) || issuerURL.RawQuery != "" || issuerURL.Fragment != "" {
 		return nil, ErrFederatedConfiguration
 	}
 	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, row.RemoteSessionIssuer.TunneledMcpServerID)
@@ -149,12 +150,12 @@ func (m *ChallengeManager) LoadFederatedLoginProvider(ctx context.Context, organ
 	return p, nil
 }
 
-func newFederatedProvider(organizationID string, issuer repo.RemoteSessionIssuer, client repo.RemoteSessionClient, doc rfc8414Document) (*FederatedProvider, error) {
+func newFederatedProvider(organizationID string, issuer repo.RemoteSessionIssuer, client repo.RemoteSessionClient, doc wellknown.IssuerDocument) (*FederatedProvider, error) {
 	issuerURL, err := url.Parse(issuer.Issuer)
-	if err != nil || !validIssuerDiscoveryURL(issuerURL) || doc.Issuer != issuer.Issuer || doc.AuthorizationEndpoint == "" || doc.TokenEndpoint == "" || doc.JwksURI == "" || client.ClientID == "" {
+	if err != nil || !wellknown.ValidIssuerDiscoveryURL(issuerURL) || doc.Issuer != issuer.Issuer || doc.AuthorizationEndpoint == "" || doc.TokenEndpoint == "" || doc.JwksURI == "" || client.ClientID == "" {
 		return nil, ErrFederatedConfiguration
 	}
-	if err := validateIssuerMetadataEndpoints(doc, issuerURL); err != nil {
+	if err := wellknown.ValidateIssuerMetadataEndpoints(doc, issuerURL); err != nil {
 		return nil, ErrFederatedConfiguration
 	}
 	for _, endpoint := range []string{doc.AuthorizationEndpoint, doc.TokenEndpoint, doc.JwksURI} {
@@ -201,16 +202,16 @@ func newFederatedProvider(organizationID string, issuer repo.RemoteSessionIssuer
 	// Exclude JWKS cache contents/timestamps but bind secret rotations and live
 	// registration, trust, endpoint and metadata policy changes.
 	snapshot := struct {
-		Organization  string                  `json:"Organization"`
-		Client        federatedClientSnapshot `json:"Client"`
-		IssuerID      uuid.UUID               `json:"IssuerID"`
-		Issuer        string                  `json:"Issuer"`
-		IssuerVersion string                  `json:"IssuerVersion"`
-		Authorization string                  `json:"Authorization"`
-		Token         string                  `json:"Token"`
-		JWKS          string                  `json:"JWKS"`
-		Tunnel        uuid.NullUUID           `json:"Tunnel"`
-		Metadata      rfc8414Document         `json:"Metadata"`
+		Organization  string                   `json:"Organization"`
+		Client        federatedClientSnapshot  `json:"Client"`
+		IssuerID      uuid.UUID                `json:"IssuerID"`
+		Issuer        string                   `json:"Issuer"`
+		IssuerVersion string                   `json:"IssuerVersion"`
+		Authorization string                   `json:"Authorization"`
+		Token         string                   `json:"Token"`
+		JWKS          string                   `json:"JWKS"`
+		Tunnel        uuid.NullUUID            `json:"Tunnel"`
+		Metadata      wellknown.IssuerDocument `json:"Metadata"`
 	}{Organization: organizationID, Client: federatedClientSnapshot(client), IssuerID: issuer.ID, Issuer: issuer.Issuer, IssuerVersion: federatedIssuerVersion(issuer), Authorization: issuer.AuthorizationEndpoint.String, Token: issuer.TokenEndpoint.String, JWKS: issuer.JwksUri.String, Tunnel: issuer.TunneledMcpServerID, Metadata: doc}
 	encoded, err := json.Marshal(snapshot)
 	if err != nil {
@@ -225,7 +226,7 @@ func (p *FederatedProvider) BuildAuthorizationURL(callbackURL, state, nonce, ver
 		return nil, ErrFederatedIdentity
 	}
 	callback, err := url.Parse(callbackURL)
-	if err != nil || !validIssuerDiscoveryURL(callback) || callback.Fragment != "" {
+	if err != nil || !wellknown.ValidIssuerDiscoveryURL(callback) || callback.Fragment != "" {
 		return nil, ErrFederatedIdentity
 	}
 	u, err := url.Parse(p.metadata.AuthorizationEndpoint)

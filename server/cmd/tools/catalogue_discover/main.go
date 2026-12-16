@@ -46,7 +46,7 @@ func main() {
 	policy := guardian.NewDefaultPolicy(noop.NewTracerProvider())
 	results := make([]catalogauth.Discovery, 0, len(endpoints))
 	for _, endpoint := range endpoints {
-		results = append(results, catalogauth.Discover(ctx, policy, endpoint, "oauth"))
+		results = append(results, catalogauth.Discover(ctx, nil, policy, "catalogue_discover_tool", endpoint, "oauth"))
 	}
 	stop()
 	err := report(os.Stdout, os.Stderr, endpoints, results)

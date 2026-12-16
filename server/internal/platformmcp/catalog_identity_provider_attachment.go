@@ -62,6 +62,7 @@ type CatalogIdentityProviderAttachment interface {
 }
 
 type CatalogIdentityProviderAttachmentService struct {
+	logger                *slog.Logger
 	db                    *pgxpool.Pool
 	identity              *remotesessions.IdentityCommitter
 	policy                *guardian.Policy
@@ -74,7 +75,7 @@ func NewCatalogIdentityProviderAttachmentService(logger *slog.Logger, meterProvi
 		return &CatalogIdentityProviderAttachmentService{}
 	}
 	serverURLCopy := *serverURL
-	return &CatalogIdentityProviderAttachmentService{db: db, identity: identity, policy: policy, serverURL: &serverURLCopy, registrationTelemetry: oauthregistration.NewMetrics(logger, meterProvider)}
+	return &CatalogIdentityProviderAttachmentService{logger: logger, db: db, identity: identity, policy: policy, serverURL: &serverURLCopy, registrationTelemetry: oauthregistration.NewMetrics(logger, meterProvider)}
 }
 
 // Attach discovers the exact provider advertised by the lifecycle-owned Remote
@@ -219,7 +220,11 @@ func (s *CatalogIdentityProviderAttachmentService) attachLocked(ctx context.Cont
 	return CatalogIdentityProviderAttachmentResult{Attached: true, ProviderURL: metadata.Issuer}, nil
 }
 
-func (s *CatalogIdentityProviderAttachmentService) discoverSupportedIssuerMetadata(ctx context.Context, authorizationServers []string) (remotesessions.DiscoveredIssuerMetadata, error) {
+// attachmentIssuerDiscoveryCaller names catalog identity provider attachment
+// in issuer discovery telemetry.
+const attachmentIssuerDiscoveryCaller wellknown.IssuerDiscoveryCaller = "platform_mcp_identity_provider_attachment"
+
+func (s *CatalogIdentityProviderAttachmentService) discoverSupportedIssuerMetadata(ctx context.Context, authorizationServers []string) (wellknown.DiscoveredIssuerMetadata, error) {
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -229,13 +234,20 @@ func (s *CatalogIdentityProviderAttachmentService) discoverSupportedIssuerMetada
 		if strings.TrimSpace(authorizationServer) == "" {
 			continue
 		}
-		metadata, err := remotesessions.DiscoverIssuerMetadata(probeCtx, s.policy, authorizationServer)
+		discovered, err := wellknown.IssuerDiscoverer{
+			Caller: attachmentIssuerDiscoveryCaller,
+			Mode:   wellknown.MergedIssuerDiscoveryMode,
+			Client: nil,
+			Policy: s.policy,
+			Logger: s.logger,
+		}.Discover(probeCtx, authorizationServer)
+		metadata := discovered.Discovered()
 		if err != nil || strings.TrimSpace(metadata.Issuer) == "" || !sameIssuerURL(metadata.Issuer, authorizationServer) || strings.TrimSpace(metadata.AuthorizationEndpoint) == "" || strings.TrimSpace(metadata.TokenEndpoint) == "" || !supportsAutomaticClientRegistration(metadata.RegistrationEndpoint, metadata.ClientIDMetadataDocumentSupported, metadata.TokenEndpointAuthMethodsSupported) {
 			continue
 		}
 		return metadata, nil
 	}
-	return remotesessions.DiscoveredIssuerMetadata{}, ErrIdentityProviderAttachmentUnsupported
+	return wellknown.DiscoveredIssuerMetadata{}, ErrIdentityProviderAttachmentUnsupported
 }
 
 // checkExistingOffer validates the target under the same writer locks as the
@@ -351,7 +363,7 @@ func (s *CatalogIdentityProviderAttachmentService) reusableIssuer(ctx context.Co
 // provider is set up through a Client ID Metadata Document when it supports
 // one, the same path the dashboard's automatic setup takes. A provider offering
 // neither leaves the registration needing manual setup.
-func attachmentIdentityPlan(principal Principal, project ResolvedProject, registrationID, userSessionIssuerID, mcpServerID uuid.UUID, metadata remotesessions.DiscoveredIssuerMetadata, existing remotesessionsrepo.RemoteSessionIssuer, reuse bool, resourceURL string, resourceMetadata wellknown.OAuthProtectedResourceMetadata, registrationResource remotesessions.ResourceScopes) remotesessions.IdentityPlan {
+func attachmentIdentityPlan(principal Principal, project ResolvedProject, registrationID, userSessionIssuerID, mcpServerID uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata, existing remotesessionsrepo.RemoteSessionIssuer, reuse bool, resourceURL string, resourceMetadata wellknown.OAuthProtectedResourceMetadata, registrationResource remotesessions.ResourceScopes) remotesessions.IdentityPlan {
 	var provider remotesessions.ProviderChoice
 	var allowCIMD bool
 	if reuse {
@@ -404,7 +416,7 @@ func attachmentCommitError(what string, err error) error {
 // discoveredIssuerParams describes a new project-owned issuer for a discovered
 // authorization server. It carries authorization-server data only; the
 // resource's display members live on the client.
-func discoveredIssuerParams(principal Principal, project ResolvedProject, registrationID uuid.UUID, metadata remotesessions.DiscoveredIssuerMetadata) remotesessionsrepo.CreateRemoteSessionIssuerParams {
+func discoveredIssuerParams(principal Principal, project ResolvedProject, registrationID uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata) remotesessionsrepo.CreateRemoteSessionIssuerParams {
 	return remotesessionsrepo.CreateRemoteSessionIssuerParams{
 		ProjectID:                           conv.ToNullUUID(project.ID),
 		OrganizationID:                      conv.ToPGText(principal.OrganizationID),

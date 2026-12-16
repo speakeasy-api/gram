@@ -25,9 +25,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -1113,7 +1113,7 @@ func TestDiscoverIssuerMetadataRejectsInsecureNonLoopbackIssuer(t *testing.T) {
 	t.Parallel()
 
 	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t))
-	_, err := remotesessions.DiscoverIssuerMetadata(t.Context(), policy, "http://identity.example")
+	_, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), "http://identity.example")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "HTTPS outside local loopback")
 }
@@ -1128,7 +1128,7 @@ func TestDiscoverIssuerMetadataRejectsInsecureRedirect(t *testing.T) {
 
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 	require.NoError(t, err)
-	_, err = remotesessions.DiscoverIssuerMetadata(t.Context(), policy, redirected.URL)
+	_, err = wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), redirected.URL)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "redirect target must use HTTPS outside local loopback")
 }
@@ -1154,7 +1154,7 @@ func TestDiscoverIssuerMetadataRejectsInsecureNonLoopbackEndpoints(t *testing.T)
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil, guardian.WithTLSRootCAs(testIssuerTLSRootCAs))
 			require.NoError(t, err)
 
-			_, err = remotesessions.DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+			_, err = wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
 
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "issuer metadata "+name+" "+testCase.message)
@@ -1178,7 +1178,7 @@ func TestDiscoverIssuerMetadataRejectsInsecureLoopbackServerEndpoints(t *testing
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil, guardian.WithTLSRootCAs(testIssuerTLSRootCAs))
 			require.NoError(t, err)
 
-			_, err = remotesessions.DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+			_, err = wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
 
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "issuer metadata "+name+" must use HTTPS")
@@ -2206,8 +2206,9 @@ func TestDiscoverIssuerMetadata_MetadataIsTheMergedDocument(t *testing.T) {
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil, guardian.WithTLSRootCAs(testIssuerTLSRootCAs))
 	require.NoError(t, err)
 
-	discovered, err := remotesessions.DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+	discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
 	require.NoError(t, err)
+	discovered := discoveryRun.Discovered()
 
 	var merged map[string]any
 	require.NoError(t, json.Unmarshal(discovered.Metadata, &merged))
@@ -2262,8 +2263,9 @@ func TestDiscoverIssuerMetadata_IssSupportComesOnlyFromPrimaryDocument(t *testin
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil, guardian.WithTLSRootCAs(testIssuerTLSRootCAs))
 			require.NoError(t, err)
 
-			discovered, err := remotesessions.DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+			discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
 			require.NoError(t, err)
+			discovered := discoveryRun.Discovered()
 			require.Equal(t, tc.want, discovered.AuthorizationResponseIssParameterSupported)
 
 			var merged map[string]any
@@ -2383,8 +2385,9 @@ func TestDiscoverIssuerMetadata_OtherIssuersDocumentStaysOutOfMetadata(t *testin
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil, guardian.WithTLSRootCAs(testIssuerTLSRootCAs))
 	require.NoError(t, err)
 
-	discovered, err := remotesessions.DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+	discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
 	require.NoError(t, err)
+	discovered := discoveryRun.Discovered()
 	require.Equal(t, server.URL, discovered.Issuer)
 	require.Empty(t, discovered.UserinfoEndpoint)
 	var document map[string]any

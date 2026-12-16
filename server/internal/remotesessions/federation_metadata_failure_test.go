@@ -14,6 +14,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -41,8 +42,8 @@ func TestFederatedMetadataMalformedSuccessIsConfiguration(t *testing.T) {
 			doer := federatedHTTPDoerFunc(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(encoded)))}, nil
 			})
-			_, probeErr := attemptIssuerProbe(t.Context(), doer, p.issuer.Issuer+"/.well-known/openid-configuration")
-			require.ErrorIs(t, probeErr, errInvalidDiscoveryDocument)
+			_, probeErr := wellknown.IssuerDiscoverer{Caller: federatedSignInDiscovery, Mode: wellknown.FederatedOIDCDiscoveryMode, Client: doer, Policy: nil, Logger: testenv.NewLogger(t)}.Fetch(t.Context(), p.issuer.Issuer, wellknown.IssuerURLOIDCAppended)
+			require.ErrorIs(t, probeErr, wellknown.ErrInvalidIssuerDocument)
 			require.Equal(t, http.StatusOK, probeErr.Status)
 			m := &ChallengeManager{policy: federatedPublicPolicy(t)}
 			_, err = m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
@@ -78,9 +79,9 @@ func TestFederatedMetadataTransientResponseRemainsUnavailable(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(body)}, nil
 			})
-			_, probeErr := attemptIssuerProbe(t.Context(), doer, p.issuer.Issuer+"/.well-known/openid-configuration")
+			_, probeErr := wellknown.IssuerDiscoverer{Caller: federatedSignInDiscovery, Mode: wellknown.FederatedOIDCDiscoveryMode, Client: doer, Policy: nil, Logger: testenv.NewLogger(t)}.Fetch(t.Context(), p.issuer.Issuer, wellknown.IssuerURLOIDCAppended)
 			require.Error(t, probeErr)
-			require.NotErrorIs(t, probeErr, errInvalidDiscoveryDocument)
+			require.NotErrorIs(t, probeErr, wellknown.ErrInvalidIssuerDocument)
 			m := &ChallengeManager{policy: federatedPublicPolicy(t)}
 			_, err := m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
 			require.ErrorIs(t, err, ErrFederatedUnavailable)

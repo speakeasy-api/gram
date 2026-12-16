@@ -37,8 +37,8 @@ import (
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
-func attachmentTestIssuerMetadata(issuerURL string) remotesessions.DiscoveredIssuerMetadata {
-	return remotesessions.DiscoveredIssuerMetadata{
+func attachmentTestIssuerMetadata(issuerURL string) wellknown.DiscoveredIssuerMetadata {
+	return wellknown.DiscoveredIssuerMetadata{
 		Issuer:                                     issuerURL,
 		AuthorizationEndpoint:                      issuerURL + "/authorize",
 		TokenEndpoint:                              issuerURL + "/token",
@@ -131,7 +131,7 @@ func attachmentTestClients(t *testing.T, conn *pgxpool.Pool, principal Principal
 // attachmentTestCommit commits an attachment the way attachLocked does, with
 // already-registered credentials standing in for dynamic registration: reuse a
 // stored issuer when the flow may, otherwise create one in the commit.
-func attachmentTestCommit(t *testing.T, service *CatalogIdentityProviderAttachmentService, principal Principal, project ResolvedProject, userSessionIssuerID uuid.UUID, metadata remotesessions.DiscoveredIssuerMetadata, clientID, resourceURL string, resource wellknown.OAuthProtectedResourceMetadata) error {
+func attachmentTestCommit(t *testing.T, service *CatalogIdentityProviderAttachmentService, principal Principal, project ResolvedProject, userSessionIssuerID uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata, clientID, resourceURL string, resource wellknown.OAuthProtectedResourceMetadata) error {
 	t.Helper()
 	ctx := t.Context()
 	existing, reuse, err := service.reusableIssuer(ctx, principal, project, metadata.Issuer)
@@ -379,7 +379,7 @@ func attachmentTestMCPServer(t *testing.T, conn *pgxpool.Pool, projectID, userSe
 
 // attachmentTestCIMDMetadata is a provider with no registration_endpoint that
 // supports Client ID Metadata Documents for public PKCE clients.
-func attachmentTestCIMDMetadata(issuerURL string) remotesessions.DiscoveredIssuerMetadata {
+func attachmentTestCIMDMetadata(issuerURL string) wellknown.DiscoveredIssuerMetadata {
 	metadata := attachmentTestIssuerMetadata(issuerURL)
 	metadata.RegistrationEndpoint = ""
 	metadata.TokenEndpointAuthMethodsSupported = []string{"none"}
@@ -389,7 +389,7 @@ func attachmentTestCIMDMetadata(issuerURL string) remotesessions.DiscoveredIssue
 
 // attachmentTestRegister runs the attachment's own identity plan through
 // registration and, when it is ready, commits it.
-func attachmentTestRegister(t *testing.T, service *CatalogIdentityProviderAttachmentService, principal Principal, project ResolvedProject, userSessionIssuerID uuid.UUID, metadata remotesessions.DiscoveredIssuerMetadata, resource wellknown.OAuthProtectedResourceMetadata) remotesessions.Registration {
+func attachmentTestRegister(t *testing.T, service *CatalogIdentityProviderAttachmentService, principal Principal, project ResolvedProject, userSessionIssuerID uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata, resource wellknown.OAuthProtectedResourceMetadata) remotesessions.Registration {
 	t.Helper()
 	ctx := t.Context()
 	existing, reuse, err := service.reusableIssuer(ctx, principal, project, metadata.Issuer)

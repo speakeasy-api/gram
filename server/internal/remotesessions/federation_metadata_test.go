@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
@@ -113,7 +114,7 @@ func TestFederatedMetadataScopePresenceCache(t *testing.T) {
 				_, err := m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
 				require.ErrorIs(t, err, ErrFederatedConfiguration)
 				require.Equal(t, 1, calls)
-				var shared rfc8414Document
+				var shared wellknown.IssuerDocument
 				require.NoError(t, json.Unmarshal(body, &shared))
 				require.Nil(t, shared.ScopesSupported, "shared JSON decoding semantics remain unchanged")
 				return
@@ -172,7 +173,7 @@ func TestFederatedMetadataCache(t *testing.T) {
 	require.Equal(t, federatedMetadataTTL, mr.TTL(key))
 	var entry federatedMetadataCacheEntry
 	require.NoError(t, m.locks.Get(t.Context(), key, &entry))
-	require.Empty(t, entry.Document.raw)
+	require.Empty(t, entry.Document.Raw())
 	encoded, err := json.Marshal(entry)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "not-cacheable")

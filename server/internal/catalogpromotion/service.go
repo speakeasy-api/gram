@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"regexp"
@@ -29,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/setupguides"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -59,6 +61,8 @@ var docsSlugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 // Service owns source qualification, atomic promotion, and durable deliveries.
 type Service struct {
+	// logger receives issuer discovery records from auth discovery.
+	logger *slog.Logger
 	// db stores evidence, publication receipts, and delivery intent.
 	db *pgxpool.Pool
 	// registry validates and publishes the public catalogue record.
@@ -85,8 +89,8 @@ type featureReader interface {
 
 // New wires independently retryable delivery behind the authoritative Postgres record.
 // A nil delivery permits qualification-only use; Dispatch rejects it before claiming jobs.
-func New(db *pgxpool.Pool, registry *mcpregistry.Service, features *productfeatures.Client, health HealthReader, delivery DeliveryClient, policy *guardian.Policy) *Service {
-	return &Service{db: db, registry: registry, features: features, health: health, delivery: delivery, intake: nil, policy: policy, now: time.Now, effectTimeout: DocsRecordTimeout}
+func New(logger *slog.Logger, db *pgxpool.Pool, registry *mcpregistry.Service, features *productfeatures.Client, health HealthReader, delivery DeliveryClient, policy *guardian.Policy) *Service {
+	return &Service{logger: logger, db: db, registry: registry, features: features, health: health, delivery: delivery, intake: nil, policy: policy, now: time.Now, effectTimeout: DocsRecordTimeout}
 }
 
 // GetCandidate refreshes a canonical source and supplies editable staff-only drafts.
@@ -709,12 +713,16 @@ func (s *Service) candidate(row repo.RegistryPromotionCandidate) Candidate {
 	return out
 }
 
+// catalogPromotionIssuerDiscovery names staff catalog promotion in issuer
+// discovery telemetry.
+const catalogPromotionIssuerDiscovery wellknown.IssuerDiscoveryCaller = "catalog_promotion"
+
 // DiscoverAuth resolves capabilities only from a validated public endpoint, outside publication transactions.
 func (s *Service) DiscoverAuth(ctx context.Context, endpoint, authMode string) catalogauth.Discovery {
 	if _, err := publicURL(endpoint); err != nil {
 		return catalogauth.Unknown()
 	}
-	return catalogauth.Discover(ctx, s.policy, endpoint, authMode)
+	return catalogauth.Discover(ctx, s.logger, s.policy, catalogPromotionIssuerDiscovery, endpoint, authMode)
 }
 
 // InspectCandidate adds public OAuth evidence only for interactive staff review, never background sweeps.

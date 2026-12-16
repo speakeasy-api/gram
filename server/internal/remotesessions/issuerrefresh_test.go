@@ -3,6 +3,7 @@ package remotesessions
 import (
 	"testing"
 
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,14 +22,14 @@ func TestVetDiscoveredDocumentRequiresExactIssuer(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			doc := rfc8414Document{
+			doc := wellknown.IssuerDocument{
 				Issuer:                tc.served,
 				AuthorizationEndpoint: "https://issuer.example/authorize",
 				TokenEndpoint:         "https://issuer.example/token",
 			}
 			err := vetDiscoveredDocument(doc, tc.requested)
 			if tc.wantErr {
-				var untrusted *untrustedDocumentError
+				var untrusted *wellknown.UntrustedIssuerDocumentError
 				require.ErrorAs(t, err, &untrusted)
 				return
 			}
@@ -41,7 +42,7 @@ func TestBuildIssuerDraftCapturesAuthorizationGrantProfiles(t *testing.T) {
 	t.Parallel()
 
 	for _, profiles := range [][]string{nil, {}, {"urn:ietf:params:oauth:grant-profile:id-jag"}} {
-		draft := buildIssuerDraft(rfc8414Document{AuthorizationGrantProfilesSupported: profiles}, "https://issuer.example", nil)
+		draft := buildIssuerDraft(wellknown.IssuerDocument{AuthorizationGrantProfilesSupported: profiles}, "https://issuer.example", nil)
 		require.NotNil(t, draft.AuthorizationGrantProfilesSupported)
 		require.Equal(t, orEmptySlice(profiles), draft.AuthorizationGrantProfilesSupported)
 	}

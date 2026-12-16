@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/assert"
@@ -32,7 +33,7 @@ func TestIssuerPartialRefreshRejectsIncompleteEvidence(t *testing.T) {
 		t.Run(storedIssuer, func(t *testing.T) {
 			t.Parallel()
 			issuer := repo.RemoteSessionIssuer{Issuer: upstream.URL, Metadata: []byte(`{"issuer":"` + storedIssuer + `","token_endpoint":"https://old.example.com/token","claims_supported":["email"],"authorization_grant_profiles_supported":["urn:ietf:params:oauth:grant-profile:id-jag"]}`)}
-			params, warnings, err := refreshIssuerMetadata(t.Context(), policy, nil, nil, issuer)
+			params, warnings, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, issuer)
 			require.Error(t, err)
 			message, transient := discoveryFailureMessage(err)
 			require.True(t, transient)
@@ -48,7 +49,7 @@ func TestIssuerLegacyNullArraysRemainStrictOnNetwork(t *testing.T) {
 	requested, err := url.Parse("https://idp.example.com")
 	require.NoError(t, err)
 	raw := []byte(`{"issuer":"https://idp.example.com","authorization_endpoint":"https://idp.example.com/authorize","token_endpoint":"https://idp.example.com/token","authorization_grant_profiles_supported":null,"claims_supported":null}`)
-	_, err = decodeIssuerDocument(raw, requested)
+	_, err = wellknown.DecodeIssuerDocument(raw, requested)
 	require.Error(t, err)
 	row := repo.RemoteSessionIssuer{Issuer: requested.String(), Metadata: raw}
 	_, err = decodeStoredIssuerDocument(row)

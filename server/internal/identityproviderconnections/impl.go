@@ -42,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oktaapplications"
 	"github.com/speakeasy-api/gram/server/internal/oktacredentials"
 	"github.com/speakeasy-api/gram/server/internal/oktaresourceconnections"
@@ -104,12 +105,26 @@ type ApplicationSyncTrigger interface {
 }
 
 // Discoverer fetches an issuer's authorization server metadata.
-type Discoverer func(ctx context.Context, issuerURL string) (remotesessions.DiscoveredIssuerMetadata, error)
+type Discoverer func(ctx context.Context, issuerURL string) (wellknown.DiscoveredIssuerMetadata, error)
+
+// issuerDiscoveryCaller names identity provider connection setup in issuer
+// discovery telemetry.
+const issuerDiscoveryCaller wellknown.IssuerDiscoveryCaller = "identity_provider_connections"
 
 // NewDiscoverer resolves issuer metadata through Guardian's outbound policy.
-func NewDiscoverer(policy *guardian.Policy) Discoverer {
-	return func(ctx context.Context, issuerURL string) (remotesessions.DiscoveredIssuerMetadata, error) {
-		return remotesessions.DiscoverIssuerMetadata(ctx, policy, issuerURL)
+func NewDiscoverer(logger *slog.Logger, policy *guardian.Policy) Discoverer {
+	return func(ctx context.Context, issuerURL string) (wellknown.DiscoveredIssuerMetadata, error) {
+		discovered, err := wellknown.IssuerDiscoverer{
+			Caller: issuerDiscoveryCaller,
+			Mode:   wellknown.MergedIssuerDiscoveryMode,
+			Client: nil,
+			Policy: policy,
+			Logger: logger,
+		}.Discover(ctx, issuerURL)
+		if err != nil {
+			return wellknown.DiscoveredIssuerMetadata{}, fmt.Errorf("discover issuer metadata: %w", err)
+		}
+		return discovered.Discovered(), nil
 	}
 }
 
@@ -486,11 +501,11 @@ func (s *Service) requireNoLiveConnection(ctx context.Context, logger *slog.Logg
 
 // discoverOktaIssuer probes the org URL and hard-fails on anything that would
 // let the discovered document steer a signed assertion somewhere else.
-func (s *Service) discoverOktaIssuer(ctx context.Context, logger *slog.Logger, orgURL string, authMethod remotesessions.TokenEndpointAuthMethod) (remotesessions.DiscoveredIssuerMetadata, error) {
+func (s *Service) discoverOktaIssuer(ctx context.Context, logger *slog.Logger, orgURL string, authMethod remotesessions.TokenEndpointAuthMethod) (wellknown.DiscoveredIssuerMetadata, error) {
 	probeCtx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()
 
-	var none remotesessions.DiscoveredIssuerMetadata
+	var none wellknown.DiscoveredIssuerMetadata
 	metadata, err := s.discover(probeCtx, orgURL)
 	if err != nil {
 		return none, oops.E(oops.CodeFailedPrecondition, err, "could not discover the Okta org's authorization server metadata").LogError(ctx, logger)
@@ -543,7 +558,7 @@ func connectionIssuerSlug(connectionID uuid.UUID) string {
 }
 
 // createConnectionRows commits the pending connection and its organization issuer for the out-of-transaction provisioner.
-func (s *Service) createConnectionRows(ctx context.Context, logger *slog.Logger, organizationID, orgURL string, metadata remotesessions.DiscoveredIssuerMetadata) (repo.IdentityProviderConnection, uuid.UUID, error) {
+func (s *Service) createConnectionRows(ctx context.Context, logger *slog.Logger, organizationID, orgURL string, metadata wellknown.DiscoveredIssuerMetadata) (repo.IdentityProviderConnection, uuid.UUID, error) {
 	var none repo.IdentityProviderConnection
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {

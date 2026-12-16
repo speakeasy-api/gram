@@ -9,18 +9,18 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 )
 
 const federatedMetadataTTL = time.Minute
 
 type federatedMetadataCacheEntry struct {
-	Document  rfc8414Document `json:"Document"`
-	ExpiresAt time.Time       `json:"ExpiresAt"`
+	Document  wellknown.IssuerDocument `json:"Document"`
+	ExpiresAt time.Time                `json:"ExpiresAt"`
 	// The shared issuer document serializes nil scopes as null. Preserve omission
 	// only in this OIDC cache, where it controls the offline-access override.
 	ScopesOmitted bool `json:"ScopesOmitted"`
@@ -57,7 +57,7 @@ func federatedMetadataCacheKey(organizationID string, issuer repo.RemoteSessionI
 // only: browser redirects never traverse that tunnel and remain policy checked.
 func (m *ChallengeManager) validateFederatedHost(ctx context.Context, rawURL string, tunneled bool) error {
 	u, err := url.Parse(rawURL)
-	if err != nil || !validIssuerDiscoveryURL(u) || u.Fragment != "" {
+	if err != nil || !wellknown.ValidIssuerDiscoveryURL(u) || u.Fragment != "" {
 		return ErrFederatedConfiguration
 	}
 	if tunneled {
@@ -79,12 +79,12 @@ func (m *ChallengeManager) validateFederatedHost(ctx context.Context, rawURL str
 	return nil
 }
 
-func (m *ChallengeManager) validateFederatedMetadataHosts(ctx context.Context, issuer repo.RemoteSessionIssuer, doc rfc8414Document) error {
+func (m *ChallengeManager) validateFederatedMetadataHosts(ctx context.Context, issuer repo.RemoteSessionIssuer, doc wellknown.IssuerDocument) error {
 	if doc.Issuer != issuer.Issuer {
 		return ErrFederatedConfiguration
 	}
 	issuerURL, err := url.Parse(issuer.Issuer)
-	if err != nil || validateIssuerMetadataEndpoints(doc, issuerURL) != nil {
+	if err != nil || wellknown.ValidateIssuerMetadataEndpoints(doc, issuerURL) != nil {
 		return ErrFederatedConfiguration
 	}
 	if err := m.validateFederatedHost(ctx, doc.AuthorizationEndpoint, false); err != nil {
@@ -102,9 +102,9 @@ func (m *ChallengeManager) validateFederatedMetadataHosts(ctx context.Context, i
 // encrypted/decrypted secret, or raw discovery extensions. Hits still pass live
 // issuer configuration and host validation. Outages fall back to bounded fetch;
 // expired cache entries are never used as stale metadata.
-func (m *ChallengeManager) loadFederatedMetadata(ctx context.Context, organizationID string, issuer repo.RemoteSessionIssuer, doer httpDoer) (rfc8414Document, error) {
+func (m *ChallengeManager) loadFederatedMetadata(ctx context.Context, organizationID string, issuer repo.RemoteSessionIssuer, doer httpDoer) (wellknown.IssuerDocument, error) {
 	if err := m.validateFederatedHost(ctx, issuer.Issuer, issuer.TunneledMcpServerID.Valid); err != nil {
-		return rfc8414Document{}, err
+		return wellknown.IssuerDocument{}, err
 	}
 	key := federatedMetadataCacheKey(organizationID, issuer)
 	if m.locks != nil {
@@ -112,21 +112,28 @@ func (m *ChallengeManager) loadFederatedMetadata(ctx context.Context, organizati
 		if m.locks.Get(ctx, key, &entry) == nil && entry.ExpiresAt.After(time.Now()) {
 			entry.restoreScopePresence()
 			if err := m.validateFederatedMetadataHosts(ctx, issuer, entry.Document); err != nil {
-				return rfc8414Document{}, err
+				return wellknown.IssuerDocument{}, err
 			}
 			return entry.Document, nil
 		}
 	}
-	doc, discoveryErr := attemptIssuerProbe(ctx, doer, strings.TrimSuffix(issuer.Issuer, "/")+"/.well-known/openid-configuration")
+	discoverer := wellknown.IssuerDiscoverer{
+		Caller: federatedSignInDiscovery,
+		Mode:   wellknown.FederatedOIDCDiscoveryMode,
+		Client: doer,
+		Policy: nil,
+		Logger: m.logger,
+	}
+	doc, discoveryErr := discoverer.Fetch(ctx, issuer.Issuer, wellknown.IssuerURLOIDCAppended)
 	if discoveryErr != nil {
-		if discoveryErr.definitive || errors.Is(discoveryErr, errInvalidDiscoveryDocument) || (discoveryErr.Status >= 400 && discoveryErr.Status < 500 && discoveryErr.Status != 408 && discoveryErr.Status != 429) {
-			return rfc8414Document{}, ErrFederatedConfiguration
+		if !discoveryErr.Transient() {
+			return wellknown.IssuerDocument{}, ErrFederatedConfiguration
 		}
-		return rfc8414Document{}, fmt.Errorf("%w: %w", ErrFederatedUnavailable, discoveryErr)
+		return wellknown.IssuerDocument{}, fmt.Errorf("%w: %w", ErrFederatedUnavailable, discoveryErr)
 	}
 	normalizeFederatedScopePresence(&doc)
 	if err := m.validateFederatedMetadataHosts(ctx, issuer, doc); err != nil {
-		return rfc8414Document{}, err
+		return wellknown.IssuerDocument{}, err
 	}
 	if m.locks != nil {
 		// Cache write failure does not invalidate successfully validated discovery.
@@ -138,9 +145,9 @@ func (m *ChallengeManager) loadFederatedMetadata(ctx context.Context, organizati
 // normalizeFederatedScopePresence applies offline-access policy only to OIDC
 // login discovery. Shared OAuth discovery retains its existing null semantics.
 // The probe has already validated JSON and retains the original wire document.
-func normalizeFederatedScopePresence(doc *rfc8414Document) {
+func normalizeFederatedScopePresence(doc *wellknown.IssuerDocument) {
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(doc.raw, &fields) == nil {
+	if json.Unmarshal(doc.Raw(), &fields) == nil {
 		if _, present := fields["scopes_supported"]; present && doc.ScopesSupported == nil {
 			doc.ScopesSupported = []string{}
 		}

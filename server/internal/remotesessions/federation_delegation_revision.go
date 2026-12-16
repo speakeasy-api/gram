@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	keyrepo "github.com/speakeasy-api/gram/server/internal/jsonwebkeysets/repo"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 )
 
@@ -66,7 +67,7 @@ func (m *ChallengeManager) LoadFederatedDelegationProvider(ctx context.Context, 
 		}
 		return nil, fmt.Errorf("read federated delegation registration: %w", err)
 	}
-	var metadata rfc8414Document
+	var metadata wellknown.IssuerDocument
 	p := &FederatedProvider{metadata: metadata, fingerprint: "", signingKeyRevision: "", organizationID: organizationID, issuer: row.RemoteSessionIssuer, client: row.RemoteSessionClient}
 	p.signingKeyRevision, err = federatedSigningKeyRevision(ctx, m.db, organizationID, p.client)
 	if err != nil {

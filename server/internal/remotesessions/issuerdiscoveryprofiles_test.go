@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -26,13 +27,13 @@ func TestIssuerStrictMetadataArrays(t *testing.T) {
 		for _, raw := range []string{`null`, `"jwt-bearer"`, `{}`, `[null]`, `[1]`, `[true]`, `["ok",null]`} {
 			t.Run(member+raw, func(t *testing.T) {
 				t.Parallel()
-				_, err := decodeIssuerDocument([]byte(`{"`+member+`":`+raw+`}`), requested)
+				_, err := wellknown.DecodeIssuerDocument([]byte(`{"`+member+`":`+raw+`}`), requested)
 				require.Error(t, err)
 			})
 		}
 	}
 	for _, raw := range []string{`{}`, `{"authorization_grant_profiles_supported":[]}`, `{"authorization_grant_profiles_supported":["urn:ietf:params:oauth:grant-profile:id-jag"]}`} {
-		_, err := decodeIssuerDocument([]byte(raw), requested)
+		_, err := wellknown.DecodeIssuerDocument([]byte(raw), requested)
 		require.NoError(t, err)
 	}
 }
@@ -68,7 +69,8 @@ func TestIssuerDiscoveryEvidence(t *testing.T) {
 			defer server.Close()
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 			require.NoError(t, err)
-			doc, err := DiscoverIssuerMetadata(t.Context(), policy, server.URL+"/tenant")
+			discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL+"/tenant")
+			doc := discoveryRun.Discovered()
 			require.NoError(t, err)
 			require.Equal(t, orEmptySlice(tc.profiles), doc.AuthorizationGrantProfilesSupported)
 			require.Equal(t, slices.Clone(tc.grants), doc.GrantTypesSupported)
@@ -101,15 +103,16 @@ func TestIssuerDiscoveryExactTrailingSlashIdentity(t *testing.T) {
 			defer server.Close()
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 			require.NoError(t, err)
-			doc, err := DiscoverIssuerMetadata(t.Context(), policy, server.URL+tc.requestedSuffix)
+			discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL+tc.requestedSuffix)
+			doc := discoveryRun.Discovered()
 			if tc.requestedSuffix == tc.servedSuffix {
 				require.NoError(t, err)
 				require.Equal(t, server.URL+tc.servedSuffix, doc.Issuer)
 				return
 			}
-			var untrusted *untrustedDocumentError
+			var untrusted *wellknown.UntrustedIssuerDocumentError
 			require.ErrorAs(t, err, &untrusted)
-			require.Equal(t, DiscoveredIssuerMetadata{}, doc)
+			require.Equal(t, wellknown.IssuerDiscoveryResult{}, discoveryRun)
 		})
 	}
 }
@@ -136,7 +139,7 @@ func TestIssuerDiscoveryRejectsUnsafeEvidence(t *testing.T) {
 			defer server.Close()
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 			require.NoError(t, err)
-			_, err = DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+			_, err = wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
 			require.Error(t, err)
 		})
 	}
@@ -190,9 +193,10 @@ func TestIssuerDiscoverySkipsUntrustedCandidates(t *testing.T) {
 				defer server.Close()
 				policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 				require.NoError(t, err)
-				result, err := DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+				discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
+				result := discoveryRun.Discovered()
 				if !usable {
-					var untrusted *untrustedDocumentError
+					var untrusted *wellknown.UntrustedIssuerDocumentError
 					require.ErrorAs(t, err, &untrusted)
 					return
 				}
@@ -228,7 +232,8 @@ func TestIssuerDiscoveryPartialSuccessPreservesStatusAndFreshEvidence(t *testing
 				defer server.Close()
 				policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 				require.NoError(t, err)
-				discovered, err := DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+				discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
+				discovered := discoveryRun.Discovered()
 				require.NoError(t, err)
 				expectedURL := server.URL + "/.well-known/" + failedFamily
 				require.Equal(t, expectedURL, discovered.UnreadableURL)
@@ -238,7 +243,7 @@ func TestIssuerDiscoveryPartialSuccessPreservesStatusAndFreshEvidence(t *testing
 					AuthorizationGrantProfilesSupported: []string{"stale-profile"},
 					Metadata:                            []byte(fmt.Sprintf(`{"issuer":%q,"authorization_grant_profiles_supported":["stale-profile"],"grant_types_supported":["stale-grant"],"registration_endpoint":"https://stale.example/register"}`, server.URL)),
 				}
-				params, warnings, err := refreshIssuerMetadata(t.Context(), policy, nil, nil, stored)
+				params, warnings, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, stored)
 				require.Error(t, err)
 				message, transient := discoveryFailureMessage(err)
 				require.True(t, transient)
@@ -267,7 +272,8 @@ func TestIssuerDiscoveryAcceptsJSONRegardlessOfContentType(t *testing.T) {
 			defer server.Close()
 			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 			require.NoError(t, err)
-			doc, err := DiscoverIssuerMetadata(t.Context(), policy, server.URL)
+			discoveryRun, err := wellknown.IssuerDiscoverer{Caller: "test", Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
+			doc := discoveryRun.Discovered()
 			require.NoError(t, err)
 			require.Equal(t, server.URL, doc.Issuer)
 		})

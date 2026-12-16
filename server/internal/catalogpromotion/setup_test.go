@@ -83,7 +83,7 @@ func newPromotionFixture(t *testing.T) promotionFixture {
 	require.NoError(t, err)
 	health := &fakePromotionHealth{now: now}
 	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t), guardian.WithResolver(dns.NewMockResolver(dns.MockResolverConfig{LookupIPFunc: func(context.Context, string, string) ([]net.IP, error) { return []net.IP{net.ParseIP("8.8.8.8")}, nil }})))
-	svc := New(db, mcpregistry.New(db, validator), nil, health, delivery.New(policy, delivery.Config{}), policy)
+	svc := New(testenv.NewLogger(t), db, mcpregistry.New(db, validator), nil, health, delivery.New(policy, delivery.Config{}), policy)
 	svc.features = fakePromotionFeatures{enabled: true}
 	svc.now = func() time.Time { return now }
 	target := Target{OrganizationID: orgID, ProjectID: project.ID, MCPServerID: source}

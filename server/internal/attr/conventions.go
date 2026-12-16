@@ -803,6 +803,37 @@ const (
 	// gram.remote_session_issuer.metadata_refresh.
 	OAuthIssuerMetadataRefreshReasonKey = attribute.Key("gram.oauth.issuer_metadata_refresh_reason")
 
+	// OAuthIssuerDiscoveryCallerKey names the code path that ran issuer
+	// metadata discovery. Used as a metric dimension on
+	// gram.oauth.issuer_discovery.probe.
+	OAuthIssuerDiscoveryCallerKey = attribute.Key("gram.oauth.issuer_discovery.caller")
+
+	// OAuthIssuerDiscoveryModeKey names the discovery mode: which well-known
+	// URL families, schemes and failure rule the caller allows.
+	OAuthIssuerDiscoveryModeKey = attribute.Key("gram.oauth.issuer_discovery.mode")
+
+	// OAuthIssuerDiscoveryURLFamilyKey names the well-known location a probe
+	// used, such as rfc8414_path_inserted or origin_root.
+	OAuthIssuerDiscoveryURLFamilyKey = attribute.Key("gram.oauth.issuer_discovery.url_family")
+
+	// OAuthIssuerDiscoveryLoopbackHTTPKey reports a probe that used plain HTTP
+	// to a loopback address.
+	OAuthIssuerDiscoveryLoopbackHTTPKey = attribute.Key("gram.oauth.issuer_discovery.loopback_http")
+
+	// OAuthIssuerDiscoveryOutcomeKey is a probe's outcome: found,
+	// nothing_published or probe_failed.
+	OAuthIssuerDiscoveryOutcomeKey = attribute.Key("gram.oauth.issuer_discovery.outcome")
+
+	// OAuthIssuerDiscoveryStatusClassKey is the HTTP status class a probe
+	// received (2xx, 4xx, 5xx), or "none" when no response arrived.
+	OAuthIssuerDiscoveryStatusClassKey = attribute.Key("gram.oauth.issuer_discovery.status_class")
+
+	// OAuthIssuerDiscoveryContributionKey is what a found document did for
+	// the discovery result: primary for the document discovery selected,
+	// supplement_changed or supplement_unchanged for a document of the other
+	// specification merged into it, and none for a probe that found nothing.
+	OAuthIssuerDiscoveryContributionKey = attribute.Key("gram.oauth.issuer_discovery.contribution")
+
 	OAuthPresentedAuthMethodKey = attribute.Key("gram.oauth.presented_auth_method")
 	// OAuthResourceKey is the RFC 8707 resource indicator sent to an
 	// upstream authorization server during the remote-session dance.
@@ -3125,6 +3156,62 @@ func OAuthIssuerMetadataRefreshReason[V ~string](v V) attribute.KeyValue {
 
 func SlogOAuthIssuerMetadataRefreshReason[V ~string](v V) slog.Attr {
 	return slog.String(string(OAuthIssuerMetadataRefreshReasonKey), string(v))
+}
+
+func OAuthIssuerDiscoveryCaller[V ~string](v V) attribute.KeyValue {
+	return OAuthIssuerDiscoveryCallerKey.String(string(v))
+}
+
+func SlogOAuthIssuerDiscoveryCaller[V ~string](v V) slog.Attr {
+	return slog.String(string(OAuthIssuerDiscoveryCallerKey), string(v))
+}
+
+func OAuthIssuerDiscoveryMode(v string) attribute.KeyValue {
+	return OAuthIssuerDiscoveryModeKey.String(v)
+}
+
+func SlogOAuthIssuerDiscoveryMode(v string) slog.Attr {
+	return slog.String(string(OAuthIssuerDiscoveryModeKey), v)
+}
+
+func OAuthIssuerDiscoveryURLFamily[V ~string](v V) attribute.KeyValue {
+	return OAuthIssuerDiscoveryURLFamilyKey.String(string(v))
+}
+
+func SlogOAuthIssuerDiscoveryURLFamily[V ~string](v V) slog.Attr {
+	return slog.String(string(OAuthIssuerDiscoveryURLFamilyKey), string(v))
+}
+
+func OAuthIssuerDiscoveryLoopbackHTTP(v bool) attribute.KeyValue {
+	return OAuthIssuerDiscoveryLoopbackHTTPKey.Bool(v)
+}
+
+func SlogOAuthIssuerDiscoveryLoopbackHTTP(v bool) slog.Attr {
+	return slog.Bool(string(OAuthIssuerDiscoveryLoopbackHTTPKey), v)
+}
+
+func OAuthIssuerDiscoveryOutcome[V ~string](v V) attribute.KeyValue {
+	return OAuthIssuerDiscoveryOutcomeKey.String(string(v))
+}
+
+func SlogOAuthIssuerDiscoveryOutcome[V ~string](v V) slog.Attr {
+	return slog.String(string(OAuthIssuerDiscoveryOutcomeKey), string(v))
+}
+
+func OAuthIssuerDiscoveryStatusClass(v string) attribute.KeyValue {
+	return OAuthIssuerDiscoveryStatusClassKey.String(v)
+}
+
+func SlogOAuthIssuerDiscoveryStatusClass(v string) slog.Attr {
+	return slog.String(string(OAuthIssuerDiscoveryStatusClassKey), v)
+}
+
+func OAuthIssuerDiscoveryContribution[V ~string](v V) attribute.KeyValue {
+	return OAuthIssuerDiscoveryContributionKey.String(string(v))
+}
+
+func SlogOAuthIssuerDiscoveryContribution[V ~string](v V) slog.Attr {
+	return slog.String(string(OAuthIssuerDiscoveryContributionKey), string(v))
 }
 
 func OAuthErrorDescription(v string) attribute.KeyValue {

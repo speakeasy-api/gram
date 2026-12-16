@@ -104,7 +104,7 @@ func TestDiscoverPublicAuthCapabilities(t *testing.T) {
 			if tc.originFallback {
 				resourceURL += "/mcp"
 			}
-			actual := Discover(t.Context(), policy, resourceURL, "oauth")
+			actual := Discover(t.Context(), testenv.NewLogger(t), policy, "test", resourceURL, "oauth")
 			require.Equal(t, tc.want, actual)
 			require.False(t, unexpected.Load(), "discovery must only read metadata without credentials or registration")
 			if tc.tooManyIssuers || tc.originFallback {
@@ -119,11 +119,11 @@ func TestDiscoverPublicAuthCapabilities(t *testing.T) {
 
 func TestDiscoverExplicitNoAuthAndCancellation(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, Discovery{AuthSetup: "none", Status: "not_required"}, Discover(t.Context(), nil, "https://example.test/mcp", "none"))
-	require.Equal(t, Unknown(), Discover(t.Context(), nil, "https://example.test/mcp", ""))
+	require.Equal(t, Discovery{AuthSetup: "none", Status: "not_required"}, Discover(t.Context(), testenv.NewLogger(t), nil, "test", "https://example.test/mcp", "none"))
+	require.Equal(t, Unknown(), Discover(t.Context(), testenv.NewLogger(t), nil, "test", "https://example.test/mcp", ""))
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.Equal(t, Unknown(), Discover(ctx, policy, "https://example.test/mcp", "oauth"))
+	require.Equal(t, Unknown(), Discover(ctx, testenv.NewLogger(t), policy, "test", "https://example.test/mcp", "oauth"))
 }

@@ -957,7 +957,7 @@ func newWorkerCommand() *cli.Command {
 				Transcripts:                    transcripts,
 				ChannelsMessageBodies:          newChannelsMessageBodies(orgEncryption),
 				HookFleetMetrics:               newHookFleetMetrics(ctx, logger, meterProvider, db, meterReadConn),
-				CatalogPromotions:              catalogpromotion.New(db, mcpregistry.New(db, catalogValidator).WithAssetBaseURL(siteURL), productFeatures, telemetry.NewMCPServerHealth(db, chDB), guideDelivery, guardianPolicy).WithIntake(catalogPromotionIntake(c, guardianPolicy)),
+				CatalogPromotions:              catalogpromotion.New(logger, db, mcpregistry.New(db, catalogValidator).WithAssetBaseURL(siteURL), productFeatures, telemetry.NewMCPServerHealth(db, chDB), guideDelivery, guardianPolicy).WithIntake(catalogPromotionIntake(c, guardianPolicy)),
 				MemoryEvals:                    evalrun.NewRunner(logger, db, chatClient),
 				CatalogPromotionDeliveryPaused: c.Bool("catalog-promotion-delivery-paused"),
 				GuardianPolicy:                 guardianPolicy,

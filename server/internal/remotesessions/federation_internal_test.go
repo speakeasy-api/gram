@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/stretchr/testify/require"
 	"io"
@@ -24,7 +25,7 @@ func federatedFixture(t *testing.T) *FederatedProvider {
 	t.Helper()
 	issuer := repo.RemoteSessionIssuer{ID: uuid.New(), Issuer: "https://idp.example.test/tenant"}
 	client := repo.RemoteSessionClient{ID: uuid.New(), RemoteSessionIssuerID: issuer.ID, ClientID: "upstream-client", Scope: []string{"openid", "email", "profile", "offline_access"}, TokenEndpointAuthMethod: pgtype.Text{String: "client_secret_basic", Valid: true}, ClientSecretEncrypted: pgtype.Text{String: "fixture-secret", Valid: true}}
-	doc := rfc8414Document{AuthorizationResponseIssParameterSupported: true, Issuer: issuer.Issuer, AuthorizationEndpoint: "https://idp.example.test/authorize", TokenEndpoint: "https://idp.example.test/token", JwksURI: "https://idp.example.test/jwks", CodeChallengeMethodsSupported: []string{"S256"}, IDTokenSigningAlgValuesSupported: []string{"RS256"}}
+	doc := wellknown.IssuerDocument{AuthorizationResponseIssParameterSupported: true, Issuer: issuer.Issuer, AuthorizationEndpoint: "https://idp.example.test/authorize", TokenEndpoint: "https://idp.example.test/token", JwksURI: "https://idp.example.test/jwks", CodeChallengeMethodsSupported: []string{"S256"}, IDTokenSigningAlgValuesSupported: []string{"RS256"}}
 	p, err := newFederatedProvider("org-test", issuer, client, doc)
 	require.NoError(t, err)
 	return p
