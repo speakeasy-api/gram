@@ -1566,6 +1566,47 @@ func TestApproveSkillSuggestionToolForwardsFilesFromItsSchema(t *testing.T) {
 	require.Equal(t, "invalid_request", body.Code)
 }
 
+func TestApproveSkillSuggestionToolPinsTheReviewedBaseVersion(t *testing.T) {
+	t.Parallel()
+
+	skills := &recordingSkillsManagement{
+		skill: approvedSkill(),
+		approveOut: &genskills.ApproveSkillSuggestionResult{
+			Suggestion: testSuggestion("approved", testChangeIDFirst),
+			Outcome:    string(SkillSuggestionApplied),
+			Version:    newVersion(),
+		},
+	}
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, testSkillsService(t, skills), nil, nil, nil, nil, CatalogDescriptor{})
+	var descriptor Descriptor
+	for _, candidate := range registrar.Descriptors() {
+		if candidate.Name == "approve_skill_suggestion" {
+			descriptor = candidate
+		}
+	}
+	require.Equal(t, "approve_skill_suggestion", descriptor.Name)
+	ctx := contextWithPrincipal(t.Context(), testPrincipal())
+
+	base := uuid.NewString()
+	_, err := descriptor.Invoke(ctx, json.RawMessage(fmt.Sprintf(`{"project_slug":%q,"suggestion_id":%q,"change_ids":[%q],"expected_base_version_id":%q,"confirmed":true}`, testSkillProjectSlug, testSuggestionID, testChangeIDFirst, base)))
+	require.NoError(t, err)
+	require.NotNil(t, skills.approved)
+	require.NotNil(t, skills.approved.ExpectedBaseVersionID, "the reviewed base reaches the skills service")
+	require.Equal(t, base, *skills.approved.ExpectedBaseVersionID)
+
+	skills.approved = nil
+	_, err = descriptor.Invoke(ctx, json.RawMessage(fmt.Sprintf(`{"project_slug":%q,"suggestion_id":%q,"change_ids":[%q],"confirmed":true}`, testSkillProjectSlug, testSuggestionID, testChangeIDFirst)))
+	require.NoError(t, err)
+	require.NotNil(t, skills.approved)
+	require.Nil(t, skills.approved.ExpectedBaseVersionID, "an omitted base skips the precondition")
+
+	skills.approved = nil
+	_, err = descriptor.Invoke(ctx, json.RawMessage(fmt.Sprintf(`{"project_slug":%q,"suggestion_id":%q,"change_ids":[%q],"expected_base_version_id":"not-a-uuid","confirmed":true}`, testSkillProjectSlug, testSuggestionID, testChangeIDFirst)))
+	var refusal *ToolRefusalError
+	require.ErrorAs(t, err, &refusal)
+	require.Nil(t, skills.approved, "a malformed base never reaches the skills service")
+}
+
 func TestGetSkillFileReturnsTextBinaryOrMetadataOnly(t *testing.T) {
 	t.Parallel()
 

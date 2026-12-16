@@ -1,11 +1,13 @@
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { Dialog } from "@/components/ui/Dialog";
 import { Textarea } from "@/components/moon/textarea";
 import { Text } from "@/components/ui/Text";
 import { useQueryState } from "nuqs";
 import type { ApproveSkillSuggestionResultOutcome } from "@gram/client/models/components/approveskillsuggestionresult.js";
 import type { RecordSkillResult } from "@gram/client/models/components/recordskillresult.js";
+import type { SkillEditSuggestionChange } from "@gram/client/models/components/skilleditsuggestionchange.js";
 import type { SkillFile } from "@gram/client/models/components/skillfile.js";
 import type { SkillFileInput } from "@gram/client/models/components/skillfileinput.js";
 import { useGramContext } from "@gram/client/react-query/_context.js";
@@ -76,6 +78,8 @@ export function SkillManifestDialog({
   onSuggestionApproved,
   initialContent = "",
   existingFiles = [],
+  supportingFileChanges = [],
+  suggestionBaseVersionId,
 }: {
   mode: SkillManifestDialogMode;
   open: boolean;
@@ -87,12 +91,26 @@ export function SkillManifestDialog({
   initialContent?: string;
   /** Supporting files of the version being edited, kept unless the user changes them. */
   existingFiles?: SkillFile[];
+  /**
+   * The suggestion's proposed changes to files other than SKILL.md. An edited
+   * approval replaces SKILL.md only, so the reviewer picks which of these to
+   * keep, and exactly those are sent with the approval.
+   */
+  supportingFileChanges?: SkillEditSuggestionChange[];
+  /**
+   * The version the suggestion was based on when the editor opened. Sent with
+   * the approval so a draft opened before another reviewer approved part of
+   * the suggestion, which rebases it, is refused instead of replacing the
+   * newer SKILL.md.
+   */
+  suggestionBaseVersionId?: string;
 }): JSX.Element {
   const copy = MODE_COPY[mode];
   const [, setSelectedSkillId] = useQueryState("skill");
   const queryClient = useQueryClient();
   const client = useGramContext();
-  // Suggestions only change SKILL.md, so approving one keeps the base files.
+  // An edited approval does not upload files: the version keeps the base
+  // files, with whichever suggested file changes the reviewer keeps.
   const managesFiles = mode !== "approve-suggestion";
   const initialDraftFiles = (): DraftSkillFile[] =>
     existingFiles.map((file) => ({
@@ -105,6 +123,15 @@ export function SkillManifestDialog({
   const helpId = `${fieldId}-help`;
   const errorId = `${fieldId}-error`;
   const [content, setContent] = useState(initialContent);
+  // The editor stays bound to the file changes the reviewer saw when it
+  // opened. If the suggestion is regenerated while it is open, approval
+  // sends those IDs and the server refuses the stale ones, rather than this
+  // quietly matching nothing in the new rows and sending an empty list.
+  const [reviewedFileChanges] = useState(supportingFileChanges);
+  const [reviewedBaseVersionId] = useState(suggestionBaseVersionId);
+  const [keptFileChanges, setKeptFileChanges] = useState<ReadonlySet<string>>(
+    () => new Set(reviewedFileChanges.map((change) => change.id)),
+  );
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [reconcilingApproval, setReconcilingApproval] = useState(false);
@@ -271,7 +298,21 @@ export function SkillManifestDialog({
         try {
           approval = await approveSuggestionMutation.mutateAsync({
             request: {
-              approveSkillSuggestionRequestBody: { id: suggestionId, content },
+              approveSkillSuggestionRequestBody: {
+                id: suggestionId,
+                content,
+                ...(reviewedBaseVersionId && {
+                  expectedBaseVersionId: reviewedBaseVersionId,
+                }),
+                // Sent whenever the suggestion changes other files, even when
+                // none are kept: an omitted list is refused, so a change the
+                // reviewer never saw cannot be applied.
+                ...(reviewedFileChanges.length > 0 && {
+                  changeIds: reviewedFileChanges
+                    .filter((change) => keptFileChanges.has(change.id))
+                    .map((change) => change.id),
+                }),
+              },
             },
           });
         } catch (error) {
@@ -290,10 +331,18 @@ export function SkillManifestDialog({
         if (!approval) return;
         onSuggestionApproved?.(approval.outcome);
         handleOpenChange(false);
-        if (approval.outcome === "applied") {
-          toast.success("Suggested edit approved");
-        } else {
-          toast.info("Suggestion was superseded because the skill changed");
+        switch (approval.outcome) {
+          case "applied":
+            toast.success("Suggested edit approved");
+            break;
+          case "partially_applied":
+            // File changes the reviewer did not keep stay proposed.
+            toast.success(
+              "Edit approved. The file changes you left out are still suggested.",
+            );
+            break;
+          case "superseded":
+            toast.info("Suggestion was superseded because the skill changed");
         }
         return;
       }
@@ -620,6 +669,21 @@ export function SkillManifestDialog({
             </div>
           )}
 
+          {mode === "approve-suggestion" && reviewedFileChanges.length > 0 && (
+            <SuggestedFileChangesField
+              changes={reviewedFileChanges}
+              kept={keptFileChanges}
+              disabled={isBusy}
+              onToggle={(changeId) =>
+                setKeptFileChanges((current) => {
+                  const next = new Set(current);
+                  if (!next.delete(changeId)) next.add(changeId);
+                  return next;
+                })
+              }
+            />
+          )}
+
           {managesFiles && (
             <SupportingFilesField
               files={draftFiles}
@@ -672,6 +736,108 @@ export function SkillManifestDialog({
       </Dialog.Content>
     </Dialog>
   );
+}
+
+/**
+ * The suggestion's changes to other files, each kept or left out of an edited
+ * approval. Editing SKILL.md does not touch them, so the choice is explicit.
+ */
+function SuggestedFileChangesField({
+  changes,
+  kept,
+  disabled,
+  onToggle,
+}: {
+  changes: SkillEditSuggestionChange[];
+  kept: ReadonlySet<string>;
+  disabled: boolean;
+  onToggle: (changeId: string) => void;
+}): JSX.Element {
+  return (
+    <section aria-label="Changes to other files" className="space-y-2">
+      <div className="space-y-1">
+        <span className="text-sm font-medium">Changes to other files</span>
+        <Text small muted>
+          {`${kept.size} of ${changes.length} kept. Kept changes are applied with your edited SKILL.md; the rest stay suggested.`}
+        </Text>
+      </div>
+      <ul className="divide-border divide-y border">
+        {changes.map((change) => {
+          // Two changes to one file can share a rationale, so each option is
+          // numbered within its file and shows the lines it edits.
+          const sameFile = changes.filter(
+            (other) => other.path === change.path,
+          );
+          const label =
+            sameFile.length > 1
+              ? `Keep change ${sameFile.indexOf(change) + 1} of ${sameFile.length} to ${change.path}`
+              : `Keep the change to ${change.path}`;
+          const preview = editedLines(change.proposedDiff);
+          return (
+            <li key={change.id} className="flex items-start gap-3 px-3 py-2">
+              <Checkbox
+                className="mt-0.5"
+                checked={kept.has(change.id)}
+                onCheckedChange={() => onToggle(change.id)}
+                disabled={disabled}
+                aria-label={label}
+              />
+              <div className="min-w-0 space-y-1">
+                <Text small className="truncate font-mono" title={change.path}>
+                  {sameFile.length > 1
+                    ? `${change.path} · change ${sameFile.indexOf(change) + 1} of ${sameFile.length}`
+                    : change.path}
+                </Text>
+                <Text small muted className="line-clamp-2">
+                  {change.rationale}
+                </Text>
+                {preview.length > 0 && (
+                  <pre className="border-border overflow-x-auto border px-2 py-1 font-mono text-xs">
+                    {preview.join("\n")}
+                  </pre>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The first lines a patch removes or adds, for telling changes apart. File
+ * headers are skipped only in the preamble: inside a hunk, the first
+ * character identifies the record, so a removed `--dry-run` reads `---dry-run`
+ * and is still a removed line. Hunk header counts mark where each hunk ends.
+ */
+function editedLines(diff: string, limit = 4): string[] {
+  const lines: string[] = [];
+  let oldLeft = 0;
+  let newLeft = 0;
+  for (const line of diff.split("\n")) {
+    if (oldLeft <= 0 && newLeft <= 0) {
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+      if (hunk) {
+        oldLeft = hunk[1] === undefined ? 1 : Number(hunk[1]);
+        newLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      }
+      continue;
+    }
+    if (line.startsWith("-")) {
+      oldLeft--;
+      lines.push(line);
+    } else if (line.startsWith("+")) {
+      newLeft--;
+      lines.push(line);
+    } else if (line.startsWith(" ")) {
+      oldLeft--;
+      newLeft--;
+    }
+  }
+  return lines.length > limit
+    ? [...lines.slice(0, limit), `… ${lines.length - limit} more`]
+    : lines;
 }
 
 function SupportingFilesField({

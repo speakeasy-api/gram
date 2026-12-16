@@ -4789,7 +4789,7 @@ func TestGeneratePlatformMCPPackageEmitsSkillSuggestionReviewWorkflow(t *testing
 		"Never run proposed code yourself",
 		"`confirmed: true`",
 		"Never add a change the user did not see",
-		"Do not combine `content` with `change_ids`",
+		"With `content`, `change_ids` may name only changes to supporting files.",
 		"Do not record suggested text with `add_skill_version`",
 		"do not retry",
 		"report the mismatch rather than claiming success",

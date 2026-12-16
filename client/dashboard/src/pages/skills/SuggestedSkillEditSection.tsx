@@ -16,6 +16,11 @@ import {
   SkillSuggestionMarker,
 } from "./SkillSuggestionComment";
 import { SkillSuggestionReviewDialog } from "./SkillSuggestionReviewDialog";
+import { SuggestedFileChanges } from "./SuggestedFileChanges";
+import {
+  editsManifest,
+  groupSupportingFileChanges,
+} from "./suggestion-changes";
 import { useSkillSuggestionReview } from "./use-skill-suggestion";
 
 // lazy() erases the component's generic, so the annotation type is pinned here.
@@ -52,10 +57,12 @@ export function SuggestedSkillEditSection({
 
   const suggestion = review.suggestion;
   // Each change is diffed against what the changes before it produce, so the
-  // comment for a change is anchored by replaying them in order.
+  // comment for a change is anchored by replaying them in order. Only changes
+  // to SKILL.md are anchored in its diff; changes to other files are shown
+  // per file below it.
   const anchors = useMemo(() => {
     if (!suggestion?.appliesCleanly) return [];
-    return suggestion.changes.flatMap((change) => {
+    return suggestion.changes.filter(editsManifest).flatMap((change) => {
       const anchor = changeAnchor(
         change,
         latestVersion.content,
@@ -64,12 +71,28 @@ export function SuggestedSkillEditSection({
       return anchor ? [anchor] : [];
     });
   }, [suggestion, latestVersion.content]);
+  const fileGroups = useMemo(
+    () =>
+      suggestion?.appliesCleanly
+        ? groupSupportingFileChanges(suggestion.changes)
+        : [],
+    [suggestion],
+  );
+  const fileChanges = fileGroups.flatMap((group) => group.changes);
+  const manifestChanged =
+    suggestion != null && suggestion.proposedContent !== latestVersion.content;
 
-  // The suggestion shrinks as changes are taken, so the batch only ever
-  // counts changes the diff still shows.
-  const selectedIds = anchors
-    .map((anchor) => anchor.change.id)
-    .filter((id) => selectedChanges.has(id));
+  // Every change the reviewer can see, in the order the suggestion applies
+  // them. The suggestion shrinks as changes are taken, so the batch only ever
+  // counts changes still on screen.
+  const reviewableIds = new Set([
+    ...anchors.map((anchor) => anchor.change.id),
+    ...fileChanges.map((change) => change.id),
+  ]);
+  const reviewableCount = reviewableIds.size;
+  const selectedIds = (suggestion?.changes ?? [])
+    .map((change) => change.id)
+    .filter((id) => reviewableIds.has(id) && selectedChanges.has(id));
 
   if (!review.isPending && !review.loadError && !suggestion) return null;
 
@@ -90,7 +113,7 @@ export function SuggestedSkillEditSection({
     return (
       <div className="space-y-1 px-4 py-1.5">
         <div className="flex items-center gap-2">
-          {anchors.length > 1 && (
+          {reviewableCount > 1 && (
             <Checkbox
               checked={selectedChanges.has(anchor.change.id)}
               onCheckedChange={() => toggleSelected(anchor.change.id)}
@@ -122,9 +145,9 @@ export function SuggestedSkillEditSection({
       <SettingsSection.Header>
         <SettingsSection.Title>Suggested edit</SettingsSection.Title>
         <SettingsSection.Description>
-          Analysis of agent feedback proposed these changes. Open the comment
-          beside a change to see why it was proposed, and select changes to
-          apply together as one new version.
+          Analysis of agent feedback proposed these changes to SKILL.md and the
+          skill's other files. Open the comment beside a change to see why it
+          was proposed, and select changes to apply together as one new version.
         </SettingsSection.Description>
       </SettingsSection.Header>
       <SettingsSection.Panel>
@@ -164,7 +187,7 @@ export function SuggestedSkillEditSection({
               )}
             </div>
           )}
-          {suggestion?.appliesCleanly && anchors.length > 1 && (
+          {suggestion?.appliesCleanly && reviewableCount > 1 && (
             <RequireScope
               scope="skill:write"
               resourceId={project.id}
@@ -173,7 +196,7 @@ export function SuggestedSkillEditSection({
             >
               <div className="border-border bg-card flex flex-wrap items-center justify-between gap-3 border px-4 py-3">
                 <Text small muted>
-                  {`${selectedIds.length} of ${anchors.length} changes selected`}
+                  {`${selectedIds.length} of ${reviewableCount} changes selected`}
                 </Text>
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -199,7 +222,7 @@ export function SuggestedSkillEditSection({
               </div>
             </RequireScope>
           )}
-          {suggestion?.appliesCleanly && (
+          {suggestion?.appliesCleanly && manifestChanged && (
             <Suspense fallback={<Skeleton className="h-80 w-full" />}>
               <SkillTextDiff
                 oldContent={latestVersion.content}
@@ -217,6 +240,27 @@ export function SuggestedSkillEditSection({
               />
             </Suspense>
           )}
+          <SuggestedFileChanges
+            groups={fileGroups}
+            selection={
+              reviewableCount > 1
+                ? {
+                    selected: selectedChanges,
+                    onToggle: toggleSelected,
+                    disabled: review.actionsDisabled,
+                  }
+                : undefined
+            }
+            review={{
+              open: openChanges,
+              onToggleOpen: toggleChange,
+              actionsFor: (change) => ({
+                disabled: review.actionsDisabled,
+                approving: review.approving,
+                onApply: () => void review.approve([change.id]),
+              }),
+            }}
+          />
         </SettingsSection.Body>
       </SettingsSection.Panel>
       {suggestion && (
@@ -224,7 +268,9 @@ export function SuggestedSkillEditSection({
           <SkillSuggestionReviewDialog
             suggestion={suggestion}
             currentContent={latestVersion.content}
-            changeCount={anchors.length}
+            changeCount={reviewableCount}
+            manifestChanged={manifestChanged}
+            fileGroups={fileGroups}
             open={reviewOpen}
             onOpenChange={setReviewOpen}
             busy={review.actionsDisabled}
@@ -248,7 +294,13 @@ export function SuggestedSkillEditSection({
             onOpenChange={setEditOpen}
             suggestionId={suggestion.id}
             initialContent={suggestion.proposedContent}
-            onSuggestionApproved={review.hide}
+            supportingFileChanges={fileChanges}
+            suggestionBaseVersionId={suggestion.baseVersionId}
+            onSuggestionApproved={(outcome) => {
+              // A partial approval leaves file changes proposed, so the
+              // suggestion stays on screen and refreshes.
+              if (outcome !== "partially_applied") review.hide();
+            }}
           />
         </>
       )}

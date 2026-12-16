@@ -1,9 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  versions: [] as Array<{ id: string; files: unknown[] }>,
-}));
+const state = vi.hoisted(() => ({ versionHistoryRequests: 0 }));
 
 vi.mock("@/contexts/Auth", () => ({
   useProject: () => ({ id: "project-a", slug: "project-a" }),
@@ -25,7 +23,10 @@ vi.mock("@gram/client/react-query/unshareSkill.js", () => ({
   useUnshareSkillMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@gram/client/react-query/skillVersions.js", () => ({
-  useSkillVersions: () => ({ data: { result: { versions: state.versions } } }),
+  useSkillVersions: () => {
+    state.versionHistoryRequests += 1;
+    return { data: undefined, isPending: true };
+  },
 }));
 
 import type { Skill } from "@gram/client/models/components/skill.js";
@@ -49,33 +50,23 @@ function openMenu(): void {
 }
 
 describe("SkillVisibilityControl", () => {
-  beforeEach(() => {
-    state.versions = [];
-  });
   afterEach(() => {
     cleanup();
+    state.versionHistoryRequests = 0;
   });
 
-  it("warns that public links share SKILL.md only when the latest version has supporting files", () => {
-    state.versions = [
-      { id: "version-2", files: [{ path: "scripts/run.py" }] },
-      { id: "version-1", files: [] },
-    ];
+  it("puts the SKILL.md-only note in the Public option without loading version history", () => {
     render(<SkillVisibilityControl skill={skill} />);
     openMenu();
 
-    expect(screen.queryByText(PUBLIC_LINK_MANIFEST_ONLY_NOTE)).not.toBeNull();
-  });
-
-  it("omits the note when the latest version is SKILL.md alone", () => {
-    state.versions = [
-      { id: "version-2", files: [] },
-      { id: "version-1", files: [{ path: "scripts/run.py" }] },
-    ];
-    render(<SkillVisibilityControl skill={skill} />);
-    openMenu();
-
-    expect(screen.queryByText("Public")).not.toBeNull();
-    expect(screen.queryByText(PUBLIC_LINK_MANIFEST_ONLY_NOTE)).toBeNull();
+    expect(
+      screen.getByRole("menuitem", { name: /Public/ }).textContent,
+    ).toContain(PUBLIC_LINK_MANIFEST_ONLY_NOTE);
+    expect(state.versionHistoryRequests).toBe(0);
+    // The note takes the focused item's foreground, so it stays legible on
+    // the focus background as well as the resting one.
+    expect(
+      screen.getByText(PUBLIC_LINK_MANIFEST_ONLY_NOTE).className,
+    ).toContain("group-focus:text-accent-foreground");
   });
 });

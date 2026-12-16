@@ -830,6 +830,9 @@ type SkillSuggestionChange struct {
 	FeedbackCount        int64  `json:"feedback_count"`
 	FeedbackSessionCount int64  `json:"feedback_session_count"`
 	CreatedAt            string `json:"created_at"`
+	// Path is the file the change edits: SKILL.md or a supporting file such
+	// as references/REFERENCE.md.
+	Path string `json:"path"`
 }
 
 type SkillSuggestionSummary struct {
@@ -974,6 +977,12 @@ type ApproveSkillSuggestionInput struct {
 	// Files are the supporting files of the new version. Nil keeps the files
 	// of the suggestion's base version; an empty list removes them.
 	Files []SkillFileToolInput
+
+	// ExpectedBaseVersionID is the base version of the suggestion the user
+	// reviewed. When set, an approval after another one rebased the
+	// suggestion is refused, so a draft of the old base cannot overwrite a
+	// newer correction. Empty skips the check.
+	ExpectedBaseVersionID string
 }
 
 type ApproveSkillSuggestionOutput struct {
@@ -999,7 +1008,9 @@ func (s *SkillsService) ApproveSkillSuggestion(ctx context.Context, principal Pr
 		return ApproveSkillSuggestionOutput{}, ErrRegistrationInvalid
 	}
 	hasContent := strings.TrimSpace(input.Content) != ""
-	if (len(input.ChangeIDs) > 0) == hasContent {
+	// With content, change_ids name the supporting-file changes taken on top
+	// of it; the skills service refuses any that edit SKILL.md.
+	if len(input.ChangeIDs) == 0 && !hasContent {
 		return ApproveSkillSuggestionOutput{}, ErrRegistrationInvalid
 	}
 	for _, id := range input.ChangeIDs {
@@ -1007,25 +1018,36 @@ func (s *SkillsService) ApproveSkillSuggestion(ctx context.Context, principal Pr
 			return ApproveSkillSuggestionOutput{}, ErrRegistrationInvalid
 		}
 	}
+	var expectedBaseVersionID *string
+	if input.ExpectedBaseVersionID != "" {
+		if _, err := uuid.Parse(input.ExpectedBaseVersionID); err != nil {
+			return ApproveSkillSuggestionOutput{}, ErrRegistrationInvalid
+		}
+		expectedBaseVersionID = &input.ExpectedBaseVersionID
+	}
 	files, err := skillFileInputs(input.Files)
 	if err != nil {
 		return ApproveSkillSuggestionOutput{}, err
 	}
 	payload := &genskills.ApproveSuggestionPayload{
-		ID:               input.SuggestionID,
-		Content:          nil,
-		ChangeIds:        input.ChangeIDs,
-		Files:            files,
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
+		ID:        input.SuggestionID,
+		Content:   nil,
+		ChangeIds: input.ChangeIDs,
+		Files:     files,
+		// The user confirms against the suggestion they were shown. Pinning
+		// its base refuses an approval after another one rebased it, as the
+		// dashboard editor does, so a surviving change ID cannot carry an old
+		// draft over a newer correction.
+		ExpectedBaseVersionID: expectedBaseVersionID,
+		SessionToken:          nil,
+		ApikeyToken:           nil,
+		ProjectSlugInput:      nil,
 	}
 	if hasContent {
 		if err := checkSkillContent(input.Content); err != nil {
 			return ApproveSkillSuggestionOutput{}, err
 		}
 		payload.Content = &input.Content
-		payload.ChangeIds = nil
 	}
 	result, err := s.skills.ApproveSuggestion(ctx, payload)
 	if err != nil {
@@ -1625,7 +1647,7 @@ func buildSkillSuggestions(rows []*types.SkillEditSuggestion, includeProposedCon
 		changes := make([]SkillSuggestionChange, 0, len(row.Changes))
 		for _, change := range row.Changes {
 			if change != nil {
-				changes = append(changes, SkillSuggestionChange{ID: change.ID, ProposedDiff: change.ProposedDiff, Rationale: change.Rationale, AppliesCleanly: change.AppliesCleanly, FeedbackCount: change.FeedbackCount, FeedbackSessionCount: change.FeedbackSessionCount, CreatedAt: change.CreatedAt})
+				changes = append(changes, SkillSuggestionChange{ID: change.ID, ProposedDiff: change.ProposedDiff, Rationale: change.Rationale, AppliesCleanly: change.AppliesCleanly, FeedbackCount: change.FeedbackCount, FeedbackSessionCount: change.FeedbackSessionCount, CreatedAt: change.CreatedAt, Path: change.Path})
 			}
 		}
 		proposedContent := ""

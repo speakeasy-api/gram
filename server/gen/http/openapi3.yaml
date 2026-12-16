@@ -113168,15 +113168,19 @@ components:
                     items:
                         type: string
                         format: uuid
-                    description: Optional IDs of the proposed changes to take together as one new version. The suggestion stays open carrying whatever is left. Cannot be combined with edited content.
+                    description: Optional IDs of the proposed changes to take together as one new version. The suggestion stays open carrying whatever is left. With edited content, names only the reviewed changes to supporting files to apply on top of it, and an empty list takes none; it must then be sent when the suggestion changes supporting files and files is not sent.
                 content:
                     type: string
                     description: Optional edited complete SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.
+                expected_base_version_id:
+                    type: string
+                    description: Optional base version the reviewer saw the suggestion against. When set, the approval is refused as a conflict if the suggestion has since been rebased onto another version, for example after another reviewer approved part of it. Send it with edited content, which replaces SKILL.md as a whole.
+                    format: uuid
                 files:
                     type: array
                     items:
                         $ref: '#/components/schemas/SkillFileInput'
-                    description: Supporting files stored with the approved SKILL.md. Omit to keep the supporting files of the suggestion's base version, send an empty list to remove them all, or send the complete new set. At most 100 files, 5 MiB per file and 10 MiB in total.
+                    description: 'Supporting files stored with the approved SKILL.md. Omit to keep the supporting files of the suggestion''s base version with any taken changes to them applied, send an empty list to remove them all, or send the complete new set. Cannot be sent while taking a change that edits a supporting file: approve without files so the suggested edits apply, or leave those changes out of change_ids. At most 100 files, 5 MiB per file and 10 MiB in total.'
                 id:
                     type: string
                     description: The suggestion ID.
@@ -143975,6 +143979,9 @@ components:
                     type: string
                     description: The change ID.
                     format: uuid
+                path:
+                    type: string
+                    description: 'The file the change edits, relative to the skill root: SKILL.md or a supporting file such as references/REFERENCE.md.'
                 proposed_diff:
                     type: string
                     description: The change as a unified diff against the content the changes before it produce.
@@ -143995,6 +144002,7 @@ components:
                 - feedback_count
                 - feedback_session_count
                 - created_at
+                - path
         SkillEfficacyInsight:
             type: object
             properties:

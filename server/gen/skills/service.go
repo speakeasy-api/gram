@@ -195,17 +195,26 @@ type ApproveSuggestionPayload struct {
 	// of 65,536 UTF-8 bytes.
 	Content *string
 	// Optional IDs of the proposed changes to take together as one new version.
-	// The suggestion stays open carrying whatever is left. Cannot be combined with
-	// edited content.
-	ChangeIds []string
+	// The suggestion stays open carrying whatever is left. With edited content,
+	// names only the reviewed changes to supporting files to apply on top of it,
+	// and an empty list takes none; it must then be sent when the suggestion
+	// changes supporting files and files is not sent.
+	ChangeIds []string `json:"change_ids,omitzero"`
 	// Supporting files stored with the approved SKILL.md. Omit to keep the
-	// supporting files of the suggestion's base version, send an empty list to
-	// remove them all, or send the complete new set. At most 100 files, 5 MiB per
-	// file and 10 MiB in total.
-	Files            []*types.SkillFileInput `json:"files"`
-	SessionToken     *string
-	ApikeyToken      *string
-	ProjectSlugInput *string
+	// supporting files of the suggestion's base version with any taken changes to
+	// them applied, send an empty list to remove them all, or send the complete
+	// new set. Cannot be sent while taking a change that edits a supporting file:
+	// approve without files so the suggested edits apply, or leave those changes
+	// out of change_ids. At most 100 files, 5 MiB per file and 10 MiB in total.
+	Files []*types.SkillFileInput `json:"files"`
+	// Optional base version the reviewer saw the suggestion against. When set, the
+	// approval is refused as a conflict if the suggestion has since been rebased
+	// onto another version, for example after another reviewer approved part of
+	// it. Send it with edited content, which replaces SKILL.md as a whole.
+	ExpectedBaseVersionID *string
+	SessionToken          *string
+	ApikeyToken           *string
+	ProjectSlugInput      *string
 }
 
 // ArchivePayload is the payload type of the skills service archive method.

@@ -62,12 +62,13 @@ type ListSkillSuggestionFeedbackToolInput struct {
 }
 
 type ApproveSkillSuggestionToolInput struct {
-	ProjectSlug  string               `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
-	SuggestionID string               `json:"suggestion_id" jsonschema:"suggestion ID returned by list_skill_suggestions"`
-	ChangeIDs    []string             `json:"change_ids,omitempty" jsonschema:"IDs of the reviewed changes to take, from list_skill_suggestions; name every change to take the whole suggestion. Exactly one of change_ids or content is required"`
-	Content      string               `json:"content,omitempty" jsonschema:"complete edited SKILL.md to record instead of the proposed changes, at most 65536 UTF-8 bytes; use when the user corrected the suggestion. Exactly one of change_ids or content is required"`
-	Files        []SkillFileToolInput `json:"files,omitempty" jsonschema:"supporting files of the new version besides SKILL.md. Omit to keep the files of the version the suggestion was written against, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion"`
-	Confirmed    bool                 `json:"confirmed" jsonschema:"set true only after the user explicitly confirms recording this new version of this exact skill"`
+	ProjectSlug           string               `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
+	SuggestionID          string               `json:"suggestion_id" jsonschema:"suggestion ID returned by list_skill_suggestions"`
+	ChangeIDs             []string             `json:"change_ids,omitempty" jsonschema:"IDs of the reviewed changes to take, from list_skill_suggestions; name every change to take the whole suggestion. With content, name only the reviewed changes to supporting files to apply on top of it. One of change_ids or content is required"`
+	Content               string               `json:"content,omitempty" jsonschema:"complete edited SKILL.md to record instead of the proposed changes, at most 65536 UTF-8 bytes; use when the user corrected the suggestion. When the suggestion also changes supporting files, name the ones to take in change_ids. One of change_ids or content is required"`
+	Files                 []SkillFileToolInput `json:"files,omitempty" jsonschema:"supporting files of the new version besides SKILL.md. Omit to keep the files of the version the suggestion was written against with any taken changes to them applied, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion. Refused when change_ids takes a change to a supporting file"`
+	ExpectedBaseVersionID string               `json:"expected_base_version_id,omitempty" jsonschema:"the suggestion's base_version_id from the list_skill_suggestions result the user reviewed. If another approval has since rebased the suggestion onto a newer version, nothing is recorded and you must review it again"`
+	Confirmed             bool                 `json:"confirmed" jsonschema:"set true only after the user explicitly confirms recording this new version of this exact skill"`
 }
 
 type DismissSkillSuggestionToolInput struct {
@@ -393,7 +394,7 @@ func registerSkillsTools(reg *Registrar, skills *SkillsService) {
 	addTool(reg, &mcp.Tool{
 		Name:        "approve_skill_suggestion",
 		Title:       "Approve a Skill Suggestion",
-		Description: "Take a proposed improvement from list_skill_suggestions: record it as the skill's new version and close the suggestion, exactly as approving it in the dashboard does. Name the reviewed changes in change_ids (every change to take the whole suggestion, or some to take only those and leave the rest proposed), or pass content to record a corrected SKILL.md instead. The new version keeps the supporting files of the version the suggestion was written against unless files is passed. Tell the user which skill changes and what each taken change does, ask them to confirm out loud, then call this with confirmed: true. Constraints: a change proposed after your review is never taken, because it is not in change_ids. If the skill has moved on since the suggestion was written, nothing is recorded and the suggestion is closed as superseded. The new version reaches the plugins, assistants, and MCP servers or gateways that already carry the skill and track its latest version; nobody new receives it.",
+		Description: "Take a proposed improvement from list_skill_suggestions: record it as the skill's new version and close the suggestion, exactly as approving it in the dashboard does. Name the reviewed changes in change_ids (every change to take the whole suggestion, or some to take only those and leave the rest proposed), or pass content to record a corrected SKILL.md instead of the proposed SKILL.md changes. The new version keeps the supporting files of the version the suggestion was written against, with any taken changes to them applied, unless files is passed. With content, only the supporting-file changes named in change_ids are taken and the rest stay proposed; naming them is required when the suggestion changes supporting files. Each change names the file it edits in path; files cannot be passed while taking a change whose path is not SKILL.md, so either omit files or leave those changes out of change_ids. Tell the user which skill changes and what each taken change does, ask them to confirm out loud, then call this with confirmed: true. Constraints: pass the suggestion's base_version_id as expected_base_version_id; if another approval has rebased the suggestion since you read it, nothing is recorded, so read it again and reconfirm. A change proposed after your review is never taken, because it is not in change_ids. If the skill has moved on since the suggestion was written, nothing is recorded and the suggestion is closed as superseded. The new version reaches the plugins, assistants, and MCP servers or gateways that already carry the skill and track its latest version; nobody new receives it.",
 		Annotations: approveSkillSuggestionAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationMember, Audiences: externalOnly, ProjectScope: ProjectScopeExplicit, DiscoveryScopes: discoverySkillWrite}, func(ctx context.Context, _ *mcp.CallToolRequest, input ApproveSkillSuggestionToolInput) (*mcp.CallToolResult, ApproveSkillSuggestionOutput, error) {
 		if !input.Confirmed {
@@ -401,11 +402,12 @@ func registerSkillsTools(reg *Registrar, skills *SkillsService) {
 		}
 		return skillsToolCall(ctx, func(principal Principal) (ApproveSkillSuggestionOutput, error) {
 			return skills.ApproveSkillSuggestion(ctx, principal, ApproveSkillSuggestionInput{
-				ProjectSlug:  input.ProjectSlug,
-				SuggestionID: input.SuggestionID,
-				ChangeIDs:    input.ChangeIDs,
-				Content:      input.Content,
-				Files:        input.Files,
+				ProjectSlug:           input.ProjectSlug,
+				SuggestionID:          input.SuggestionID,
+				ChangeIDs:             input.ChangeIDs,
+				Content:               input.Content,
+				Files:                 input.Files,
+				ExpectedBaseVersionID: input.ExpectedBaseVersionID,
 			})
 		})
 	})

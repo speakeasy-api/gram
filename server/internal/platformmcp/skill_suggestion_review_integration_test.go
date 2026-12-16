@@ -87,6 +87,48 @@ func TestPlatformMCPApproveSkillSuggestionRecordsTheVersionAndClosesTheSuggestio
 	require.Equal(t, "conflict", repeat.Code, "a retry never records a second version")
 }
 
+// An approval pinned to the base the user reviewed is refused once the
+// suggestion sits on another base, and records nothing, as the dashboard
+// editor's draft is.
+func TestPlatformMCPApproveSkillSuggestionRefusesAStaleReviewedBase(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	fixture := newSkillsVerticalFixture(t, ctx, "platform_mcp_skill_suggestion_stale_base", skillsVerticalOptions{capabilityEnabled: true, grantSkillRead: true, grantSkillWrite: true})
+	base := skillsFixtureManifest("pinned-skill", "Receives a suggestion.", "Body.")
+	proposed := skillsFixtureManifest("pinned-skill", "Receives a suggestion.", "Body with an escalation step.")
+	created := callSkillsTool[SkillAuthoringResult](t, ctx, fixture.session, "create_skill", map[string]any{
+		"project_slug": fixture.project.Slug,
+		"content":      base,
+	})
+	suggestionID, changeID := seedSkillSuggestion(t, ctx, fixture, created.Skill.ID, created.Version.ID, base, proposed)
+
+	stale := callSkillsRefusal(t, ctx, fixture.session, "approve_skill_suggestion", map[string]any{
+		"project_slug":             fixture.project.Slug,
+		"suggestion_id":            suggestionID,
+		"change_ids":               []string{changeID},
+		"content":                  skillsFixtureManifest("pinned-skill", "Receives a suggestion.", "An old draft."),
+		"expected_base_version_id": uuid.NewString(),
+		"confirmed":                true,
+	})
+	require.Equal(t, "conflict", stale.Code)
+
+	unchanged := callSkillsTool[GetSkillOutput](t, ctx, fixture.session, "get_skill", map[string]any{
+		"project_slug": fixture.project.Slug,
+		"skill_id":     created.Skill.ID,
+	})
+	require.Equal(t, created.Version.ID, unchanged.LatestVersion.ID, "a stale approval records no version")
+
+	approved := callSkillsTool[ApproveSkillSuggestionOutput](t, ctx, fixture.session, "approve_skill_suggestion", map[string]any{
+		"project_slug":             fixture.project.Slug,
+		"suggestion_id":            suggestionID,
+		"change_ids":               []string{changeID},
+		"expected_base_version_id": created.Version.ID,
+		"confirmed":                true,
+	})
+	require.Equal(t, SkillSuggestionApplied, approved.Outcome)
+}
+
 func TestPlatformMCPDismissSkillSuggestionLeavesTheSkillUnchanged(t *testing.T) {
 	t.Parallel()
 

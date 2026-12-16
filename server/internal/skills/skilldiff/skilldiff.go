@@ -1,15 +1,20 @@
-// Package skilldiff represents a proposed SKILL.md edit as a unified diff so a
-// suggestion outlives the exact version it was generated against.
+// Package skilldiff represents a proposed edit to a skill file as a unified diff
+// so a suggestion outlives the exact version it was generated against. A diff
+// names the file it edits in its a/<path> and b/<path> headers; SKILL.md and
+// text supporting files such as references/REFERENCE.md diff the same way.
 package skilldiff
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gitleaks/go-gitdiff/gitdiff"
 	"github.com/pmezard/go-difflib/difflib"
+
+	"github.com/speakeasy-api/gram/server/internal/skills/skilltree"
 )
 
 // ErrConflict reports that a diff no longer lines up with the content it is
@@ -17,21 +22,34 @@ import (
 var ErrConflict = errors.New("skill diff conflicts with the current content")
 
 const (
-	fromFile     = "a/SKILL.md"
-	toFile       = "b/SKILL.md"
+	fromPrefix   = "a/"
+	toPrefix     = "b/"
 	contextLines = 3
 )
 
-// Unified renders the edit that turns base into proposed. Both sides are
-// normalized to end in a newline, and an unchanged edit renders as the empty
-// diff, which Apply replays as the identity.
+// Unified renders the edit that turns base into proposed for SKILL.md. Both
+// sides are normalized to end in a newline, and an unchanged edit renders as
+// the empty diff, which Apply replays as the identity.
 func Unified(base, proposed string) (string, error) {
+	return UnifiedFile(skilltree.ManifestPath, base, proposed)
+}
+
+// UnifiedFile renders the edit that turns base into proposed for the skill file
+// at path, relative to the skill root. SKILL.md is normalized like Unified.
+// A supporting file is diffed byte for byte: a missing final newline is kept
+// with git's "\ No newline at end of file" marker, so a reference that ends
+// without one round-trips exactly and a newline-only edit is a real diff.
+func UnifiedFile(path, base, proposed string) (string, error) {
+	split := splitLines
+	if path != skilltree.ManifestPath {
+		split = exactLines
+	}
 	diff, err := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
-		A:        splitLines(base),
-		FromFile: fromFile,
+		A:        split(base),
+		FromFile: fromPrefix + path,
 		FromDate: "",
-		B:        splitLines(proposed),
-		ToFile:   toFile,
+		B:        split(proposed),
+		ToFile:   toPrefix + path,
 		ToDate:   "",
 		Eol:      "",
 		Context:  contextLines,
@@ -78,11 +96,28 @@ func Hunks(diff string) []string {
 	return hunks
 }
 
+// ApplyFile replays diff onto base, the content of the skill file at path.
+// SKILL.md is normalized like Apply; a supporting file is patched byte for
+// byte, honoring "\ No newline at end of file" markers.
+func ApplyFile(path, base, diff string) (string, error) {
+	if path == skilltree.ManifestPath {
+		return Apply(base, diff)
+	}
+	return apply(base, diff, base, rawLines(base))
+}
+
 // Apply replays diff onto base. Hunks are relocated to wherever their recorded
 // context still appears, so an edit elsewhere in the skill shifts a suggestion
 // rather than invalidating it. A hunk whose context is gone is a conflict, not
 // a silent partial edit.
 func Apply(base, diff string) (string, error) {
+	source := strings.Join(splitLines(base), "")
+	return apply(base, diff, source, splitLines(source))
+}
+
+// apply patches source with diff, relocating each hunk against target, the
+// lines of source.
+func apply(base, diff, source string, target []string) (string, error) {
 	if strings.TrimSpace(diff) == "" {
 		return base, nil
 	}
@@ -93,9 +128,6 @@ func Apply(base, diff string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse skill diff: %w: %w", ErrConflict, err)
 	}
-
-	source := strings.Join(splitLines(base), "")
-	target := splitLines(source)
 
 	var applied bytes.Buffer
 	var count int
@@ -134,9 +166,23 @@ func relocate(fragment *gitdiff.TextFragment, target []string) error {
 		}
 	}
 
+	// A hunk whose output ends without a newline writes the file's last line,
+	// so it can only apply where its preimage runs to the end of the target.
+	// Anywhere else, the unterminated line would be joined to the line after.
+	endsFile := false
+	for _, v := range slices.Backward(fragment.Lines) {
+		if v.New() {
+			endsFile = !strings.HasSuffix(v.Line, "\n")
+			break
+		}
+	}
+
 	recorded := int(fragment.OldPosition - 1)
 	found := -1
 	for start := 0; start+len(preimage) <= len(target); start++ {
+		if endsFile && start+len(preimage) != len(target) {
+			continue
+		}
 		if !matchesAt(target, start, preimage) {
 			continue
 		}
@@ -169,6 +215,43 @@ func distance(a, b int) int {
 	}
 
 	return a - b
+}
+
+// noNewlineMarker is git's line after a final line that has no newline.
+const noNewlineMarker = "\\ No newline at end of file\n"
+
+// exactLines splits content into lines without normalizing it. A final line
+// with no newline carries git's marker, so difflib compares it as different
+// from the same text with a newline and renders the marker after it.
+func exactLines(content string) []string {
+	if content == "" {
+		return nil
+	}
+
+	lines := strings.SplitAfter(content, "\n")
+	if last := len(lines) - 1; lines[last] == "" {
+		lines = lines[:last]
+	} else {
+		lines[last] += "\n" + noNewlineMarker
+	}
+
+	return lines
+}
+
+// rawLines splits content into lines exactly as they are, the last one
+// without a newline when content does not end in one. It is what a hunk's
+// preimage is matched against once the parser has applied a marker.
+func rawLines(content string) []string {
+	if content == "" {
+		return nil
+	}
+
+	lines := strings.SplitAfter(content, "\n")
+	if last := len(lines) - 1; lines[last] == "" {
+		lines = lines[:last]
+	}
+
+	return lines
 }
 
 // splitLines keeps the newline on every line it returns and normalizes content

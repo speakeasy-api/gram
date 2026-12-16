@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/skills/repo"
 	"github.com/speakeasy-api/gram/server/internal/skills/skilldiff"
+	"github.com/speakeasy-api/gram/server/internal/skills/skilltree"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -98,11 +101,68 @@ func (s *Service) ListSuggestions(ctx context.Context, payload *gen.ListSuggesti
 		return nil, oops.E(oops.CodeUnexpected, err, "list skill suggestion changes").LogError(ctx, logger)
 	}
 
+	// Only the supporting files a change edits are needed to show whether it
+	// still applies, so the page reads just those (version, path) pairs in one
+	// query rather than every base version's files.
+	baseVersionOf := make(map[uuid.UUID]uuid.UUID, len(rows))
+	for i := range rows {
+		baseVersionOf[rows[i].SkillEditSuggestion.ID] = rows[i].SkillEditSuggestion.BaseVersionID
+	}
+	var wanted []VersionFile
+	for _, change := range changes {
+		if skilldiff.IsManifestPath(change.Path.String) {
+			continue
+		}
+		file := VersionFile{VersionID: baseVersionOf[change.SuggestionID], Path: change.Path.String}
+		if !slices.Contains(wanted, file) {
+			wanted = append(wanted, file)
+		}
+	}
+	versionFiles, err := LoadSkillVersionFilesByPath(ctx, queries, *authCtx.ProjectID, wanted)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "load skill suggestion base files").LogError(ctx, logger)
+	}
+	baseFiles := make(map[uuid.UUID][]skilltree.File, len(rows))
+	for i := range rows {
+		suggestion := rows[i].SkillEditSuggestion
+		if files, ok := versionFiles[suggestion.BaseVersionID]; ok && editsSupportingFile(changes, suggestion.ID) {
+			baseFiles[suggestion.ID] = files
+		}
+	}
+
 	return &gen.ListSkillSuggestionsResult{
-		Suggestions:    mv.BuildSkillEditSuggestionListView(rows, changes),
+		Suggestions:    mv.BuildSkillEditSuggestionListView(rows, changes, baseFiles),
 		TotalOpenCount: totalOpenCount,
 		NextCursor:     nextCursor,
 	}, nil
+}
+
+// editsSupportingFile reports whether any of a suggestion's changes targets a
+// file other than SKILL.md.
+func editsSupportingFile(changes []repo.ListSkillEditSuggestionChangesRow, suggestionID uuid.UUID) bool {
+	return slices.ContainsFunc(changes, func(change repo.ListSkillEditSuggestionChangesRow) bool {
+		return change.SuggestionID == suggestionID && !skilldiff.IsManifestPath(change.Path.String)
+	})
+}
+
+// takenSupportingFilePaths returns the distinct supporting-file paths edited by
+// the changes an approval takes: those named in changeIDs, or every change
+// when changeIDs is empty. Unknown IDs are ignored here; approvalContent
+// reports them.
+func takenSupportingFilePaths(changes []repo.ListSkillEditSuggestionChangesRow, changeIDs []uuid.UUID) []string {
+	var paths []string
+	for _, change := range changes {
+		if skilldiff.IsManifestPath(change.Path.String) {
+			continue
+		}
+		if len(changeIDs) > 0 && !slices.Contains(changeIDs, change.ID) {
+			continue
+		}
+		if !slices.Contains(paths, change.Path.String) {
+			paths = append(paths, change.Path.String)
+		}
+	}
+	return paths
 }
 
 type suggestionApproval struct {
@@ -120,11 +180,8 @@ func (s *Service) approveSuggestion(
 	editedContent *string,
 	changeIDs []uuid.UUID,
 	files supportingFiles,
+	expectedBaseVersionID uuid.NullUUID,
 ) (approval suggestionApproval, err error) {
-	if len(changeIDs) > 0 && editedContent != nil {
-		return approval, oops.E(oops.CodeBadRequest, nil, "cannot take a subset of proposed changes and edited content together")
-	}
-
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
 		return approval, oops.E(oops.CodeUnexpected, err, "begin approve skill suggestion transaction").LogError(ctx, logger)
@@ -148,6 +205,7 @@ func (s *Service) approveSuggestion(
 			SkillName:            details.SkillName,
 			SkillDisplayName:     details.SkillDisplayName,
 			BaseContent:          details.BaseContent,
+			BaseFiles:            nil,
 			Changes:              nil,
 			FeedbackCount:        details.FeedbackCount,
 			FeedbackSessionCount: details.FeedbackSessionCount,
@@ -159,6 +217,11 @@ func (s *Service) approveSuggestion(
 		return approval, oops.E(oops.CodeConflict, nil, "skill suggestion is not open")
 	}
 
+	initialTree, err := LoadSuggestionTree(ctx, queries, *authCtx.ProjectID, details.SkillEditSuggestion.SkillID, details.SkillEditSuggestion.BaseVersionID, details.BaseContent)
+	if err != nil {
+		return approval, oops.E(oops.CodeUnexpected, err, "load skill suggestion base files for approval").LogError(ctx, logger)
+	}
+	approval.evidence.BaseFiles = initialTree.Files
 	content := ""
 	if editedContent != nil {
 		content = *editedContent
@@ -170,10 +233,11 @@ func (s *Service) approveSuggestion(
 			return approval, oops.E(oops.CodeUnexpected, listErr, "load skill suggestion changes for approval").LogError(ctx, logger)
 		}
 		approval.evidence.Changes = changes
-		content, _, err = approvalContent(details.BaseContent, changes, changeIDs)
-		if err != nil {
-			return approval, err
+		proposed, _, proposeErr := approvalContent(initialTree, changes, changeIDs)
+		if proposeErr != nil {
+			return approval, proposeErr
 		}
+		content = proposed.Manifest
 	}
 	initialParsed, err := parseSkillManifest(content)
 	if err != nil {
@@ -218,6 +282,13 @@ func (s *Service) approveSuggestion(
 	if !suggestion.UpdatedAt.Time.Equal(details.SkillEditSuggestion.UpdatedAt.Time) {
 		return approval, oops.E(oops.CodeConflict, nil, "skill suggestion changed during approval")
 	}
+	// A partial approval rebases what is left onto the version it creates.
+	// A reviewer whose draft was opened against the earlier base must review
+	// the rebased suggestion again, or an edited SKILL.md drafted against the
+	// old version would replace the newer one.
+	if expectedBaseVersionID.Valid && suggestion.BaseVersionID != expectedBaseVersionID.UUID {
+		return approval, oops.E(oops.CodeConflict, nil, "skill suggestion was rebased onto a newer version since it was opened; review it again")
+	}
 	base, err := queries.ResolveSkillSuggestionBase(ctx, repo.ResolveSkillSuggestionBaseParams{
 		ProjectID: *authCtx.ProjectID,
 		SkillID:   suggestion.SkillID,
@@ -229,6 +300,11 @@ func (s *Service) approveSuggestion(
 		return approval, oops.E(oops.CodeUnexpected, err, "resolve skill suggestion base for approval").LogError(ctx, logger)
 	}
 	approval.evidence.BaseContent = base.BaseContent
+	baseTree, err := LoadSuggestionTree(ctx, queries, *authCtx.ProjectID, suggestion.SkillID, base.BaseVersionID, base.BaseContent)
+	if err != nil {
+		return approval, oops.E(oops.CodeUnexpected, err, "load skill base files for approval").LogError(ctx, logger)
+	}
+	approval.evidence.BaseFiles = baseTree.Files
 	if suggestion.BaseVersionID != base.BaseVersionID {
 		superseded, supersedeErr := queries.SupersedeOpenSkillEditSuggestionByID(ctx, repo.SupersedeOpenSkillEditSuggestionByIDParams{
 			ProjectID: *authCtx.ProjectID,
@@ -253,21 +329,45 @@ func (s *Service) approveSuggestion(
 		return approval, oops.E(oops.CodeUnexpected, err, "load skill suggestion changes for approval").LogError(ctx, logger)
 	}
 	approval.evidence.Changes = changes
+	// A reviewer's edit replaces SKILL.md only. The supporting-file changes it
+	// takes are the ones the reviewer named, so a suggestion regenerated
+	// between review and approval cannot publish edits nobody saw.
+	proposedTree := skilldiff.Tree{Manifest: content, Files: baseTree.Files}
 	var remaining []repo.ListSkillEditSuggestionChangesRow
+	if editedContent != nil {
+		proposedTree, remaining, err = editedApprovalTree(proposedTree, changes, changeIDs, files.explicit)
+		if err != nil {
+			return approval, err
+		}
+	}
 	if editedContent == nil {
-		content, remaining, err = approvalContent(base.BaseContent, changes, changeIDs)
+		// An explicit file list would silently discard a taken edit to a
+		// supporting file, so the two cannot be combined.
+		if conflicting := takenSupportingFilePaths(changes, changeIDs); files.explicit && len(conflicting) > 0 {
+			return approval, oops.E(oops.CodeBadRequest, nil,
+				"files cannot be sent while taking changes to supporting files (%s); approve without files so the suggested edits apply, or leave those changes out of change_ids",
+				strings.Join(conflicting, ", "))
+		}
+		proposedTree, remaining, err = approvalContent(baseTree, changes, changeIDs)
 		if err != nil {
 			return approval, err
 		}
 	}
 
+	// Files the reviewer sends replace the version's supporting files
+	// outright; they only reach here alongside SKILL.md changes or edited
+	// content. Otherwise the version keeps the base version's files with the
+	// taken changes applied.
+	if files.explicit {
+		proposedTree.Files = entryFiles(files.entries)
+	}
 	rejectCode := oops.CodeConflict
 	if editedContent != nil || files.explicit {
 		rejectCode = oops.CodeBadRequest
 	}
-	// The no-op check below compares whole skill trees, so the manifest-only
-	// comparison is skipped here.
-	validated, err := ValidateSkillSuggestion(content, skill.Name, "")
+	// The no-op check compares whole skill trees, so an edit to a supporting
+	// file alone is a real change.
+	validated, err := ValidateSkillSuggestion(proposedTree, skill.Name, base.BaseCanonicalSha256)
 	if err != nil {
 		return approval, oops.E(rejectCode, nil, "%s", err.Error())
 	}
@@ -275,17 +375,9 @@ func (s *Service) approveSuggestion(
 	if err != nil {
 		return approval, oops.E(oops.CodeUnexpected, err, "parse validated skill suggestion").LogError(ctx, logger)
 	}
-	// Omitted files carry the base version's supporting files forward.
-	entries, err := files.resolve(ctx, queries, *authCtx.ProjectID, skill.ID, uuid.NullUUID{UUID: suggestion.BaseVersionID, Valid: true})
-	if err != nil {
-		return approval, oops.E(oops.CodeUnexpected, err, "resolve approved skill version files").LogError(ctx, logger)
-	}
-	parsed, err = parsed.withSupportingFiles(entries)
+	parsed, err = parsed.withSupportingFiles(validated.Files)
 	if err != nil {
 		return approval, oops.E(oops.CodeUnexpected, err, "digest approved skill files").LogError(ctx, logger)
-	}
-	if parsed.CanonicalSHA256 == base.BaseCanonicalSha256 {
-		return approval, oops.E(rejectCode, nil, "validate proposed skill manifest: content is unchanged from base: %s", ErrSkillSuggestionNoOp.Error())
 	}
 
 	// Taking a subset leaves the suggestion open carrying the rest. Writing
@@ -294,11 +386,12 @@ func (s *Service) approveSuggestion(
 	// approval does, is what keeps that replay off an approval's own work.
 	var approved repo.SkillEditSuggestion
 	if len(remaining) > 0 {
-		// Drop only the changes being taken. The rest keep their own rationale
-		// and evidence, and recordVersion's replay rebases them onto the
-		// version this creates.
+		// Drop every change that is not left proposed: the ones taken and,
+		// for an edited approval, the SKILL.md changes the edit replaces. The
+		// rest keep their own rationale and evidence, and recordVersion's
+		// replay rebases them onto the version this creates.
 		if err := queries.DeleteSkillEditSuggestionChangesByIDs(ctx, repo.DeleteSkillEditSuggestionChangesByIDsParams{
-			ProjectID: *authCtx.ProjectID, Ids: changeIDs,
+			ProjectID: *authCtx.ProjectID, Ids: settledChangeIDs(changes, remaining),
 		}); err != nil {
 			return approval, oops.E(oops.CodeUnexpected, err, "drop the approved skill suggestion changes").LogError(ctx, logger)
 		}
@@ -361,11 +454,21 @@ func (s *Service) approveSuggestion(
 		})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			// The replay found nothing left to propose and retired it.
+			// The replay found nothing left to propose and retired it. Read
+			// the terminal row by its ID: the failed lookup left approved
+			// zeroed, and the caller signals publication for its skill.
+			approved, err = queries.GetSkillEditSuggestionForUpdate(ctx, repo.GetSkillEditSuggestionForUpdateParams{
+				ProjectID: *authCtx.ProjectID,
+				ID:        suggestion.ID,
+			})
+			if err != nil {
+				return approval, oops.E(oops.CodeUnexpected, err, "re-read retired skill suggestion").LogError(ctx, logger)
+			}
 		case err != nil:
 			return approval, oops.E(oops.CodeUnexpected, err, "re-read remaining skill suggestion").LogError(ctx, logger)
 		default:
 			approval.evidence.BaseContent = validated.Content
+			approval.evidence.BaseFiles = proposedTree.Files
 			approval.evidence.Changes, err = queries.ListSkillEditSuggestionChanges(ctx, repo.ListSkillEditSuggestionChangesParams{
 				ProjectID: *authCtx.ProjectID, SuggestionIds: []uuid.UUID{approved.ID},
 			})
@@ -390,17 +493,85 @@ func (s *Service) approveSuggestion(
 	return approval, nil
 }
 
+// settledChangeIDs returns the IDs of the changes an approval settles: every
+// change that is not left proposed in remaining.
+func settledChangeIDs(changes, remaining []repo.ListSkillEditSuggestionChangesRow) []uuid.UUID {
+	settled := make([]uuid.UUID, 0, len(changes))
+	for _, change := range changes {
+		if !slices.ContainsFunc(remaining, func(kept repo.ListSkillEditSuggestionChangesRow) bool { return kept.ID == change.ID }) {
+			settled = append(settled, change.ID)
+		}
+	}
+	return settled
+}
+
+// editedApprovalTree resolves the supporting files of an approval that sends
+// edited SKILL.md content. tree carries the edited SKILL.md over the base
+// version's files. changeIDs name the supporting-file changes the reviewer
+// takes on top of the edit, in suggestion order; an empty, non-nil list takes
+// none. The list must be sent when the suggestion changes supporting files and
+// no explicit file list is sent: applying whatever rows exist at approval time
+// could publish changes a regeneration added after the review.
+//
+// The edit replaces every SKILL.md change. Supporting-file changes the
+// reviewer did not take stay proposed and are returned as the remainder,
+// unless an explicit file list replaced the files they edit.
+func editedApprovalTree(tree skilldiff.Tree, changes []repo.ListSkillEditSuggestionChangesRow, changeIDs []uuid.UUID, explicitFiles bool) (skilldiff.Tree, []repo.ListSkillEditSuggestionChangesRow, error) {
+	// A nil list was never sent; an empty one is an explicit choice of none
+	// of the supporting-file changes.
+	if supporting := takenSupportingFilePaths(changes, nil); changeIDs == nil && len(supporting) > 0 && !explicitFiles {
+		return skilldiff.Tree{}, nil, oops.E(oops.CodeBadRequest, nil,
+			"this suggestion also changes supporting files (%s); name the supporting-file changes you reviewed in change_ids alongside content, or send files to set the supporting files yourself",
+			strings.Join(supporting, ", "))
+	}
+
+	requested := make(map[uuid.UUID]struct{}, len(changeIDs))
+	for _, id := range changeIDs {
+		requested[id] = struct{}{}
+	}
+	var remaining []repo.ListSkillEditSuggestionChangesRow
+	for _, change := range changes {
+		if _, ok := requested[change.ID]; !ok {
+			if !skilldiff.IsManifestPath(change.Path.String) && !explicitFiles {
+				remaining = append(remaining, change)
+			}
+			continue
+		}
+		delete(requested, change.ID)
+		if skilldiff.IsManifestPath(change.Path.String) {
+			return skilldiff.Tree{}, nil, oops.E(oops.CodeBadRequest, nil,
+				"change_ids sent with content may only name changes to supporting files; the edited content replaces SKILL.md")
+		}
+		if explicitFiles {
+			return skilldiff.Tree{}, nil, oops.E(oops.CodeBadRequest, nil,
+				"files cannot be sent while taking changes to supporting files (%s); approve without files so the suggested edits apply, or leave those changes out of change_ids",
+				change.Path.String)
+		}
+		applied, err := tree.ApplyChange(change.Path.String, change.ProposedDiff)
+		if err != nil {
+			return skilldiff.Tree{}, nil, oops.E(oops.CodeConflict, nil, "a selected proposed change no longer applies to the current skill")
+		}
+		tree = applied
+	}
+	if len(requested) > 0 {
+		return skilldiff.Tree{}, nil, oops.E(oops.CodeConflict, nil, "a selected proposed change is no longer part of this suggestion")
+	}
+	return tree, remaining, nil
+}
+
 // approvalContent resolves what a reviewer is taking from a suggestion: every
 // proposed change, or a subset with the rest left to propose. Each change
-// applies to what the changes before it produce, so a subset replays only the
-// taken edits, in their proposed order, onto the current manifest.
+// applies to the file it names, as the changes before it left that file, so a
+// subset replays only the taken edits, in their proposed order, onto the
+// current version. Binary files pass through untouched; a change aimed at one
+// is a conflict.
 func approvalContent(
-	baseContent string,
+	base skilldiff.Tree,
 	changes []repo.ListSkillEditSuggestionChangesRow,
 	changeIDs []uuid.UUID,
-) (string, []repo.ListSkillEditSuggestionChangesRow, error) {
+) (skilldiff.Tree, []repo.ListSkillEditSuggestionChangesRow, error) {
 	if len(changes) == 0 {
-		return "", nil, oops.E(oops.CodeConflict, nil, "skill suggestion no longer proposes any changes")
+		return skilldiff.Tree{}, nil, oops.E(oops.CodeConflict, nil, "skill suggestion no longer proposes any changes")
 	}
 
 	requested := make(map[uuid.UUID]struct{}, len(changeIDs))
@@ -422,23 +593,23 @@ func approvalContent(
 			remaining = append(remaining, change)
 		}
 		if len(requested) > 0 {
-			return "", nil, oops.E(oops.CodeConflict, nil, "a selected proposed change is no longer part of this suggestion")
+			return skilldiff.Tree{}, nil, oops.E(oops.CodeConflict, nil, "a selected proposed change is no longer part of this suggestion")
 		}
 	}
 
-	content := baseContent
+	tree := base
 	for _, change := range taken {
-		applied, err := skilldiff.Apply(content, change.ProposedDiff)
+		applied, err := tree.ApplyChange(change.Path.String, change.ProposedDiff)
 		if err != nil {
 			if len(changeIDs) > 0 {
-				return "", nil, oops.E(oops.CodeConflict, nil, "a selected proposed change no longer applies to the current skill")
+				return skilldiff.Tree{}, nil, oops.E(oops.CodeConflict, nil, "a selected proposed change no longer applies to the current skill")
 			}
-			return "", nil, oops.E(oops.CodeConflict, nil, "skill suggestion no longer applies to its base version")
+			return skilldiff.Tree{}, nil, oops.E(oops.CodeConflict, nil, "skill suggestion no longer applies to its base version")
 		}
-		content = applied
+		tree = applied
 	}
 
-	return content, remaining, nil
+	return tree, remaining, nil
 }
 
 func (s *Service) ApproveSuggestion(ctx context.Context, payload *gen.ApproveSuggestionPayload) (*gen.ApproveSkillSuggestionResult, error) {
@@ -459,8 +630,14 @@ func (s *Service) ApproveSuggestion(ctx context.Context, payload *gen.ApproveSug
 	}
 
 	// Duplicates are harmless: approvalContent resolves membership through a
-	// set and the taken changes are deleted with an ANY match.
-	changeIDs := make([]uuid.UUID, 0, len(payload.ChangeIds))
+	// set and the taken changes are deleted with an ANY match. An omitted
+	// change_ids stays nil while an empty one is kept: with edited content,
+	// an empty list says the reviewer chose none of the supporting-file
+	// changes, which editedApprovalTree accepts.
+	var changeIDs []uuid.UUID
+	if payload.ChangeIds != nil {
+		changeIDs = make([]uuid.UUID, 0, len(payload.ChangeIds))
+	}
 	for _, value := range payload.ChangeIds {
 		parsed, parseErr := uuid.Parse(value)
 		if parseErr != nil {
@@ -474,7 +651,16 @@ func (s *Service) ApproveSuggestion(ctx context.Context, payload *gen.ApproveSug
 		return nil, err
 	}
 
-	approval, err := s.approveSuggestion(ctx, authCtx, logger, suggestionID, payload.Content, changeIDs, files)
+	var expectedBase uuid.NullUUID
+	if payload.ExpectedBaseVersionID != nil {
+		parsed, parseErr := uuid.Parse(*payload.ExpectedBaseVersionID)
+		if parseErr != nil {
+			return nil, oops.E(oops.CodeBadRequest, nil, "invalid expected base version id")
+		}
+		expectedBase = uuid.NullUUID{UUID: parsed, Valid: true}
+	}
+
+	approval, err := s.approveSuggestion(ctx, authCtx, logger, suggestionID, payload.Content, changeIDs, files, expectedBase)
 	if err != nil {
 		return nil, err
 	}
@@ -547,10 +733,15 @@ func (s *Service) DismissSuggestion(ctx context.Context, payload *gen.DismissSug
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "load skill suggestion changes for dismissal").LogError(ctx, logger)
 	}
+	baseFiles, err := LoadSkillVersionFiles(ctx, queries, *authCtx.ProjectID, suggestion.SkillID, suggestion.BaseVersionID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "load skill suggestion base files for dismissal").LogError(ctx, logger)
+	}
 	evidence := mv.SkillEditSuggestionEvidence{
 		SkillName:            skill.Name,
 		SkillDisplayName:     skill.DisplayName,
 		BaseContent:          details.BaseContent,
+		BaseFiles:            baseFiles,
 		Changes:              changes,
 		FeedbackCount:        details.FeedbackCount,
 		FeedbackSessionCount: details.FeedbackSessionCount,
@@ -634,7 +825,7 @@ func (s *Service) ApproveAllSuggestions(ctx context.Context, payload *gen.Approv
 	// project is checked and signalled once rather than once per suggestion.
 	versionedSkillIDs := make([]uuid.UUID, 0, len(snapshot))
 	for _, suggestion := range snapshot {
-		approval, approveErr := s.approveSuggestion(ctx, authCtx, logger, suggestion.ID, nil, nil, supportingFiles{explicit: false, entries: nil})
+		approval, approveErr := s.approveSuggestion(ctx, authCtx, logger, suggestion.ID, nil, nil, supportingFiles{explicit: false, entries: nil}, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 		item := &gen.SkillSuggestionApprovalItem{
 			SuggestionID:       suggestion.ID.String(),
 			SkillID:            suggestion.SkillID.String(),

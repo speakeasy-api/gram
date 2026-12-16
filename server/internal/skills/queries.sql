@@ -604,14 +604,16 @@ INSERT INTO skill_edit_suggestion_changes (
   suggestion_id,
   proposed_diff,
   rationale,
-  position
+  position,
+  path
 )
 SELECT
   suggestion.project_id,
   suggestion.id,
   @proposed_diff,
   @rationale,
-  @position
+  @position,
+  sqlc.narg(path)
 FROM skill_edit_suggestions suggestion
 WHERE suggestion.project_id = @project_id
   AND suggestion.id = @suggestion_id
@@ -1213,6 +1215,18 @@ WHERE project_id = @project_id
   AND skill_id = @skill_id
   AND skill_version_id = @skill_version_id
 ORDER BY path;
+
+-- name: ListSkillVersionFilesByVersionAndPath :many
+-- Lists named supporting files of several versions with their content, so a
+-- page of suggestions loads only the files its changes edit, in one query.
+-- skill_version_ids and paths are parallel arrays of (version, path) pairs.
+SELECT skill_version_id, path, content, content_type
+FROM skill_version_files
+WHERE project_id = @project_id
+  AND (skill_version_id, path) IN (
+    SELECT unnest(@skill_version_ids::uuid[]), unnest(@paths::text[])
+  )
+ORDER BY skill_version_id, path;
 
 -- name: GetSkillVersionFile :one
 SELECT path, content, sha256, size_bytes, content_type

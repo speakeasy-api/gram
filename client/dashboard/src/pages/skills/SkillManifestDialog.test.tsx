@@ -1,4 +1,5 @@
 import type { ApproveSkillSuggestionResultOutcome } from "@gram/client/models/components/approveskillsuggestionresult.js";
+import type { SkillEditSuggestionChange } from "@gram/client/models/components/skilleditsuggestionchange.js";
 import {
   act,
   cleanup,
@@ -106,6 +107,23 @@ const validResult = {
     validationErrors: [],
   },
 };
+
+function suggestedFileChange(
+  id: string,
+  path: string,
+): SkillEditSuggestionChange {
+  return {
+    id,
+    suggestionId: "suggestion_a",
+    proposedDiff: `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n+b\n`,
+    rationale: `Rationale for ${id}.`,
+    appliesCleanly: true,
+    feedbackCount: 0,
+    feedbackSessionCount: 0,
+    createdAt: new Date("2026-07-01T00:00:00Z"),
+    path,
+  };
+}
 
 function ApprovalHarness(): JSX.Element {
   const [open, setOpen] = useState(true);
@@ -312,6 +330,218 @@ describe("SkillManifestDialog", () => {
     expect(testState.invalidateSuggestions).toHaveBeenCalledWith(
       testState.queryClient,
     );
+  });
+
+  it("sends the suggested file changes the reviewer keeps with edited content", async () => {
+    testState.approveSuggestion.mutateAsync.mockResolvedValue({
+      outcome: "applied",
+    });
+    render(
+      <SkillManifestDialog
+        mode="approve-suggestion"
+        open
+        onOpenChange={() => {}}
+        suggestionId="suggestion_a"
+        initialContent={UPDATED_MANIFEST}
+        supportingFileChanges={[
+          suggestedFileChange("rollback", "references/rollback.md"),
+          suggestedFileChange("guide", "references/guide.md"),
+        ]}
+      />,
+    );
+
+    const field = screen.getByRole("region", {
+      name: "Changes to other files",
+    });
+    expect(within(field).getByText(/2 of 2 kept/)).toBeTruthy();
+    fireEvent.click(
+      within(field).getByRole("checkbox", {
+        name: "Keep the change to references/guide.md",
+      }),
+    );
+    expect(within(field).getByText(/1 of 2 kept/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve edited suggestion" }),
+    );
+
+    await waitFor(() => {
+      expect(testState.approveSuggestion.mutateAsync).toHaveBeenCalledWith({
+        request: {
+          approveSkillSuggestionRequestBody: {
+            id: "suggestion_a",
+            content: UPDATED_MANIFEST,
+            changeIds: ["rollback"],
+          },
+        },
+      });
+    });
+  });
+
+  it("sends an explicit empty selection when no file change is kept", async () => {
+    testState.approveSuggestion.mutateAsync.mockResolvedValue({
+      outcome: "applied",
+    });
+    render(
+      <SkillManifestDialog
+        mode="approve-suggestion"
+        open
+        onOpenChange={() => {}}
+        suggestionId="suggestion_a"
+        initialContent={UPDATED_MANIFEST}
+        supportingFileChanges={[
+          suggestedFileChange("rollback", "references/rollback.md"),
+        ]}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Keep the change to references/rollback.md",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve edited suggestion" }),
+    );
+
+    await waitFor(() => {
+      expect(testState.approveSuggestion.mutateAsync).toHaveBeenCalledWith({
+        request: {
+          approveSkillSuggestionRequestBody: {
+            id: "suggestion_a",
+            content: UPDATED_MANIFEST,
+            changeIds: [],
+          },
+        },
+      });
+    });
+  });
+
+  it("keeps sending the reviewed file changes if the suggestion refreshes while open", async () => {
+    testState.approveSuggestion.mutateAsync.mockResolvedValue({
+      outcome: "applied",
+    });
+    const dialog = (changeId: string, baseVersionId: string) => (
+      <SkillManifestDialog
+        mode="approve-suggestion"
+        open
+        onOpenChange={() => {}}
+        suggestionId="suggestion_a"
+        initialContent={UPDATED_MANIFEST}
+        supportingFileChanges={[
+          suggestedFileChange(changeId, "references/rollback.md"),
+        ]}
+        suggestionBaseVersionId={baseVersionId}
+      />
+    );
+    const { rerender } = render(dialog("reviewed", "version_opened"));
+    // A regeneration replaces the row under the same suggestion, and another
+    // reviewer's partial approval rebases it onto a newer version.
+    rerender(dialog("regenerated", "version_rebased"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve edited suggestion" }),
+    );
+
+    await waitFor(() => {
+      expect(testState.approveSuggestion.mutateAsync).toHaveBeenCalledWith({
+        request: {
+          approveSkillSuggestionRequestBody: {
+            id: "suggestion_a",
+            content: UPDATED_MANIFEST,
+            expectedBaseVersionId: "version_opened",
+            changeIds: ["reviewed"],
+          },
+        },
+      });
+    });
+  });
+
+  it("tells apart two changes to the same file with the same rationale", async () => {
+    testState.approveSuggestion.mutateAsync.mockResolvedValue({
+      outcome: "partially_applied",
+    });
+    const setup = {
+      ...suggestedFileChange("setup", "references/guide.md"),
+      rationale: "Keep the guide current.",
+      proposedDiff:
+        "--- a/references/guide.md\n+++ b/references/guide.md\n@@ -1 +1 @@\n-old setup\n+new setup\n",
+    };
+    const cleanupChange = {
+      ...suggestedFileChange("cleanup", "references/guide.md"),
+      rationale: "Keep the guide current.",
+      proposedDiff:
+        "--- a/references/guide.md\n+++ b/references/guide.md\n@@ -9 +9 @@\n-old cleanup\n+new cleanup\n",
+    };
+    render(
+      <SkillManifestDialog
+        mode="approve-suggestion"
+        open
+        onOpenChange={() => {}}
+        suggestionId="suggestion_a"
+        initialContent={UPDATED_MANIFEST}
+        supportingFileChanges={[setup, cleanupChange]}
+      />,
+    );
+
+    const field = screen.getByRole("region", {
+      name: "Changes to other files",
+    });
+    expect(within(field).getByText(/-old setup/)).toBeTruthy();
+    expect(within(field).getByText(/-old cleanup/)).toBeTruthy();
+    fireEvent.click(
+      within(field).getByRole("checkbox", {
+        name: "Keep change 2 of 2 to references/guide.md",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve edited suggestion" }),
+    );
+
+    await waitFor(() => {
+      expect(testState.approveSuggestion.mutateAsync).toHaveBeenCalledWith({
+        request: {
+          approveSkillSuggestionRequestBody: {
+            id: "suggestion_a",
+            content: UPDATED_MANIFEST,
+            changeIds: ["setup"],
+          },
+        },
+      });
+    });
+  });
+
+  it.each([
+    [
+      "a removed --dry-run line",
+      "@@ -1,2 +1 @@\n keep\n---dry-run\n",
+      "---dry-run",
+    ],
+    [
+      "an added ++counter line",
+      "@@ -1 +1,2 @@\n keep\n+++counter\n",
+      "+++counter",
+    ],
+  ])("previews %s inside a hunk", (_label, hunk, record) => {
+    const change = {
+      ...suggestedFileChange("flags", "references/flags.md"),
+      proposedDiff: `--- a/references/flags.md\n+++ b/references/flags.md\n${hunk}\\ No newline at end of file\n`,
+    };
+    render(
+      <SkillManifestDialog
+        mode="approve-suggestion"
+        open
+        onOpenChange={() => {}}
+        suggestionId="suggestion_a"
+        initialContent={UPDATED_MANIFEST}
+        supportingFileChanges={[change]}
+      />,
+    );
+
+    const field = screen.getByRole("region", {
+      name: "Changes to other files",
+    });
+    const preview = within(field).getByText(record);
+    // Only the changed record shows: no file header, context or marker.
+    expect(preview.textContent).toBe(record);
   });
 
   it("invalidates and warns when edited approval transport fails", async () => {

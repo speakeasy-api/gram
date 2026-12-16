@@ -45,22 +45,22 @@ This workflow mirrors reviewing suggestions in the AICP dashboard: choose a proj
 
 Before any write, state exactly what will happen and ask the user to confirm it out loud: the skill name, which changes are taken, and that the new version reaches every plugin and assistant that follows the skill's latest version. Call `list_skill_distributions` with the `skill_id` first if the user wants to know which plugins carry it.
 
-Then use exactly one of these, with `confirmed: true` only after that confirmation:
+Then use exactly one of these, with `confirmed: true` only after that confirmation. On every `approve_skill_suggestion` call, pass the reviewed suggestion's `base_version_id` as `expected_base_version_id`, so an approval someone else made in the meantime cannot let your call overwrite their newer version:
 
 - **Take some or all changes as proposed:** call `approve_skill_suggestion` with `change_ids` listing exactly the changes the user chose. To take the whole suggestion, list every change you reviewed. Never add a change the user did not see.
-- **Take changes with a correction:** build the complete corrected SKILL.md from the current content and the approved edits, show the user the final text or a clear summary of every difference from the proposal, then call `approve_skill_suggestion` with `content`. Do not combine `content` with `change_ids`.
+- **Take changes with a correction:** build the complete corrected SKILL.md from the current content and the approved edits, show the user the final text or a clear summary of every difference from the proposal, then call `approve_skill_suggestion` with `content`. With `content`, `change_ids` may name only changes to supporting files.
 - **Take nothing:** call `dismiss_skill_suggestion`.
 
 Do not record suggested text with `add_skill_version`. That leaves the suggestion open in the queue and records no approval.
 
-Suggestions change SKILL.md only. An approved version keeps the skill's supporting files, such as `scripts/` and `references/` entries, so leave `files` out of `approve_skill_suggestion` unless the user asked to change those files. To read a supporting file while reviewing, call `get_skill_file` with a path from the version's `files`.
+Each proposed change names the file it edits in `path`: SKILL.md or a supporting file such as a `references/` entry. Show the user the path with each change. An approved version keeps the skill's other supporting files, such as `scripts/` and `references/` entries, with the taken changes applied, so leave `files` out of `approve_skill_suggestion` unless the user asked to replace those files. `files` is refused while `change_ids` takes a change whose path is not SKILL.md. A correction sent as `content` replaces SKILL.md only. When the suggestion also changes supporting files, list in `change_ids` the ones the user approved; without them the approval is refused. The ones left out stay proposed and come back as `partially_applied`. To read a supporting file while reviewing, call `get_skill_file` with a path from the version's `files`.
 
 Handle the result:
 
 - `applied`: the suggestion is closed and the new version is the skill's latest.
 - `partially_applied`: the new version holds the chosen changes; the rest stay proposed against it and are returned as the remaining suggestion. Offer to review those next.
 - `superseded`: nothing was recorded because the skill changed after the suggestion was written. Tell the user, and do not retry.
-- A conflict refusal means the suggestion is no longer open, usually because someone else already approved or dismissed it. Re-read the queue rather than retrying.
+- A conflict refusal means the suggestion is no longer open, or another approval rebased it onto a newer version since you read it. Re-read the suggestion and show the user what changed rather than retrying.
 
 ## 4. Verify
 

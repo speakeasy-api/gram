@@ -10,7 +10,7 @@ import (
 const (
 	skillCreateFilesDescription   = "Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. When the manifest names an existing skill, omit to keep the supporting files of its current version, send an empty list to remove them all, or send the complete new set. " + skillFilesHistoryNote + " At most 100 files, 5 MiB per file and 10 MiB in total."
 	skillFilesInputDescription    = "Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. Omit to keep the supporting files of the current version, send an empty list to remove them all, or send the complete new set. " + skillFilesHistoryNote + " At most 100 files, 5 MiB per file and 10 MiB in total."
-	skillApprovalFilesDescription = "Supporting files stored with the approved SKILL.md. Omit to keep the supporting files of the suggestion's base version, send an empty list to remove them all, or send the complete new set. At most 100 files, 5 MiB per file and 10 MiB in total."
+	skillApprovalFilesDescription = "Supporting files stored with the approved SKILL.md. Omit to keep the supporting files of the suggestion's base version with any taken changes to them applied, send an empty list to remove them all, or send the complete new set. Cannot be sent while taking a change that edits a supporting file: approve without files so the suggested edits apply, or leave those changes out of change_ids. At most 100 files, 5 MiB per file and 10 MiB in total."
 
 	// skillFilesHistoryNote explains that a write matching an older version
 	// returns that version rather than making it current.
@@ -23,6 +23,19 @@ const (
 func preserveEmptyFileList() {
 	Meta("struct:tag:json", "files")
 }
+
+// preserveEmptyChangeIDs keeps an explicit empty change_ids list on the wire
+// and omits an unset one, which the schema does not allow as null.
+// With edited content, an empty list takes none of the supporting-file
+// changes while an omitted one is refused, so an empty slice must not be
+// dropped.
+func preserveEmptyChangeIDs() {
+	Meta("struct:tag:json", "change_ids,omitzero")
+}
+
+// expectedBaseVersionDescription documents the base-version precondition of
+// an approval.
+const expectedBaseVersionDescription = "Optional base version the reviewer saw the suggestion against. When set, the approval is refused as a conflict if the suggestion has since been rebased onto another version, for example after another reviewer approved part of it. Send it with edited content, which replaces SKILL.md as a whole."
 
 var _ = Service("skills", func() {
 	Description("Manage project skills and their immutable versions. Methods are gated by the skills product feature and skill read or write scopes.")
@@ -331,8 +344,9 @@ var _ = Service("skills", func() {
 		Payload(func() {
 			Attribute("id", String, "The suggestion ID.", func() { Format(FormatUUID) })
 			Attribute("content", String, "Optional edited complete SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
-			Attribute("change_ids", ArrayOf(String, func() { Format(FormatUUID) }), "Optional IDs of the proposed changes to take together as one new version. The suggestion stays open carrying whatever is left. Cannot be combined with edited content.")
+			Attribute("change_ids", ArrayOf(String, func() { Format(FormatUUID) }), "Optional IDs of the proposed changes to take together as one new version. The suggestion stays open carrying whatever is left. With edited content, names only the reviewed changes to supporting files to apply on top of it, and an empty list takes none; it must then be sent when the suggestion changes supporting files and files is not sent.", preserveEmptyChangeIDs)
 			Attribute("files", ArrayOf(SkillFileInput), skillApprovalFilesDescription, preserveEmptyFileList)
+			Attribute("expected_base_version_id", String, expectedBaseVersionDescription, func() { Format(FormatUUID) })
 			Required("id")
 			security.SessionPayload()
 			security.ByKeyPayload()
@@ -914,8 +928,9 @@ var ApproveSkillSuggestionRequestBody = Type("ApproveSkillSuggestionRequestBody"
 
 	Attribute("id", String, "The suggestion ID.", func() { Format(FormatUUID) })
 	Attribute("content", String, "Optional edited complete SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
-	Attribute("change_ids", ArrayOf(String, func() { Format(FormatUUID) }), "Optional IDs of the proposed changes to take together as one new version. The suggestion stays open carrying whatever is left. Cannot be combined with edited content.")
+	Attribute("change_ids", ArrayOf(String, func() { Format(FormatUUID) }), "Optional IDs of the proposed changes to take together as one new version. The suggestion stays open carrying whatever is left. With edited content, names only the reviewed changes to supporting files to apply on top of it, and an empty list takes none; it must then be sent when the suggestion changes supporting files and files is not sent.", preserveEmptyChangeIDs)
 	Attribute("files", ArrayOf(SkillFileInput), skillApprovalFilesDescription, preserveEmptyFileList)
+	Attribute("expected_base_version_id", String, expectedBaseVersionDescription, func() { Format(FormatUUID) })
 	Required("id")
 })
 
@@ -1217,8 +1232,9 @@ var SkillEditSuggestionChange = Type("SkillEditSuggestionChange", func() {
 	Attribute("feedback_count", Int64, "Feedback records cited as the reason for this change.")
 	Attribute("feedback_session_count", Int64, "Distinct sessions that reported the feedback behind this change.")
 	Attribute("created_at", String, "When the change was recorded.", func() { Format(FormatDateTime) })
+	Attribute("path", String, "The file the change edits, relative to the skill root: SKILL.md or a supporting file such as references/REFERENCE.md.")
 
-	Required("id", "suggestion_id", "proposed_diff", "rationale", "applies_cleanly", "feedback_count", "feedback_session_count", "created_at")
+	Required("id", "suggestion_id", "proposed_diff", "rationale", "applies_cleanly", "feedback_count", "feedback_session_count", "created_at", "path")
 })
 
 var SkillFeedbackSource = Type("SkillFeedbackSource", String, func() {

@@ -44,9 +44,18 @@ func ReplayOpenSuggestionOntoBase(ctx context.Context, queries *repo.Queries, pr
 		return fmt.Errorf("list skill suggestion changes for replay: %w", err)
 	}
 
+	tree, err := LoadSuggestionTree(ctx, queries, projectID, skillID, base.BaseVersionID, base.BaseContent)
+	if err != nil {
+		return fmt.Errorf("load skill suggestion base files for replay: %w", err)
+	}
+
+	// Generation diffs each change against the content the changes before it
+	// produced, so a later change can depend on an earlier one in the same
+	// file. Each surviving change is therefore replayed onto the tree with
+	// the earlier survivors applied, not onto the bare base.
 	remaining := 0
 	for _, change := range changes {
-		replayed, err := replayDiff(base.BaseContent, change.ProposedDiff)
+		replayed, next, err := replayDiff(tree, change.Path.String, change.ProposedDiff)
 		if err != nil {
 			return err
 		}
@@ -57,6 +66,7 @@ func ReplayOpenSuggestionOntoBase(ctx context.Context, queries *repo.Queries, pr
 			continue
 		}
 		remaining++
+		tree = next
 		if replayed == change.ProposedDiff {
 			continue
 		}
@@ -87,25 +97,44 @@ func ReplayOpenSuggestionOntoBase(ctx context.Context, queries *repo.Queries, pr
 	return nil
 }
 
-// replayDiff re-renders a stored diff against newer content. It returns an
-// empty diff when the change has nothing left to propose, either because it
-// conflicts with the newer content or because it is already applied.
-func replayDiff(baseContent, proposedDiff string) (string, error) {
-	proposed, err := skilldiff.Apply(baseContent, proposedDiff)
+// replayDiff re-renders a stored diff against the same file in newer content.
+// An empty path means SKILL.md. It returns an empty diff when the change has
+// nothing left to propose: it conflicts with the newer content, its file is
+// gone or no longer text, or it is already applied. For a surviving change it
+// also returns tree with the change applied, which the next change replays
+// onto.
+func replayDiff(tree skilldiff.Tree, path, proposedDiff string) (string, skilldiff.Tree, error) {
+	baseContent, err := tree.Text(path)
 	if errors.Is(err, skilldiff.ErrConflict) {
-		return "", nil
+		return "", tree, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("replay open skill suggestion: %w", err)
+		return "", skilldiff.Tree{}, fmt.Errorf("read replayed skill file: %w", err)
+	}
+	proposed, err := skilldiff.ApplyFile(skilldiff.FilePath(path), baseContent, proposedDiff)
+	if errors.Is(err, skilldiff.ErrConflict) {
+		return "", tree, nil
+	}
+	if err != nil {
+		return "", skilldiff.Tree{}, fmt.Errorf("replay open skill suggestion: %w", err)
 	}
 
-	replayed, err := skilldiff.Unified(baseContent, proposed)
+	replayed, err := skilldiff.UnifiedFile(skilldiff.FilePath(path), baseContent, proposed)
 	if err != nil {
-		return "", fmt.Errorf("re-render replayed skill suggestion: %w", err)
+		return "", skilldiff.Tree{}, fmt.Errorf("re-render replayed skill suggestion: %w", err)
 	}
 	if strings.TrimSpace(replayed) == "" {
-		return "", nil
+		return "", tree, nil
+	}
+	next, err := tree.WithText(path, proposed)
+	if errors.Is(err, skilldiff.ErrConflict) {
+		// The new version's declared charset cannot hold the proposed bytes,
+		// so the change no longer applies, like a hunk that no longer matches.
+		return "", tree, nil
+	}
+	if err != nil {
+		return "", skilldiff.Tree{}, fmt.Errorf("advance replayed skill tree: %w", err)
 	}
 
-	return replayed, nil
+	return replayed, next, nil
 }

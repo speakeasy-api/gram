@@ -635,7 +635,7 @@ func BuildApproveSuggestionPayload(skillsApproveSuggestionBody string, skillsApp
 	{
 		err = json.Unmarshal([]byte(skillsApproveSuggestionBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"change_ids\": [\n         \"550e8400-e29b-41d4-a716-446655440000\"\n      ],\n      \"content\": \"abc123\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"change_ids\": [\n         \"550e8400-e29b-41d4-a716-446655440000\"\n      ],\n      \"content\": \"abc123\",\n      \"expected_base_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
 		}
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
 		for _, e := range body.ChangeIds {
@@ -647,6 +647,9 @@ func BuildApproveSuggestionPayload(skillsApproveSuggestionBody string, skillsApp
 					err = goa.MergeErrors(err, err2)
 				}
 			}
+		}
+		if body.ExpectedBaseVersionID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.expected_base_version_id", *body.ExpectedBaseVersionID, goa.FormatUUID))
 		}
 		if err != nil {
 			return nil, err
@@ -671,8 +674,9 @@ func BuildApproveSuggestionPayload(skillsApproveSuggestionBody string, skillsApp
 		}
 	}
 	v := &skills.ApproveSuggestionPayload{
-		ID:      body.ID,
-		Content: body.Content,
+		ID:                    body.ID,
+		Content:               body.Content,
+		ExpectedBaseVersionID: body.ExpectedBaseVersionID,
 	}
 	if body.ChangeIds != nil {
 		v.ChangeIds = make([]string, len(body.ChangeIds))

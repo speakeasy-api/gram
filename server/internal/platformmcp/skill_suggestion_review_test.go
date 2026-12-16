@@ -129,7 +129,7 @@ func TestApproveSkillSuggestionRecordsEditedContentWithoutChangeIDs(t *testing.T
 	require.Empty(t, skills.approved.ChangeIds)
 }
 
-func TestApproveSkillSuggestionRequiresExactlyOneOfChangeIDsOrContent(t *testing.T) {
+func TestApproveSkillSuggestionRequiresChangeIDsOrContent(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct {
@@ -138,7 +138,6 @@ func TestApproveSkillSuggestionRequiresExactlyOneOfChangeIDsOrContent(t *testing
 		content   string
 	}{
 		{name: "neither", changeIDs: nil, content: ""},
-		{name: "both", changeIDs: []string{testChangeIDFirst}, content: "---\nname: add-mcp\n---\n"},
 		{name: "malformed change id", changeIDs: []string{"not-a-uuid"}, content: ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -158,6 +157,33 @@ func TestApproveSkillSuggestionRequiresExactlyOneOfChangeIDsOrContent(t *testing
 			require.Nil(t, skills.approved, "nothing reaches the skills service")
 		})
 	}
+}
+
+func TestApproveSkillSuggestionForwardsSupportingFileChangeIDsWithContent(t *testing.T) {
+	t.Parallel()
+
+	skills := &recordingSkillsManagement{
+		skill: approvedSkill(),
+		approveOut: &genskills.ApproveSkillSuggestionResult{
+			Suggestion: testSuggestion("approved", testChangeIDFirst),
+			Outcome:    string(SkillSuggestionApplied),
+			Version:    newVersion(),
+		},
+	}
+	service := testSkillsService(t, skills)
+	edited := "---\nname: add-mcp\ndescription: Corrected.\n---\n"
+
+	_, err := service.ApproveSkillSuggestion(t.Context(), testPrincipal(), ApproveSkillSuggestionInput{
+		ProjectSlug:  testSkillProjectSlug,
+		SuggestionID: testSuggestionID,
+		ChangeIDs:    []string{testChangeIDFirst},
+		Content:      edited,
+	})
+
+	require.NoError(t, err)
+	require.NotNil(t, skills.approved.Content)
+	require.Equal(t, edited, *skills.approved.Content)
+	require.Equal(t, []string{testChangeIDFirst}, skills.approved.ChangeIds, "the reviewed supporting-file changes reach the skills service")
 }
 
 func TestApproveSkillSuggestionReturnsWhatStaysProposedAfterAPartialApproval(t *testing.T) {

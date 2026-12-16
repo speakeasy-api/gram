@@ -98,14 +98,23 @@ type ApproveSuggestionRequestBody struct {
 	// of 65,536 UTF-8 bytes.
 	Content *string `form:"content,omitempty" json:"content,omitempty" xml:"content,omitempty"`
 	// Optional IDs of the proposed changes to take together as one new version.
-	// The suggestion stays open carrying whatever is left. Cannot be combined with
-	// edited content.
-	ChangeIds []string `form:"change_ids,omitempty" json:"change_ids,omitempty" xml:"change_ids,omitempty"`
+	// The suggestion stays open carrying whatever is left. With edited content,
+	// names only the reviewed changes to supporting files to apply on top of it,
+	// and an empty list takes none; it must then be sent when the suggestion
+	// changes supporting files and files is not sent.
+	ChangeIds []string `json:"change_ids,omitzero"`
 	// Supporting files stored with the approved SKILL.md. Omit to keep the
-	// supporting files of the suggestion's base version, send an empty list to
-	// remove them all, or send the complete new set. At most 100 files, 5 MiB per
-	// file and 10 MiB in total.
+	// supporting files of the suggestion's base version with any taken changes to
+	// them applied, send an empty list to remove them all, or send the complete
+	// new set. Cannot be sent while taking a change that edits a supporting file:
+	// approve without files so the suggested edits apply, or leave those changes
+	// out of change_ids. At most 100 files, 5 MiB per file and 10 MiB in total.
 	Files []*SkillFileInputRequestBodyRequestBody `json:"files"`
+	// Optional base version the reviewer saw the suggestion against. When set, the
+	// approval is refused as a conflict if the suggestion has since been rebased
+	// onto another version, for example after another reviewer approved part of
+	// it. Send it with edited content, which replaces SKILL.md as a whole.
+	ExpectedBaseVersionID *string `form:"expected_base_version_id,omitempty" json:"expected_base_version_id,omitempty" xml:"expected_base_version_id,omitempty"`
 }
 
 // DismissSuggestionRequestBody is the type of the "skills" service
@@ -5633,6 +5642,9 @@ type SkillEditSuggestionChangeResponseBody struct {
 	FeedbackSessionCount int64 `form:"feedback_session_count" json:"feedback_session_count" xml:"feedback_session_count"`
 	// When the change was recorded.
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// The file the change edits, relative to the skill root: SKILL.md or a
+	// supporting file such as references/REFERENCE.md.
+	Path string `form:"path" json:"path" xml:"path"`
 }
 
 // SkillFeedbackCountsResponseBody is used to define fields on response body
@@ -10317,8 +10329,9 @@ func NewTriggerSuggestionPayload(body *TriggerSuggestionRequestBody, sessionToke
 // endpoint payload.
 func NewApproveSuggestionPayload(body *ApproveSuggestionRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.ApproveSuggestionPayload {
 	v := &skills.ApproveSuggestionPayload{
-		ID:      *body.ID,
-		Content: body.Content,
+		ID:                    *body.ID,
+		Content:               body.Content,
+		ExpectedBaseVersionID: body.ExpectedBaseVersionID,
 	}
 	if body.ChangeIds != nil {
 		v.ChangeIds = make([]string, len(body.ChangeIds))
@@ -10706,6 +10719,9 @@ func ValidateApproveSuggestionRequestBody(body *ApproveSuggestionRequestBody) (e
 				err = goa.MergeErrors(err, err2)
 			}
 		}
+	}
+	if body.ExpectedBaseVersionID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.expected_base_version_id", *body.ExpectedBaseVersionID, goa.FormatUUID))
 	}
 	return
 }

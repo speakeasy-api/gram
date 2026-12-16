@@ -80,6 +80,44 @@ func TestGeneratedClientKeepsOmittedFilesDistinctFromEmpty(t *testing.T) {
 	}
 }
 
+// TestGeneratedClientOmitsUnsetChangeIDs proves the Go client leaves an unset
+// change_ids out of the body, since the schema does not allow null, while an
+// explicit empty list still reaches the wire as [].
+func TestGeneratedClientOmitsUnsetChangeIDs(t *testing.T) {
+	t.Parallel()
+
+	const suggestionID = "22222222-2222-4222-8222-222222222222"
+	const changeID = "33333333-3333-4333-8333-333333333333"
+	for _, test := range []struct {
+		name    string
+		ids     []string
+		present bool
+		want    string
+	}{
+		{name: "nil", ids: nil, present: false, want: ""},
+		{name: "empty", ids: []string{}, present: true, want: `[]`},
+		{name: "set", ids: []string{changeID}, present: true, want: `["` + changeID + `"]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			outbound := httptest.NewRequest(http.MethodPost, srv.ApproveSuggestionSkillsPath(), http.NoBody)
+			require.NoError(t, cli.EncodeApproveSuggestionRequest(goahttp.RequestEncoder)(outbound, &gen.ApproveSuggestionPayload{
+				ID: suggestionID, Content: nil, ChangeIds: test.ids, Files: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+			}))
+			body, err := io.ReadAll(outbound.Body)
+			require.NoError(t, err)
+			var fields map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(body, &fields))
+			raw, present := fields["change_ids"]
+			require.Equal(t, test.present, present)
+			if test.present {
+				require.JSONEq(t, test.want, string(raw))
+			}
+		})
+	}
+}
+
 func encodeThenDecode(t *testing.T, path string, encode func(*http.Request, any) error, payload any, decode func(*http.Request) (any, error)) any {
 	t.Helper()
 

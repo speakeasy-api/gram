@@ -64,6 +64,30 @@ func isSQLText(params map[string]string, content []byte) bool {
 	}
 }
 
+// FitsDeclaredCharset reports whether text bytes can be stored under a
+// content type's declared charset: any content when no charset or UTF-8 is
+// declared, ASCII bytes under US-ASCII, and nothing under another charset,
+// whose readers would decode the bytes differently. Judges and edits use it
+// with their own text check so they do not read or rewrite a file that
+// readers decode in another encoding.
+func FitsDeclaredCharset(contentType string, content []byte) bool {
+	_, params := parseMediaType(contentType)
+	charset, ok := params["charset"]
+	switch {
+	case !ok, strings.EqualFold(charset, "utf-8"):
+		return true
+	case strings.EqualFold(charset, "us-ascii"):
+		for _, b := range content {
+			if b >= utf8.RuneSelf {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 // parseMediaType returns a content type's lowercased media type and its
 // parameters. A malformed content type is judged by its media type with any
 // parameters removed.
