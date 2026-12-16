@@ -142,7 +142,8 @@ function mount(
         provider === "salesforce" ||
           provider === "snowflake" ||
           provider === "okta" ||
-          provider === "bamboohr"
+          provider === "bamboohr" ||
+          provider === "netsuite"
           ? currentSource
           : undefined,
         onConfigured,
@@ -3260,4 +3261,60 @@ describe("Lattice OAuth contract", () => {
       }),
     });
   });
+});
+
+describe("NetSuite OAuth contract", () => {
+  const url =
+    "https://td12345678-sb.suitetalk.api.netsuite.com/services/mcp/v1/suiteapp/com.netsuite.mcpstandardtools";
+
+  function savedNetSuiteClient(
+    scope: string[],
+    authMethod: string,
+    updatedAt: string,
+  ) {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://td12345678-sb.suitetalk.api.netsuite.com",
+          remoteSessionClientId: "netsuite-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "netsuite-client",
+      clientId: "public-client",
+      tokenEndpointAuthMethod: authMethod,
+      scope,
+      updatedAt,
+      callbackUrl: "https://platform.example/callback",
+    });
+  }
+
+  it.each([
+    [["mcp", "extra"], "none"],
+    [["mcp"], "client_secret_post"],
+  ] as const)(
+    "clears saved state when a refreshed client has scopes %j and auth method %s",
+    async (scope, authMethod) => {
+      mocks.remote.mockResolvedValue({ id: "upstream", url });
+      savedNetSuiteClient(["mcp"], "none", "first");
+      const state = initialState("netsuite");
+      const { result } = mount(
+        "netsuite",
+        {
+          step: "test",
+          values: { ...state.values, netSuiteAccountId: "TD12345678_SB" },
+        },
+        { url, instanceUrl: "" },
+      );
+      await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+      savedNetSuiteClient([...scope], authMethod, "second");
+      act(() => result.current.retryLoad());
+
+      await waitFor(() => expect(result.current.state.saved).toBe(false));
+      expect(result.current.state.configChanged).toBe(true);
+    },
+  );
 });

@@ -1,4 +1,5 @@
 import { normalizeRemoteUrl } from "@/pages/catalog/remotes";
+import { accountCatalogUrlMatches } from "./account-provider";
 
 export type CatalogInstallState = "added" | "not-added" | "unknown";
 
@@ -9,6 +10,29 @@ export function normalizedUrlSet(urls: readonly string[]): Set<string> {
     if (normalized !== "") urlsNormalized.add(normalized);
   }
   return urlsNormalized;
+}
+
+function catalogUrlMatches(
+  server: {
+    registrySpecifier: string;
+    remotes?: readonly { url: string }[] | null | undefined;
+  },
+  installedUrl: string,
+): boolean {
+  const normalized = normalizeRemoteUrl(installedUrl);
+  if (normalized === "") return false;
+  const urls = normalizedUrlSet((server.remotes ?? []).map((r) => r.url));
+  return urls.has(normalized) || accountCatalogUrlMatches(server, normalized);
+}
+
+function anyCatalogUrlMatches(
+  server: Parameters<typeof catalogUrlMatches>[0],
+  installedUrls: ReadonlySet<string>,
+): boolean {
+  for (const url of installedUrls) {
+    if (catalogUrlMatches(server, url)) return true;
+  }
+  return false;
 }
 
 export type CatalogInstallEvidence = {
@@ -37,19 +61,10 @@ export function catalogServerInstallState(
   evidence: CatalogInstallEvidence,
   ready: CatalogInstallReady,
 ): CatalogInstallState {
-  const urls = (server.remotes ?? []).map((remote) =>
-    normalizeRemoteUrl(remote.url),
-  );
-  if (
-    ready.remote &&
-    urls.some((url) => url !== "" && evidence.remoteUrls.has(url))
-  ) {
+  if (ready.remote && anyCatalogUrlMatches(server, evidence.remoteUrls)) {
     return "added";
   }
-  if (
-    ready.unproxied &&
-    urls.some((url) => url !== "" && evidence.unproxiedUrls.has(url))
-  ) {
+  if (ready.unproxied && anyCatalogUrlMatches(server, evidence.unproxiedUrls)) {
     return "added";
   }
   if (
@@ -85,13 +100,12 @@ export function catalogInstances<T extends CatalogInstanceCandidate>(
   remoteUrlById: ReadonlyMap<string, string>,
   unproxiedUrlById: ReadonlyMap<string, string>,
 ): T[] {
-  const urls = normalizedUrlSet((server.remotes ?? []).map((r) => r.url));
   const urlMatches = (
     id: string | undefined,
     byId: ReadonlyMap<string, string>,
   ) => {
     const url = id ? byId.get(id) : undefined;
-    return url !== undefined && urls.has(normalizeRemoteUrl(url));
+    return url !== undefined && catalogUrlMatches(server, url);
   };
   return mcpServers.filter(
     (candidate) =>

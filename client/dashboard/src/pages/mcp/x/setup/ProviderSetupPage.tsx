@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { invalidateAllMetaMcpMembers } from "@gram/client/react-query/metaMcpMembers";
 import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
 import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
+import { netSuiteSelectionForUrl } from "@/pages/catalog/provider-setup/netsuite";
 import { Button } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Alert";
 import { SetupBody } from "@/pages/catalog/provider-setup/SetupBody";
@@ -102,6 +103,16 @@ export function ProviderSetupPage({
         mcpServer={mcpServer}
         overviewHref={overview}
         initialValues={snowflakeSelectionForUrl(remote.data?.url) ?? undefined}
+      />
+    );
+  if (provider === "netsuite")
+    return (
+      <ProviderSetupFlow
+        provider="netsuite"
+        mcpServer={mcpServer}
+        serverUrl={remote.data?.url ?? ""}
+        overviewHref={overview}
+        initialValues={netSuiteSelectionForUrl(remote.data?.url) ?? undefined}
       />
     );
   if (provider === "bamboohr")
@@ -250,11 +261,13 @@ function RetainedProviderSetup({
   const navigate = useNavigate();
   const routes = useRoutes();
   const [params] = useSearchParams();
-  const gatewayId = ["snowflake", "okta", "bamboohr"].includes(provider)
+  const gatewayId = ["snowflake", "okta", "bamboohr", "netsuite"].includes(
+    provider,
+  )
     ? params.get("attachToGateway")
     : null;
   const completionHref =
-    ["snowflake", "okta", "bamboohr"].includes(provider) &&
+    ["snowflake", "okta", "bamboohr", "netsuite"].includes(provider) &&
     params.get("customizePolicy") === "true"
       ? routes.policyCenter.new.href() +
         policyNewPrefillQuery({
@@ -272,7 +285,8 @@ function RetainedProviderSetup({
       provider === "salesforce" ||
         provider === "snowflake" ||
         provider === "okta" ||
-        provider === "bamboohr"
+        provider === "bamboohr" ||
+        provider === "netsuite"
         ? providerSourceFingerprint(mcpServer.remoteMcpServerId, {
             url: serverUrl,
             instanceUrl: sourceInstance,
@@ -331,7 +345,9 @@ function LiveSetupConnection({
   const sdk = useSdkClient();
   const cache = useQueryClient();
   const [params] = useSearchParams();
-  const gatewayId = ["snowflake", "okta", "bamboohr"].includes(s.provider)
+  const gatewayId = ["snowflake", "okta", "bamboohr", "netsuite"].includes(
+    s.provider,
+  )
     ? params.get("attachToGateway")
     : null;
   const live = useProviderConnection(

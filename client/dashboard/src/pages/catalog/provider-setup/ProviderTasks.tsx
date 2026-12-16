@@ -1,6 +1,7 @@
 import { AirtableTask } from "./AirtableTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
 import { BambooHRTask } from "./BambooHRTask";
+import { NetSuiteTask, NetSuiteCredentialInstructions } from "./NetSuiteTask";
 import { SalesforceTask } from "./SalesforceTask";
 import {
   SnowflakeTask,
@@ -161,6 +162,12 @@ function Credentials() {
   if (s.provider === "clay") return null;
   return (
     <>
+      {s.provider === "netsuite" && s.errors.netSuiteAccountId && (
+        <Alert variant="error">
+          {s.errors.netSuiteAccountId}{" "}
+          <Correction step="account">Review account</Correction>
+        </Alert>
+      )}
       {s.provider === "bamboohr" && s.errors.bambooHRSubdomain && (
         <Alert variant="error">
           {s.errors.bambooHRSubdomain}{" "}
@@ -195,7 +202,9 @@ function Credentials() {
           </Correction>
         </Alert>
       )}
-      {s.provider === "okta" ? (
+      {s.provider === "netsuite" ? (
+        <NetSuiteCredentialInstructions />
+      ) : s.provider === "okta" ? (
         <OktaCredentialInstructions />
       ) : s.provider === "snowflake" ? (
         <SnowflakeCredentialInstructions />
@@ -225,6 +234,7 @@ function Credentials() {
       />
       {s.provider !== "salesforce" &&
         s.provider !== "lattice" &&
+        s.provider !== "netsuite" &&
         !(s.provider === "okta" && s.values.oktaAppType === "native") && (
           <SetupField
             field="clientSecret"
@@ -743,6 +753,7 @@ export function ProviderTask({
   if (s.step === "credentials") return <Credentials />;
   if (s.provider === "airtable") return <AirtableTask />;
   if (s.provider === "okta") return <OktaTask />;
+  if (s.provider === "netsuite") return <NetSuiteTask />;
   if (s.provider === "bamboohr") return <BambooHRTask />;
   if (s.provider === "snowflake") return <SnowflakeTask />;
   if (s.provider === "salesforce") return <SalesforceTask />;

@@ -613,6 +613,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   okta: "Okta",
   lattice: "Lattice",
   bamboohr: "BambooHR",
+  netsuite: "NetSuite",
 };
 
 /** Summarize the credentials offered by this proxied server. */

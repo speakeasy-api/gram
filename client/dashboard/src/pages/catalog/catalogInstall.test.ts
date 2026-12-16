@@ -141,3 +141,107 @@ describe("catalogInstances", () => {
     expect(catalogInstances(github, [orphan], noUrls, noUrls)).toEqual([]);
   });
 });
+
+const accountTemplate = {
+  registrySpecifier: "com.netsuite/mcp",
+  remotes: [
+    {
+      url: "https://{account-id}.suitetalk.api.netsuite.com/services/mcp/v1/suiteapp/com.netsuite.mcpstandardtools",
+      transportType: "streamable-http",
+    },
+  ],
+};
+const pendingNetSuite = "https://www.netsuite.com/speakeasy-mcp-setup";
+const configuredNetSuite =
+  "https://td12345678-sb.suitetalk.api.netsuite.com/services/mcp/v1/suiteapp/com.netsuite.mcpstandardtools";
+
+const oktaTemplate = {
+  registrySpecifier: "com.okta/managed-mcp",
+  remotes: [
+    {
+      url: "https://{yourOktaDomain}/mcp",
+      transportType: "streamable-http",
+    },
+  ],
+};
+
+it("uses the Okta URL parser for catalogue badges and instances", () => {
+  const instance = { id: "server", remoteMcpServerId: "remote" };
+  const unrelated = "https://mcp.intercom.com/mcp";
+  const configured = "https://example.okta.com/mcp";
+
+  expect(
+    catalogServerInstallState(
+      oktaTemplate,
+      { ...emptyEvidence, remoteUrls: new Set([unrelated]) },
+      allReady,
+    ),
+  ).toBe("not-added");
+  expect(
+    catalogInstances(
+      oktaTemplate,
+      [instance],
+      new Map([["remote", unrelated]]),
+      new Map(),
+    ),
+  ).toEqual([]);
+
+  expect(
+    catalogServerInstallState(
+      oktaTemplate,
+      { ...emptyEvidence, remoteUrls: new Set([configured]) },
+      allReady,
+    ),
+  ).toBe("added");
+  expect(
+    catalogInstances(
+      oktaTemplate,
+      [instance],
+      new Map([["remote", configured]]),
+      new Map(),
+    ),
+  ).toEqual([instance]);
+});
+
+describe("account-template catalogue installs", () => {
+  it.each([pendingNetSuite, configuredNetSuite])("marks %s as added", (url) => {
+    expect(
+      catalogServerInstallState(
+        accountTemplate,
+        { ...emptyEvidence, remoteUrls: new Set([url]) },
+        allReady,
+      ),
+    ).toBe("added");
+  });
+
+  it.each([pendingNetSuite, configuredNetSuite])(
+    "includes the instance at %s",
+    (url) => {
+      const instance = { id: "server", remoteMcpServerId: "remote" };
+      expect(
+        catalogInstances(
+          accountTemplate,
+          [instance],
+          new Map([["remote", url]]),
+          new Map(),
+        ),
+      ).toEqual([instance]);
+    },
+  );
+
+  it.each([
+    `${configuredNetSuite}.evil.test`,
+    "https://account-id@evil.test.suitetalk.api.netsuite.com/services/mcp/v1/suiteapp/com.netsuite.mcpstandardtools",
+  ])("does not match lookalike endpoint %s", (url) => {
+    expect(
+      catalogServerInstallState(
+        accountTemplate,
+        {
+          ...emptyEvidence,
+          remoteUrls: new Set([url]),
+        },
+        allReady,
+      ),
+    ).toBe("not-added");
+  });
+});

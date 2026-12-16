@@ -10,8 +10,10 @@ const oktaSetupURL = "https://www.okta.com/speakeasy-mcp-setup"
 
 const bambooHRSetupURL = "https://www.bamboohr.com/speakeasy-mcp-setup"
 
+const netSuiteSetupURL = "https://www.netsuite.com/speakeasy-mcp-setup"
+
 var errProviderSetupPending = errors.New("finish connection setup before enabling this server")
 
 func isPendingProviderSetupURL(value string) bool {
-	return value == snowflakeSetupURL || value == oktaSetupURL || value == bambooHRSetupURL
+	return value == snowflakeSetupURL || value == oktaSetupURL || value == bambooHRSetupURL || value == netSuiteSetupURL
 }

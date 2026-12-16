@@ -62,7 +62,7 @@ func testPendingSourceStaysDisabledUntilConfigured(t *testing.T, marker, configu
 
 func TestProviderPendingSourceCannotBeCreatedEnabled(t *testing.T) {
 	t.Parallel()
-	for _, marker := range []string{"https://app.snowflake.com/speakeasy-mcp-setup", "https://www.okta.com/speakeasy-mcp-setup", "https://www.bamboohr.com/speakeasy-mcp-setup"} {
+	for _, marker := range []string{"https://app.snowflake.com/speakeasy-mcp-setup", "https://www.okta.com/speakeasy-mcp-setup", "https://www.bamboohr.com/speakeasy-mcp-setup", "https://www.netsuite.com/speakeasy-mcp-setup"} {
 		t.Run(marker, func(t *testing.T) {
 			t.Parallel()
 			testPendingSourceCannotBeCreatedEnabled(t, marker)
@@ -76,6 +76,7 @@ func TestProviderPendingSourceStaysDisabledUntilConfigured(t *testing.T) {
 		"https://app.snowflake.com/speakeasy-mcp-setup": "https://example.snowflakecomputing.com/api/v2/databases/APP/schemas/PUBLIC/mcp-servers/MCP",
 		"https://www.okta.com/speakeasy-mcp-setup":      "https://example.okta.com/mcp",
 		"https://www.bamboohr.com/speakeasy-mcp-setup":  "https://example.bamboohr.com/api/mcp",
+		"https://www.netsuite.com/speakeasy-mcp-setup":  "https://TD12345678-sb.suitetalk.api.netsuite.com/services/mcp/v1/suiteapp/com.netsuite.mcpstandardtools",
 	}
 	for marker, configuredURL := range providers {
 		t.Run(marker, func(t *testing.T) {

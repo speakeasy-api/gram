@@ -1078,6 +1078,72 @@ describe("Greenhouse setup tasks", () => {
   });
 });
 
+describe("NetSuite setup tasks", () => {
+  function renderTask(step: string, accountId = "123456-sb1") {
+    const dispatch = vi.fn<() => void>();
+    const state = initialState("netsuite");
+    state.step = step;
+    state.values.netSuiteAccountId = accountId;
+    render(
+      <SetupContext
+        value={{ s: state, dispatch, live: connectionFixture(dispatch) }}
+      >
+        <ProviderTask serverName="NetSuite" />
+      </SetupContext>,
+    );
+  }
+
+  it("names the required account features and role permissions", () => {
+    renderTask("prepare");
+    for (const label of [
+      "Server SuiteScript",
+      "OAUTH 2.0",
+      "REST Web Services",
+      "MCP Server Connection",
+      "Log in using OAuth 2.0 Access Tokens",
+    ]) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(
+      screen
+        .getByRole("link", { name: "Open NetSuite MCP documentation" })
+        .getAttribute("href"),
+    ).toBe(
+      "https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_0714080625.html",
+    );
+  });
+
+  it("shows the normalized fixed Standard Tools endpoint", () => {
+    renderTask("account", "123456_SB1");
+    expect(screen.getByLabelText("MCP server URL")).toHaveProperty(
+      "value",
+      "https://123456-sb1.suitetalk.api.netsuite.com/services/mcp/v1/suiteapp/com.netsuite.mcpstandardtools",
+    );
+  });
+
+  it("guides public Authorization Code with PKCE without DCR or a client secret", () => {
+    renderTask("app");
+    expect(screen.getByText(/Public Client/)).toBeTruthy();
+    expect(screen.getByText(/Dynamic Client Registration/)).toBeTruthy();
+    expect(screen.getByLabelText("Redirect URI")).toHaveProperty(
+      "value",
+      "https://current.example/callback",
+    );
+    expect(
+      screen.getAllByText(/NetSuite AI Connector Service/).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Client Secret")).toBeNull();
+  });
+
+  it("collects only the public client ID and documents the mcp scope", () => {
+    renderTask("credentials");
+    expect(screen.getByLabelText("Client ID")).toBeTruthy();
+    expect(screen.queryByLabelText("Client Secret")).toBeNull();
+    expect(screen.getByText(/public client uses PKCE/)).toBeTruthy();
+    expect(screen.getByText(/mcp/)).toBeTruthy();
+  });
+});
+
 describe("Clay setup tasks", () => {
   it("guides an admin through the dynamic client policy without claiming automation", () => {
     const state = { ...initialState("clay"), step: "access" };

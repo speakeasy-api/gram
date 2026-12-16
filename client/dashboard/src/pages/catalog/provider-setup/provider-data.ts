@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  netsuite: {
+    introduction:
+      "We’ll prepare NetSuite MCP Standard Tools, identify your account, create a public OAuth integration, and test the connection.",
+    requirements:
+      "You’ll need a NetSuite administrator who can enable SuiteCloud features, install SuiteApps, configure a scoped non-Administrator role, and create an OAuth integration record.",
+  },
   bamboohr: {
     introduction:
       "We’ll confirm AI Connectors access, identify your BambooHR account, create an OAuth app, and test the connection.",
@@ -129,6 +135,7 @@ export function taskTitle(s: State): string {
       "lattice",
       "bamboohr",
       "airtable",
+      "netsuite",
     ].includes(s.provider)
   )
     return (

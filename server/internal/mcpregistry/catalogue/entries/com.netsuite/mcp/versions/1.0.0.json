@@ -1,0 +1,27 @@
+{
+  "server": {
+    "name": "com.netsuite/mcp",
+    "title": "NetSuite",
+    "description": "NetSuite's hosted MCP server for ERP records and workflows.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.netsuite.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://{account-id}.suitetalk.api.netsuite.com/services/mcp/v1/suiteapp/com.netsuite.mcpstandardtools",
+        "variables": {
+          "account-id": {
+            "description": "Your NetSuite account ID in domain form, such as 123456 or 123456-sb1.",
+            "placeholder": "123456",
+            "isRequired": true
+          }
+        }
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_0714080625.html"
+    }
+  }
+}

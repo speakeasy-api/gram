@@ -1,5 +1,6 @@
 import { salesforceConnection, salesforceMyDomain } from "./salesforce";
 import { oktaConnection, oktaOrg } from "./okta";
+import { netSuiteAccountId, netSuiteConnection } from "./netsuite";
 import {
   bambooHRConnection,
   bambooHREntityScopes,
@@ -22,6 +23,7 @@ export type Provider =
   | "salesforce"
   | "snowflake"
   | "okta"
+  | "netsuite"
   | "clay"
   | "greenhouse"
   | "lattice"
@@ -33,6 +35,7 @@ export const names = {
   salesforce: "Salesforce",
   snowflake: "Snowflake",
   okta: "Okta",
+  netsuite: "NetSuite",
   clay: "Clay",
   greenhouse: "Greenhouse",
   lattice: "Lattice",
@@ -42,6 +45,7 @@ export const names = {
 const defaultValues = {
   org: "",
   oktaOrg: "",
+  netSuiteAccountId: "",
   bambooHRSubdomain: "",
   bambooHREntityScopes: "employees",
   oktaAppType: "web",
@@ -107,6 +111,15 @@ export function initialState(provider: Provider): State {
   };
 }
 export function steps(s: State): { id: string; title: string }[] {
+  if (s.provider === "netsuite")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "prepare", title: "Prepare NetSuite" },
+      { id: "account", title: "NetSuite account" },
+      { id: "app", title: "Create OAuth integration" },
+      { id: "credentials", title: "Enter Client ID" },
+      { id: "test", title: "Connect and test" },
+    ];
   if (s.provider === "bamboohr")
     return [
       { id: "begin", title: "Setup plan" },
@@ -223,6 +236,8 @@ export function ready(s: State): boolean {
     s.saved &&
     (s.provider !== "okta" ||
       (!s.configChanged && !!oktaConnection(s.values))) &&
+    (s.provider !== "netsuite" ||
+      (!s.configChanged && !!netSuiteConnection(s.values))) &&
     (s.provider !== "bamboohr" ||
       (!s.configChanged && !!bambooHRConnection(s.values))) &&
     (s.provider !== "snowflake" ||
@@ -250,6 +265,14 @@ export function validate(s: State): State["errors"] {
     )
       errors.bambooHREntityScopes =
         "Enter at least one entity scope using letters, numbers, colons, underscores, or hyphens.";
+  }
+  if (s.provider === "netsuite") {
+    if (
+      ["account", "app", "credentials", "test"].includes(s.step) &&
+      !netSuiteAccountId(s.values.netSuiteAccountId)
+    )
+      errors.netSuiteAccountId =
+        "Enter a NetSuite domain-form account ID, such as 123456, 123456-sb1, or 123456-rp.";
   }
   if (s.provider === "okta") {
     if (
@@ -295,6 +318,7 @@ export function validate(s: State): State["errors"] {
       s.provider !== "salesforce" &&
       s.provider !== "lattice" &&
       !(s.provider === "okta" && s.values.oktaAppType === "native") &&
+      s.provider !== "netsuite" &&
       !s.values.clientSecret.trim()
     )
       errors.clientSecret = "Enter Client Secret.";
@@ -381,14 +405,16 @@ export function reduce(s: State, a: Action): State {
       return {
         ...s,
         values: {
-          ...(["snowflake", "okta", "bamboohr"].includes(s.provider)
+          ...(["snowflake", "okta", "bamboohr", "netsuite"].includes(s.provider)
             ? defaultValues
             : s.values),
           ...a.values,
           clientId: "",
           clientSecret: "",
         },
-        configChanged: ["snowflake", "okta", "bamboohr"].includes(s.provider)
+        configChanged: ["snowflake", "okta", "bamboohr", "netsuite"].includes(
+          s.provider,
+        )
           ? false
           : s.configChanged,
         sourceFingerprint: a.sourceFingerprint,
@@ -408,6 +434,7 @@ export function reduce(s: State, a: Action): State {
         (s.provider === "okta" &&
           ["oktaOrg", "oktaAppType"].includes(a.field)) ||
         (s.provider === "bamboohr" && a.field === "bambooHRSubdomain") ||
+        (s.provider === "netsuite" && a.field === "netSuiteAccountId") ||
         (s.provider === "snowflake" &&
           [
             "host",
@@ -455,7 +482,7 @@ export function reduce(s: State, a: Action): State {
         (s.provider === "salesforce" ||
           connectionChange ||
           (s.provider === "bamboohr" && a.field === "bambooHREntityScopes") ||
-          (["snowflake", "okta", "bamboohr"].includes(s.provider) &&
+          (["snowflake", "okta", "bamboohr", "netsuite"].includes(s.provider) &&
             credentialChange)) &&
         a.source !== "configuration"
       )

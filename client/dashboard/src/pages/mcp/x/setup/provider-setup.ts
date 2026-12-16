@@ -6,6 +6,7 @@ import type { CatalogServer } from "@/pages/catalog/hooks";
 import type { McpServer } from "@gram/client/models/components/mcpserver";
 import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
 import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
+import { netSuiteSelectionForUrl } from "@/pages/catalog/provider-setup/netsuite";
 import { snowflakeSelectionForUrl } from "@/pages/catalog/provider-setup/snowflake";
 import {
   salesforceSelectionForUrl,
@@ -36,6 +37,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     greenhouse: ["com.greenhouse/mcp"],
     lattice: ["com.latticehq/mcp"],
     bamboohr: ["com.bamboohr/mcp"],
+    netsuite: ["com.netsuite/mcp"],
     airtable: ["com.airtable/mcp"],
   };
 
@@ -80,6 +82,7 @@ export function setupProviderForUrl(
   const pending = pendingAccountProvider(value);
   if (pending) return pending;
   if (bambooHRSelectionForUrl(value)) return "bamboohr";
+  if (netSuiteSelectionForUrl(value)) return "netsuite";
   try {
     const url = new URL(value);
     if (
@@ -212,6 +215,13 @@ export function saveProviderProgress(key: string, state: State): void {
                 sourceFingerprint: state.sourceFingerprint,
               }
             : {}),
+          ...(state.provider === "netsuite"
+            ? {
+                netSuiteAccountId: state.values.netSuiteAccountId,
+                configurationPending: state.configChanged,
+                sourceFingerprint: state.sourceFingerprint,
+              }
+            : {}),
           ...(state.provider === "okta"
             ? {
                 oktaOrg: state.values.oktaOrg,
@@ -260,7 +270,7 @@ export function loadProviderProgress(
 ): State {
   const initial = initialState(provider);
   Object.assign(initial.values, defaults);
-  if (["snowflake", "okta", "bamboohr"].includes(provider))
+  if (["snowflake", "okta", "bamboohr", "netsuite"].includes(provider))
     initial.sourceFingerprint = sourceFingerprint;
   if (provider === "salesforce") {
     initial.sourceFingerprint = sourceFingerprint;
@@ -293,7 +303,8 @@ export function loadProviderProgress(
       (provider === "salesforce" ||
         provider === "snowflake" ||
         provider === "okta" ||
-        provider === "bamboohr") &&
+        provider === "bamboohr" ||
+        provider === "netsuite") &&
       !!defaults &&
       !!sourceFingerprint &&
       (!("sourceFingerprint" in values) ||
@@ -356,6 +367,21 @@ export function loadProviderProgress(
       }
       if (!salesforceConnection(initial.values))
         initial.values.salesforceDomain = "";
+    }
+    if (provider === "netsuite") {
+      initial.configChanged =
+        !changedSource &&
+        "configurationPending" in values &&
+        values.configurationPending === true;
+      const savedAccountId = (values as Record<string, unknown>)
+        .netSuiteAccountId;
+      if (
+        !changedSource &&
+        (!defaults || !sourceFingerprint || initial.configChanged) &&
+        typeof savedAccountId === "string" &&
+        savedAccountId.length <= 2048
+      )
+        initial.values.netSuiteAccountId = savedAccountId;
     }
     if (provider === "bamboohr") {
       initial.configChanged =

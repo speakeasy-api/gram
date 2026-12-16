@@ -9,6 +9,10 @@ import {
   oktaSelectionForUrl,
 } from "@/pages/catalog/provider-setup/okta";
 import {
+  netSuiteConnection,
+  netSuiteSelectionForUrl,
+} from "@/pages/catalog/provider-setup/netsuite";
+import {
   snowflakeConnection,
   snowflakeSelectionForUrl,
 } from "@/pages/catalog/provider-setup/snowflake";
@@ -82,6 +86,27 @@ const sameScopes = (
   return a.length === b.length && a.every((scope, i) => scope === b[i]);
 };
 
+function savedClientIsCompatible(
+  provider: State["provider"],
+  client: {
+    scope?: readonly string[] | undefined;
+    tokenEndpointAuthMethod?: string | undefined;
+  },
+  requestedScopes: readonly string[],
+  oktaAuthMethod: string | undefined,
+): boolean {
+  if (provider === "snowflake")
+    return sameScopes(client.scope, requestedScopes);
+  if (provider === "okta")
+    return client.tokenEndpointAuthMethod === oktaAuthMethod;
+  if (provider === "netsuite")
+    return (
+      sameScopes(client.scope, ["mcp"]) &&
+      client.tokenEndpointAuthMethod === "none"
+    );
+  return true;
+}
+
 class ConfigurationChanged extends Error {}
 
 function recoveryFor(result: {
@@ -139,7 +164,8 @@ type SelectedProviderConnection =
   | ReturnType<typeof salesforceConnection>
   | ReturnType<typeof snowflakeConnection>
   | ReturnType<typeof oktaConnection>
-  | ReturnType<typeof bambooHRConnection>;
+  | ReturnType<typeof bambooHRConnection>
+  | ReturnType<typeof netSuiteConnection>;
 function selectedProviderConnection(
   provider: State["provider"],
   values: State["values"],
@@ -149,6 +175,8 @@ function selectedProviderConnection(
       return oktaConnection(values);
     case "bamboohr":
       return bambooHRConnection(values);
+    case "netsuite":
+      return netSuiteConnection(values);
     case "snowflake":
       return snowflakeConnection(values);
     case "salesforce":
@@ -189,6 +217,13 @@ function providerOAuthConfig(
         authorizationEndpoint: "https://okta.invalid/oauth2/v1/authorize",
         tokenEndpoint: "https://okta.invalid/oauth2/v1/token",
       };
+    case "netsuite":
+      return {
+        name: "NetSuite",
+        issuer: "https://netsuite.invalid",
+        authorizationEndpoint: "https://netsuite.invalid/authorize",
+        tokenEndpoint: "https://netsuite.invalid/token",
+      };
     case "snowflake":
       return {
         name: "Snowflake",
@@ -212,6 +247,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
     case "okta":
       // Leave the client unpinned so the existing sign-in flow discovers scopes.
       return [];
+    case "netsuite":
+      return ["mcp"];
     case "slack":
       return scopesFor({ values: { access } });
     case "salesforce":
@@ -234,6 +271,8 @@ function providerTokenMethods(provider: State["provider"]): string[] {
       return ["none", "client_secret_basic"];
     case "bamboohr":
       return ["client_secret_post"];
+    case "netsuite":
+      return ["none"];
     case "salesforce":
       return ["none", "client_secret_post"];
     case "airtable":
@@ -257,6 +296,8 @@ function sourceValues(
       return oktaSelectionForUrl(source.url) ?? {};
     case "bamboohr":
       return bambooHRSelectionForUrl(source.url) ?? {};
+    case "netsuite":
+      return netSuiteSelectionForUrl(source.url) ?? {};
     case "snowflake":
       return snowflakeSelectionForUrl(source.url) ?? {};
     case "salesforce":
@@ -336,6 +377,7 @@ export function useProviderConnection(
     "snowflake",
     "okta",
     "bamboohr",
+    "netsuite",
   ].includes(providerKey);
   const selectedConnection = selectedProviderConnection(providerKey, s.values);
   const config = providerOAuthConfig(s, selectedConnection);
@@ -348,6 +390,8 @@ export function useProviderConnection(
     () => providerScopes(providerKey, access),
     [access, providerKey],
   );
+  const oktaAuthMethod =
+    providerKey === "okta" ? oktaConnection(s.values)?.authMethod : undefined;
   const sdk = useSdkClient();
   const session = useSession();
   const project = useProject();
@@ -491,11 +535,20 @@ export function useProviderConnection(
   }, [targetKey, preparing, dispatch, loadConfiguration, cancelPopup]);
   useEffect(() => {
     if (!status.isSuccess) return;
-    const fingerprint = JSON.stringify([
-      status.data?.client.id,
-      status.data?.client.scope,
-      status.data?.client.updatedAt,
-    ]);
+    const fingerprint = JSON.stringify(
+      providerKey === "netsuite"
+        ? [
+            status.data?.client.id,
+            status.data?.client.scope,
+            status.data?.client.tokenEndpointAuthMethod,
+            status.data?.client.updatedAt,
+          ]
+        : [
+            status.data?.client.id,
+            status.data?.client.scope,
+            status.data?.client.updatedAt,
+          ],
+    );
     if (
       observedClient.current !== null &&
       observedClient.current !== fingerprint
@@ -512,9 +565,14 @@ export function useProviderConnection(
           : !status.data
             ? { saved: false }
             : {}),
-        ...(providerKey === "snowflake" &&
+        ...(["snowflake", "okta", "netsuite"].includes(providerKey) &&
         status.data &&
-        !sameScopes(status.data.client.scope, requestedScopes)
+        !savedClientIsCompatible(
+          providerKey,
+          status.data.client,
+          requestedScopes,
+          oktaAuthMethod,
+        )
           ? { saved: false, configChanged: true }
           : {}),
       });
@@ -533,6 +591,7 @@ export function useProviderConnection(
     cancelPopup,
     providerKey,
     requestedScopes,
+    oktaAuthMethod,
   ]);
   useEffect(() => {
     if (!status.isSuccess || hydrated.current) return;
@@ -590,23 +649,21 @@ export function useProviderConnection(
       const scopeMismatch =
         (providerKey === "snowflake" || s.accessChosen) &&
         !sameScopes(status.data.client.scope, requestedScopes);
+      const clientCompatible = savedClientIsCompatible(
+        providerKey,
+        status.data.client,
+        requestedScopes,
+        oktaAuthMethod,
+      );
       dispatch({
         type: "connection",
         saved:
           (providerKey !== "airtable" ||
             !status.data.client.clientIdMetadataUri) &&
-          (!["snowflake", "okta"].includes(providerKey) ||
-            (!scopeMismatch &&
-              (providerKey !== "okta" ||
-                status.data.client.tokenEndpointAuthMethod ===
-                  oktaConnection(s.values)?.authMethod))),
+          clientCompatible,
         authorized: false,
         tested: false,
-        configChanged:
-          scopeMismatch ||
-          (providerKey === "okta" &&
-            status.data.client.tokenEndpointAuthMethod !==
-              oktaConnection(s.values)?.authMethod),
+        configChanged: scopeMismatch || !clientCompatible,
       });
     }
   }, [
@@ -621,6 +678,7 @@ export function useProviderConnection(
     selectedConnection,
     configurableSource,
     s.configChanged,
+    oktaAuthMethod,
   ]);
 
   const revokeSessions = useCallback(
@@ -1204,7 +1262,8 @@ export function useProviderConnection(
               clientSecret:
                 providerKey === "salesforce" ||
                 providerKey === "lattice" ||
-                (providerKey === "okta" && s.values.oktaAppType === "native")
+                (providerKey === "okta" && s.values.oktaAppType === "native") ||
+                providerKey === "netsuite"
                   ? undefined
                   : s.values.clientSecret.trim(),
               tokenEndpointAuthMethod:
