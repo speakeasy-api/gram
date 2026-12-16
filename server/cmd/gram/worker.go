@@ -914,6 +914,10 @@ func newWorkerCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("build kms signing client factory: %w", err)
 			}
+			guideDelivery, err := catalogPromotionDelivery(c, guardianPolicy, tracerProvider)
+			if err != nil {
+				return fmt.Errorf("configure catalogue guide delivery: %w", err)
+			}
 			clientAssertionSigner := remotesessions.NewKMSClientAssertionSigner(logger, db, gcpIdentity, kmsSigningClients)
 			clientAssertionSigner.PinManagedSigner(c.String(identityProviderSigningServiceAccount))
 			assistantsCore.SetTranscripts(transcripts)
@@ -952,7 +956,7 @@ func newWorkerCommand() *cli.Command {
 				Transcripts:                    transcripts,
 				ChannelsMessageBodies:          newChannelsMessageBodies(orgEncryption),
 				HookFleetMetrics:               newHookFleetMetrics(ctx, logger, meterProvider, db, meterReadConn),
-				CatalogPromotions:              catalogpromotion.New(db, mcpregistry.New(db, catalogValidator).WithAssetBaseURL(siteURL), productFeatures, telemetry.NewMCPServerHealth(db, chDB), catalogPromotionDelivery(c, guardianPolicy), guardianPolicy).WithIntake(catalogPromotionIntake(c, guardianPolicy)),
+				CatalogPromotions:              catalogpromotion.New(db, mcpregistry.New(db, catalogValidator).WithAssetBaseURL(siteURL), productFeatures, telemetry.NewMCPServerHealth(db, chDB), guideDelivery, guardianPolicy).WithIntake(catalogPromotionIntake(c, guardianPolicy)),
 				MemoryEvals:                    evalrun.NewRunner(logger, db, chatClient),
 				CatalogPromotionDeliveryPaused: c.Bool("catalog-promotion-delivery-paused"),
 				GuardianPolicy:                 guardianPolicy,

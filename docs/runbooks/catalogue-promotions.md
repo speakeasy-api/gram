@@ -8,43 +8,94 @@ atomically. Staff track qualification and guide progress in the admin workflow.
 ## Configure delivery
 
 Configure the process running the shared worker (`worker`, or `start` when it
-runs the worker) with these environment values:
+runs the worker). Linear intake and GitHub guide delivery are independent:
+configure either, both or neither.
 
-| Variable                                 | Purpose                                                                                                                                                                                          |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GRAM_CATALOG_GUIDES_GITHUB_TOKEN`       | GitHub App installation token or fine-grained PAT with repository access, Issues read/write, Contents read and Pull requests read on the guide repository. Operators manage expiry and rotation. |
-| `GRAM_CATALOG_GUIDES_GITHUB_REPOSITORY`  | Guide repository, default `speakeasy-api/mcp-setup-docs`.                                                                                                                                        |
-| `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED` | Set `true` to suspend external guide writes while retaining pending jobs, candidate discovery, and progress metrics. Defaults to `false`.                                                        |
+| Variable                                     | Purpose                                                                                                                                       |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED`     | Set `true` to suspend guide delivery and intake while retaining pending jobs, candidate discovery, and progress metrics. Defaults to `false`. |
+| `GRAM_CATALOG_INTAKE_LINEAR_API_KEY`         | Linear API key for factory intake tickets. Environment only. Requirements below.                                                              |
+| `GRAM_CATALOG_INTAKE_LINEAR_TEAM_ID`         | Team that receives intake tickets. Unset leaves intake pending.                                                                               |
+| `GRAM_CATALOG_INTAKE_LINEAR_PROJECT_ID`      | Project for intake tickets. Optional for filing, required for factory routing.                                                                |
+| `GRAM_CATALOG_INTAKE_LINEAR_DELEGATE_ID`     | Factory agent user the tickets are delegated to. Optional for filing, required for factory pickup.                                            |
+| `GRAM_CATALOG_GUIDES_GITHUB_APP_ID`          | GitHub App that files guide requests.                                                                                                         |
+| `GRAM_CATALOG_GUIDES_GITHUB_INSTALLATION_ID` | That App's installation on the guide repository's owner.                                                                                      |
+| `GRAM_CATALOG_GUIDES_GITHUB_PRIVATE_KEY`     | The App's PEM private key. Environment only.                                                                                                  |
+| `GRAM_CATALOG_GUIDES_GITHUB_REPOSITORY`      | Guide repository, default `speakeasy-api/mcp-setup-docs`.                                                                                     |
 
-The GitHub token is environment-only; there is no command-line token flag.
+Credentials are environment-only; there are no command-line credential flags.
 
-For software factory intake, set `GRAM_CATALOG_INTAKE_LINEAR_API_KEY` on the
-worker to a Linear key with both **Read** and **Create and update issues** access
-on the team in `GRAM_CATALOG_INTAKE_LINEAR_TEAM_ID`. Read is required to find a
-previously filed issue before retrying. Missing credentials leave work pending;
-rejected credentials stop the batch without charging the ticket a retry.
+**Linear key.** Create the key as a dedicated Linear service account, not an
+employee, so tickets are not attributed to a person and the key survives staff
+changes. Restrict it to the intake team with **Read** and **Create and update
+issues**. Read finds a previously filed issue before retrying. Do not reuse the
+factory delegate's OAuth app: requesting a different scope set replaces that
+app's credentials. Missing credentials leave work pending; rejected credentials
+stop the batch without charging the ticket a retry.
+
+**GitHub App.** Guide delivery authenticates as a GitHub App and mints one-hour
+installation tokens in-process, restricted to the guide repository and to
+Issues read/write, Contents read, Pull requests read and Metadata read. No
+GitHub token is stored. Use a dedicated App installed only on the guide
+repository with exactly those permissions, rather than the plugin publishing
+App, which holds repository administration rights on another organization.
+Store the private key in Secret Manager and restart workers after rotating it.
+The worker refuses to start with a partial App configuration or the retired
+`GRAM_CATALOG_GUIDES_GITHUB_TOKEN`. Without an App, guide requests that
+promotion still owns stop at `docs_not_configured`.
+
+Cloud KMS signing (the App key imported into an `ASYMMETRIC_SIGN` RS256 key, as
+in `kms-signing.tf`) would keep the key out of the pod entirely. It is deferred:
+the worker's Kubernetes service account maps to the shared application service
+account, so a KMS grant would let every server workload sign App tokens. It needs
+a worker-only Google service account first.
 
 Set `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED` to hold both guide delivery and
 intake while keeping discovery and progress metrics active. A Temporal pause
 on `v1:catalog-promotion-docs` stops the shared delivery schedule, including
 intake and its progress metrics.
 The admin, MCP, and private ingress processes do not consume these delivery
-settings or construct the GitHub delivery client. Provision the token only to
+settings or construct the GitHub delivery client. Provision credentials only to
 the intended shared worker process.
 
-Use a token whose writes trigger Actions. Actions' built-in `GITHUB_TOKEN`
-suppresses most follow-on workflow events and is unsuitable for this integration.
-The repository needs its `guide:draft` label, enabled **Guide draft** workflow,
-`OPENROUTER_API_KEY`, and configured publisher credentials. Missing or invalid
-credentials never count as queued delivery.
+App installation tokens trigger Actions, so the **Guide draft** workflow fires.
+Actions' built-in `GITHUB_TOKEN` suppresses most follow-on workflow events and
+is unsuitable for this integration. The repository needs its `guide:draft`
+label, enabled **Guide draft** workflow, `OPENROUTER_API_KEY`, and configured
+publisher credentials. Missing or invalid credentials never count as queued
+delivery.
 
-Widen an existing token to Contents read and Pull requests read before deploying
-the existing-guide checks. A delivery stops at `docs_not_configured` when a
-lookup it needs is refused, and needs a staff retry once the token is fixed.
-Without Contents read, that is every delivery without an earlier request issue.
-Without Pull requests read, it is only deliveries whose guide is not already on
-the default branch: a published guide is recorded as `existing_guide` before the
-PR lookup runs. No guide request is filed while a lookup fails.
+The worker requests Issues write, Contents read, Pull requests read and
+Metadata read together when it mints each token. If the App lacks any one of
+them, GitHub refuses the token, so every direct delivery stops at
+`docs_not_configured`, including reconciliation of earlier request issues. The
+same happens when the installation is on a different owner: the worker refuses
+a token GitHub grants for another owner's repository of the same name. Fix the
+App or installation, then retry each promotion. A lookup refused after a
+successful mint also stops at `docs_not_configured`. No guide request is filed
+while either fails. GitHub rate limits and outages while minting are retried
+automatically, after GitHub's stated delay when it gives one.
+
+### Linear-only delivery
+
+Intake can run without the GitHub App. While intake is configured, delivery
+holds every unattempted guide that has a pending intake ticket, so a new
+approval hands its guide to the factory (`docs_outcome = 'factory'`) and never
+files a GitHub request. The worker then needs no GitHub access. The factory checks the guide
+repository for a published guide, an active request or an open PR itself, as
+the ticket instructs, and the **Guide draft** workflow preflights existing
+factory work.
+
+Three cases still need GitHub delivery or a manual owner:
+
+- guides promotion already attempted, including earlier `docs_not_configured`
+  approvals;
+- approvals made before intake existed, which have no intake UUID and are not
+  held even with no guide attempts;
+- guides intake releases after a confirmed non-create.
+
+All three stop at `docs_not_configured` and wait for staff. Reconcile them by
+hand rather than retrying them in bulk.
 
 Ship generated database migrations in a separate migration-only PR and apply
 them before merging and deploying the API and worker change. Configure external
@@ -196,9 +247,12 @@ Linear before releasing any guide. Never start a second draft on a timeout.
 
 **Before enabling delivery**
 
-- [ ] Credential owner: confirm the Linear key is non-empty, has the permissions
-      above and can access the target team and project. Record the Secret Manager
-      name only. A GitHub Actions catalogue audit key does not configure workers.
+- [ ] Credential owner: confirm the Linear key belongs to the service account,
+      is restricted to the intake team with the permissions above, and can read
+      the team, project and delegate by ID (see below). Record the Secret
+      Manager name only. A GitHub Actions catalogue audit key does not configure
+      workers. If guide delivery is in scope, confirm the guide App's ID,
+      installation and permissions, and record only its key's Secret Manager name.
 - [ ] Factory owner: confirm the team, project and agent user IDs for
       `GRAM_CATALOG_INTAKE_LINEAR_TEAM_ID`, `GRAM_CATALOG_INTAKE_LINEAR_PROJECT_ID`
       and `GRAM_CATALOG_INTAKE_LINEAR_DELEGATE_ID`. The last two are optional for
@@ -206,16 +260,60 @@ Linear before releasing any guide. Never start a second draft on a timeout.
 - [ ] Guide owner: inventory all unfinished guides still owned by promotion,
       not just `docs_not_configured` failures. Include approvals without an
       intake UUID and guides already attempted or queued. Check published
-      guides, request issues and open PRs. Keep the GitHub token available
-      until each guide is reconciled or has a named owner and a manual plan
-      to finish it. Do not bulk retry old approvals.
+      guides, request issues and open PRs. Keep GitHub delivery available, or
+      name a manual owner, until each guide is reconciled. Do not bulk retry
+      old approvals.
 - [ ] Release owner: confirm access to the shared Temporal namespace and identify
       all workers polling the queue. Use worker-only secret references, never
       shared environment settings. Stage delivery paused. After a credential
       rotation, verify secret sync and restart workers to pick up the new values.
 
+**Check the Linear key by ID without filing anything.** Read the key into the
+shell from Secret Manager and keep it out of history and logs. Compare each
+returned ID with the configured value; display names are not evidence.
+
+```graphql
+query ($team: String!, $project: String!, $delegate: String!) {
+  viewer {
+    id
+  }
+  team(id: $team) {
+    id
+  }
+  project(id: $project) {
+    id
+    teams {
+      nodes {
+        id
+      }
+    }
+  }
+  user(id: $delegate) {
+    id
+    active
+  }
+}
+```
+
+The viewer must be the service account, the project must list the team, and
+the delegate must be active. Read access does not prove that the key may set
+`delegateId` on create. The first verified approval below proves it. If Linear
+refuses the delegate, no ticket is filed. A permission error leaves the approval
+pending without using a retry. An input rejection on the first attempt releases
+the guide back to promotion and needs staff attention.
+
 **Cutover**
 
+- Enable intake and guide delivery separately; intake can go first (see
+  Linear-only delivery). Deploy an image with GitHub App support to every
+  worker before setting the guide App values. Older images ignore them, so
+  their guide requests stop at `docs_not_configured`.
+- Workers with GitHub App support refuse to start while
+  `GRAM_CATALOG_GUIDES_GITHUB_TOKEN` is set, even with delivery paused. In an
+  environment that still injects it, pause and drain delivery, remove the
+  injection before any new worker starts, and keep delivery paused until App
+  authentication is verified. Check every source: chart values, shared env and
+  secrets, and manual overrides.
 - Apply `20261211233224_catalogue-promotion-intake.sql` before any image whose
   generated queries read it. Verify the applied version, not just migration CI.
 - Pause the shared Temporal delivery schedule and drain running jobs before

@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,11 +46,16 @@ type repositoryScope struct {
 	token          func(context.Context) (string, error)
 }
 
-// An installation-wide credential has a zero repository ID. Keep it separate
-// from repository-scoped credentials, even for the same installation.
+// An installation-wide credential has a zero repository ID and no scope. Keep
+// it separate from repository-scoped credentials, even for the same
+// installation. scope holds the canonical token request body for credentials
+// restricted by repository name and permissions.
 type installationTokenKey struct {
 	installationID int64
 	repositoryID   int64
+	// fullName is the owner/name a scoped token must be granted for.
+	fullName string
+	scope    string
 }
 
 const installationTokenCacheLimit = 1024
@@ -124,7 +132,42 @@ func (c *Client) installationToken(ctx context.Context, installationID int64) (s
 		return scope.token(ctx)
 	}
 
-	return c.cachedInstallationToken(ctx, installationTokenKey{installationID: installationID, repositoryID: 0})
+	return c.cachedInstallationToken(ctx, installationTokenKey{installationID: installationID, repositoryID: 0, scope: "", fullName: ""})
+}
+
+var repositoryNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
+
+// RepositoryToken returns a cached installation token restricted to one
+// repository of the installation and to the given permissions, for example
+// {"issues": "write", "contents": "read"}. repository is owner/name. GitHub
+// only accepts the name, so the token is refused with
+// ErrRepositoryNotAccessible unless GitHub reports it was granted for exactly
+// that owner's repository. GitHub rejects the request when the installation
+// cannot reach the repository or lacks a permission, so the token never
+// carries more access than requested.
+func (c *Client) RepositoryToken(ctx context.Context, installationID int64, repository string, permissions map[string]string) (string, error) {
+	if c.repository != nil {
+		return "", fmt.Errorf("repository token: client is already scoped")
+	}
+	owner, name, ok := strings.Cut(repository, "/")
+	if installationID <= 0 || !ok || !repositoryNamePattern.MatchString(owner) || !repositoryNamePattern.MatchString(name) || name == "." || name == ".." || len(permissions) == 0 {
+		return "", fmt.Errorf("repository token: invalid installation, repository, or permissions")
+	}
+	for permission, level := range permissions {
+		// GitHub validates which levels each permission accepts.
+		if permission == "" || (level != "read" && level != "write" && level != "admin") {
+			return "", fmt.Errorf("repository token: invalid permission")
+		}
+	}
+	// json.Marshal sorts map keys, so equal scopes share one cache entry.
+	scope, err := json.Marshal(struct {
+		Repositories []string          `json:"repositories"`
+		Permissions  map[string]string `json:"permissions"`
+	}{Repositories: []string{name}, Permissions: permissions})
+	if err != nil {
+		return "", fmt.Errorf("repository token: encode scope: %w", err)
+	}
+	return c.cachedInstallationToken(ctx, installationTokenKey{installationID: installationID, repositoryID: 0, scope: string(scope), fullName: owner + "/" + name})
 }
 
 func (c *Client) cachedInstallationToken(ctx context.Context, key installationTokenKey) (string, error) {
@@ -137,7 +180,9 @@ func (c *Client) cachedInstallationToken(ctx context.Context, key installationTo
 	c.mu.Unlock()
 
 	// Deduplicate concurrent token refreshes for the same scope.
-	flightKey := fmt.Sprintf("%d/%d", key.installationID, key.repositoryID)
+	// The owner is part of the key: each caller's token is checked against
+	// the repository it asked for, never another caller's.
+	flightKey := fmt.Sprintf("%d/%d/%s/%s", key.installationID, key.repositoryID, key.fullName, key.scope)
 	val, err, _ := c.tokenFlight.Do(flightKey, func() (any, error) {
 		// Re-check cache inside singleflight — another goroutine may have just refreshed.
 		c.mu.Lock()
@@ -147,7 +192,7 @@ func (c *Client) cachedInstallationToken(ctx context.Context, key installationTo
 		}
 		c.mu.Unlock()
 
-		ct, err := c.requestInstallationToken(ctx, key.installationID, key.repositoryID)
+		ct, err := c.requestInstallationToken(ctx, key)
 		if err != nil {
 			return "", err
 		}
@@ -181,16 +226,21 @@ func (c *Client) cachedInstallationToken(ctx context.Context, key installationTo
 }
 
 // requestInstallationToken mints a token without accessing either client's cache.
-// A positive repositoryID restricts it to that repository; zero is for the
-// installation-wide token used by the unscoped client.
-func (c *Client) requestInstallationToken(ctx context.Context, installationID, repositoryID int64) (cachedToken, error) {
+// A positive repositoryID restricts it to that repository, and a scope sends
+// that request body instead; neither is for the installation-wide token used
+// by the unscoped client.
+func (c *Client) requestInstallationToken(ctx context.Context, key installationTokenKey) (cachedToken, error) {
+	installationID, repositoryID := key.installationID, key.repositoryID
 	appJWT, err := c.appJWT()
 	if err != nil {
 		return cachedToken{}, fmt.Errorf("create app JWT: %w", err)
 	}
 	url := fmt.Sprintf("%s/app/installations/%d/access_tokens", apiBase, installationID)
 	var body io.Reader
-	if repositoryID > 0 {
+	switch {
+	case key.scope != "":
+		body = strings.NewReader(key.scope)
+	case repositoryID > 0:
 		body = strings.NewReader(fmt.Sprintf(`{"repository_ids":[%d]}`, repositoryID))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
@@ -211,11 +261,14 @@ func (c *Client) requestInstallationToken(ctx context.Context, installationID, r
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 
 	if resp.StatusCode != http.StatusCreated {
-		err := installationTokenResponseError(resp)
+		err := installationTokenResponseError(resp, time.Now())
+		if errors.Is(err, ErrRateLimited) {
+			return cachedToken{}, err
+		}
 		// GitHub answers 422 when a repository ID is outside the installation
 		// and 404 when it cannot resolve the scoped request. Both mean the
 		// pinned repository is gone or wrong, not that GitHub is unavailable.
-		if repositoryID > 0 && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity) {
+		if (repositoryID > 0 || key.scope != "") && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity) {
 			return cachedToken{}, fmt.Errorf("%w: %w", err, ErrRepositoryNotAccessible)
 		}
 		if resp.StatusCode >= http.StatusInternalServerError {
@@ -225,15 +278,28 @@ func (c *Client) requestInstallationToken(ctx context.Context, installationID, r
 	}
 
 	var result struct {
-		Token     string    `json:"token"`
-		ExpiresAt time.Time `json:"expires_at"`
+		Token        string    `json:"token"`
+		ExpiresAt    time.Time `json:"expires_at"`
+		Repositories []struct {
+			FullName string `json:"full_name"`
+		} `json:"repositories"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		// A decode error may contain a malformed field value. Do not log it.
+		// A body cut short in transit is a delivery failure, not a bad
+		// request, so it is reported as retryable.
+		var netErr net.Error
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &netErr) {
+			return cachedToken{}, fmt.Errorf("decode installation token: incomplete response: %w", ErrServerError)
+		}
 		return cachedToken{}, fmt.Errorf("decode installation token: invalid response")
 	}
 	if result.Token == "" {
 		return cachedToken{}, fmt.Errorf("request installation token: empty token")
+	}
+	if key.fullName != "" && (len(result.Repositories) != 1 || !strings.EqualFold(result.Repositories[0].FullName, key.fullName)) {
+		// The installation belongs to another owner with a same-named repository.
+		return cachedToken{}, fmt.Errorf("request installation token: token granted for a different repository: %w", ErrRepositoryNotAccessible)
 	}
 	expiresAt := result.ExpiresAt.Add(-5 * time.Minute)
 	if !expiresAt.After(time.Now()) {
@@ -247,7 +313,25 @@ func (c *Client) requestInstallationToken(ctx context.Context, installationID, r
 
 var githubRequestID = regexp.MustCompile(`^[0-9A-F]{1,16}(:[0-9A-F]{1,16}){3,5}$`)
 
-func installationTokenResponseError(resp *http.Response) error {
+// ErrRateLimited means GitHub throttled an installation token request. Use
+// errors.As with *RateLimitError for the provider's minimum retry delay.
+var ErrRateLimited = errors.New("github rate limited")
+
+// RateLimitError reports a throttled installation token request.
+type RateLimitError struct {
+	// RetryAfter is GitHub's minimum delay; zero means GitHub gave none.
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitError) Error() string { return ErrRateLimited.Error() }
+
+// Is matches ErrRateLimited.
+func (e *RateLimitError) Is(target error) bool { return target == ErrRateLimited }
+
+// installationTokenResponseError describes a failed token request. It wraps a
+// *RateLimitError when GitHub throttled it: a 429, or a 403 carrying retry
+// headers or a secondary rate-limit message.
+func installationTokenResponseError(resp *http.Response, now time.Time) error {
 	detail := fmt.Sprintf("request installation token: status %d", resp.StatusCode)
 	if id := resp.Header.Get("X-GitHub-Request-Id"); githubRequestID.MatchString(id) {
 		detail += " (GitHub request ID " + id + ")"
@@ -265,7 +349,31 @@ func installationTokenResponseError(resp *http.Response) error {
 			detail += ": " + failure.Message
 		}
 	}
-	return errors.New(detail)
+	rateLimited := resp.StatusCode == http.StatusTooManyRequests
+	if resp.StatusCode == http.StatusForbidden {
+		// The message is inspected only for classification and never reported.
+		rateLimited = resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0" ||
+			strings.Contains(strings.ToLower(failure.Message), "rate limit")
+	}
+	if !rateLimited {
+		return errors.New(detail)
+	}
+	return fmt.Errorf("%s: %w", detail, &RateLimitError{RetryAfter: rateLimitDelay(resp.Header, now)})
+}
+
+func rateLimitDelay(headers http.Header, now time.Time) time.Duration {
+	var delay time.Duration
+	if raw := headers.Get("Retry-After"); raw != "" {
+		if seconds, err := strconv.ParseInt(raw, 10, 64); err == nil && seconds > 0 && seconds < math.MaxInt64/int64(time.Second) {
+			delay = time.Duration(seconds) * time.Second
+		} else if date, err := http.ParseTime(raw); err == nil {
+			delay = max(date.Sub(now), 0)
+		}
+	}
+	if reset, err := strconv.ParseInt(headers.Get("X-RateLimit-Reset"), 10, 64); err == nil && reset > now.Unix() {
+		delay = max(delay, time.Unix(reset, 0).Sub(now))
+	}
+	return delay
 }
 
 func withoutRedirects(httpClient *guardian.HTTPClient) *guardian.HTTPClient {

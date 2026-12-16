@@ -82,11 +82,18 @@ type Client interface {
 	EnsureGuide(ctx context.Context, guide Guide) (GuideResult, error)
 }
 
+// TokenSource returns a short-lived credential for the guide repository.
+type TokenSource interface {
+	// Token returns a current token, or a DeliveryError describing why none is available.
+	Token(ctx context.Context) (string, error)
+}
+
 // Config contains operator credentials, never customer connection credentials.
 type Config struct {
-	// GitHubToken needs Issues read/write, Contents read and Pull requests read
-	// on the guide repository, and its writes must trigger Actions.
-	GitHubToken string
+	// GitHubTokens mints credentials with Issues read/write, Contents read and
+	// Pull requests read on the guide repository. Their writes must trigger
+	// Actions, which GitHub App installation tokens do. Nil disables delivery.
+	GitHubTokens TokenSource
 	// GitHubRepository defaults to DefaultGitHubRepository.
 	GitHubRepository string
 }
@@ -135,7 +142,7 @@ type pullRequestFolders struct {
 // New builds a usable client even without credentials; unconfigured effects
 // return ErrNotConfigured rather than recording a successful delivery.
 func New(policy *guardian.Policy, config Config) Client {
-	if strings.TrimSpace(config.GitHubToken) == "" {
+	if config.GitHubTokens == nil {
 		return disabledClient{}
 	}
 	if config.GitHubRepository == "" {
@@ -168,7 +175,7 @@ func (c *client) EnsureGuide(ctx context.Context, guide Guide) (GuideResult, err
 	if err := ctx.Err(); err != nil {
 		return none, deliveryError(ErrorTransient, "cancelled", "guide delivery was cancelled", err)
 	}
-	if c.config.GitHubToken == "" {
+	if c.config.GitHubTokens == nil {
 		return none, ErrNotConfigured
 	}
 	if !repositoryPattern.MatchString(c.config.GitHubRepository) || strings.HasSuffix(c.config.GitHubRepository, "/.") || strings.HasSuffix(c.config.GitHubRepository, "/..") {
@@ -471,7 +478,11 @@ func (c *client) send(ctx context.Context, method, path string, input, output an
 	if err != nil {
 		return false, deliveryError(ErrorConfiguration, "invalid_request", "could not build guide request", err)
 	}
-	request.Header.Set("Authorization", "Bearer "+c.config.GitHubToken)
+	token, err := c.config.GitHubTokens.Token(ctx)
+	if err != nil {
+		return false, fmt.Errorf("guide repository token: %w", err)
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.httpClient.Do(request)

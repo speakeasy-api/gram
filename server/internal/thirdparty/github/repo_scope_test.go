@@ -236,7 +236,7 @@ func TestScopedRepositoryRefreshesExpiredToken(t *testing.T) {
 	require.Equal(t, 1, mints)
 
 	// Simulate time passing without sleeping or altering the installation-wide token.
-	key := installationTokenKey{installationID: 1, repositoryID: 42}
+	key := installationTokenKey{installationID: 1, repositoryID: 42, scope: "", fullName: ""}
 	client.tokens[key] = cachedToken{token: "scoped-1", expiresAt: time.Now().Add(-time.Minute)}
 	_, err = scoped.InstallationToken(t.Context(), 2)
 	require.Error(t, err)
@@ -283,7 +283,7 @@ func TestInstallationTokenResponseDiagnostics(t *testing.T) {
 				return &http.Response{StatusCode: tt.status, Header: header, Body: io.NopCloser(strings.NewReader(tt.body))}, nil
 			})
 			client.privateKey = privateKey
-			_, err := client.requestInstallationToken(t.Context(), 1, 42)
+			_, err := client.requestInstallationToken(t.Context(), installationTokenKey{installationID: 1, repositoryID: 42, scope: "", fullName: ""})
 			require.EqualError(t, err, tt.want)
 		})
 	}
@@ -313,7 +313,7 @@ func TestRepositoryScopedTokenReportsInaccessibleRepository(t *testing.T) {
 				return &http.Response{StatusCode: tt.status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"message":"secret"}`))}, nil
 			})
 			client.privateKey = privateKey
-			_, err := client.requestInstallationToken(t.Context(), 1, tt.repositoryID)
+			_, err := client.requestInstallationToken(t.Context(), installationTokenKey{installationID: 1, repositoryID: tt.repositoryID, scope: "", fullName: ""})
 			require.Error(t, err)
 			require.NotContains(t, err.Error(), "secret")
 			require.Equal(t, tt.want, errors.Is(err, ErrRepositoryNotAccessible))

@@ -2412,6 +2412,11 @@ func newStartCommand() *cli.Command {
 					return fmt.Errorf("failed to create kubernetes client: %w", err)
 				}
 
+				guideDelivery, err := catalogPromotionDelivery(c, guardianPolicy, tracerProvider)
+				if err != nil {
+					return fmt.Errorf("configure catalogue guide delivery: %w", err)
+				}
+
 				workerInterruptCh := make(chan any)
 				group.Go(func() {
 					<-sigctx.Done()
@@ -2430,7 +2435,7 @@ func newStartCommand() *cli.Command {
 						Transcripts:                    transcripts,
 						FleetHealthCache:               admin.NewHookClientsCache(logger, cache.NewRedisCacheAdapter(redisClient), tm.NewHookClients(chDB), deviceagentversions.NewStore(redisClient)),
 						HookFleetMetrics:               newHookFleetMetrics(ctx, logger, meterProvider, db, chReadDB),
-						CatalogPromotions:              catalogpromotion.New(db, mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL), productFeatures, tm.NewMCPServerHealth(db, chDB), catalogPromotionDelivery(c, guardianPolicy), guardianPolicy).WithIntake(catalogPromotionIntake(c, guardianPolicy)),
+						CatalogPromotions:              catalogpromotion.New(db, mcpregistry.New(db, registryValidator).WithAssetBaseURL(siteURL), productFeatures, tm.NewMCPServerHealth(db, chDB), guideDelivery, guardianPolicy).WithIntake(catalogPromotionIntake(c, guardianPolicy)),
 						MemoryEvals:                    evalrun.NewRunner(logger, db, chatClient),
 						ChannelsMessageBodies:          newChannelsMessageBodies(orgEncryption),
 						CatalogPromotionDeliveryPaused: c.Bool("catalog-promotion-delivery-paused"),

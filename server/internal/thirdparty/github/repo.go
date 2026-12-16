@@ -169,7 +169,7 @@ func (c *Client) ForRepository(ctx context.Context, installationID, repositoryID
 	if installationID <= 0 || repositoryID <= 0 || !validRepository(owner, name) {
 		return nil, fmt.Errorf("scope repository: invalid installation, repository ID, or repository name")
 	}
-	key := installationTokenKey{installationID: installationID, repositoryID: repositoryID}
+	key := installationTokenKey{installationID: installationID, repositoryID: repositoryID, scope: "", fullName: ""}
 
 	repoPath := "/repos/" + owner + "/" + name
 	scoped := &Client{appID: 0, privateKey: nil, mu: sync.Mutex{}, tokens: nil, tokenFlight: singleflight.Group{},

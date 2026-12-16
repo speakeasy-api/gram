@@ -21,7 +21,7 @@ func testClient(t *testing.T, handler http.HandlerFunc) *client {
 	t.Cleanup(server.Close)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 	require.NoError(t, err)
-	c, ok := New(policy, Config{GitHubToken: "test-token", GitHubRepository: "example/guides"}).(*client)
+	c, ok := New(policy, Config{GitHubTokens: staticTokens("test-token"), GitHubRepository: "example/guides"}).(*client)
 	require.True(t, ok)
 	c.githubBaseURL = server.URL
 	return c
