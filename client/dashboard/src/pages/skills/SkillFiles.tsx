@@ -1,40 +1,50 @@
-import { CodeBlock } from "@/components/code";
 import { InlineEmptyState } from "@/components/inline-empty-state";
 import { ErrorAlert } from "@/components/ui/Alert";
-import { Button } from "@/components/ui/Button";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { SkeletonParagraph } from "@/components/ui/Skeleton";
 import { Text } from "@/components/ui/Text";
 import { SimpleTooltip } from "@/components/ui/Tooltip";
 
-import { cn } from "@/lib/utils";
+import { useConfig } from "@/components/ui/hooks/useConfig";
 import type { SkillFile } from "@gram/client/models/components/skillfile.js";
 import { useSkillVersionFile } from "@gram/client/react-query/skillVersionFile.js";
-import { Download } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { FileTree, useFileTree } from "@pierre/trees/react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   bytesFromContent,
   decodeTextContent,
   describeContentType,
-  downloadSkillFile,
   formatFileSize,
   isLikelyTextFile,
   isMarkdownFile,
-  isSkillScript,
   languageForPath,
-  SKILL_MANIFEST_PATH,
+  SKILL_SCRIPT_HINT,
+  compareSkillTreeEntries,
+  skillTreePaths,
+  type SkillFileState,
 } from "./skill-files";
+import {
+  MarkdownViewToggle,
+  SkillCodeView,
+  SkillFileToolbar,
+  type MarkdownViewMode,
+} from "./SkillCodeView";
 import { SkillMarkdown, type SkillFileLinks } from "./SkillMarkdown";
 
 // Highlighting a multi-megabyte file freezes the tab; larger text files are
 // offered as a download instead.
 export const MAX_PREVIEW_BYTES = 512 * 1024;
 
-const SCRIPT_HINT =
-  "Agents can run files in scripts/. Review them before distributing this skill.";
-
 export function ScriptLabel(): JSX.Element {
   return (
-    <SimpleTooltip tooltip={SCRIPT_HINT}>
+    <SimpleTooltip tooltip={SKILL_SCRIPT_HINT}>
       <span className="text-muted-foreground shrink-0 font-mono text-[11px] tracking-wide uppercase">
         Script
       </span>
@@ -42,54 +52,139 @@ export function ScriptLabel(): JSX.Element {
   );
 }
 
-/** The navigable list of a skill version's files, SKILL.md first. */
+const TREE_ROW_HEIGHT = 30;
+const TREE_MAX_ROWS = 16;
+
+// The tree draws only an arrow on a folder row. Move the arrow to the end of
+// the row and draw a folder at the start, so every row leads with an icon of
+// what it is, as file rows already do.
+const FOLDER_ICON = encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+);
+const TREE_FOLDER_CSS = `
+[data-item-type="folder"] > [data-item-section="spacing"] { order: -1; }
+[data-item-type="folder"]::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  opacity: 0.7;
+  -webkit-mask: url("data:image/svg+xml,${FOLDER_ICON}") center / contain no-repeat;
+  mask: url("data:image/svg+xml,${FOLDER_ICON}") center / contain no-repeat;
+}
+[data-item-type="folder"] > [data-item-section="content"] { flex: 1 1 auto; }
+[data-item-type="folder"] > [data-item-section="icon"] { order: 3; }
+[data-item-type="folder"] > [data-item-section="git"] { order: 2; }
+`;
+
+/** Rows shown when every folder is open: each file plus each folder. */
+function countTreeRows(paths: readonly string[]): number {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    const segments = path.split("/");
+    for (let i = 1; i < segments.length; i++) {
+      folders.add(segments.slice(0, i).join("/"));
+    }
+  }
+  return paths.length + folders.size;
+}
+
+/** The navigable tree of a skill version's files, SKILL.md first. */
 export function SkillFileList({
   files,
-  manifestSizeBytes,
   selectedPath,
   onSelect,
+  states,
 }: {
   files: SkillFile[];
-  manifestSizeBytes: number;
   selectedPath: string;
   onSelect: (path: string) => void;
+  /** Files added or modified since the version before, marked at the row end. */
+  states?: ReadonlyMap<string, SkillFileState>;
 }): JSX.Element {
-  const rows = [
-    { path: SKILL_MANIFEST_PATH, sizeBytes: manifestSizeBytes },
-    ...files,
-  ];
+  const { theme } = useConfig();
+  const paths = useMemo(() => skillTreePaths(files), [files]);
+  const known = useMemo(() => new Set(paths), [paths]);
+
+  // The model is created once, so its callbacks read the latest props here.
+  const latest = useRef({ known, selectedPath, onSelect });
+  latest.current = { known, selectedPath, onSelect };
+
+  const { model } = useFileTree({
+    paths,
+    sort: compareSkillTreeEntries,
+    initialExpansion: "open",
+    initialSelectedPaths: [selectedPath],
+    itemHeight: TREE_ROW_HEIGHT,
+    unsafeCSS: TREE_FOLDER_CSS,
+    // The marks compare skill versions, so the tooltips say so, not "git".
+    labels: {
+      gitStatusTitles: {
+        added: "Added in this version",
+        modified: "Changed in this version",
+      },
+      containsGitStatusTitle: "Holds files changed in this version",
+    },
+    onSelectionChange: (selected) => {
+      const path = selected.length === 1 ? selected[0] : undefined;
+      if (
+        path !== undefined &&
+        path !== latest.current.selectedPath &&
+        latest.current.known.has(path)
+      ) {
+        latest.current.onSelect(path);
+      }
+    },
+  });
+
+  const firstPaths = useRef(paths);
+  useEffect(() => {
+    if (firstPaths.current === paths) return;
+    firstPaths.current = paths;
+    model.resetPaths(paths);
+  }, [model, paths]);
+
+  // The tree's status lane draws a coloured letter at the end of a row, and
+  // a dot on each folder that holds a marked file.
+  useEffect(() => {
+    model.setGitStatus(
+      [...(states ?? [])].map(([path, status]) => ({ path, status })),
+    );
+  }, [model, states, paths]);
+
+  // A link inside a file can change the selection from outside the tree.
+  useEffect(() => {
+    const current = model.getSelectedPaths();
+    if (current.length === 1 && current[0] === selectedPath) return;
+    for (const path of current) model.getItem(path)?.deselect();
+    model.getItem(selectedPath)?.select();
+    model.scrollToPath(selectedPath, { offset: "nearest" });
+  }, [model, selectedPath, paths]);
+
+  const rows = Math.min(countTreeRows(paths), TREE_MAX_ROWS);
   return (
     <nav aria-label="Skill files">
-      <ul className="space-y-px">
-        {rows.map((row) => {
-          const selected = row.path === selectedPath;
-          return (
-            <li key={row.path}>
-              <button
-                type="button"
-                aria-current={selected ? "true" : undefined}
-                onClick={() => onSelect(row.path)}
-                className={cn(
-                  "flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm",
-                  "hover:bg-muted/60 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
-                  selected && "bg-muted font-medium",
-                )}
-              >
-                <span
-                  className="min-w-0 flex-1 truncate font-mono"
-                  title={row.path}
-                >
-                  {row.path}
-                </span>
-                {isSkillScript(row.path) && <ScriptLabel />}
-                <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                  {formatFileSize(row.sizeBytes)}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <FileTree
+        model={model}
+        style={
+          {
+            height: rows * TREE_ROW_HEIGHT + 8,
+            colorScheme: theme,
+            "--trees-bg-override": "transparent",
+            "--trees-fg-override": "var(--color-foreground)",
+            "--trees-fg-muted-override": "var(--color-muted-foreground)",
+            "--trees-selected-bg-override": "var(--color-muted)",
+            "--trees-selected-fg-override": "var(--color-foreground)",
+            "--trees-border-color-override": "var(--color-border)",
+            "--trees-focus-ring-color-override": "var(--color-ring)",
+            "--trees-accent-override": "var(--color-ring)",
+            "--trees-border-radius-override": "0px",
+            "--trees-padding-inline-override": "0px",
+            "--trees-font-family-override": "var(--font-sans)",
+          } as CSSProperties
+        }
+      />
     </nav>
   );
 }
@@ -101,6 +196,7 @@ export function SkillFileViewer({
   file,
   filePaths,
   onOpenFile,
+  actions,
 }: {
   skillId: string;
   versionId: string;
@@ -109,6 +205,8 @@ export function SkillFileViewer({
   filePaths?: ReadonlySet<string>;
   /** Opens another file of the version when a relative link points to it. */
   onOpenFile?: (path: string) => void;
+  /** Skill-level controls shown after the file's own. */
+  actions?: ReactNode;
 }): JSX.Element {
   const query = useSkillVersionFile(
     { skillId, versionId, path: file.path },
@@ -120,58 +218,67 @@ export function SkillFileViewer({
     () => (query.data ? bytesFromContent(query.data.content) : null),
     [query.data],
   );
+  const [mode, setMode] = useState<MarkdownViewMode>("rendered");
+  const text = useMemo(
+    () =>
+      bytes && isPreviewableText(file, bytes) ? decodeTextContent(bytes) : null,
+    [bytes, file],
+  );
+
+  const showsSource =
+    text !== null &&
+    text.trim() !== "" &&
+    !(isMarkdownFile(file.path) && mode === "rendered");
 
   return (
-    <div className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <p className="truncate font-mono text-sm" title={file.path}>
-            {file.path}
-          </p>
-          <Text small muted>
-            {describeContentType(file.contentType)} ·{" "}
-            {formatFileSize(file.sizeBytes)}
-            {isSkillScript(file.path) && " · agents can run this file"}
-          </Text>
-        </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={!bytes}
-          onClick={() => {
-            if (bytes) downloadSkillFile(file.path, bytes, file.contentType);
-          }}
-        >
-          <Download />
-          Download
-        </Button>
+    <div className="relative min-w-0">
+      <SkillFileToolbar>
+        {text !== null && isMarkdownFile(file.path) && (
+          <MarkdownViewToggle value={mode} onChange={setMode} />
+        )}
+        {text !== null && (
+          <CopyButton text={text} size="sm" tooltip="Copy file contents" />
+        )}
+        {actions}
+      </SkillFileToolbar>
+      {/* Source brings its own gutter and padding; everything else is padded. */}
+      <div className={showsSource ? "py-2" : "p-5"}>
+        {query.isPending && <SkeletonParagraph lines={8} />}
+        {query.error && !query.data && (
+          <ErrorAlert title="Unable to load this file" error={query.error} />
+        )}
+        {bytes && (
+          <FilePreview
+            file={file}
+            bytes={bytes}
+            showSource={mode === "source"}
+            fileLinks={
+              filePaths && onOpenFile
+                ? { fromPath: file.path, paths: filePaths, onOpen: onOpenFile }
+                : undefined
+            }
+          />
+        )}
       </div>
-      {query.isPending && <SkeletonParagraph lines={8} />}
-      {query.error && !query.data && (
-        <ErrorAlert title="Unable to load this file" error={query.error} />
-      )}
-      {bytes && (
-        <FilePreview
-          file={file}
-          bytes={bytes}
-          fileLinks={
-            filePaths && onOpenFile
-              ? { fromPath: file.path, paths: filePaths, onOpen: onOpenFile }
-              : undefined
-          }
-        />
-      )}
     </div>
   );
+}
+
+/** Text small enough to highlight in the page. */
+function isPreviewableText(file: SkillFile, bytes: Uint8Array): boolean {
+  return isLikelyTextFile(file) && bytes.byteLength <= MAX_PREVIEW_BYTES;
 }
 
 function FilePreview({
   file,
   bytes,
+  showSource,
   fileLinks,
 }: {
   file: SkillFile;
   bytes: Uint8Array;
+  /** Show a Markdown file as source instead of rendering it. */
+  showSource: boolean;
   fileLinks?: SkillFileLinks;
 }): JSX.Element {
   const text = isLikelyTextFile(file) ? decodeTextContent(bytes) : null;
@@ -184,7 +291,7 @@ function FilePreview({
       <InlineEmptyState
         icon="file"
         heading="No preview for this file type"
-        description="Download the file to inspect it."
+        description="Download the skill to inspect it."
       />
     );
   }
@@ -193,7 +300,7 @@ function FilePreview({
       <InlineEmptyState
         icon="file-text"
         heading="Too large to preview"
-        description={`Files over ${formatFileSize(MAX_PREVIEW_BYTES)} are not shown here. Download it to read it.`}
+        description={`Files over ${formatFileSize(MAX_PREVIEW_BYTES)} are not shown here. Download the skill to read it.`}
       />
     );
   }
@@ -204,19 +311,19 @@ function FilePreview({
       </Text>
     );
   }
-  if (isMarkdownFile(file.path)) {
+  if (isMarkdownFile(file.path) && !showSource) {
     return (
       <div className="overflow-x-auto">
-        <SkillMarkdown className="text-sm" fileLinks={fileLinks}>
-          {text}
-        </SkillMarkdown>
+        <SkillMarkdown fileLinks={fileLinks}>{text}</SkillMarkdown>
       </div>
     );
   }
   return (
-    <CodeBlock language={languageForPath(file.path)} copyLabel={file.path}>
-      {text}
-    </CodeBlock>
+    <SkillCodeView
+      path={file.path}
+      text={text}
+      lang={languageForPath(file.path)}
+    />
   );
 }
 

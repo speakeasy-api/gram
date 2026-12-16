@@ -19,6 +19,7 @@ import type { GetSkillResult } from "@gram/client/models/components/getskillresu
 import { useSkill } from "@gram/client/react-query/skill.js";
 import { Navigate, Outlet, useLocation, useParams } from "react-router";
 import { SkillClassificationBadge, SkillSourceBadge } from "./skill-badges";
+import { SkillDownloadButton } from "./SkillDownloadButton";
 import { SkillPublicLink, SkillVisibilityControl } from "./SkillSharingControl";
 
 export default function SkillDetailRoot(): JSX.Element {
@@ -163,6 +164,21 @@ function SkillDetailFrame({
                     label: "Visibility",
                     control: <SkillVisibilityControl skill={skill} />,
                   },
+                  ...(data.latestVersion
+                    ? [
+                        {
+                          key: "download",
+                          label: "Download",
+                          control: (
+                            <SkillDownloadButton
+                              skillId={skill.id}
+                              skillName={skill.name}
+                              currentVersion={data.latestVersion}
+                            />
+                          ),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             ) : null

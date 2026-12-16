@@ -1,4 +1,5 @@
-import { unzipSync } from "fflate";
+import type { FileTreeSortComparator } from "@pierre/trees";
+import { strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { decodeManifestFile, MAX_SKILL_MANIFEST_BYTES } from "./skill-manifest";
 
 // These limits mirror the server's skilltree package so an upload is rejected
@@ -779,23 +780,6 @@ export function bytesFromContent(content: Uint8Array | string): Uint8Array {
   return bytes;
 }
 
-/** Saves bytes to the user's computer under the file's base name. */
-export function downloadSkillFile(
-  path: string,
-  bytes: Uint8Array,
-  contentType: string,
-): void {
-  const blob = new Blob([bytes.slice().buffer], {
-    type: contentType || "application/octet-stream",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = path.split("/").pop() || "file";
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 /**
  * Resolves a relative Markdown link written in `fromPath` to a file in the
  * same skill version. Returns null for external links, absolute paths,
@@ -849,4 +833,106 @@ export function resolveSkillFileLink(
   }
   const path = resolved.join("/");
   return paths.has(path) ? path : null;
+}
+
+export const SKILL_SCRIPT_HINT =
+  "Agents can run files in scripts/. Review them before distributing this skill.";
+
+/** Tree input: SKILL.md plus every supporting file path. */
+export function skillTreePaths(files: readonly { path: string }[]): string[] {
+  return [SKILL_MANIFEST_PATH, ...files.map((file) => file.path)];
+}
+
+/**
+ * Orders the tree: SKILL.md first, then folders before files, then by name.
+ * It compares the first segment where two paths differ, so it holds for
+ * entries at any depth.
+ */
+export const compareSkillTreeEntries: FileTreeSortComparator = (a, b) => {
+  if (a.path === b.path) return 0;
+  if (a.path === SKILL_MANIFEST_PATH) return -1;
+  if (b.path === SKILL_MANIFEST_PATH) return 1;
+  const shared = Math.min(a.segments.length, b.segments.length);
+  for (let i = 0; i < shared; i++) {
+    const left = a.segments[i]!;
+    const right = b.segments[i]!;
+    if (left === right) continue;
+    const leftIsDir = i < a.segments.length - 1 || a.isDirectory;
+    const rightIsDir = i < b.segments.length - 1 || b.isDirectory;
+    if (leftIsDir !== rightIsDir) return leftIsDir ? -1 : 1;
+    return left < right ? -1 : 1;
+  }
+  return a.segments.length - b.segments.length;
+};
+
+/**
+ * Packs a skill version as a ZIP holding one folder named after the skill:
+ * SKILL.md plus every supporting file at its own path.
+ */
+export function buildSkillArchive(
+  skillName: string,
+  manifest: string,
+  files: readonly { path: string; bytes: Uint8Array }[],
+): Uint8Array {
+  const entries: Zippable = {
+    [`${skillName}/${SKILL_MANIFEST_PATH}`]: [
+      strToU8(manifest),
+      unixFileMode(0o644),
+    ],
+  };
+  for (const file of files) {
+    // Same rule as IsExecutable in the server's internal/agentskills package:
+    // a script must still run after the archive is unpacked.
+    const executable = isSkillScript(file.path) || file.path.endsWith(".sh");
+    entries[`${skillName}/${file.path}`] = [
+      file.bytes,
+      unixFileMode(executable ? 0o755 : 0o644),
+    ];
+  }
+  return zipSync(entries);
+}
+
+/** ZIP attributes that give a regular file a Unix permission mode. */
+function unixFileMode(mode: number): { os: number; attrs: number } {
+  // os 3 is Unix. The mode sits in the high 16 bits; 0o100000 marks a regular
+  // file. `>>> 0` keeps the shifted value unsigned.
+  return { os: 3, attrs: ((0o100000 | mode) << 16) >>> 0 };
+}
+
+/** Saves bytes to the user's computer under the given file name. */
+export function saveBytes(
+  name: string,
+  bytes: Uint8Array,
+  contentType: string,
+): void {
+  const url = URL.createObjectURL(
+    new Blob([bytes.slice().buffer], { type: contentType }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export type SkillFileState = "added" | "modified";
+
+/**
+ * How each file of a version differs from the version before it, for the
+ * state marks in the file tree. Unchanged files are left out, and so are
+ * removed files: the tree lists only what the version holds.
+ */
+export function skillFileStates(
+  version: { content: string; files: ReadonlyArray<SkillFileMeta> },
+  previous: { content: string; files: ReadonlyArray<SkillFileMeta> },
+): Map<string, SkillFileState> {
+  const states = new Map<string, SkillFileState>();
+  if (version.content !== previous.content) {
+    states.set(SKILL_MANIFEST_PATH, "modified");
+  }
+  for (const change of diffSkillFiles(previous.files, version.files)) {
+    if (change.status === "added") states.set(change.path, "added");
+    if (change.status === "changed") states.set(change.path, "modified");
+  }
+  return states;
 }

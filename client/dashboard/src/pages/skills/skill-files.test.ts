@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
+  buildSkillArchive,
   diffSkillFiles,
   isLikelyTextFile,
   isMediaTypeOnlyChange,
@@ -18,6 +19,7 @@ import {
   readSkillZip,
   readSkillZipFile,
   rootNameWarning,
+  skillFileStates,
   type SkillUploadEntry,
   SkillUploadError,
   summarizeFileChanges,
@@ -573,5 +575,93 @@ describe("file kinds", () => {
     expect(languageForPath("notes.constructor")).toBe("text");
     expect(languageForPath("notes.__proto__")).toBe("text");
     expect(languageForPath("notes.unknown")).toBe("text");
+  });
+});
+
+describe("buildSkillArchive", () => {
+  it("packs SKILL.md and every file under one folder named after the skill", () => {
+    const archive = unzipSync(
+      buildSkillArchive("runbook", "# Runbook", [
+        { path: "scripts/run.sh", bytes: strToU8("echo hi") },
+      ]),
+    );
+    expect(Object.keys(archive).sort()).toEqual([
+      "runbook/SKILL.md",
+      "runbook/scripts/run.sh",
+    ]);
+    expect(strFromU8(archive["runbook/SKILL.md"]!)).toBe("# Runbook");
+    expect(strFromU8(archive["runbook/scripts/run.sh"]!)).toBe("echo hi");
+  });
+
+  it("marks scripts executable and other files plain", () => {
+    const entries = zipEntryModes(
+      buildSkillArchive("runbook", "# Runbook", [
+        { path: "scripts/check.py", bytes: strToU8("print('hi')") },
+        { path: "tools/setup.sh", bytes: strToU8("echo hi") },
+        { path: "references/notes.md", bytes: strToU8("notes") },
+      ]),
+    );
+    // Creator 3 is Unix; extractors ignore the mode for any other creator.
+    expect(entries).toEqual({
+      "runbook/SKILL.md": { creator: 3, mode: 0o644 },
+      "runbook/scripts/check.py": { creator: 3, mode: 0o755 },
+      "runbook/tools/setup.sh": { creator: 3, mode: 0o755 },
+      "runbook/references/notes.md": { creator: 3, mode: 0o644 },
+    });
+  });
+});
+
+/**
+ * Reads each entry's creator system and Unix permission bits from a ZIP's
+ * central directory. fflate's unzipSync does not return them.
+ */
+function zipEntryModes(
+  zip: Uint8Array,
+): Record<string, { creator: number; mode: number }> {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  // The end record is the last thing in an archive without a comment.
+  const end = zip.byteLength - 22;
+  expect(view.getUint32(end, true)).toBe(0x06054b50);
+  const count = view.getUint16(end + 10, true);
+  let offset = view.getUint32(end + 16, true);
+  const entries: Record<string, { creator: number; mode: number }> = {};
+  for (let i = 0; i < count; i++) {
+    expect(view.getUint32(offset, true)).toBe(0x02014b50);
+    const nameLength = view.getUint16(offset + 28, true);
+    const name = strFromU8(zip.subarray(offset + 46, offset + 46 + nameLength));
+    entries[name] = {
+      creator: view.getUint8(offset + 5),
+      mode: (view.getUint32(offset + 38, true) >>> 16) & 0o777,
+    };
+    offset +=
+      46 +
+      nameLength +
+      view.getUint16(offset + 30, true) +
+      view.getUint16(offset + 32, true);
+  }
+  return entries;
+}
+
+describe("skillFileStates", () => {
+  const meta = (path: string, sha256: string) => ({
+    path,
+    sha256,
+    sizeBytes: 1,
+    contentType: "text/plain",
+  });
+
+  it("marks added and changed files against the version before", () => {
+    const states = skillFileStates(
+      {
+        content: "# v2",
+        files: [meta("a.md", "1"), meta("b.sh", "9"), meta("c.md", "3")],
+      },
+      { content: "# v1", files: [meta("a.md", "1"), meta("b.sh", "2")] },
+    );
+    expect([...states]).toEqual([
+      ["SKILL.md", "modified"],
+      ["b.sh", "modified"],
+      ["c.md", "added"],
+    ]);
   });
 });

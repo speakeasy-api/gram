@@ -1,4 +1,5 @@
 import { Markdown } from "@/elements/components/Markdown";
+import { cn } from "@/lib/utils";
 import type { MarkdownLinkComponent } from "@/elements/types";
 import { useMemo, useRef } from "react";
 import { resolveSkillFileLink, SKILL_MANIFEST_PATH } from "./skill-files";
@@ -68,6 +69,21 @@ function remarkLinkImages() {
 
 // Module-level so the memoized Markdown renderer keeps a stable plugin list.
 const SKILL_REMARK_PLUGINS = [remarkLinkImages];
+
+// The shared Markdown renderer is sized for chat. A skill file is a document
+// read next to a file tree, so headings step down and the text stays compact.
+const DOCUMENT_CLASS = [
+  "text-sm",
+  "[&_.aui-md-h1]:mb-4 [&_.aui-md-h1]:text-2xl [&_.aui-md-h1]:font-semibold",
+  "[&_.aui-md-h2]:mt-8 [&_.aui-md-h2]:mb-3 [&_.aui-md-h2]:text-xl",
+  "[&_.aui-md-h3]:mt-6 [&_.aui-md-h3]:mb-2 [&_.aui-md-h3]:text-lg",
+  "[&_.aui-md-h4]:mt-5 [&_.aui-md-h4]:mb-2 [&_.aui-md-h4]:text-base",
+  "[&_.aui-md-h5]:text-sm [&_.aui-md-h6]:text-sm",
+  "[&_.aui-md-p]:my-3 [&_.aui-md-p]:leading-6",
+  "[&_.aui-md-ul]:my-3 [&_.aui-md-ol]:my-3",
+  "[&_.aui-md-inline-code]:font-normal",
+  "[&_.aui-md-pre]:text-xs",
+].join(" ");
 
 const ANCHOR_CLASS =
   "aui-md-a font-medium text-primary underline underline-offset-4";
@@ -148,7 +164,7 @@ export function SkillMarkdown({
 
   return (
     <Markdown
-      className={className}
+      className={cn(DOCUMENT_CLASS, className)}
       extraRemarkPlugins={SKILL_REMARK_PLUGINS}
       linkComponent={linkComponent}
     >
