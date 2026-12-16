@@ -1,0 +1,23 @@
+{
+  "server": {
+    "name": "ai.mermaid/mcp",
+    "title": "Mermaid Chart",
+    "description": "Mermaid Chart's hosted MCP server for creating, rendering, and managing diagrams.",
+    "version": "1.0.0",
+    "websiteUrl": "https://mermaid.ai",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.mermaid.ai/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/mermaid-chart",
+      "supportsDcr": true,
+      "authSetup": "dcr",
+      "authDiscoveryStatus": "complete"
+    }
+  }
+}
