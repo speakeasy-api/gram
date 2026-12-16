@@ -1,0 +1,35 @@
+{
+  "server": {
+    "name": "io.elevenlabs/mcp",
+    "title": "ElevenLabs",
+    "description": "ElevenLabs' hosted MCP server for agents, speech, images, video, and music.",
+    "version": "1.0.0",
+    "websiteUrl": "https://elevenlabs.io",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://api.elevenlabs.io/v1/mcp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://api.eu.residency.elevenlabs.io/v1/mcp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://api.in.residency.elevenlabs.io/v1/mcp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://api.sg.residency.elevenlabs.io/v1/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/elevenlabs",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "cimd",
+      "supportsCimd": true
+    }
+  }
+}
