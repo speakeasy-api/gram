@@ -64,6 +64,9 @@ type RoleManager struct {
 	roleDeliveryPublication plugins.PublicationRequests
 	roleDeliveryGuard       *admission.Guard
 	publisher               plugins.PluginPublishSignaler
+	// authz verifies an organization administrator, whose grant that adds a
+	// remote server to a role plugin is recorded as its Shadow MCP approval.
+	authz *authz.Engine
 }
 
 // NewRoleManager wires the role manager to the local DB, the WorkOS role client, and the audit logger.
@@ -76,7 +79,16 @@ func NewRoleManager(logger *slog.Logger, db *pgxpool.Pool, roles RoleProvider, a
 		roles:                   roles,
 		audit:                   auditLogger,
 		publisher:               nil,
+		authz:                   nil,
 	}
+}
+
+// WithAdministratorAuthorization lets a verified organization administrator's
+// grant that adds a remote server to a role plugin count as the Shadow MCP
+// review, as the administrator's other exposure writes do.
+func (r *RoleManager) WithAdministratorAuthorization(engine *authz.Engine) *RoleManager {
+	r.authz = engine
+	return r
 }
 
 // WithPluginPublisher signals a debounced republish of every project whose
@@ -658,7 +670,14 @@ func (r *RoleManager) UpdateRoleTx(ctx context.Context, tx pgx.Tx, gramOrgID, wo
 		if err != nil {
 			return RoleUpdateResult{}, RoleReconciliation{}, oops.E(oops.CodeUnexpected, err, "patch grants for updated role").LogError(ctx, r.logger)
 		}
-		changedProjectIDs, err := roledelivery.RoleChanged(ctx, tx, gramOrgID, currentRole.PrincipalURN, before, r.roleDeliveryGuard)
+		admissionCtx, err := admission.AdministratorWriteContext(ctx, r.authz, gramOrgID)
+		if err != nil {
+			return RoleUpdateResult{}, RoleReconciliation{}, oops.E(oops.CodeUnavailable, err, "distribution approval could not be verified safely").LogError(ctx, r.logger)
+		}
+		changedProjectIDs, err := roledelivery.RoleChanged(admissionCtx, tx, gramOrgID, currentRole.PrincipalURN, before, r.roleDeliveryGuard)
+		if errors.Is(err, admission.ErrApprovalRequired) {
+			return RoleUpdateResult{}, RoleReconciliation{}, oops.E(oops.CodeConflict, err, "plugin audience requires Shadow MCP approval")
+		}
 		if err != nil {
 			return RoleUpdateResult{}, RoleReconciliation{}, oops.E(oops.CodeUnexpected, err, "update role audience plugin servers").LogError(ctx, r.logger)
 		}

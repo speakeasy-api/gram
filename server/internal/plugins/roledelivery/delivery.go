@@ -261,10 +261,46 @@ func Populate(ctx context.Context, tx pgx.Tx, org string, projectID, pluginID uu
 // New applicable grants can restore contents; revocation requires losing
 // effective Use. Returned projects need publication.
 func RoleChanged(ctx context.Context, tx pgx.Tx, org, role string, before []authz.Grant, guard *admission.Guard) ([]uuid.UUID, error) {
-	after, err := Snapshot(ctx, tx, org, role)
-	if err != nil {
-		return nil, err
+	return RolesChanged(ctx, tx, org, map[string][]authz.Grant{role: before}, guard)
+}
+
+// RolesChanged evaluates a replacement as one write. Before delivering any
+// role, capture the persisted changes for every role that the write touched.
+// Multi-role callers must first lock the union of delivery projects in order.
+func RolesChanged(ctx context.Context, tx pgx.Tx, org string, before map[string][]authz.Grant, guard *admission.Guard) ([]uuid.UUID, error) {
+	roles := slices.Sorted(maps.Keys(before))
+	changes := make(map[string]grantChange, len(roles))
+	for _, role := range roles {
+		after, err := Snapshot(ctx, tx, org, role)
+		if err != nil {
+			return nil, err
+		}
+		changes[role] = newGrantChange(before[role], after)
 	}
+	// Several changed roles can target the same plugin. Evaluate it once,
+	// with the complete set of roles receiving Use in this write.
+	var targets []pluginsrepo.ListRoleDeliveryPluginsRow
+	seen := make(map[uuid.UUID]bool)
+	for _, role := range roles {
+		plugins, err := pluginsrepo.New(tx).ListRoleDeliveryPlugins(ctx, pluginsrepo.ListRoleDeliveryPluginsParams{OrganizationID: org, PrincipalUrn: role})
+		if err != nil {
+			return nil, fmt.Errorf("list matching role plugins: %w", err)
+		}
+		for _, plugin := range plugins {
+			if !seen[plugin.ID] {
+				seen[plugin.ID] = true
+				targets = append(targets, plugin)
+			}
+		}
+	}
+	return applyRoleChanges(ctx, tx, org, targets, changes, guard)
+}
+
+type grantChange struct {
+	before, after, fresh []authz.Grant
+}
+
+func newGrantChange(before, after []authz.Grant) grantChange {
 	fresh := make([]authz.Grant, 0)
 	for _, candidate := range after {
 		found := slices.ContainsFunc(before, func(old authz.Grant) bool {
@@ -274,10 +310,31 @@ func RoleChanged(ctx context.Context, tx pgx.Tx, org, role string, before []auth
 			fresh = append(fresh, candidate)
 		}
 	}
-	targets, err := pluginsrepo.New(tx).ListRoleDeliveryPlugins(ctx, pluginsrepo.ListRoleDeliveryPluginsParams{OrganizationID: org, PrincipalUrn: role})
+	return grantChange{before: before, after: after, fresh: fresh}
+}
+
+// delivery returns whether to add or remove the server. An applicable new
+// grant can restore a manual removal, but a replay or a blocked grant cannot.
+func (change grantChange) delivery(s server) (add, remove bool, err error) {
+	was, err := allowed(change.before, s)
 	if err != nil {
-		return nil, fmt.Errorf("list matching role plugins: %w", err)
+		return false, false, err
 	}
+	now, err := allowed(change.after, s)
+	if err != nil {
+		return false, false, err
+	}
+	if !now {
+		return false, was, nil
+	}
+	if !was {
+		return true, false, nil
+	}
+	fresh, err := allowed(change.fresh, s)
+	return fresh, false, err
+}
+
+func applyRoleChanges(ctx context.Context, tx pgx.Tx, org string, targets []pluginsrepo.ListRoleDeliveryPluginsRow, changes map[string]grantChange, guard *admission.Guard) ([]uuid.UUID, error) {
 	changed := []uuid.UUID{}
 	// Match audience/content writers: admission lock, then exact plugin row.
 	lockedProjects := map[uuid.UUID]bool{}
@@ -302,10 +359,14 @@ func RoleChanged(ctx context.Context, tx pgx.Tx, org, role string, before []auth
 			return nil, fmt.Errorf("list role delivery audiences: %w", err)
 		}
 		roles := make([]string, 0, len(assignments))
+		var touchedRoles []string
 		for _, assignment := range assignments {
 			roles = append(roles, assignment.PrincipalUrn)
+			if _, ok := changes[assignment.PrincipalUrn]; ok {
+				touchedRoles = append(touchedRoles, assignment.PrincipalUrn)
+			}
 		}
-		if !slices.Contains(roles, role) {
+		if len(touchedRoles) == 0 {
 			continue
 		}
 		remaining, err := roleGrants(ctx, tx, org, roles)
@@ -317,26 +378,22 @@ func RoleChanged(ctx context.Context, tx pgx.Tx, org, role string, before []auth
 			return nil, err
 		}
 		for _, s := range candidates {
-			was, err := allowed(before, s)
-			if err != nil {
-				return nil, err
-			}
-			now, err := allowed(after, s)
-			if err != nil {
-				return nil, err
-			}
-			if was == now {
-				// A genuinely new grant may restore contents even when another scope
-				// already supplied Use. Unchanged replay and unrelated grants cannot.
-				newlySupplied, err := allowed(fresh, s)
+			var granted []string
+			lostUse := false
+			for _, role := range touchedRoles {
+				add, remove, err := changes[role].delivery(s)
 				if err != nil {
 					return nil, err
 				}
-				if !now || !newlySupplied {
+				if add {
+					granted = append(granted, role)
+				}
+				lostUse = lostUse || remove
+			}
+			if len(granted) == 0 {
+				if !lostUse {
 					continue
 				}
-			}
-			if !now {
 				survives, err := supplied(remaining, s)
 				if err != nil {
 					return nil, err
@@ -345,7 +402,7 @@ func RoleChanged(ctx context.Context, tx pgx.Tx, org, role string, before []auth
 					continue
 				}
 			}
-			did, err := apply(ctx, tx, org, p.ID, s, now, false, guard)
+			did, err := apply(ctx, tx, org, p.ID, s, len(granted) > 0, false, guard.ForRoleGrants(granted...))
 			if err != nil {
 				return nil, fmt.Errorf("apply role server delivery: %w", err)
 			}

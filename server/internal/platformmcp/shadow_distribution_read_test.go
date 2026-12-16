@@ -53,6 +53,11 @@ func (s stubDistributionAdmissionReader) ForTarget(_ context.Context, _ string, 
 	return s.target
 }
 
+// ForPluginTarget is counted as a target read: the stub has one target state.
+func (s stubDistributionAdmissionReader) ForPluginTarget(ctx context.Context, organizationID string, projectID, _ uuid.UUID, targetURL string) DistributionAdmission {
+	return s.ForTarget(ctx, organizationID, projectID, targetURL)
+}
+
 func (s stubDistributionAdmissionReader) NotApplicable(_ context.Context, _ string, _ uuid.UUID) DistributionAdmission {
 	if s.notApplicableCalls != nil {
 		*s.notApplicableCalls++

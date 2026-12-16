@@ -29,7 +29,7 @@ var (
 )
 
 // ApprovalRequiredError is the ErrApprovalRequired refusal with the exact
-// direct-remote target that lacked standing approval, so a caller can file a
+// remote target that lacked standing approval, so a caller can file a
 // review request for that URL rather than only reporting the refusal.
 type ApprovalRequiredError struct {
 	// CanonicalURL is the Shadow MCP inventory form of the refused target.
@@ -40,31 +40,45 @@ func (e *ApprovalRequiredError) Error() string { return ErrApprovalRequired.Erro
 func (e *ApprovalRequiredError) Unwrap() error { return ErrApprovalRequired }
 
 // Guard applies the organisation's enabled Shadow MCP block policies to every
-// direct-remote exposure mutation: when a block policy is enabled on the
+// exposure mutation of an MCP server backed by a remote MCP source, however
+// the server was added: when a block policy is enabled on the
 // project and the complete desired audience is not covered by a standing
 // approval, the write is refused with ErrApprovalRequired. Every decision is
 // made inside the caller's transaction from the same policy and decision rows
 // the runtime scanner reads, so no exposure write can bypass the policy the
 // dashboard enforces.
 //
-// One actor is not refused: an organization administrator. Their write is the
-// review the policy asks for, so when an approver is wired the guard records
-// the approval for the write's audience in the same transaction and lets the
-// write proceed. The server then appears in the Shadow MCP inventory as
-// approved for exactly the people who receive it.
+// An organization administrator's write counts as review for the audience
+// it explicitly grants. Any other recipients must already be approved.
 type Guard struct {
-	approver Approver
+	approver      Approver
+	approvalRoles map[string]struct{} // nil for unrestricted exposure writes
 }
 
 func NewGuard() *Guard {
-	return &Guard{approver: nil}
+	return &Guard{approver: nil, approvalRoles: nil}
+}
+
+// ForRoleGrants limits implicit approval to the roles granted use in this
+// write. A plugin may also reach other principals who need prior approval.
+// Return a separate guard so concurrent writes keep their own scope.
+func (g *Guard) ForRoleGrants(roles ...string) *Guard {
+	if g == nil {
+		return nil
+	}
+	scoped := *g
+	scoped.approvalRoles = make(map[string]struct{}, len(roles))
+	for _, role := range roles {
+		scoped.approvalRoles[role] = struct{}{}
+	}
+	return &scoped
 }
 
 // CheckAttachment validates adding one MCP server to an exact existing plugin.
 // The plugin's complete current audience is the resulting audience because
 // attachment does not mutate assignments.
 func (g *Guard) CheckAttachment(ctx context.Context, tx pgx.Tx, organizationID string, projectID, pluginID, mcpServerID uuid.UUID) error {
-	target, scoped, err := directRemoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
+	target, scoped, err := remoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -72,7 +86,7 @@ func (g *Guard) CheckAttachment(ctx context.Context, tx pgx.Tx, organizationID s
 		return nil
 	}
 	if target == "" {
-		return unavailable(errors.New("direct-remote provenance has no live remote target"))
+		return unavailable(errors.New("remote-backed MCP server has no live remote target"))
 	}
 
 	assignments, err := listPluginAssignments(ctx, tx, organizationID, projectID, pluginID)
@@ -87,7 +101,7 @@ func (g *Guard) CheckAttachment(ctx context.Context, tx pgx.Tx, organizationID s
 // creating the plugin before admission while preserving the existing default-
 // project Everyone behavior.
 func (g *Guard) CheckAttachmentWithSeededAudience(ctx context.Context, tx pgx.Tx, organizationID string, projectID, mcpServerID uuid.UUID, desired []string) error {
-	target, scoped, err := directRemoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
+	target, scoped, err := remoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -95,7 +109,7 @@ func (g *Guard) CheckAttachmentWithSeededAudience(ctx context.Context, tx pgx.Tx
 		return nil
 	}
 	if target == "" {
-		return unavailable(errors.New("direct-remote provenance has no live remote target"))
+		return unavailable(errors.New("remote-backed MCP server has no live remote target"))
 	}
 	return g.checkURL(ctx, tx, organizationID, projectID, target, desired)
 }
@@ -123,7 +137,7 @@ func (g *Guard) CheckProspectiveDefaultAttachment(ctx context.Context, tx pgx.Tx
 }
 
 // CheckGatewayAttachment validates adding one gateway to an exact existing
-// plugin against every direct-remote member reached by that gateway. The
+// plugin against every remote-backed member reached by that gateway. The
 // gateway's immediate member set is resolved transactionally by the query, and
 // nested gateways are not traversed.
 func (g *Guard) CheckGatewayAttachment(ctx context.Context, tx pgx.Tx, organizationID string, projectID, pluginID, gatewayID uuid.UUID) error {
@@ -134,14 +148,51 @@ func (g *Guard) CheckGatewayAttachment(ctx context.Context, tx pgx.Tx, organizat
 	if err := checkPrivateGatewayAudience(ctx, tx, organizationID, projectID, pluginID, gatewayID, assignments); err != nil {
 		return err
 	}
-	targets, err := platformrepo.New(tx).ListDirectRemoteAdmissionTargetsForGateway(ctx, platformrepo.ListDirectRemoteAdmissionTargetsForGatewayParams{
+	return g.checkGatewayRemoteMembers(ctx, tx, organizationID, projectID, pluginID, gatewayID, assignments)
+}
+
+// CheckGatewayEnable checks a disabled gateway's remote-backed members against
+// every live plugin that still carries it, before the gateway serves again.
+// Its plugins and endpoint outlive the disable, so turning it back on reaches
+// their audiences the way attaching it would. The private-only network rule is
+// left to the caller, which knows the network mode the write proposes.
+func (g *Guard) CheckGatewayEnable(ctx context.Context, tx pgx.Tx, organizationID string, projectID, gatewayID uuid.UUID) error {
+	rows, err := platformrepo.New(tx).ListRemoteAdmissionAudiencesForGateway(ctx, platformrepo.ListRemoteAdmissionAudiencesForGatewayParams{
+		GatewayID:      gatewayID,
+		OrganizationID: organizationID,
+		ProjectID:      projectID,
+	})
+	if err != nil {
+		return unavailable(fmt.Errorf("list remote gateway audiences: %w", err))
+	}
+	pluginIDs := make([]uuid.UUID, 0, len(rows))
+	audiences := make(map[uuid.UUID][]string)
+	for _, row := range rows {
+		if _, ok := audiences[row.PluginID]; !ok {
+			audiences[row.PluginID] = nil
+			pluginIDs = append(pluginIDs, row.PluginID)
+		}
+		if row.PrincipalUrn.Valid {
+			audiences[row.PluginID] = append(audiences[row.PluginID], row.PrincipalUrn.String)
+		}
+	}
+	for _, pluginID := range pluginIDs {
+		if err := g.checkGatewayRemoteMembers(ctx, tx, organizationID, projectID, pluginID, gatewayID, audiences[pluginID]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (g *Guard) checkGatewayRemoteMembers(ctx context.Context, tx pgx.Tx, organizationID string, projectID, pluginID, gatewayID uuid.UUID, assignments []string) error {
+	targets, err := platformrepo.New(tx).ListRemoteAdmissionTargetsForGateway(ctx, platformrepo.ListRemoteAdmissionTargetsForGatewayParams{
 		PluginID:       pluginID,
 		GatewayID:      gatewayID,
 		OrganizationID: organizationID,
 		ProjectID:      projectID,
 	})
 	if err != nil {
-		return unavailable(fmt.Errorf("list direct-remote gateway targets: %w", err))
+		return unavailable(fmt.Errorf("list remote gateway targets: %w", err))
 	}
 	if len(targets) == 0 {
 		return nil
@@ -152,7 +203,7 @@ func (g *Guard) CheckGatewayAttachment(ctx context.Context, tx pgx.Tx, organizat
 
 	for _, target := range targets {
 		if !target.RemoteUrl.Valid || target.RemoteUrl.String == "" {
-			return unavailable(errors.New("direct-remote gateway target has no live remote URL"))
+			return unavailable(errors.New("remote gateway target has no live remote URL"))
 		}
 		if err := g.checkURL(ctx, tx, organizationID, projectID, target.RemoteUrl.String, assignments); err != nil {
 			return err
@@ -165,27 +216,27 @@ func (g *Guard) CheckGatewayAttachment(ctx context.Context, tx pgx.Tx, organizat
 // carrying its gateway. The query preserves plugins with no assignments so
 // the complete audience, including an empty one, is evaluated.
 func (g *Guard) CheckGatewayMemberAddition(ctx context.Context, tx pgx.Tx, organizationID string, projectID, gatewayID, mcpServerID uuid.UUID) error {
-	target, scoped, err := directRemoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
+	target, scoped, err := lookupRemoteTarget(ctx, tx, organizationID, projectID, mcpServerID, true)
 	if err != nil {
 		return unavailable(err)
 	}
 	if !scoped {
 		return nil
 	}
+	if target == "" {
+		return unavailable(errors.New("remote gateway member has no live remote URL"))
+	}
 
-	rows, err := platformrepo.New(tx).ListDirectRemoteAdmissionAudiencesForGateway(ctx, platformrepo.ListDirectRemoteAdmissionAudiencesForGatewayParams{
+	rows, err := platformrepo.New(tx).ListRemoteAdmissionAudiencesForGateway(ctx, platformrepo.ListRemoteAdmissionAudiencesForGatewayParams{
 		GatewayID:      gatewayID,
 		OrganizationID: organizationID,
 		ProjectID:      projectID,
 	})
 	if err != nil {
-		return unavailable(fmt.Errorf("list direct-remote gateway audiences: %w", err))
+		return unavailable(fmt.Errorf("list remote gateway audiences: %w", err))
 	}
 	if len(rows) == 0 {
 		return nil
-	}
-	if target == "" {
-		return unavailable(errors.New("direct-remote gateway member has no live remote URL"))
 	}
 	if g == nil {
 		return unavailable(errors.New("distribution admission guard is missing"))
@@ -214,20 +265,20 @@ func (g *Guard) CheckPluginAudience(ctx context.Context, tx pgx.Tx, organization
 	if err := checkPluginPrivateGateways(ctx, tx, organizationID, projectID, pluginID, desired); err != nil {
 		return err
 	}
-	targets, err := platformrepo.New(tx).ListDirectRemoteAdmissionTargetsForPlugin(ctx, platformrepo.ListDirectRemoteAdmissionTargetsForPluginParams{
+	targets, err := platformrepo.New(tx).ListRemoteAdmissionTargetsForPlugin(ctx, platformrepo.ListRemoteAdmissionTargetsForPluginParams{
 		PluginID:       pluginID,
 		OrganizationID: organizationID,
 		ProjectID:      projectID,
 	})
 	if err != nil {
-		return unavailable(fmt.Errorf("list direct-remote plugin targets: %w", err))
+		return unavailable(fmt.Errorf("list remote plugin targets: %w", err))
 	}
 	if len(targets) == 0 {
 		return nil
 	}
 	for _, target := range targets {
 		if !target.RemoteUrl.Valid || target.RemoteUrl.String == "" {
-			return unavailable(errors.New("direct-remote plugin target has no live remote URL"))
+			return unavailable(errors.New("remote plugin target has no live remote URL"))
 		}
 		if err := g.checkURL(ctx, tx, organizationID, projectID, target.RemoteUrl.String, desired); err != nil {
 			return err
@@ -236,24 +287,40 @@ func (g *Guard) CheckPluginAudience(ctx context.Context, tx pgx.Tx, organization
 	return nil
 }
 
-// CheckMCPServerTarget validates the proposed live URL against every current
-// plugin audience for one provenance-bound MCP server. A server that reaches no
+// CheckMCPServerTarget validates the URL an MCP server will be served from
+// against every current plugin audience for it. A server that reaches no
 // audience is never refused: nobody receives it yet.
+//
+// When targetChange is set, proposedURL is the URL of the backend the server is
+// switching to, and empty means the new backend is not a remote MCP source, so
+// nothing is in scope. Otherwise a non-empty proposedURL restates the current
+// remote URL, and an empty one reads it from the server's live backend.
 func (g *Guard) CheckMCPServerTarget(ctx context.Context, tx pgx.Tx, organizationID string, projectID, mcpServerID uuid.UUID, proposedURL string, targetChange bool) error {
-	currentURL, scoped, err := directRemoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
-	if err != nil {
-		return unavailable(err)
+	target := proposedURL
+	if !targetChange && target == "" {
+		current, scoped, err := remoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
+		if err != nil {
+			return unavailable(err)
+		}
+		if !scoped {
+			return nil
+		}
+		if current == "" {
+			return unavailable(errors.New("remote-backed MCP server has no live remote target"))
+		}
+		target = current
 	}
-	if !scoped {
+	if target == "" {
 		return nil
 	}
-	rows, err := platformrepo.New(tx).ListDirectRemoteAdmissionAudiencesForMCPServer(ctx, platformrepo.ListDirectRemoteAdmissionAudiencesForMCPServerParams{
-		OrganizationID: organizationID,
-		ProjectID:      projectID,
-		McpServerID:    uuid.NullUUID{UUID: mcpServerID, Valid: true},
+	rows, err := platformrepo.New(tx).ListRemoteAdmissionAudiencesForMCPServer(ctx, platformrepo.ListRemoteAdmissionAudiencesForMCPServerParams{
+		CurrentDistributionOnly: false,
+		OrganizationID:          organizationID,
+		ProjectID:               projectID,
+		McpServerID:             mcpServerID,
 	})
 	if err != nil {
-		return unavailable(fmt.Errorf("list direct-remote MCP audiences: %w", err))
+		return unavailable(fmt.Errorf("list remote MCP audiences: %w", err))
 	}
 
 	audiences := make(map[uuid.UUID][]string)
@@ -268,65 +335,30 @@ func (g *Guard) CheckMCPServerTarget(ctx context.Context, tx pgx.Tx, organizatio
 			audiences[row.PluginID.UUID] = append(audiences[row.PluginID.UUID], row.PrincipalUrn.String)
 		}
 	}
-	if len(audiences) == 0 {
-		return nil
-	}
-	if targetChange && proposedURL == "" {
-		return unavailable(errors.New("attached direct-remote MCP cannot switch to an unresolved backend"))
-	}
-	if proposedURL == "" {
-		proposedURL = currentURL
-	}
-	if proposedURL == "" {
-		return unavailable(errors.New("direct-remote provenance has no live remote target"))
-	}
 	for _, audience := range audiences {
-		if err := g.checkURL(ctx, tx, organizationID, projectID, proposedURL, audience); err != nil {
+		if err := g.checkURL(ctx, tx, organizationID, projectID, target, audience); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// CheckPublicVisibility blocks public exposure of provenance-bound direct-remote
-// MCPs while the project has an enabled Shadow MCP block policy. Organisation
-// audience approval does not grant anonymous access, so no standing approval,
-// and no administrator's write, can authorize this transition; only a project
-// without a block policy is free to make it.
-func (g *Guard) CheckPublicVisibility(ctx context.Context, tx pgx.Tx, organizationID string, projectID, mcpServerID uuid.UUID) error {
-	_, scoped, err := directRemoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
-	if err != nil {
-		return unavailable(err)
-	}
-	if !scoped {
-		return nil
-	}
-	blocking, err := blockPolicyEnabled(ctx, tx, organizationID, projectID)
-	if err != nil {
-		return unavailable(err)
-	}
-	if !blocking {
-		return nil
-	}
-	return ErrApprovalRequired
-}
-
-// CheckRemoteTarget validates a proposed URL for every provenance-bound MCP
-// server currently using one remote source.
+// CheckRemoteTarget validates a proposed URL for every enabled MCP server
+// currently using one remote source, against each server's plugin audiences.
 func (g *Guard) CheckRemoteTarget(ctx context.Context, tx pgx.Tx, organizationID string, projectID, remoteMCPServerID uuid.UUID, proposedURL string) error {
-	serverIDs, err := platformrepo.New(tx).ListDirectRemoteAdmissionMCPServersForRemote(ctx, platformrepo.ListDirectRemoteAdmissionMCPServersForRemoteParams{
+	serverIDs, err := platformrepo.New(tx).ListRemoteAdmissionMCPServersForRemote(ctx, platformrepo.ListRemoteAdmissionMCPServersForRemoteParams{
 		OrganizationID:    organizationID,
 		ProjectID:         projectID,
 		RemoteMcpServerID: uuid.NullUUID{UUID: remoteMCPServerID, Valid: true},
 	})
 	if err != nil {
-		return unavailable(fmt.Errorf("list direct-remote MCPs for remote target: %w", err))
+		return unavailable(fmt.Errorf("list MCP servers for remote target: %w", err))
 	}
 	if len(serverIDs) == 0 {
 		return nil
 	}
-	for _, serverID := range serverIDs {
-		if err := g.CheckMCPServerTarget(ctx, tx, organizationID, projectID, serverID, proposedURL, true); err != nil {
+	for _, server := range serverIDs {
+		if err := g.CheckMCPServerTarget(ctx, tx, organizationID, projectID, server, proposedURL, true); err != nil {
 			return err
 		}
 	}
@@ -336,7 +368,7 @@ func (g *Guard) CheckRemoteTarget(ctx context.Context, tx pgx.Tx, organizationID
 func (g *Guard) checkURL(ctx context.Context, tx pgx.Tx, organizationID string, projectID uuid.UUID, rawURL string, desired []string) error {
 	canonical, ok := shadowmcp.CanonicalizeInventoryURL(rawURL)
 	if !ok {
-		return unavailable(errors.New("direct-remote URL is not canonicalizable"))
+		return unavailable(errors.New("remote URL is not canonicalizable"))
 	}
 	verdict, err := Check(ctx, tx, organizationID, projectID, canonical.CanonicalURL, desired)
 	if err != nil {
@@ -349,11 +381,20 @@ func (g *Guard) checkURL(ctx context.Context, tx pgx.Tx, organizationID string, 
 	if g.approver == nil || !actor.OrgAdmin {
 		return &ApprovalRequiredError{CanonicalURL: canonical.CanonicalURL}
 	}
+	approval := desired
+	if g.approvalRoles != nil {
+		for _, principal := range verdict.MissingPrincipalURNs {
+			if _, ok := g.approvalRoles[principal]; !ok {
+				return &ApprovalRequiredError{CanonicalURL: canonical.CanonicalURL}
+			}
+		}
+		approval = verdict.MissingPrincipalURNs
+	}
 	if err := g.approver.ApproveDirectRemote(ctx, tx, ApproveDirectRemoteInput{
 		OrganizationID: organizationID,
 		ProjectID:      projectID,
 		CanonicalURL:   canonical.CanonicalURL,
-		PrincipalURNs:  append([]string(nil), desired...),
+		PrincipalURNs:  append([]string(nil), approval...),
 		ActorUserID:    actor.UserID,
 		ActorEmail:     actor.Email,
 		Rationale:      "Approved by an organization administrator who shared this server with these people.",
@@ -372,19 +413,34 @@ func (g *Guard) checkURL(ctx context.Context, tx pgx.Tx, organizationID string, 
 	return nil
 }
 
-func directRemoteTarget(ctx context.Context, tx pgx.Tx, organizationID string, projectID, mcpServerID uuid.UUID) (string, bool, error) {
-	row, err := platformrepo.New(tx).GetDirectRemoteAdmissionTargetForMCPServer(ctx, platformrepo.GetDirectRemoteAdmissionTargetForMCPServerParams{
+// RemoteTarget reports whether an MCP server is in Shadow MCP admission scope
+// (backed by a remote MCP source) and, if so, its live remote URL, read in the
+// caller's transaction.
+func RemoteTarget(ctx context.Context, tx pgx.Tx, organizationID string, projectID, mcpServerID uuid.UUID) (string, bool, error) {
+	return remoteTarget(ctx, tx, organizationID, projectID, mcpServerID)
+}
+
+// remoteTarget reports whether an MCP server is backed by a remote MCP source,
+// and if so the source's live URL. A remote-backed server whose source is gone
+// is in scope with an empty URL, which callers refuse as incomplete.
+func remoteTarget(ctx context.Context, tx pgx.Tx, organizationID string, projectID, mcpServerID uuid.UUID) (string, bool, error) {
+	return lookupRemoteTarget(ctx, tx, organizationID, projectID, mcpServerID, false)
+}
+
+func lookupRemoteTarget(ctx context.Context, tx pgx.Tx, organizationID string, projectID, mcpServerID uuid.UUID, enabledOnly bool) (string, bool, error) {
+	row, err := platformrepo.New(tx).GetRemoteAdmissionTargetForMCPServer(ctx, platformrepo.GetRemoteAdmissionTargetForMCPServerParams{
+		EnabledOnly:    enabledOnly,
 		OrganizationID: organizationID,
 		ProjectID:      projectID,
-		McpServerID:    uuid.NullUUID{UUID: mcpServerID, Valid: true},
+		McpServerID:    mcpServerID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("resolve direct-remote admission target: %w", err)
+		return "", false, fmt.Errorf("resolve remote admission target: %w", err)
 	}
-	if !row.RemoteMcpServerID.Valid || !row.RemoteUrl.Valid || row.RemoteUrl.String == "" {
+	if !row.RemoteUrl.Valid || row.RemoteUrl.String == "" {
 		return "", true, nil
 	}
 	return row.RemoteUrl.String, true, nil

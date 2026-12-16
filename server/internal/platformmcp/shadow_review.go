@@ -64,10 +64,10 @@ type ShadowMCPStanding struct {
 	ReviewURL string `json:"review_url,omitempty"`
 }
 
-// shadowMCPStanding reads a direct-remote server's standing for one audience
-// after the write committed. It is a read of what the runtime will enforce,
+// shadowMCPStanding reads a remote server's standing for the people one plugin
+// reaches after the write committed. It is a read of what the runtime will enforce,
 // not an echo of what the write intended.
-func shadowMCPStanding(ctx context.Context, reads distributionAdmissionReader, links ShadowMCPReviewLinker, principal Principal, project ResolvedProject, remoteURL string) *ShadowMCPStanding {
+func shadowMCPStanding(ctx context.Context, reads distributionAdmissionReader, links ShadowMCPReviewLinker, principal Principal, project ResolvedProject, pluginID uuid.UUID, remoteURL string) *ShadowMCPStanding {
 	if reads == nil || project.ID == uuid.Nil || remoteURL == "" {
 		return nil
 	}
@@ -75,7 +75,7 @@ func shadowMCPStanding(ctx context.Context, reads distributionAdmissionReader, l
 	if !ok {
 		return nil
 	}
-	admission := reads.ForTarget(ctx, principal.OrganizationID, project.ID, canonical.CanonicalURL)
+	admission := reads.ForPluginTarget(ctx, principal.OrganizationID, project.ID, pluginID, canonical.CanonicalURL)
 	state := admission.State
 	if state == DistributionAdmissionCovered {
 		state = shadowMCPStandingApproved

@@ -1545,51 +1545,6 @@ func (q *Queries) GetActivePlatformMCPSessionByJTI(ctx context.Context, arg GetA
 	return i, err
 }
 
-const getDirectRemoteAdmissionTargetForMCPServer = `-- name: GetDirectRemoteAdmissionTargetForMCPServer :one
-SELECT
-    registration.id AS registration_id,
-    server.remote_mcp_server_id,
-    remote.url AS remote_url
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
-LEFT JOIN remote_mcp_servers AS remote
-  ON remote.id = server.remote_mcp_server_id
- AND remote.project_id = server.project_id
- AND remote.deleted IS FALSE
-WHERE registration.organization_id = $1
-  AND registration.project_id = $2
-  AND registration.catalog_provider = 'direct-remote-url-v1'
-  AND registration.mcp_server_id = $3
-ORDER BY registration.created_at DESC, registration.id DESC
-LIMIT 1
-`
-
-type GetDirectRemoteAdmissionTargetForMCPServerParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-	McpServerID    uuid.NullUUID
-}
-
-type GetDirectRemoteAdmissionTargetForMCPServerRow struct {
-	RegistrationID    uuid.UUID
-	RemoteMcpServerID uuid.NullUUID
-	RemoteUrl         pgtype.Text
-}
-
-// Distribution admission follows durable Platform MCP provenance, including a
-// soft-deleted registration while its exact MCP server still exists. The live
-// remote URL comes from the MCP server's current backend, never from the
-// historical catalog reference.
-func (q *Queries) GetDirectRemoteAdmissionTargetForMCPServer(ctx context.Context, arg GetDirectRemoteAdmissionTargetForMCPServerParams) (GetDirectRemoteAdmissionTargetForMCPServerRow, error) {
-	row := q.db.QueryRow(ctx, getDirectRemoteAdmissionTargetForMCPServer, arg.OrganizationID, arg.ProjectID, arg.McpServerID)
-	var i GetDirectRemoteAdmissionTargetForMCPServerRow
-	err := row.Scan(&i.RegistrationID, &i.RemoteMcpServerID, &i.RemoteUrl)
-	return i, err
-}
-
 const getLatestPlatformMCPReadinessForLifecycle = `-- name: GetLatestPlatformMCPReadinessForLifecycle :one
 SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.registration_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
 FROM platform_mcp_readiness AS readiness
@@ -3943,6 +3898,54 @@ func (q *Queries) GetPlatformMCPSubjectConnectionAuthState(ctx context.Context, 
 	return i, err
 }
 
+const getRemoteAdmissionTargetForMCPServer = `-- name: GetRemoteAdmissionTargetForMCPServer :one
+SELECT
+    server.remote_mcp_server_id,
+    remote.url AS remote_url
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = $1
+ AND project.deleted IS FALSE
+LEFT JOIN remote_mcp_servers AS remote
+  ON remote.id = server.remote_mcp_server_id
+ AND remote.project_id = server.project_id
+ AND remote.deleted IS FALSE
+WHERE server.id = $2
+  AND server.project_id = $3
+  AND server.deleted IS FALSE
+  AND (NOT $4::boolean OR server.visibility <> 'disabled')
+  AND server.remote_mcp_server_id IS NOT NULL
+`
+
+type GetRemoteAdmissionTargetForMCPServerParams struct {
+	OrganizationID string
+	McpServerID    uuid.UUID
+	ProjectID      uuid.UUID
+	EnabledOnly    bool
+}
+
+type GetRemoteAdmissionTargetForMCPServerRow struct {
+	RemoteMcpServerID uuid.NullUUID
+	RemoteUrl         pgtype.Text
+}
+
+// Shadow MCP admission covers every live MCP server backed by a remote MCP
+// source, however it was added. Gateway membership excludes disabled servers.
+// A row whose remote source is gone has no URL, and callers treat it as
+// incomplete rather than unscoped.
+func (q *Queries) GetRemoteAdmissionTargetForMCPServer(ctx context.Context, arg GetRemoteAdmissionTargetForMCPServerParams) (GetRemoteAdmissionTargetForMCPServerRow, error) {
+	row := q.db.QueryRow(ctx, getRemoteAdmissionTargetForMCPServer,
+		arg.OrganizationID,
+		arg.McpServerID,
+		arg.ProjectID,
+		arg.EnabledOnly,
+	)
+	var i GetRemoteAdmissionTargetForMCPServerRow
+	err := row.Scan(&i.RemoteMcpServerID, &i.RemoteUrl)
+	return i, err
+}
+
 const getUnexpiredPlatformMCPOperationReceipt = `-- name: GetUnexpiredPlatformMCPOperationReceipt :one
 SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.registration_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
 FROM platform_mcp_operation_receipts AS receipt
@@ -4503,389 +4506,6 @@ func (q *Queries) IsPlatformMCPNewModelEligible(ctx context.Context, organizatio
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const listDirectRemoteAdmissionAudiencesForGateway = `-- name: ListDirectRemoteAdmissionAudiencesForGateway :many
-SELECT DISTINCT plugin.id AS plugin_id, assignment.principal_urn
-FROM meta_mcp_servers gateway
-JOIN plugin_servers attachment ON attachment.meta_mcp_server_id = gateway.id
-  AND attachment.project_id = gateway.project_id AND attachment.deleted IS FALSE
-JOIN plugins plugin ON plugin.id = attachment.plugin_id AND plugin.project_id = gateway.project_id
-  AND plugin.organization_id = gateway.organization_id AND plugin.deleted IS FALSE
-LEFT JOIN plugin_assignments assignment ON assignment.plugin_id = plugin.id
-  AND assignment.organization_id = plugin.organization_id
-WHERE gateway.id = $1 AND gateway.project_id = $2
-  AND gateway.organization_id = $3 AND gateway.deleted IS FALSE
-ORDER BY plugin.id, assignment.principal_urn NULLS FIRST
-`
-
-type ListDirectRemoteAdmissionAudiencesForGatewayParams struct {
-	GatewayID      uuid.UUID
-	ProjectID      uuid.UUID
-	OrganizationID string
-}
-
-type ListDirectRemoteAdmissionAudiencesForGatewayRow struct {
-	PluginID     uuid.UUID
-	PrincipalUrn pgtype.Text
-}
-
-func (q *Queries) ListDirectRemoteAdmissionAudiencesForGateway(ctx context.Context, arg ListDirectRemoteAdmissionAudiencesForGatewayParams) ([]ListDirectRemoteAdmissionAudiencesForGatewayRow, error) {
-	rows, err := q.db.Query(ctx, listDirectRemoteAdmissionAudiencesForGateway, arg.GatewayID, arg.ProjectID, arg.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDirectRemoteAdmissionAudiencesForGatewayRow
-	for rows.Next() {
-		var i ListDirectRemoteAdmissionAudiencesForGatewayRow
-		if err := rows.Scan(&i.PluginID, &i.PrincipalUrn); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDirectRemoteAdmissionAudiencesForMCPServer = `-- name: ListDirectRemoteAdmissionAudiencesForMCPServer :many
-SELECT
-    plugin.id AS plugin_id,
-    assignment.principal_urn
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
-LEFT JOIN meta_mcp_server_members AS member
-  ON member.mcp_server_id = server.id
- AND member.project_id = registration.project_id
- AND member.deleted IS FALSE
-LEFT JOIN meta_mcp_servers AS gateway
-  ON gateway.id = member.meta_mcp_server_id
- AND gateway.project_id = member.project_id
- AND gateway.organization_id = registration.organization_id
- AND gateway.deleted IS FALSE
-LEFT JOIN plugin_servers AS attachment
-  ON (attachment.mcp_server_id = server.id OR attachment.meta_mcp_server_id = gateway.id)
- AND attachment.deleted IS FALSE
-LEFT JOIN plugins AS plugin
-  ON plugin.id = attachment.plugin_id
- AND plugin.organization_id = registration.organization_id
- AND plugin.project_id = registration.project_id
- AND plugin.deleted IS FALSE
-LEFT JOIN plugin_assignments AS assignment
-  ON assignment.plugin_id = plugin.id
- AND assignment.organization_id = registration.organization_id
-WHERE registration.organization_id = $1
-  AND registration.project_id = $2
-  AND registration.catalog_provider = 'direct-remote-url-v1'
-  AND registration.mcp_server_id = $3
-ORDER BY attachment.plugin_id NULLS FIRST, assignment.principal_urn NULLS FIRST
-`
-
-type ListDirectRemoteAdmissionAudiencesForMCPServerParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-	McpServerID    uuid.NullUUID
-}
-
-type ListDirectRemoteAdmissionAudiencesForMCPServerRow struct {
-	PluginID     uuid.NullUUID
-	PrincipalUrn pgtype.Text
-}
-
-// Return one row per live attachment/principal for a provenance-bound MCP. LEFT
-// joins preserve attached plugins with an empty audience and provenance-bound
-// MCPs with no attachment, which callers must distinguish from incomplete data.
-func (q *Queries) ListDirectRemoteAdmissionAudiencesForMCPServer(ctx context.Context, arg ListDirectRemoteAdmissionAudiencesForMCPServerParams) ([]ListDirectRemoteAdmissionAudiencesForMCPServerRow, error) {
-	rows, err := q.db.Query(ctx, listDirectRemoteAdmissionAudiencesForMCPServer, arg.OrganizationID, arg.ProjectID, arg.McpServerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDirectRemoteAdmissionAudiencesForMCPServerRow
-	for rows.Next() {
-		var i ListDirectRemoteAdmissionAudiencesForMCPServerRow
-		if err := rows.Scan(&i.PluginID, &i.PrincipalUrn); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDirectRemoteAdmissionMCPServersForRemote = `-- name: ListDirectRemoteAdmissionMCPServersForRemote :many
-SELECT DISTINCT server.id AS mcp_server_id
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
-WHERE registration.organization_id = $1
-  AND registration.project_id = $2
-  AND registration.catalog_provider = 'direct-remote-url-v1'
-  AND server.remote_mcp_server_id = $3
-ORDER BY server.id
-`
-
-type ListDirectRemoteAdmissionMCPServersForRemoteParams struct {
-	OrganizationID    string
-	ProjectID         uuid.UUID
-	RemoteMcpServerID uuid.NullUUID
-}
-
-// A remote URL edit affects every provenance-bound MCP server currently backed
-// by that remote source. Audience expansion is evaluated separately for each
-// server using ListDirectRemoteAdmissionAudiencesForMCPServer.
-func (q *Queries) ListDirectRemoteAdmissionMCPServersForRemote(ctx context.Context, arg ListDirectRemoteAdmissionMCPServersForRemoteParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listDirectRemoteAdmissionMCPServersForRemote, arg.OrganizationID, arg.ProjectID, arg.RemoteMcpServerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var mcp_server_id uuid.UUID
-		if err := rows.Scan(&mcp_server_id); err != nil {
-			return nil, err
-		}
-		items = append(items, mcp_server_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDirectRemoteAdmissionTargetCandidates = `-- name: ListDirectRemoteAdmissionTargetCandidates :many
-SELECT DISTINCT
-    server.id AS mcp_server_id,
-    remote.url AS remote_url
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
-JOIN remote_mcp_servers AS remote
-  ON remote.id = server.remote_mcp_server_id
- AND remote.project_id = server.project_id
- AND remote.deleted IS FALSE
-LEFT JOIN meta_mcp_server_members AS member
-  ON member.mcp_server_id = server.id
- AND member.project_id = registration.project_id
- AND member.deleted IS FALSE
-LEFT JOIN meta_mcp_servers AS gateway
-  ON gateway.id = member.meta_mcp_server_id
- AND gateway.project_id = member.project_id
- AND gateway.organization_id = registration.organization_id
- AND gateway.deleted IS FALSE
-JOIN plugin_servers AS attachment
-  ON (attachment.mcp_server_id = server.id OR attachment.meta_mcp_server_id = gateway.id)
- AND attachment.deleted IS FALSE
-JOIN plugins AS plugin
-  ON plugin.id = attachment.plugin_id
- AND plugin.organization_id = registration.organization_id
- AND plugin.project_id = registration.project_id
- AND plugin.deleted IS FALSE
-WHERE registration.organization_id = $1
-  AND registration.project_id = $2
-  AND registration.catalog_provider = 'direct-remote-url-v1'
-  AND ($3::uuid IS NULL OR server.id > $3::uuid)
-ORDER BY server.id
-LIMIT $4
-`
-
-type ListDirectRemoteAdmissionTargetCandidatesParams struct {
-	OrganizationID   string
-	ProjectID        uuid.UUID
-	AfterMcpServerID uuid.NullUUID
-	PageLimit        int32
-}
-
-type ListDirectRemoteAdmissionTargetCandidatesRow struct {
-	McpServerID uuid.UUID
-	RemoteUrl   string
-}
-
-// Return provenance-bound direct-remote targets with live distributions for
-// exact canonical matching in Go. Registration lifecycle changes do not erase
-// durable provenance while the MCP and attachment remain live. Dashboard URL
-// edits can preserve noncanonical spelling that SQL must not reinterpret.
-// Callers page by the last mcp_server_id they read.
-func (q *Queries) ListDirectRemoteAdmissionTargetCandidates(ctx context.Context, arg ListDirectRemoteAdmissionTargetCandidatesParams) ([]ListDirectRemoteAdmissionTargetCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listDirectRemoteAdmissionTargetCandidates,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.AfterMcpServerID,
-		arg.PageLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDirectRemoteAdmissionTargetCandidatesRow
-	for rows.Next() {
-		var i ListDirectRemoteAdmissionTargetCandidatesRow
-		if err := rows.Scan(&i.McpServerID, &i.RemoteUrl); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDirectRemoteAdmissionTargetsForGateway = `-- name: ListDirectRemoteAdmissionTargetsForGateway :many
-SELECT DISTINCT
-    member_server.id AS mcp_server_id,
-    remote.url AS remote_url
-FROM plugins AS plugin
-JOIN meta_mcp_servers AS gateway
-  ON gateway.id = $1
- AND gateway.project_id = plugin.project_id
- AND gateway.organization_id = plugin.organization_id
- AND gateway.deleted IS FALSE
-JOIN meta_mcp_server_members AS member
-  ON member.meta_mcp_server_id = gateway.id
- AND member.project_id = gateway.project_id
- AND member.deleted IS FALSE
-JOIN mcp_servers AS member_server
-  ON member_server.id = member.mcp_server_id
- AND member_server.project_id = gateway.project_id
- AND member_server.deleted IS FALSE
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.mcp_server_id = member_server.id
- AND registration.organization_id = plugin.organization_id
- AND registration.project_id = gateway.project_id
- AND registration.catalog_provider = 'direct-remote-url-v1'
-LEFT JOIN remote_mcp_servers AS remote
-  ON remote.id = member_server.remote_mcp_server_id
- AND remote.project_id = member_server.project_id
- AND remote.deleted IS FALSE
-WHERE plugin.id = $2
-  AND plugin.organization_id = $3
-  AND plugin.project_id = $4
-  AND plugin.deleted IS FALSE
-ORDER BY member_server.id
-`
-
-type ListDirectRemoteAdmissionTargetsForGatewayParams struct {
-	GatewayID      uuid.UUID
-	PluginID       uuid.UUID
-	OrganizationID string
-	ProjectID      uuid.UUID
-}
-
-type ListDirectRemoteAdmissionTargetsForGatewayRow struct {
-	McpServerID uuid.UUID
-	RemoteUrl   pgtype.Text
-}
-
-// Return every distinct direct-remote member target reached by one exact live
-// gateway. The gateway and its members are bound to the caller's organization
-// and project, and traversal stops at the gateway's immediate members.
-func (q *Queries) ListDirectRemoteAdmissionTargetsForGateway(ctx context.Context, arg ListDirectRemoteAdmissionTargetsForGatewayParams) ([]ListDirectRemoteAdmissionTargetsForGatewayRow, error) {
-	rows, err := q.db.Query(ctx, listDirectRemoteAdmissionTargetsForGateway,
-		arg.GatewayID,
-		arg.PluginID,
-		arg.OrganizationID,
-		arg.ProjectID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDirectRemoteAdmissionTargetsForGatewayRow
-	for rows.Next() {
-		var i ListDirectRemoteAdmissionTargetsForGatewayRow
-		if err := rows.Scan(&i.McpServerID, &i.RemoteUrl); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDirectRemoteAdmissionTargetsForPlugin = `-- name: ListDirectRemoteAdmissionTargetsForPlugin :many
-SELECT DISTINCT
-    server.id AS mcp_server_id,
-    remote.url AS remote_url
-FROM plugins AS plugin
-JOIN plugin_servers AS attachment
-  ON attachment.plugin_id = plugin.id
-  AND attachment.deleted IS FALSE
-LEFT JOIN meta_mcp_servers AS gateway
-  ON gateway.id = attachment.meta_mcp_server_id
- AND gateway.project_id = plugin.project_id
- AND gateway.organization_id = plugin.organization_id
- AND gateway.deleted IS FALSE
-LEFT JOIN meta_mcp_server_members AS member
-  ON member.meta_mcp_server_id = gateway.id
- AND member.project_id = plugin.project_id
- AND member.deleted IS FALSE
-JOIN mcp_servers AS server
-  ON server.id = COALESCE(attachment.mcp_server_id, member.mcp_server_id)
- AND server.project_id = plugin.project_id
- AND server.deleted IS FALSE
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.mcp_server_id = server.id
- AND registration.organization_id = plugin.organization_id
- AND registration.project_id = plugin.project_id
- AND registration.catalog_provider = 'direct-remote-url-v1'
-LEFT JOIN remote_mcp_servers AS remote
-  ON remote.id = server.remote_mcp_server_id
- AND remote.project_id = server.project_id
- AND remote.deleted IS FALSE
-WHERE plugin.id = $1
-  AND plugin.organization_id = $2
-  AND plugin.project_id = $3
-  AND plugin.deleted IS FALSE
-ORDER BY server.id
-`
-
-type ListDirectRemoteAdmissionTargetsForPluginParams struct {
-	PluginID       uuid.UUID
-	OrganizationID string
-	ProjectID      uuid.UUID
-}
-
-type ListDirectRemoteAdmissionTargetsForPluginRow struct {
-	McpServerID uuid.UUID
-	RemoteUrl   pgtype.Text
-}
-
-// Return every distinct in-scope MCP target attached to one exact live plugin.
-// Assignment callers supply the complete desired audience separately, so no
-// presentation limit is allowed here.
-func (q *Queries) ListDirectRemoteAdmissionTargetsForPlugin(ctx context.Context, arg ListDirectRemoteAdmissionTargetsForPluginParams) ([]ListDirectRemoteAdmissionTargetsForPluginRow, error) {
-	rows, err := q.db.Query(ctx, listDirectRemoteAdmissionTargetsForPlugin, arg.PluginID, arg.OrganizationID, arg.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDirectRemoteAdmissionTargetsForPluginRow
-	for rows.Next() {
-		var i ListDirectRemoteAdmissionTargetsForPluginRow
-		if err := rows.Scan(&i.McpServerID, &i.RemoteUrl); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listHeadlessCallerClients = `-- name: ListHeadlessCallerClients :many
@@ -7386,6 +7006,391 @@ func (q *Queries) ListPlatformMCPSubjectConnections(ctx context.Context, arg Lis
 			&i.ReauthorizedAt,
 			&i.Ready,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemoteAdmissionAudiencesForGateway = `-- name: ListRemoteAdmissionAudiencesForGateway :many
+SELECT DISTINCT plugin.id AS plugin_id, assignment.principal_urn
+FROM meta_mcp_servers gateway
+JOIN plugin_servers attachment ON attachment.meta_mcp_server_id = gateway.id
+  AND attachment.project_id = gateway.project_id AND attachment.deleted IS FALSE
+JOIN plugins plugin ON plugin.id = attachment.plugin_id AND plugin.project_id = gateway.project_id
+  AND plugin.organization_id = gateway.organization_id AND plugin.deleted IS FALSE
+LEFT JOIN plugin_assignments assignment ON assignment.plugin_id = plugin.id
+  AND assignment.organization_id = plugin.organization_id
+WHERE gateway.id = $1 AND gateway.project_id = $2
+  AND gateway.organization_id = $3 AND gateway.deleted IS FALSE
+ORDER BY plugin.id, assignment.principal_urn NULLS FIRST
+`
+
+type ListRemoteAdmissionAudiencesForGatewayParams struct {
+	GatewayID      uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+type ListRemoteAdmissionAudiencesForGatewayRow struct {
+	PluginID     uuid.UUID
+	PrincipalUrn pgtype.Text
+}
+
+func (q *Queries) ListRemoteAdmissionAudiencesForGateway(ctx context.Context, arg ListRemoteAdmissionAudiencesForGatewayParams) ([]ListRemoteAdmissionAudiencesForGatewayRow, error) {
+	rows, err := q.db.Query(ctx, listRemoteAdmissionAudiencesForGateway, arg.GatewayID, arg.ProjectID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRemoteAdmissionAudiencesForGatewayRow
+	for rows.Next() {
+		var i ListRemoteAdmissionAudiencesForGatewayRow
+		if err := rows.Scan(&i.PluginID, &i.PrincipalUrn); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemoteAdmissionAudiencesForMCPServer = `-- name: ListRemoteAdmissionAudiencesForMCPServer :many
+SELECT
+    plugin.id AS plugin_id,
+    assignment.principal_urn
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = $1
+ AND project.deleted IS FALSE
+LEFT JOIN meta_mcp_server_members AS member
+  ON member.mcp_server_id = server.id
+ AND (NOT $2::boolean OR server.visibility <> 'disabled')
+ AND member.project_id = server.project_id
+ AND member.deleted IS FALSE
+LEFT JOIN meta_mcp_servers AS gateway
+  ON gateway.id = member.meta_mcp_server_id
+ AND gateway.project_id = member.project_id
+ AND gateway.organization_id = project.organization_id
+ AND gateway.deleted IS FALSE
+LEFT JOIN plugin_servers AS attachment
+  ON (attachment.mcp_server_id = server.id OR attachment.meta_mcp_server_id = gateway.id)
+ AND attachment.deleted IS FALSE
+LEFT JOIN plugins AS plugin
+  ON plugin.id = attachment.plugin_id
+ AND plugin.organization_id = project.organization_id
+ AND plugin.project_id = server.project_id
+ AND plugin.deleted IS FALSE
+LEFT JOIN plugin_assignments AS assignment
+  ON assignment.plugin_id = plugin.id
+ AND assignment.organization_id = project.organization_id
+WHERE server.id = $3
+  AND server.project_id = $4
+  AND server.deleted IS FALSE
+ORDER BY attachment.plugin_id NULLS FIRST, assignment.principal_urn NULLS FIRST
+`
+
+type ListRemoteAdmissionAudiencesForMCPServerParams struct {
+	OrganizationID          string
+	CurrentDistributionOnly bool
+	McpServerID             uuid.UUID
+	ProjectID               uuid.UUID
+}
+
+type ListRemoteAdmissionAudiencesForMCPServerRow struct {
+	PluginID     uuid.NullUUID
+	PrincipalUrn pgtype.Text
+}
+
+// Return one row per live attachment/principal for one MCP server, directly or
+// through a gateway it belongs to. LEFT joins preserve attached plugins with an
+// empty audience and a server with no attachment, which callers must
+// distinguish from incomplete data. The caller decides whether the server is
+// in scope. Enable checks need prospective gateway audiences even while
+// the member is disabled; standing only needs current distributions.
+func (q *Queries) ListRemoteAdmissionAudiencesForMCPServer(ctx context.Context, arg ListRemoteAdmissionAudiencesForMCPServerParams) ([]ListRemoteAdmissionAudiencesForMCPServerRow, error) {
+	rows, err := q.db.Query(ctx, listRemoteAdmissionAudiencesForMCPServer,
+		arg.OrganizationID,
+		arg.CurrentDistributionOnly,
+		arg.McpServerID,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRemoteAdmissionAudiencesForMCPServerRow
+	for rows.Next() {
+		var i ListRemoteAdmissionAudiencesForMCPServerRow
+		if err := rows.Scan(&i.PluginID, &i.PrincipalUrn); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemoteAdmissionMCPServersForRemote = `-- name: ListRemoteAdmissionMCPServersForRemote :many
+SELECT server.id AS mcp_server_id
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = $1
+ AND project.deleted IS FALSE
+WHERE server.project_id = $2
+  AND server.deleted IS FALSE
+  AND server.visibility <> 'disabled'
+  AND server.remote_mcp_server_id = $3
+ORDER BY server.id
+`
+
+type ListRemoteAdmissionMCPServersForRemoteParams struct {
+	OrganizationID    string
+	ProjectID         uuid.UUID
+	RemoteMcpServerID uuid.NullUUID
+}
+
+// A remote URL edit affects every enabled MCP server currently backed by that
+// remote source. A disabled server serves nothing, and turning it back on
+// checks the URL it then uses. Audience expansion is evaluated separately for
+// each server using ListRemoteAdmissionAudiencesForMCPServer.
+func (q *Queries) ListRemoteAdmissionMCPServersForRemote(ctx context.Context, arg ListRemoteAdmissionMCPServersForRemoteParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRemoteAdmissionMCPServersForRemote, arg.OrganizationID, arg.ProjectID, arg.RemoteMcpServerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var mcp_server_id uuid.UUID
+		if err := rows.Scan(&mcp_server_id); err != nil {
+			return nil, err
+		}
+		items = append(items, mcp_server_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemoteAdmissionTargetCandidates = `-- name: ListRemoteAdmissionTargetCandidates :many
+SELECT DISTINCT
+    server.id AS mcp_server_id,
+    remote.url AS remote_url
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = $1
+ AND project.deleted IS FALSE
+JOIN remote_mcp_servers AS remote
+  ON remote.id = server.remote_mcp_server_id
+ AND remote.project_id = server.project_id
+ AND remote.deleted IS FALSE
+LEFT JOIN meta_mcp_server_members AS member
+  ON member.mcp_server_id = server.id
+ AND server.visibility <> 'disabled'
+ AND member.project_id = server.project_id
+ AND member.deleted IS FALSE
+LEFT JOIN meta_mcp_servers AS gateway
+  ON gateway.id = member.meta_mcp_server_id
+ AND gateway.project_id = member.project_id
+ AND gateway.organization_id = project.organization_id
+ AND gateway.deleted IS FALSE
+JOIN plugin_servers AS attachment
+  ON (attachment.mcp_server_id = server.id OR attachment.meta_mcp_server_id = gateway.id)
+ AND attachment.deleted IS FALSE
+JOIN plugins AS plugin
+  ON plugin.id = attachment.plugin_id
+ AND plugin.organization_id = project.organization_id
+ AND plugin.project_id = server.project_id
+ AND plugin.deleted IS FALSE
+WHERE server.project_id = $2
+  AND server.deleted IS FALSE
+  AND ($3::uuid IS NULL OR server.id > $3::uuid)
+ORDER BY server.id
+LIMIT $4
+`
+
+type ListRemoteAdmissionTargetCandidatesParams struct {
+	OrganizationID   string
+	ProjectID        uuid.UUID
+	AfterMcpServerID uuid.NullUUID
+	PageLimit        int32
+}
+
+type ListRemoteAdmissionTargetCandidatesRow struct {
+	McpServerID uuid.UUID
+	RemoteUrl   string
+}
+
+// Return remote-backed MCP servers with live distributions for exact canonical
+// matching in Go. Dashboard URL edits can preserve noncanonical spelling that
+// SQL must not reinterpret. Callers page by the last mcp_server_id they read.
+func (q *Queries) ListRemoteAdmissionTargetCandidates(ctx context.Context, arg ListRemoteAdmissionTargetCandidatesParams) ([]ListRemoteAdmissionTargetCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listRemoteAdmissionTargetCandidates,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.AfterMcpServerID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRemoteAdmissionTargetCandidatesRow
+	for rows.Next() {
+		var i ListRemoteAdmissionTargetCandidatesRow
+		if err := rows.Scan(&i.McpServerID, &i.RemoteUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemoteAdmissionTargetsForGateway = `-- name: ListRemoteAdmissionTargetsForGateway :many
+SELECT DISTINCT
+    member_server.id AS mcp_server_id,
+    remote.url AS remote_url
+FROM plugins AS plugin
+JOIN meta_mcp_servers AS gateway
+  ON gateway.id = $1
+ AND gateway.project_id = plugin.project_id
+ AND gateway.organization_id = plugin.organization_id
+ AND gateway.deleted IS FALSE
+JOIN meta_mcp_server_members AS member
+  ON member.meta_mcp_server_id = gateway.id
+ AND member.project_id = gateway.project_id
+ AND member.deleted IS FALSE
+JOIN mcp_servers AS member_server
+  ON member_server.id = member.mcp_server_id
+ AND member_server.project_id = gateway.project_id
+ AND member_server.deleted IS FALSE
+ AND member_server.visibility <> 'disabled'
+ AND member_server.remote_mcp_server_id IS NOT NULL
+LEFT JOIN remote_mcp_servers AS remote
+  ON remote.id = member_server.remote_mcp_server_id
+ AND remote.project_id = member_server.project_id
+ AND remote.deleted IS FALSE
+WHERE plugin.id = $2
+  AND plugin.organization_id = $3
+  AND plugin.project_id = $4
+  AND plugin.deleted IS FALSE
+ORDER BY member_server.id
+`
+
+type ListRemoteAdmissionTargetsForGatewayParams struct {
+	GatewayID      uuid.UUID
+	PluginID       uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.UUID
+}
+
+type ListRemoteAdmissionTargetsForGatewayRow struct {
+	McpServerID uuid.UUID
+	RemoteUrl   pgtype.Text
+}
+
+// A gateway does not serve disabled members. Check those targets when the
+// member itself is enabled, not when the gateway is enabled or published.
+func (q *Queries) ListRemoteAdmissionTargetsForGateway(ctx context.Context, arg ListRemoteAdmissionTargetsForGatewayParams) ([]ListRemoteAdmissionTargetsForGatewayRow, error) {
+	rows, err := q.db.Query(ctx, listRemoteAdmissionTargetsForGateway,
+		arg.GatewayID,
+		arg.PluginID,
+		arg.OrganizationID,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRemoteAdmissionTargetsForGatewayRow
+	for rows.Next() {
+		var i ListRemoteAdmissionTargetsForGatewayRow
+		if err := rows.Scan(&i.McpServerID, &i.RemoteUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRemoteAdmissionTargetsForPlugin = `-- name: ListRemoteAdmissionTargetsForPlugin :many
+SELECT DISTINCT
+    server.id AS mcp_server_id,
+    remote.url AS remote_url
+FROM plugins AS plugin
+JOIN plugin_servers AS attachment
+  ON attachment.plugin_id = plugin.id
+  AND attachment.deleted IS FALSE
+LEFT JOIN meta_mcp_servers AS gateway
+  ON gateway.id = attachment.meta_mcp_server_id
+ AND gateway.project_id = plugin.project_id
+ AND gateway.organization_id = plugin.organization_id
+ AND gateway.deleted IS FALSE
+LEFT JOIN meta_mcp_server_members AS member
+  ON member.meta_mcp_server_id = gateway.id
+ AND member.project_id = plugin.project_id
+ AND member.deleted IS FALSE
+JOIN mcp_servers AS server
+  ON server.id = COALESCE(attachment.mcp_server_id, member.mcp_server_id)
+ AND (attachment.mcp_server_id IS NOT NULL OR server.visibility <> 'disabled')
+ AND server.project_id = plugin.project_id
+ AND server.deleted IS FALSE
+ AND server.remote_mcp_server_id IS NOT NULL
+LEFT JOIN remote_mcp_servers AS remote
+  ON remote.id = server.remote_mcp_server_id
+ AND remote.project_id = server.project_id
+ AND remote.deleted IS FALSE
+WHERE plugin.id = $1
+  AND plugin.organization_id = $2
+  AND plugin.project_id = $3
+  AND plugin.deleted IS FALSE
+ORDER BY server.id
+`
+
+type ListRemoteAdmissionTargetsForPluginParams struct {
+	PluginID       uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.UUID
+}
+
+type ListRemoteAdmissionTargetsForPluginRow struct {
+	McpServerID uuid.UUID
+	RemoteUrl   pgtype.Text
+}
+
+// Return every distinct remote-backed MCP target attached to one exact live
+// plugin, directly or through a gateway's enabled members. Assignment
+// callers supply the complete desired audience separately, so no presentation
+// limit is allowed here.
+func (q *Queries) ListRemoteAdmissionTargetsForPlugin(ctx context.Context, arg ListRemoteAdmissionTargetsForPluginParams) ([]ListRemoteAdmissionTargetsForPluginRow, error) {
+	rows, err := q.db.Query(ctx, listRemoteAdmissionTargetsForPlugin, arg.PluginID, arg.OrganizationID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRemoteAdmissionTargetsForPluginRow
+	for rows.Next() {
+		var i ListRemoteAdmissionTargetsForPluginRow
+		if err := rows.Scan(&i.McpServerID, &i.RemoteUrl); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

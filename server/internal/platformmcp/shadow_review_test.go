@@ -58,7 +58,7 @@ func TestShadowMCPStandingReportsTheReadBackState(t *testing.T) {
 	} {
 		calls := 0
 		reader := stubDistributionAdmissionReader{target: DistributionAdmission{State: test.readState, MissingAudienceCounts: admission.MissingAudienceCounts{}, CheckedAt: "", Complete: true}, targetCalls: &calls}
-		standing := shadowMCPStanding(t.Context(), reader, links, principal, project, remote)
+		standing := shadowMCPStanding(t.Context(), reader, links, principal, project, uuid.New(), remote)
 		require.NotNil(t, standing)
 		require.Equal(t, test.want, standing.State)
 		require.Equal(t, canonical.CanonicalURL, standing.Target)
@@ -66,10 +66,10 @@ func TestShadowMCPStandingReportsTheReadBackState(t *testing.T) {
 		require.Equal(t, 1, calls)
 	}
 
-	require.Nil(t, shadowMCPStanding(t.Context(), nil, links, principal, project, remote), "no reader, no standing")
-	require.Nil(t, shadowMCPStanding(t.Context(), stubDistributionAdmissionReader{}, links, principal, project, ""), "no URL, no standing")
-	require.Nil(t, shadowMCPStanding(t.Context(), stubDistributionAdmissionReader{}, links, principal, ResolvedProject{}, remote), "no project, no standing")
-	withoutLinks := shadowMCPStanding(t.Context(), stubDistributionAdmissionReader{target: DistributionAdmission{State: DistributionAdmissionCovered, Complete: true}}, nil, principal, project, remote)
+	require.Nil(t, shadowMCPStanding(t.Context(), nil, links, principal, project, uuid.New(), remote), "no reader, no standing")
+	require.Nil(t, shadowMCPStanding(t.Context(), stubDistributionAdmissionReader{}, links, principal, project, uuid.New(), ""), "no URL, no standing")
+	require.Nil(t, shadowMCPStanding(t.Context(), stubDistributionAdmissionReader{}, links, principal, ResolvedProject{}, uuid.New(), remote), "no project, no standing")
+	withoutLinks := shadowMCPStanding(t.Context(), stubDistributionAdmissionReader{target: DistributionAdmission{State: DistributionAdmissionCovered, Complete: true}}, nil, principal, project, uuid.New(), remote)
 	require.NotNil(t, withoutLinks)
 	require.Empty(t, withoutLinks.ReviewURL)
 }

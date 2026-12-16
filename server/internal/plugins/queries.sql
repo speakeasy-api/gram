@@ -1364,11 +1364,11 @@ WHERE p.project_id = @project_id AND ps.mcp_server_id = @mcp_server_id AND ps.de
 -- name: CreateRoleSetupGlobalRoleFixture :exec
 INSERT INTO global_roles (id, workos_slug, workos_name, workos_created_at, workos_updated_at) VALUES ($1,'setup-global','Global Engineering',clock_timestamp(),clock_timestamp());
 
--- name: CreateRoleSetupCatalogRegistrationFixture :exec
-INSERT INTO platform_mcp_catalog_registrations (organization_id,project_id,source_kind,catalog_provider,catalog_reference,status,mcp_server_id) VALUES ($1,$2,'remote','direct-remote-url-v1','https://example.com/mcp','active',$3);
+-- name: SetRoleSetupRemoteBackendFixture :exec
+UPDATE mcp_servers SET toolset_id = NULL, remote_mcp_server_id = @remote_mcp_server_id WHERE id = @id AND project_id = @project_id;
 
--- name: DeleteRoleSetupCatalogRegistrationFixture :exec
-DELETE FROM platform_mcp_catalog_registrations WHERE mcp_server_id = $1 AND project_id = $2;
+-- name: SetRoleSetupRemoteDeletedFixture :exec
+UPDATE remote_mcp_servers SET deleted_at = CASE WHEN @deleted::boolean THEN clock_timestamp() ELSE NULL END WHERE id = @id AND project_id = @project_id;
 
 -- name: CreateRoleSetupPublicationFailureFunctionFixture :exec
 CREATE FUNCTION reject_setup_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.topic = 'gram.plugins.v1.PublicationRequested' THEN RAISE EXCEPTION 'injected publication failure'; END IF; RETURN NEW; END $$;

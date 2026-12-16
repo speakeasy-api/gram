@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -486,17 +485,20 @@ func (s *Service) SetResourceAudience(ctx context.Context, payload *gen.SetResou
 		return nil, oops.E(oops.CodeUnexpected, err, "lock audience role delivery projects").LogError(ctx, s.logger)
 	}
 
-	changedProjects := map[uuid.UUID]struct{}{}
-	for _, role := range roleURNs {
-		projects, err := roledelivery.RoleChanged(ctx, tx, ac.ActiveOrganizationID, role, before[role], s.roleMgr.roleDeliveryGuard)
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "update role audience plugin servers").LogError(ctx, s.logger)
-		}
-		for _, projectID := range projects {
-			changedProjects[projectID] = struct{}{}
-		}
+	// An organization administrator's audience change that adds a remote server
+	// to a role plugin is recorded as its Shadow MCP approval.
+	admissionCtx, err := admission.AdministratorWriteContext(ctx, s.authz, ac.ActiveOrganizationID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnavailable, err, "distribution approval could not be verified safely").LogError(ctx, s.logger)
 	}
-	for projectID := range changedProjects {
+	changedProjects, err := roledelivery.RolesChanged(admissionCtx, tx, ac.ActiveOrganizationID, before, s.roleMgr.roleDeliveryGuard)
+	if errors.Is(err, admission.ErrApprovalRequired) {
+		return nil, oops.E(oops.CodeConflict, err, "plugin audience requires Shadow MCP approval")
+	}
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "update role audience plugin servers").LogError(ctx, s.logger)
+	}
+	for _, projectID := range changedProjects {
 		if err := s.roleMgr.roleDeliveryPublication.Project(ctx, tx, ac.ActiveOrganizationID, projectID, ac.UserID); err != nil {
 			return nil, oops.E(oops.CodeUnexpected, err, "request role delivery publication").LogError(ctx, s.logger)
 		}
@@ -505,7 +507,7 @@ func (s *Service) SetResourceAudience(ctx context.Context, payload *gen.SetResou
 	if err := tx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit resource audience").LogError(ctx, s.logger)
 	}
-	s.roleMgr.signalRoleDeliveryPublish(ctx, slices.Collect(maps.Keys(changedProjects)), ac.UserID)
+	s.roleMgr.signalRoleDeliveryPublish(ctx, changedProjects, ac.UserID)
 
 	entries, version, err := s.resourceAudienceEntries(ctx, ac.ActiveOrganizationID, payload.ResourceID, projectID)
 	if err != nil {

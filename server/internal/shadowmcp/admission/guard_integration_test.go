@@ -72,6 +72,30 @@ func TestGatewayMemberAdmissionChecksEveryPluginAudience(t *testing.T) {
 	require.ErrorIs(t, guard.CheckGatewayAttachment(ctx, tx, fixture.orgID, fixture.projectID, plugin.ID, gateway.ID), ErrApprovalRequired)
 	require.ErrorIs(t, guard.CheckPluginAudience(ctx, tx, fixture.orgID, fixture.projectID, plugin.ID, []string{"role:developers", "role:operators"}), ErrApprovalRequired)
 	require.ErrorIs(t, guard.CheckRemoteTarget(ctx, tx, fixture.orgID, fixture.projectID, remoteID, "https://mcp.example.test/changed"), ErrApprovalRequired)
+	require.ErrorIs(t, guard.CheckGatewayEnable(ctx, tx, fixture.orgID, fixture.projectID, gateway.ID), ErrApprovalRequired)
+	require.NoError(t, tx.Rollback(ctx))
+
+	// A disabled member is not exposed by adding it, widening the plugin's
+	// audience, or turning the gateway back on. None should approve its URL.
+	setServerVisibility(t, fixture, serverID, "disabled")
+	approver := &recordingApprover{fixture: fixture, t: t}
+	guard.WithApprover(approver)
+	tx = testenv.BeginTx(t, ctx, fixture.conn)
+	wider := []string{"role:developers", "role:operators", "role:reviewers"}
+	for _, actor := range []context.Context{ctx, adminContext(ctx, "admin", true)} {
+		require.NoError(t, guard.CheckGatewayMemberAddition(actor, tx, fixture.orgID, fixture.projectID, gateway.ID, serverID))
+		require.NoError(t, guard.CheckPluginAudience(actor, tx, fixture.orgID, fixture.projectID, plugin.ID, wider))
+		require.NoError(t, guard.CheckGatewayEnable(actor, tx, fixture.orgID, fixture.projectID, gateway.ID))
+	}
+	require.Empty(t, approver.inputs)
+	require.ErrorIs(t, guard.CheckMCPServerTarget(ctx, tx, fixture.orgID, fixture.projectID, serverID, "", false), ErrApprovalRequired)
+
+	// A direct attachment still requires approval for the wider audience.
+	_, err = pluginsrepo.New(tx).AddPluginServer(ctx, pluginsrepo.AddPluginServerParams{
+		PluginID: plugin.ID, McpServerID: uuid.NullUUID{UUID: serverID, Valid: true}, DisplayName: "Direct", Policy: "required", SortOrder: 1,
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, guard.CheckPluginAudience(ctx, tx, fixture.orgID, fixture.projectID, plugin.ID, wider), ErrApprovalRequired)
 }
 
 func TestPrivateGatewayAudienceBlocksEveryone(t *testing.T) {
@@ -106,28 +130,6 @@ func TestPrivateGatewayAudienceBlocksEveryone(t *testing.T) {
 	require.ErrorIs(t, guard.CheckGatewayAttachment(ctx, tx, fixture.orgID, fixture.projectID, plugin.ID, gateway.ID), ErrPrivateGatewayAudience)
 	require.ErrorIs(t, CheckGatewayNetworkMode(ctx, tx, fixture.orgID, fixture.projectID, gateway.ID, networkaccess.ModePrivateOnly), ErrPrivateGatewayAudience)
 	require.NoError(t, CheckGatewayNetworkMode(ctx, tx, fixture.orgID, fixture.projectID, gateway.ID, networkaccess.ModePublicOnly))
-}
-
-// Without a block policy there is nothing to enforce: a scoped direct-remote
-// server may go public, exactly as any other server may.
-func TestGuardPublicVisibilityIsFreeWithoutABlockPolicy(t *testing.T) {
-	t.Parallel()
-	fixture := newAdmissionFixture(t)
-	serverID, _ := seedAdmissionRemote(t, fixture)
-	tx := testenv.BeginTx(t, t.Context(), fixture.conn)
-	require.NoError(t, NewGuard().CheckPublicVisibility(t.Context(), tx, fixture.orgID, fixture.projectID, serverID))
-}
-
-func TestGuardPublicVisibilityCannotUseOrganisationApproval(t *testing.T) {
-	t.Parallel()
-	fixture := newAdmissionFixture(t)
-	serverID, _ := seedAdmissionRemote(t, fixture)
-	seedBlockingPolicy(t, fixture)
-	seedDecision(t, fixture, "https://mcp.example.test/server", "approved", []string{urn.PrincipalWildcard})
-	tx := testenv.BeginTx(t, t.Context(), fixture.conn)
-	guard := NewGuard()
-	require.ErrorIs(t, guard.CheckPublicVisibility(t.Context(), tx, fixture.orgID, fixture.projectID, serverID), ErrApprovalRequired)
-	require.NoError(t, guard.CheckPublicVisibility(t.Context(), tx, fixture.orgID, fixture.projectID, uuid.New()))
 }
 
 // TestGuardRefusalNamesTheTarget proves a caller can recover the exact URL that
@@ -320,6 +322,30 @@ func TestGuardRefusesWhenTheRecordedApprovalDoesNotCoverTheAudience(t *testing.T
 	err = NewGuard().WithApprover(noop).CheckAttachment(adminContext(t.Context(), "admin", true), tx, fixture.orgID, fixture.projectID, plugin.ID, serverID)
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.NotErrorIs(t, err, ErrApprovalRequired)
+}
+
+func TestRoleGrantOnlyApprovesMissingRoleWhenOtherAudienceAlreadyCovered(t *testing.T) {
+	t.Parallel()
+	fixture := newAdmissionFixture(t)
+	serverID, _ := seedAdmissionRemote(t, fixture)
+	seedBlockingPolicy(t, fixture)
+	pluginID := seedAssignedPlugin(t, fixture, "shared")
+	_, err := pluginsrepo.New(fixture.conn).AddPluginAssignment(t.Context(), pluginsrepo.AddPluginAssignmentParams{
+		OrganizationID: fixture.orgID, PluginID: pluginID, PrincipalUrn: "role:operators",
+	})
+	require.NoError(t, err)
+	seedDecision(t, fixture, "https://mcp.example.test/server", "approved", []string{"role:developers"})
+
+	// Like the approval service, preserve the prior decision when widening it.
+	approver := approverFunc(func(_ context.Context, tx pgx.Tx, input ApproveDirectRemoteInput) error {
+		require.Equal(t, []string{"role:operators"}, input.PrincipalURNs)
+		seedDecisionOn(t, tx, fixture, input.CanonicalURL, "approved", append([]string{"role:developers"}, input.PrincipalURNs...))
+		return nil
+	})
+	guard := NewGuard().WithApprover(approver).ForRoleGrants("role:operators")
+	tx := testenv.BeginTx(t, t.Context(), fixture.conn)
+	require.NoError(t, guard.CheckAttachment(adminContext(t.Context(), "admin", true), tx, fixture.orgID, fixture.projectID, pluginID, serverID))
+	require.NoError(t, guard.CheckAttachment(t.Context(), tx, fixture.orgID, fixture.projectID, pluginID, serverID))
 }
 
 type approverFunc func(context.Context, pgx.Tx, ApproveDirectRemoteInput) error

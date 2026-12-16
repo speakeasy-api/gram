@@ -12,8 +12,8 @@ import (
 )
 
 // ApproveDirectRemoteInput is one administrator's exposure write expressed as
-// the standing approval it stands for: this URL, for this complete audience,
-// decided by this actor. PrincipalURNs is the audience the write would reach;
+// the standing approval it stands for: this URL and the audience the actor
+// approved. A role grant supplies only the newly approved roles;
 // the approver unions it with any audience already approved so an earlier
 // decision is widened, never narrowed.
 type ApproveDirectRemoteInput struct {

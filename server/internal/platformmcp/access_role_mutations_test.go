@@ -9,12 +9,54 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	accessgen "github.com/speakeasy-api/gram/server/gen/access"
 	accessserver "github.com/speakeasy-api/gram/server/gen/http/access/server"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 )
+
+func TestAccessRoleMutationToolConflictGuidance(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		backendErr   error
+		wantCode     string
+		wantGuidance string
+	}{
+		{
+			name:         "Shadow MCP approval required",
+			backendErr:   oops.E(oops.CodeConflict, admission.ErrApprovalRequired, "plugin audience requires Shadow MCP approval"),
+			wantCode:     "approval_required",
+			wantGuidance: "Review the plugin audience",
+		},
+		{
+			name:         "duplicate role name",
+			backendErr:   oops.E(oops.CodeConflict, nil, "role %q already exists", "Reader"),
+			wantCode:     "conflict",
+			wantGuidance: "Choose another name",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			result, ok := accessRoleMutationToolResult(classifyAccessRoleBackendError(tc.backendErr))
+			require.True(t, ok)
+			require.True(t, result.IsError)
+			require.Len(t, result.Content, 1)
+			content, ok := result.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			var refusal accessRoleMutationRefusal
+			require.NoError(t, json.Unmarshal([]byte(content.Text), &refusal))
+			require.Equal(t, tc.wantCode, refusal.Code)
+			require.Contains(t, refusal.Message, tc.wantGuidance)
+		})
+	}
+}
 
 func TestAccessRoleMutationRequiresConfirmationBeforeServiceValidation(t *testing.T) {
 	t.Parallel()

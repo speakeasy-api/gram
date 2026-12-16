@@ -371,7 +371,7 @@ func (s *DistributionService) Distribute(ctx context.Context, principal Principa
 		// approval is as real the second time it is asked about.
 		return s.withPublicationEvidence(ctx, principal, target.ProjectID, plugin.ID, Distribution{
 			State: existing.State, Version: existing.Version, AttachmentLive: true, PublicationState: existing.PublicationState, Plugin: plugin.Name, MCPServer: target.McpServerName,
-			ShadowMCP: shadowMCPStanding(ctx, s.reads, s.links, principal, ResolvedProject{ID: target.ProjectID, Name: target.ProjectName, Slug: target.ProjectSlug}, remoteURL),
+			ShadowMCP: shadowMCPStanding(ctx, s.reads, s.links, principal, ResolvedProject{ID: target.ProjectID, Name: target.ProjectName, Slug: target.ProjectSlug}, plugin.ID, remoteURL),
 		}), nil
 	}
 
@@ -396,7 +396,7 @@ func (s *DistributionService) Distribute(ctx context.Context, principal Principa
 	if err != nil {
 		return Distribution{}, err
 	}
-	distribution.ShadowMCP = shadowMCPStanding(ctx, s.reads, s.links, principal, ResolvedProject{ID: target.ProjectID, Name: target.ProjectName, Slug: target.ProjectSlug}, remoteURL)
+	distribution.ShadowMCP = shadowMCPStanding(ctx, s.reads, s.links, principal, ResolvedProject{ID: target.ProjectID, Name: target.ProjectName, Slug: target.ProjectSlug}, plugin.ID, remoteURL)
 	return distribution, nil
 }
 
@@ -580,7 +580,7 @@ func (s *DistributionService) RepairPublication(ctx context.Context, principal P
 	}
 	// A repair that was admitted as an administrator's approval says so, like
 	// the distribution it repairs.
-	distribution.ShadowMCP = shadowMCPStanding(ctx, s.reads, s.links, principal, ResolvedProject{ID: target.ProjectID, Name: target.ProjectName, Slug: target.ProjectSlug}, remoteURL)
+	distribution.ShadowMCP = shadowMCPStanding(ctx, s.reads, s.links, principal, ResolvedProject{ID: target.ProjectID, Name: target.ProjectName, Slug: target.ProjectSlug}, plugin.ID, remoteURL)
 	return distribution, nil
 }
 
@@ -652,26 +652,33 @@ func (s *DistributionService) onboardingTarget(ctx context.Context, q *repo.Quer
 	return target, nil
 }
 
-// requireDistributionAdmission is the enforcement chokepoint for user-supplied
-// URLs. It runs before readiness because an open server can be fresh-ready
-// anonymously, which is insufficient to override an organization's enabled
-// Shadow MCP block policy. Reviewed catalogue registrations are unaffected and
-// return an empty URL. An organization administrator is not refused: the guard
-// records their write as the approval for the plugin's audience. Anyone else
-// is refused under ErrDistributionBlockedPendingApproval, wrapping the guard's
+// requireDistributionAdmission is the Shadow MCP enforcement chokepoint for a
+// server backed by a remote MCP source, however it was added. It runs before
+// readiness because an open server can be fresh-ready anonymously, which is
+// insufficient to override an organization's enabled Shadow MCP block policy.
+// A server with no remote backend is out of scope and returns an empty URL.
+// An organization administrator is not refused: the guard records their write
+// as the approval for the plugin's audience. Anyone else is refused under
+// ErrDistributionBlockedPendingApproval, wrapping the guard's
 // *admission.ApprovalRequiredError that names the URL.
 func (s *DistributionService) requireDistributionAdmission(ctx context.Context, tx pgx.Tx, q *repo.Queries, principal Principal, target repo.GetPlatformMCPOnboardingDistributionTargetRow, pluginID uuid.UUID) (string, error) {
-	registration, err := lifecycleRegistration(ctx, q, principal, target.ProjectID, target.RegistrationID.UUID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrDistributionInvalid
+	if _, err := lifecycleRegistration(ctx, q, principal, target.ProjectID, target.RegistrationID.UUID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrDistributionInvalid
+		}
+		return "", fmt.Errorf("resolve distribution registration: %w", err)
 	}
+	if !target.McpServerID.Valid {
+		return "", ErrDistributionAdmissionUnavailable
+	}
+	remoteURL, scoped, err := admission.RemoteTarget(ctx, tx, principal.OrganizationID, target.ProjectID, target.McpServerID.UUID)
 	if err != nil {
-		return "", fmt.Errorf("resolve direct remote distribution registration: %w", err)
+		return "", fmt.Errorf("%w: %w", ErrDistributionAdmissionUnavailable, err)
 	}
-	if registration.CatalogProvider != directRemoteProviderKey {
+	if !scoped {
 		return "", nil
 	}
-	if s.admission == nil || !target.McpServerID.Valid || registration.CatalogReference == "" {
+	if s.admission == nil || remoteURL == "" {
 		return "", ErrDistributionAdmissionUnavailable
 	}
 	if err := s.admission.CheckAttachment(ctx, tx, principal.OrganizationID, target.ProjectID, pluginID, target.McpServerID.UUID); err != nil {
@@ -680,7 +687,7 @@ func (s *DistributionService) requireDistributionAdmission(ctx context.Context, 
 		}
 		return "", fmt.Errorf("%w: %w", ErrDistributionAdmissionUnavailable, err)
 	}
-	return registration.CatalogReference, nil
+	return remoteURL, nil
 }
 
 func (s *DistributionService) requireFreshReadiness(ctx context.Context, q *repo.Queries, principal Principal, projectID, registrationID, connectionID, generation uuid.UUID) error {

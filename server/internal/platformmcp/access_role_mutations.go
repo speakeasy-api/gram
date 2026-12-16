@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
+	"github.com/speakeasy-api/gram/server/internal/shadowmcp/admission"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -643,6 +644,12 @@ func classifyAccessRoleBackendError(err error) error {
 		return accessRoleMutationConflict("The access role changed before the mutation completed. Read it again and retry.")
 	case errors.Is(err, ErrAccessRoleMutationInvalid):
 		return accessRoleMutationInvalid("The access role mutation is no longer valid.")
+	case errors.Is(err, admission.ErrApprovalRequired):
+		return &AccessRoleMutationError{
+			Code:    "approval_required",
+			Message: "The MCP server needs Shadow MCP approval for everyone who would receive it through the plugin. Review the plugin audience and approve the server for that audience in the dashboard, then retry.",
+			Cause:   admission.ErrApprovalRequired,
+		}
 	case errors.As(err, &shareable) && shareable.Code == oops.CodeConflict:
 		return accessRoleMutationConflict("A custom role with that name already exists. Choose another name.")
 	case errors.As(err, &shareable) && (shareable.Code == oops.CodeBadRequest || shareable.Code == oops.CodeInvalid):

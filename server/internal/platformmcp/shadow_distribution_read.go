@@ -41,6 +41,7 @@ type distributionAdmissionTarget struct {
 type distributionAdmissionReader interface {
 	ForPlugin(context.Context, string, uuid.UUID, uuid.UUID) DistributionAdmission
 	ForTarget(context.Context, string, uuid.UUID, string) DistributionAdmission
+	ForPluginTarget(context.Context, string, uuid.UUID, uuid.UUID, string) DistributionAdmission
 	NotApplicable(context.Context, string, uuid.UUID) DistributionAdmission
 }
 
@@ -60,7 +61,7 @@ func (s *ShadowDistributionReadService) valid() bool {
 
 func (s *ShadowDistributionReadService) ForPlugin(ctx context.Context, organizationID string, projectID, pluginID uuid.UUID) DistributionAdmission {
 	return s.read(ctx, organizationID, projectID, DistributionAdmissionNotApplicable, func(ctx context.Context, tx pgx.Tx) ([]distributionAdmissionTarget, error) {
-		targets, err := platformrepo.New(tx).ListDirectRemoteAdmissionTargetsForPlugin(ctx, platformrepo.ListDirectRemoteAdmissionTargetsForPluginParams{PluginID: pluginID, OrganizationID: organizationID, ProjectID: projectID})
+		targets, err := platformrepo.New(tx).ListRemoteAdmissionTargetsForPlugin(ctx, platformrepo.ListRemoteAdmissionTargetsForPluginParams{PluginID: pluginID, OrganizationID: organizationID, ProjectID: projectID})
 		if err != nil {
 			return nil, fmt.Errorf("list plugin distribution targets: %w", err)
 		}
@@ -94,16 +95,26 @@ func (s *ShadowDistributionReadService) NotApplicable(ctx context.Context, organ
 const targetCandidatePageSize = 100
 
 func (s *ShadowDistributionReadService) ForTarget(ctx context.Context, organizationID string, projectID uuid.UUID, targetURL string) DistributionAdmission {
+	return s.forTarget(ctx, organizationID, projectID, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, targetURL)
+}
+
+// ForPluginTarget is ForTarget for the people one plugin reaches: the standing
+// a write to that plugin earns, not the URL's standing across every plugin.
+func (s *ShadowDistributionReadService) ForPluginTarget(ctx context.Context, organizationID string, projectID, pluginID uuid.UUID, targetURL string) DistributionAdmission {
+	return s.forTarget(ctx, organizationID, projectID, uuid.NullUUID{UUID: pluginID, Valid: true}, targetURL)
+}
+
+func (s *ShadowDistributionReadService) forTarget(ctx context.Context, organizationID string, projectID uuid.UUID, pluginID uuid.NullUUID, targetURL string) DistributionAdmission {
 	canonical, ok := shadowmcp.CanonicalizeInventoryURL(targetURL)
 	if !ok {
 		return s.unavailable()
 	}
 	return s.read(ctx, organizationID, projectID, DistributionAdmissionNotDistributed, func(ctx context.Context, tx pgx.Tx) ([]distributionAdmissionTarget, error) {
 		q := platformrepo.New(tx)
-		var candidates []platformrepo.ListDirectRemoteAdmissionTargetCandidatesRow
+		var candidates []platformrepo.ListRemoteAdmissionTargetCandidatesRow
 		after := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
 		for {
-			page, err := q.ListDirectRemoteAdmissionTargetCandidates(ctx, platformrepo.ListDirectRemoteAdmissionTargetCandidatesParams{OrganizationID: organizationID, ProjectID: projectID, AfterMcpServerID: after, PageLimit: targetCandidatePageSize})
+			page, err := q.ListRemoteAdmissionTargetCandidates(ctx, platformrepo.ListRemoteAdmissionTargetCandidatesParams{OrganizationID: organizationID, ProjectID: projectID, AfterMcpServerID: after, PageLimit: targetCandidatePageSize})
 			if err != nil {
 				return nil, fmt.Errorf("list target distribution candidates: %w", err)
 			}
@@ -123,13 +134,18 @@ func (s *ShadowDistributionReadService) ForTarget(ctx context.Context, organizat
 			if stored.CanonicalURL != canonical.CanonicalURL {
 				continue
 			}
-			rows, err := q.ListDirectRemoteAdmissionAudiencesForMCPServer(ctx, platformrepo.ListDirectRemoteAdmissionAudiencesForMCPServerParams{OrganizationID: organizationID, ProjectID: projectID, McpServerID: uuid.NullUUID{UUID: candidate.McpServerID, Valid: true}})
+			rows, err := q.ListRemoteAdmissionAudiencesForMCPServer(ctx, platformrepo.ListRemoteAdmissionAudiencesForMCPServerParams{
+				OrganizationID:          organizationID,
+				ProjectID:               projectID,
+				McpServerID:             candidate.McpServerID,
+				CurrentDistributionOnly: true,
+			})
 			if err != nil {
 				return nil, fmt.Errorf("list target distribution audiences: %w", err)
 			}
 			audiences := make(map[uuid.UUID][]string)
 			for _, row := range rows {
-				if !row.PluginID.Valid {
+				if !row.PluginID.Valid || (pluginID.Valid && row.PluginID.UUID != pluginID.UUID) {
 					continue
 				}
 				if _, exists := audiences[row.PluginID.UUID]; !exists {

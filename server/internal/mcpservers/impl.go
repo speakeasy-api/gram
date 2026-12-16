@@ -973,18 +973,6 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	if err := verifyServerReferenceOwnership(ctx, dbtx, *authCtx.ProjectID, ids); err != nil {
 		return nil, oops.E(oops.CodeInvalid, err, "invalid mcp server").LogError(ctx, logger)
 	}
-	if payload.Visibility == VisibilityPublic && existing.Visibility != VisibilityPublic {
-		if err := s.distributionAdmission.CheckPublicVisibility(ctx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID); err != nil {
-			switch {
-			case errors.Is(err, admission.ErrApprovalRequired):
-				return nil, oops.E(oops.CodeConflict, err, "direct-remote public visibility is not admitted")
-			case errors.Is(err, admission.ErrUnavailable):
-				return nil, oops.E(oops.CodeUnavailable, err, "direct-remote public visibility admission unavailable")
-			default:
-				return nil, oops.E(oops.CodeUnexpected, err, "check direct-remote public visibility admission").LogError(ctx, logger)
-			}
-		}
-	}
 	// The organization may block public servers that use stored secrets. A
 	// public server moved onto a different toolset is checked like a new one.
 	if payload.Visibility == VisibilityPublic && ids.ToolsetID.Valid && (existing.Visibility != VisibilityPublic || ids.ToolsetID != existing.ToolsetID) {

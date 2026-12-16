@@ -1860,35 +1860,34 @@ ON CONFLICT (organization_id, project_id, mcp_key)
 WHERE milestone = 'first_value_achieved'
 DO NOTHING;
 
--- name: GetDirectRemoteAdmissionTargetForMCPServer :one
--- Distribution admission follows durable Platform MCP provenance, including a
--- soft-deleted registration while its exact MCP server still exists. The live
--- remote URL comes from the MCP server's current backend, never from the
--- historical catalog reference.
+-- name: GetRemoteAdmissionTargetForMCPServer :one
+-- Shadow MCP admission covers every live MCP server backed by a remote MCP
+-- source, however it was added. Gateway membership excludes disabled servers.
+-- A row whose remote source is gone has no URL, and callers treat it as
+-- incomplete rather than unscoped.
 SELECT
-    registration.id AS registration_id,
     server.remote_mcp_server_id,
     remote.url AS remote_url
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = @organization_id
+ AND project.deleted IS FALSE
 LEFT JOIN remote_mcp_servers AS remote
   ON remote.id = server.remote_mcp_server_id
  AND remote.project_id = server.project_id
  AND remote.deleted IS FALSE
-WHERE registration.organization_id = @organization_id
-  AND registration.project_id = @project_id
-  AND registration.catalog_provider = 'direct-remote-url-v1'
-  AND registration.mcp_server_id = @mcp_server_id
-ORDER BY registration.created_at DESC, registration.id DESC
-LIMIT 1;
+WHERE server.id = @mcp_server_id
+  AND server.project_id = @project_id
+  AND server.deleted IS FALSE
+  AND (NOT @enabled_only::boolean OR server.visibility <> 'disabled')
+  AND server.remote_mcp_server_id IS NOT NULL;
 
--- name: ListDirectRemoteAdmissionTargetsForPlugin :many
--- Return every distinct in-scope MCP target attached to one exact live plugin.
--- Assignment callers supply the complete desired audience separately, so no
--- presentation limit is allowed here.
+-- name: ListRemoteAdmissionTargetsForPlugin :many
+-- Return every distinct remote-backed MCP target attached to one exact live
+-- plugin, directly or through a gateway's enabled members. Assignment
+-- callers supply the complete desired audience separately, so no presentation
+-- limit is allowed here.
 SELECT DISTINCT
     server.id AS mcp_server_id,
     remote.url AS remote_url
@@ -1907,13 +1906,10 @@ LEFT JOIN meta_mcp_server_members AS member
  AND member.deleted IS FALSE
 JOIN mcp_servers AS server
   ON server.id = COALESCE(attachment.mcp_server_id, member.mcp_server_id)
+ AND (attachment.mcp_server_id IS NOT NULL OR server.visibility <> 'disabled')
  AND server.project_id = plugin.project_id
  AND server.deleted IS FALSE
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.mcp_server_id = server.id
- AND registration.organization_id = plugin.organization_id
- AND registration.project_id = plugin.project_id
- AND registration.catalog_provider = 'direct-remote-url-v1'
+ AND server.remote_mcp_server_id IS NOT NULL
 LEFT JOIN remote_mcp_servers AS remote
   ON remote.id = server.remote_mcp_server_id
  AND remote.project_id = server.project_id
@@ -1924,10 +1920,9 @@ WHERE plugin.id = @plugin_id
   AND plugin.deleted IS FALSE
 ORDER BY server.id;
 
--- name: ListDirectRemoteAdmissionTargetsForGateway :many
--- Return every distinct direct-remote member target reached by one exact live
--- gateway. The gateway and its members are bound to the caller's organization
--- and project, and traversal stops at the gateway's immediate members.
+-- name: ListRemoteAdmissionTargetsForGateway :many
+-- A gateway does not serve disabled members. Check those targets when the
+-- member itself is enabled, not when the gateway is enabled or published.
 SELECT DISTINCT
     member_server.id AS mcp_server_id,
     remote.url AS remote_url
@@ -1945,11 +1940,8 @@ JOIN mcp_servers AS member_server
   ON member_server.id = member.mcp_server_id
  AND member_server.project_id = gateway.project_id
  AND member_server.deleted IS FALSE
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.mcp_server_id = member_server.id
- AND registration.organization_id = plugin.organization_id
- AND registration.project_id = gateway.project_id
- AND registration.catalog_provider = 'direct-remote-url-v1'
+ AND member_server.visibility <> 'disabled'
+ AND member_server.remote_mcp_server_id IS NOT NULL
 LEFT JOIN remote_mcp_servers AS remote
   ON remote.id = member_server.remote_mcp_server_id
  AND remote.project_id = member_server.project_id
@@ -1960,7 +1952,7 @@ WHERE plugin.id = @plugin_id
   AND plugin.deleted IS FALSE
 ORDER BY member_server.id;
 
--- name: ListDirectRemoteAdmissionAudiencesForGateway :many
+-- name: ListRemoteAdmissionAudiencesForGateway :many
 SELECT DISTINCT plugin.id AS plugin_id, assignment.principal_urn
 FROM meta_mcp_servers gateway
 JOIN plugin_servers attachment ON attachment.meta_mcp_server_id = gateway.id
@@ -1973,99 +1965,101 @@ WHERE gateway.id = @gateway_id AND gateway.project_id = @project_id
   AND gateway.organization_id = @organization_id AND gateway.deleted IS FALSE
 ORDER BY plugin.id, assignment.principal_urn NULLS FIRST;
 
--- name: ListDirectRemoteAdmissionAudiencesForMCPServer :many
--- Return one row per live attachment/principal for a provenance-bound MCP. LEFT
--- joins preserve attached plugins with an empty audience and provenance-bound
--- MCPs with no attachment, which callers must distinguish from incomplete data.
+-- name: ListRemoteAdmissionAudiencesForMCPServer :many
+-- Return one row per live attachment/principal for one MCP server, directly or
+-- through a gateway it belongs to. LEFT joins preserve attached plugins with an
+-- empty audience and a server with no attachment, which callers must
+-- distinguish from incomplete data. The caller decides whether the server is
+-- in scope. Enable checks need prospective gateway audiences even while
+-- the member is disabled; standing only needs current distributions.
 SELECT
     plugin.id AS plugin_id,
     assignment.principal_urn
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = @organization_id
+ AND project.deleted IS FALSE
 LEFT JOIN meta_mcp_server_members AS member
   ON member.mcp_server_id = server.id
- AND member.project_id = registration.project_id
+ AND (NOT @current_distribution_only::boolean OR server.visibility <> 'disabled')
+ AND member.project_id = server.project_id
  AND member.deleted IS FALSE
 LEFT JOIN meta_mcp_servers AS gateway
   ON gateway.id = member.meta_mcp_server_id
  AND gateway.project_id = member.project_id
- AND gateway.organization_id = registration.organization_id
+ AND gateway.organization_id = project.organization_id
  AND gateway.deleted IS FALSE
 LEFT JOIN plugin_servers AS attachment
   ON (attachment.mcp_server_id = server.id OR attachment.meta_mcp_server_id = gateway.id)
  AND attachment.deleted IS FALSE
 LEFT JOIN plugins AS plugin
   ON plugin.id = attachment.plugin_id
- AND plugin.organization_id = registration.organization_id
- AND plugin.project_id = registration.project_id
+ AND plugin.organization_id = project.organization_id
+ AND plugin.project_id = server.project_id
  AND plugin.deleted IS FALSE
 LEFT JOIN plugin_assignments AS assignment
   ON assignment.plugin_id = plugin.id
- AND assignment.organization_id = registration.organization_id
-WHERE registration.organization_id = @organization_id
-  AND registration.project_id = @project_id
-  AND registration.catalog_provider = 'direct-remote-url-v1'
-  AND registration.mcp_server_id = @mcp_server_id
+ AND assignment.organization_id = project.organization_id
+WHERE server.id = @mcp_server_id
+  AND server.project_id = @project_id
+  AND server.deleted IS FALSE
 ORDER BY attachment.plugin_id NULLS FIRST, assignment.principal_urn NULLS FIRST;
 
--- name: ListDirectRemoteAdmissionTargetCandidates :many
--- Return provenance-bound direct-remote targets with live distributions for
--- exact canonical matching in Go. Registration lifecycle changes do not erase
--- durable provenance while the MCP and attachment remain live. Dashboard URL
--- edits can preserve noncanonical spelling that SQL must not reinterpret.
--- Callers page by the last mcp_server_id they read.
+-- name: ListRemoteAdmissionTargetCandidates :many
+-- Return remote-backed MCP servers with live distributions for exact canonical
+-- matching in Go. Dashboard URL edits can preserve noncanonical spelling that
+-- SQL must not reinterpret. Callers page by the last mcp_server_id they read.
 SELECT DISTINCT
     server.id AS mcp_server_id,
     remote.url AS remote_url
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = @organization_id
+ AND project.deleted IS FALSE
 JOIN remote_mcp_servers AS remote
   ON remote.id = server.remote_mcp_server_id
  AND remote.project_id = server.project_id
  AND remote.deleted IS FALSE
 LEFT JOIN meta_mcp_server_members AS member
   ON member.mcp_server_id = server.id
- AND member.project_id = registration.project_id
+ AND server.visibility <> 'disabled'
+ AND member.project_id = server.project_id
  AND member.deleted IS FALSE
 LEFT JOIN meta_mcp_servers AS gateway
   ON gateway.id = member.meta_mcp_server_id
  AND gateway.project_id = member.project_id
- AND gateway.organization_id = registration.organization_id
+ AND gateway.organization_id = project.organization_id
  AND gateway.deleted IS FALSE
 JOIN plugin_servers AS attachment
   ON (attachment.mcp_server_id = server.id OR attachment.meta_mcp_server_id = gateway.id)
  AND attachment.deleted IS FALSE
 JOIN plugins AS plugin
   ON plugin.id = attachment.plugin_id
- AND plugin.organization_id = registration.organization_id
- AND plugin.project_id = registration.project_id
+ AND plugin.organization_id = project.organization_id
+ AND plugin.project_id = server.project_id
  AND plugin.deleted IS FALSE
-WHERE registration.organization_id = @organization_id
-  AND registration.project_id = @project_id
-  AND registration.catalog_provider = 'direct-remote-url-v1'
+WHERE server.project_id = @project_id
+  AND server.deleted IS FALSE
   AND (sqlc.narg(after_mcp_server_id)::uuid IS NULL OR server.id > sqlc.narg(after_mcp_server_id)::uuid)
 ORDER BY server.id
 LIMIT @page_limit;
 
--- name: ListDirectRemoteAdmissionMCPServersForRemote :many
--- A remote URL edit affects every provenance-bound MCP server currently backed
--- by that remote source. Audience expansion is evaluated separately for each
--- server using ListDirectRemoteAdmissionAudiencesForMCPServer.
-SELECT DISTINCT server.id AS mcp_server_id
-FROM platform_mcp_catalog_registrations AS registration
-JOIN mcp_servers AS server
-  ON server.id = registration.mcp_server_id
- AND server.project_id = registration.project_id
- AND server.deleted IS FALSE
-WHERE registration.organization_id = @organization_id
-  AND registration.project_id = @project_id
-  AND registration.catalog_provider = 'direct-remote-url-v1'
+-- name: ListRemoteAdmissionMCPServersForRemote :many
+-- A remote URL edit affects every enabled MCP server currently backed by that
+-- remote source. A disabled server serves nothing, and turning it back on
+-- checks the URL it then uses. Audience expansion is evaluated separately for
+-- each server using ListRemoteAdmissionAudiencesForMCPServer.
+SELECT server.id AS mcp_server_id
+FROM mcp_servers AS server
+JOIN projects AS project
+  ON project.id = server.project_id
+ AND project.organization_id = @organization_id
+ AND project.deleted IS FALSE
+WHERE server.project_id = @project_id
+  AND server.deleted IS FALSE
+  AND server.visibility <> 'disabled'
   AND server.remote_mcp_server_id = @remote_mcp_server_id
 ORDER BY server.id;
 

@@ -89,9 +89,9 @@ type SetPluginAssignmentsOutput struct {
 	Receipt       RiskMutationToolReceipt `json:"receipt"`
 	// DistributionAdmission is the plugin's standing with the project's Shadow
 	// MCP policy after the write, read fresh on every call including replays:
-	// covered means every server added by URL in it is approved for the whole
+	// covered means every remote-backed server is approved for the whole
 	// audience, which an administrator's own widening records.
-	DistributionAdmission *DistributionAdmission `json:"distribution_admission,omitempty" jsonschema:"the plugin's standing with the project's Shadow MCP policy after this write, read fresh; state covered: every server added by URL in this plugin is approved for its whole audience, which an organization administrator's own widening records; not_required: no block policy; not_applicable: no server added by URL; repair_required: an audience is uncovered; absent when the standing could not be read"`
+	DistributionAdmission *DistributionAdmission `json:"distribution_admission,omitempty" jsonschema:"the plugin's standing with the project's Shadow MCP policy after this write, read fresh; state covered: every remote-backed MCP server in this plugin, including through gateways, is approved for its whole audience, which an organization administrator's own widening records; not_required: no block policy; not_applicable: no remote-backed MCP server; repair_required: an audience is uncovered; absent when the standing could not be read"`
 }
 
 type normalizedSetPluginAssignments struct {

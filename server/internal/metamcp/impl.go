@@ -499,6 +499,24 @@ func (s *Service) UpdateMetaMcpServer(ctx context.Context, payload *gen.UpdateMe
 			return nil, err
 		}
 	}
+	// A disabled gateway keeps its plugins and endpoint, so turning it back on
+	// reaches their audiences again and is checked like attaching it.
+	if existing.Visibility == VisibilityDisabled && visibility != VisibilityDisabled {
+		admissionCtx, err := admission.AdministratorWriteContext(ctx, s.authz, authCtx.ActiveOrganizationID)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnavailable, err, "distribution approval could not be verified safely").LogError(ctx, logger)
+		}
+		if err := s.distributionAdmission.CheckGatewayEnable(admissionCtx, dbtx, authCtx.ActiveOrganizationID, *authCtx.ProjectID, serverID); err != nil {
+			switch {
+			case errors.Is(err, admission.ErrApprovalRequired):
+				return nil, oops.E(oops.CodeConflict, err, "gateway remote member is not admitted for its plugins")
+			case errors.Is(err, admission.ErrUnavailable):
+				return nil, oops.E(oops.CodeUnavailable, err, "gateway remote member admission unavailable")
+			default:
+				return nil, oops.E(oops.CodeUnexpected, err, "check gateway remote member admission").LogError(ctx, logger)
+			}
+		}
+	}
 	storedMode := networkaccess.Storage(mode)
 
 	updated, err := txRepo.UpdateMetaMCPServer(ctx, repo.UpdateMetaMCPServerParams{

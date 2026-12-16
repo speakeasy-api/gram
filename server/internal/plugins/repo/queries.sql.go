@@ -323,21 +323,6 @@ func (q *Queries) CreatePlugin(ctx context.Context, arg CreatePluginParams) (Plu
 	return i, err
 }
 
-const createRoleSetupCatalogRegistrationFixture = `-- name: CreateRoleSetupCatalogRegistrationFixture :exec
-INSERT INTO platform_mcp_catalog_registrations (organization_id,project_id,source_kind,catalog_provider,catalog_reference,status,mcp_server_id) VALUES ($1,$2,'remote','direct-remote-url-v1','https://example.com/mcp','active',$3)
-`
-
-type CreateRoleSetupCatalogRegistrationFixtureParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-	McpServerID    uuid.NullUUID
-}
-
-func (q *Queries) CreateRoleSetupCatalogRegistrationFixture(ctx context.Context, arg CreateRoleSetupCatalogRegistrationFixtureParams) error {
-	_, err := q.db.Exec(ctx, createRoleSetupCatalogRegistrationFixture, arg.OrganizationID, arg.ProjectID, arg.McpServerID)
-	return err
-}
-
 const createRoleSetupGlobalRoleFixture = `-- name: CreateRoleSetupGlobalRoleFixture :exec
 INSERT INTO global_roles (id, workos_slug, workos_name, workos_created_at, workos_updated_at) VALUES ($1,'setup-global','Global Engineering',clock_timestamp(),clock_timestamp())
 `
@@ -453,20 +438,6 @@ type DeletePluginAssignmentFixtureParams struct {
 
 func (q *Queries) DeletePluginAssignmentFixture(ctx context.Context, arg DeletePluginAssignmentFixtureParams) error {
 	_, err := q.db.Exec(ctx, deletePluginAssignmentFixture, arg.PluginID, arg.PrincipalUrn)
-	return err
-}
-
-const deleteRoleSetupCatalogRegistrationFixture = `-- name: DeleteRoleSetupCatalogRegistrationFixture :exec
-DELETE FROM platform_mcp_catalog_registrations WHERE mcp_server_id = $1 AND project_id = $2
-`
-
-type DeleteRoleSetupCatalogRegistrationFixtureParams struct {
-	McpServerID uuid.NullUUID
-	ProjectID   uuid.UUID
-}
-
-func (q *Queries) DeleteRoleSetupCatalogRegistrationFixture(ctx context.Context, arg DeleteRoleSetupCatalogRegistrationFixtureParams) error {
-	_, err := q.db.Exec(ctx, deleteRoleSetupCatalogRegistrationFixture, arg.McpServerID, arg.ProjectID)
 	return err
 }
 
@@ -4095,6 +4066,36 @@ func (q *Queries) SetPublicationMetadataFixture(ctx context.Context, arg SetPubl
 		arg.HooksConfig,
 		arg.ProjectID,
 	)
+	return err
+}
+
+const setRoleSetupRemoteBackendFixture = `-- name: SetRoleSetupRemoteBackendFixture :exec
+UPDATE mcp_servers SET toolset_id = NULL, remote_mcp_server_id = $1 WHERE id = $2 AND project_id = $3
+`
+
+type SetRoleSetupRemoteBackendFixtureParams struct {
+	RemoteMcpServerID uuid.NullUUID
+	ID                uuid.UUID
+	ProjectID         uuid.UUID
+}
+
+func (q *Queries) SetRoleSetupRemoteBackendFixture(ctx context.Context, arg SetRoleSetupRemoteBackendFixtureParams) error {
+	_, err := q.db.Exec(ctx, setRoleSetupRemoteBackendFixture, arg.RemoteMcpServerID, arg.ID, arg.ProjectID)
+	return err
+}
+
+const setRoleSetupRemoteDeletedFixture = `-- name: SetRoleSetupRemoteDeletedFixture :exec
+UPDATE remote_mcp_servers SET deleted_at = CASE WHEN $1::boolean THEN clock_timestamp() ELSE NULL END WHERE id = $2 AND project_id = $3
+`
+
+type SetRoleSetupRemoteDeletedFixtureParams struct {
+	Deleted   bool
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) SetRoleSetupRemoteDeletedFixture(ctx context.Context, arg SetRoleSetupRemoteDeletedFixtureParams) error {
+	_, err := q.db.Exec(ctx, setRoleSetupRemoteDeletedFixture, arg.Deleted, arg.ID, arg.ProjectID)
 	return err
 }
 

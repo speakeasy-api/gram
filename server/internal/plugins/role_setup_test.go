@@ -19,6 +19,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/plugins/marketplacetokens/marketplacetokenstest"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotemcp/remotemcptest"
+	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/roledistribution"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -394,7 +396,7 @@ func roleSetupPublicationCount(t *testing.T, ctx context.Context, ti *testInstan
 	return n
 }
 
-func TestProcessRoleDistributionSetup_DirectRemoteFailsClosed(t *testing.T) {
+func TestProcessRoleDistributionSetup_RemoteBackendFailsClosed(t *testing.T) {
 	t.Parallel()
 	ctx, ti := newTestPluginsService(t)
 	role := roleSetupFixture(t, ctx, ti, "Engineering")
@@ -404,12 +406,20 @@ func TestProcessRoleDistributionSetup_DirectRemoteFailsClosed(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ti.service.SetPluginAssignments(ctx, &gen.SetPluginAssignmentsPayload{PluginID: plugin.ID, PrincipalUrns: []string{}})
 	require.NoError(t, err)
-	server := createTestMcpServer(t, ctx, ti.conn, "setup-direct-remote", "public")
+	server := createTestMcpServer(t, ctx, ti.conn, "setup-remote-backend", "public")
 	_, err = ti.service.AddPluginServer(ctx, &gen.AddPluginServerPayload{PluginID: plugin.ID, McpServerID: &server.idStr, Policy: "required"})
 	require.NoError(t, err)
-	// Mark this existing attachment as direct-remote provenance. With no
-	// resolvable rollout, audience expansion must fail closed (not complete).
-	err = pluginsrepo.New(ti.conn).CreateRoleSetupCatalogRegistrationFixture(ctx, pluginsrepo.CreateRoleSetupCatalogRegistrationFixtureParams{OrganizationID: ac.ActiveOrganizationID, ProjectID: *ac.ProjectID, McpServerID: uuid.NullUUID{UUID: server.id, Valid: true}})
+	// Back the attached server with a remote MCP source, which puts it in Shadow
+	// MCP admission scope however it was added, then remove the source. With no
+	// resolvable remote target, audience expansion must fail closed.
+	remote := remotemcptest.SeedServer(t, ctx, ti.conn, remotemcprepo.CreateServerParams{
+		ProjectID:     *ac.ProjectID,
+		TransportType: "streamable-http",
+		Url:           "https://example.com/mcp",
+	})
+	err = pluginsrepo.New(ti.conn).SetRoleSetupRemoteBackendFixture(ctx, pluginsrepo.SetRoleSetupRemoteBackendFixtureParams{RemoteMcpServerID: uuid.NullUUID{UUID: remote.ID, Valid: true}, ID: server.id, ProjectID: *ac.ProjectID})
+	require.NoError(t, err)
+	err = pluginsrepo.New(ti.conn).SetRoleSetupRemoteDeletedFixture(ctx, pluginsrepo.SetRoleSetupRemoteDeletedFixtureParams{Deleted: true, ID: remote.ID, ProjectID: *ac.ProjectID})
 	require.NoError(t, err)
 	err = processDirectRoleSetup(ctx, ti, role, plugins.PublicationRequests{Enabled: true})
 	require.Error(t, err)
@@ -418,8 +428,8 @@ func TestProcessRoleDistributionSetup_DirectRemoteFailsClosed(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got.Assignments)
 	require.Len(t, got.Servers, 1)
-	// Returning to a legacy target demonstrates the intent remains retryable.
-	err = pluginsrepo.New(ti.conn).DeleteRoleSetupCatalogRegistrationFixture(ctx, pluginsrepo.DeleteRoleSetupCatalogRegistrationFixtureParams{McpServerID: uuid.NullUUID{UUID: server.id, Valid: true}, ProjectID: *ac.ProjectID})
+	// Restoring the remote source demonstrates the intent remains retryable.
+	err = pluginsrepo.New(ti.conn).SetRoleSetupRemoteDeletedFixture(ctx, pluginsrepo.SetRoleSetupRemoteDeletedFixtureParams{Deleted: false, ID: remote.ID, ProjectID: *ac.ProjectID})
 	require.NoError(t, err)
 	require.NoError(t, processDirectRoleSetup(ctx, ti, role, plugins.PublicationRequests{Enabled: true}))
 	got, err = ti.service.GetPlugin(ctx, &gen.GetPluginPayload{ID: plugin.ID})

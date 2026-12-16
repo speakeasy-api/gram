@@ -14,7 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcprepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	remoterepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -67,6 +66,9 @@ func newAdmissionFixture(t *testing.T) admissionFixture {
 	return admissionFixture{conn: conn, orgID: orgID, projectID: project.ID}
 }
 
+// seedAdmissionRemote adds a remote-backed MCP server the way the dashboard
+// does, with no Platform MCP setup record: being remote-backed alone puts it in
+// Shadow MCP admission scope.
 func seedAdmissionRemote(t *testing.T, fixture admissionFixture) (uuid.UUID, uuid.UUID) {
 	t.Helper()
 	ctx := t.Context()
@@ -78,18 +80,6 @@ func seedAdmissionRemote(t *testing.T, fixture admissionFixture) (uuid.UUID, uui
 		ID: uuid.New(), ProjectID: fixture.projectID, Name: conv.ToPGText("Admission MCP"), Slug: conv.ToPGText("admission-mcp"), Visibility: "private",
 		RemoteMcpServerID: uuid.NullUUID{UUID: remote.ID, Valid: true}, EnvironmentID: uuid.NullUUID{}, UserSessionIssuerID: uuid.NullUUID{},
 		TunneledMcpServerID: uuid.NullUUID{}, ToolsetID: uuid.NullUUID{}, UnproxiedMcpServerID: uuid.NullUUID{}, ToolVariationsGroupID: uuid.NullUUID{}, NetworkAccessMode: pgtype.Text{},
-	})
-	require.NoError(t, err)
-	registration, err := platformrepo.New(fixture.conn).CreatePlatformMCPCatalogRegistration(ctx, platformrepo.CreatePlatformMCPCatalogRegistrationParams{
-		OrganizationID: fixture.orgID, ProjectID: fixture.projectID, SourceKind: "remote", CatalogProvider: "direct-remote-url-v1", CatalogReference: remote.Url, Status: "registered",
-		ConnectionID: uuid.NullUUID{}, ConnectionGeneration: uuid.NullUUID{}, UserID: pgtype.Text{}, ActingSurface: pgtype.Text{},
-	})
-	require.NoError(t, err)
-	_, err = platformrepo.New(fixture.conn).UpdatePlatformMCPCatalogRegistrationComponents(ctx, platformrepo.UpdatePlatformMCPCatalogRegistrationComponentsParams{
-		ID: registration.ID, OrganizationID: fixture.orgID, ProjectID: fixture.projectID, Status: "registered",
-		RemoteMcpServerID: uuid.NullUUID{UUID: remote.ID, Valid: true}, RemoteMcpServerOwned: true,
-		McpServerID: uuid.NullUUID{UUID: server.ID, Valid: true}, McpServerOwned: true,
-		UserSessionIssuerID: uuid.NullUUID{}, UserSessionIssuerOwned: false, McpEndpointID: uuid.NullUUID{}, McpEndpointOwned: false,
 	})
 	require.NoError(t, err)
 	return server.ID, remote.ID

@@ -1,0 +1,5 @@
+---
+"server": minor
+---
+
+Shadow MCP block policies now cover every MCP server that proxies a remote MCP URL, however it was added. Before, only servers added by URL through Platform MCP setup were checked, so a remote server added in the dashboard or from the catalog could be shared or repointed without review. Sharing, gateway membership, plugin audience changes, and URL or backend changes are now checked the same way for all of them. Making a server public no longer requires Shadow MCP approval. You still need permission, and your organization can block public servers that use stored secrets. An organization administrator's sharing decision counts as the review. Granting a role permission to use a server approves only that role. If the plugin also reaches other people, they need prior approval. Disabled gateway members are checked when they are turned back on. Servers already shared directly with a plugin are not revoked; the check applies to the next change. Gateways are checked again whenever their plugin package is built, as they already were for servers added through setup.
