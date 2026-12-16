@@ -4590,7 +4590,7 @@ func TestGeneratePlatformMCPExistingServersCatalogPreference(t *testing.T) {
 		}},
 		{"two configurations of one catalogue reference require persisted evidence", []string{
 			"Two configurations of one catalogue reference are not the same target",
-			"source/reference alone cannot prove configuration equivalence",
+			"an `upstream_url` match alone cannot prove configuration equivalence",
 			"match the fresh inventory entry's `id` to the receipt's returned `mcp_id`",
 			"Receipt-ID correlation alone is not persisted configuration proof",
 			"do not invent fields or claim current configuration was read back",

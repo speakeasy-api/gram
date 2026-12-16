@@ -21,10 +21,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpmetadatarepo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
 
 func testPNG(t *testing.T) []byte {
@@ -221,7 +224,8 @@ func TestCatalogRegistrationCapturesLogoForItsCard(t *testing.T) {
 		remoteURL:        "https://reviewed.example.test/mcp",
 	}}, &testRegistrationGate{enabled: true}, store).
 		WithDashboardURL(dashboardURL).
-		WithCardLogos(testenv.NewLogger(t), conn, storage)
+		WithCardLogos(testenv.NewLogger(t), conn, storage).
+		WithCardReadAccess(authz.NewEngine(testenv.NewLogger(t), conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()))
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registerCatalogRegistrationTool(reg, registrations, NewOnboardingService(conn))

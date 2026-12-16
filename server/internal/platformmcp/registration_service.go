@@ -109,6 +109,7 @@ type RegistrationService struct {
 	budgets                    OperationBudgets
 	telemetry                  LifecycleTelemetry
 	logos                      *cardLogos
+	cardAuthz                  *authz.Engine
 	catalogLogos               *catalogLogos
 }
 
@@ -161,6 +162,16 @@ func (s *RegistrationService) cardLogo(ctx context.Context, principal Principal,
 		return ""
 	}
 	return s.logos.registrationLogo(ctx, principal.OrganizationID, project.ID, registrationID)
+}
+
+// WithCardReadAccess lets catalog result cards show the project servers the
+// caller may read. Without it no card shows a server as added.
+func (s *RegistrationService) WithCardReadAccess(engine *authz.Engine) *RegistrationService {
+	if s == nil {
+		return nil
+	}
+	s.cardAuthz = engine
+	return s
 }
 
 func (s *RegistrationService) WithReadiness(readiness *ReadinessService) *RegistrationService {

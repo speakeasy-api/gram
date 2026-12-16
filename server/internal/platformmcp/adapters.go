@@ -1341,5 +1341,5 @@ func (r *PostgresReader) WithAgentIdentityReads(service *AgentIdentityReadServic
 }
 
 func inventoryExactMatch(mcp MCP, query string) bool {
-	return mcp.ID == query || strings.EqualFold(mcp.Name, query) || strings.EqualFold(mcp.Slug, query) || strings.EqualFold(mcp.Source.Reference, query)
+	return mcp.ID == query || strings.EqualFold(mcp.Name, query) || strings.EqualFold(mcp.Slug, query) || (mcp.sourceURL != "" && strings.EqualFold(mcp.sourceURL, query))
 }

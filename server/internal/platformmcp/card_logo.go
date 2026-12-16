@@ -72,7 +72,45 @@ func (l *cardLogos) registrationLogo(ctx context.Context, organizationID string,
 	if err != nil {
 		return ""
 	}
-	logo, err := l.read(ctx, organizationID, projectID, parsedID)
+	return l.logo(ctx, projectID, func() (cardLogoAsset, error) {
+		row, err := platformrepo.New(l.db).GetPlatformMCPRegistrationLogo(ctx, platformrepo.GetPlatformMCPRegistrationLogoParams{
+			RegistrationID: parsedID,
+			OrganizationID: organizationID,
+			ProjectID:      projectID,
+		})
+		if err != nil {
+			return cardLogoAsset{}, fmt.Errorf("load card logo row: %w", err)
+		}
+		return cardLogoAsset{url: row.Url, contentType: row.ContentType, contentLength: row.ContentLength}, nil
+	})
+}
+
+// serverLogo is registrationLogo for one MCP server in a project.
+func (l *cardLogos) serverLogo(ctx context.Context, organizationID string, projectID, mcpServerID uuid.UUID) template.URL {
+	if l == nil {
+		return ""
+	}
+	return l.logo(ctx, projectID, func() (cardLogoAsset, error) {
+		row, err := platformrepo.New(l.db).GetPlatformMCPServerLogo(ctx, platformrepo.GetPlatformMCPServerLogoParams{
+			OrganizationID: organizationID,
+			McpServerID:    mcpServerID,
+			ProjectID:      projectID,
+		})
+		if err != nil {
+			return cardLogoAsset{}, fmt.Errorf("load card logo row: %w", err)
+		}
+		return cardLogoAsset{url: row.Url, contentType: row.ContentType, contentLength: row.ContentLength}, nil
+	})
+}
+
+type cardLogoAsset struct {
+	url           string
+	contentType   string
+	contentLength int64
+}
+
+func (l *cardLogos) logo(ctx context.Context, projectID uuid.UUID, load func() (cardLogoAsset, error)) template.URL {
+	logo, err := l.read(ctx, load)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, errCardLogoSize), errors.Is(err, errCardLogoType):
 		// No logo, or one that can never be inlined: show the first letter.
@@ -84,20 +122,16 @@ func (l *cardLogos) registrationLogo(ctx context.Context, organizationID string,
 	return logo
 }
 
-func (l *cardLogos) read(ctx context.Context, organizationID string, projectID, registrationID uuid.UUID) (template.URL, error) {
-	row, err := platformrepo.New(l.db).GetPlatformMCPRegistrationLogo(ctx, platformrepo.GetPlatformMCPRegistrationLogoParams{
-		RegistrationID: registrationID,
-		OrganizationID: organizationID,
-		ProjectID:      projectID,
-	})
+func (l *cardLogos) read(ctx context.Context, load func() (cardLogoAsset, error)) (template.URL, error) {
+	row, err := load()
 	if err != nil {
 		return "", fmt.Errorf("load card logo asset: %w", err)
 	}
 	// Skip the storage read for a logo too large to inline.
-	if row.ContentLength <= 0 || row.ContentLength > maxCardLogoBytes {
+	if row.contentLength <= 0 || row.contentLength > maxCardLogoBytes {
 		return "", errCardLogoSize
 	}
-	assetURL, err := url.Parse(row.Url)
+	assetURL, err := url.Parse(row.url)
 	if err != nil {
 		return "", fmt.Errorf("parse card logo asset url: %w", err)
 	}
@@ -114,5 +148,5 @@ func (l *cardLogos) read(ctx context.Context, organizationID string, projectID, 
 	if err != nil {
 		return "", fmt.Errorf("read card logo bytes: %w", err)
 	}
-	return cardLogoDataURI(row.ContentType, data)
+	return cardLogoDataURI(row.contentType, data)
 }

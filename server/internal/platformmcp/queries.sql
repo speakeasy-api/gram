@@ -945,6 +945,10 @@ JOIN projects AS project
   ON project.id = m.project_id
  AND project.organization_id = @organization_id
  AND project.deleted IS FALSE
+LEFT JOIN remote_mcp_servers AS remote
+  ON remote.id = m.remote_mcp_server_id
+ AND remote.project_id = m.project_id
+ AND remote.deleted IS FALSE
 WHERE m.deleted IS FALSE
   -- Same retired approvals server rule as ListPlatformMCPInventory.
   AND m.builtin_backend IS NULL
@@ -955,28 +959,15 @@ WHERE m.deleted IS FALSE
       OR m.id::text ILIKE '%' || @query_text::text || '%'
       OR COALESCE(m.name, '') ILIKE '%' || @query_text::text || '%'
       OR COALESCE(m.slug, '') ILIKE '%' || @query_text::text || '%'
-      OR EXISTS (
-          SELECT 1
-          FROM platform_mcp_catalog_registrations AS source
-          WHERE source.organization_id = @organization_id
-            AND source.project_id = m.project_id
-            AND source.mcp_server_id = m.id
-            AND source.deleted IS FALSE
-            AND source.catalog_reference ILIKE '%' || @query_text::text || '%'
-      )
+      -- A remote-backed server is also found by the URL it proxies. Only the
+      -- part before the query is searched, and never a URL with userinfo, so
+      -- search cannot confirm credential text that inventory withholds.
+      OR STRPOS(LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END), LOWER(@query_text::text)) > 0
   )
 ORDER BY
     CASE
         WHEN @query_text::text <> ''
-         AND (m.id::text = @query_text::text OR LOWER(COALESCE(m.name, '')) = LOWER(@query_text::text) OR LOWER(COALESCE(m.slug, '')) = LOWER(@query_text::text) OR EXISTS (
-             SELECT 1
-             FROM platform_mcp_catalog_registrations AS source
-             WHERE source.organization_id = @organization_id
-               AND source.project_id = m.project_id
-               AND source.mcp_server_id = m.id
-               AND source.deleted IS FALSE
-               AND LOWER(source.catalog_reference) = LOWER(@query_text::text)
-         ))
+         AND (m.id::text = @query_text::text OR LOWER(COALESCE(m.name, '')) = LOWER(@query_text::text) OR LOWER(COALESCE(m.slug, '')) = LOWER(@query_text::text) OR LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END) = LOWER(@query_text::text))
         THEN 0
         ELSE 1
     END,
@@ -1006,8 +997,6 @@ SELECT
     COALESCE(remote.url, '') AS upstream_url,
     COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
     COALESCE(registration.source_kind, '') AS source_kind,
-    COALESCE(registration.catalog_provider, '') AS catalog_provider,
-    COALESCE(registration.catalog_reference, '') AS catalog_reference,
     COALESCE(registration.status, '') AS registration_status,
     COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
     COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
@@ -1065,15 +1054,10 @@ WHERE m.deleted IS FALSE
       OR m.id::text ILIKE '%' || @query_text::text || '%'
       OR COALESCE(m.name, '') ILIKE '%' || @query_text::text || '%'
       OR COALESCE(m.slug, '') ILIKE '%' || @query_text::text || '%'
-      OR EXISTS (
-          SELECT 1
-          FROM platform_mcp_catalog_registrations AS source
-          WHERE source.organization_id = @organization_id
-            AND source.project_id = m.project_id
-            AND source.mcp_server_id = m.id
-            AND source.deleted IS FALSE
-            AND source.catalog_reference ILIKE '%' || @query_text::text || '%'
-      )
+      -- A remote-backed server is also found by the URL it proxies. Only the
+      -- part before the query is searched, and never a URL with userinfo, so
+      -- search cannot confirm credential text that inventory withholds.
+      OR STRPOS(LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END), LOWER(@query_text::text)) > 0
   )
   AND (
       sqlc.narg(readiness_state)::text IS NULL
@@ -1088,15 +1072,7 @@ WHERE m.deleted IS FALSE
 ORDER BY
     CASE
         WHEN @query_text::text <> ''
-         AND (m.id::text = @query_text::text OR LOWER(COALESCE(m.name, '')) = LOWER(@query_text::text) OR LOWER(COALESCE(m.slug, '')) = LOWER(@query_text::text) OR EXISTS (
-             SELECT 1
-             FROM platform_mcp_catalog_registrations AS source
-             WHERE source.organization_id = @organization_id
-               AND source.project_id = m.project_id
-               AND source.mcp_server_id = m.id
-               AND source.deleted IS FALSE
-               AND LOWER(source.catalog_reference) = LOWER(@query_text::text)
-         ))
+         AND (m.id::text = @query_text::text OR LOWER(COALESCE(m.name, '')) = LOWER(@query_text::text) OR LOWER(COALESCE(m.slug, '')) = LOWER(@query_text::text) OR LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END) = LOWER(@query_text::text))
         THEN 0
         ELSE 1
     END,
@@ -1121,8 +1097,6 @@ FROM (
         COALESCE(remote.url, '') AS upstream_url,
         COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
         COALESCE(registration.source_kind, '') AS source_kind,
-        COALESCE(registration.catalog_provider, '') AS catalog_provider,
-        COALESCE(registration.catalog_reference, '') AS catalog_reference,
         COALESCE(registration.status, '') AS registration_status,
         COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
         COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
@@ -3964,19 +3938,31 @@ WHERE r.id = @registration_id
   AND a.kind = 'image'
   AND a.deleted IS FALSE;
 
--- name: ListPlatformMCPProjectCatalogServers :many
--- The catalog servers a project already has, so catalog result cards can say
--- which are added and link to each one. Every join is pinned to the
--- registration's organization and project.
-SELECT r.id AS registration_id, r.catalog_provider, r.catalog_reference, s.id AS mcp_server_id, s.slug AS mcp_server_slug
-FROM platform_mcp_catalog_registrations r
-JOIN mcp_servers s ON s.id = r.mcp_server_id AND s.project_id = r.project_id AND s.deleted IS FALSE
-WHERE r.organization_id = @organization_id
-  AND r.project_id = @project_id
-  AND r.status = 'registered'
-  AND r.deleted IS FALSE
-ORDER BY r.created_at DESC, r.id
+-- name: ListPlatformMCPProjectRemoteServers :many
+-- The live remote-backed MCP servers a project has, however they were added,
+-- so catalog result cards can say which candidates are already in it and link
+-- to each one. The project is pinned to the caller's organization.
+SELECT s.id AS mcp_server_id, s.slug AS mcp_server_slug, remote.url AS remote_url
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.organization_id = @organization_id AND p.deleted IS FALSE
+JOIN remote_mcp_servers remote ON remote.id = s.remote_mcp_server_id AND remote.project_id = s.project_id AND remote.deleted IS FALSE
+WHERE s.project_id = @project_id
+  AND s.deleted IS FALSE
+ORDER BY s.created_at DESC, s.id
 LIMIT 500;
+
+-- name: GetPlatformMCPServerLogo :one
+-- The stored logo of one MCP server in a project, for its result card.
+SELECT a.url, a.content_type, a.content_length
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.organization_id = @organization_id AND p.deleted IS FALSE
+JOIN mcp_metadata m ON m.mcp_server_id = s.id AND m.project_id = s.project_id
+JOIN assets a ON a.id = m.logo_id AND a.project_id = s.project_id
+WHERE s.id = @mcp_server_id
+  AND s.project_id = @project_id
+  AND s.deleted IS FALSE
+  AND a.kind = 'image'
+  AND a.deleted IS FALSE;
 
 -- name: GetPlatformMCPFeedbackFixture :one
 -- Test fixture: reads stored feedback columns that no production query returns.

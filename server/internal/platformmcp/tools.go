@@ -105,9 +105,7 @@ type FindMCPInput struct {
 }
 
 type MCPSource struct {
-	Kind      string `json:"kind"`
-	Provider  string `json:"provider,omitempty"`
-	Reference string `json:"reference,omitempty"`
+	Kind string `json:"kind"`
 }
 
 type MCPReadiness struct {
@@ -157,7 +155,7 @@ type MCP struct {
 
 	Model       string         `json:"model"`
 	BackendKind MCPBackendKind `json:"backend_kind"`
-	UpstreamURL string         `json:"upstream_url,omitempty"`
+	UpstreamURL string         `json:"upstream_url,omitempty" jsonschema:"the remote MCP URL a remote-backed server proxies; absent for other backends and when the URL carries a credential"`
 	Source      MCPSource      `json:"source"`
 
 	// Registration is the Platform setup record behind a platform_managed
@@ -176,6 +174,10 @@ type MCP struct {
 	// absent on a server whose tools come from an upstream rather than from
 	// this project.
 	ToolExposure *MCPToolExposure `json:"tool_exposure,omitempty"`
+
+	// sourceURL is the remote URL the server proxies, whatever its model. It
+	// ranks an exact URL search first and is never part of the output.
+	sourceURL string
 }
 
 type MCPRegistration struct {

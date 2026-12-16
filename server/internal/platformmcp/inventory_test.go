@@ -43,35 +43,35 @@ func TestMCPFromInventoryLabelsOwnershipAndNeverProbesLegacy(t *testing.T) {
 	mcpID, projectID, registrationID := uuid.New(), uuid.New(), uuid.New()
 	complete := uuid.NullUUID{UUID: uuid.New(), Valid: true}
 
-	platform := mcpFromInventory(mcpID, projectID, "Project", "project", "Reviewed", "reviewed", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/platform", registrationID, "catalog", "registry", "reviewed/server", "registered", complete, complete, complete, complete, "ready", "checked", "expires", map[uuid.UUID][]MCPDistribution{mcpID: {{PluginID: "plugin", PluginName: "Plugin", PluginSlug: "plugin", State: "attached", PublicationState: "published"}}})
+	platform := mcpFromInventory(mcpID, projectID, "Project", "project", "Reviewed", "reviewed", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/platform", registrationID, "catalog", "registered", complete, complete, complete, complete, "ready", "checked", "expires", map[uuid.UUID][]MCPDistribution{mcpID: {{PluginID: "plugin", PluginName: "Plugin", PluginSlug: "plugin", State: "attached", PublicationState: "published"}}})
 	require.Equal(t, "platform_managed", platform.Model)
 	require.Equal(t, MCPBackendRemote, platform.BackendKind)
-	require.Empty(t, platform.UpstreamURL, "Platform-managed inventory remains scoped to its reviewed source identity")
+	require.Equal(t, "https://mcp.example.test/platform", platform.UpstreamURL, "a remote-backed server reports the URL it proxies")
 	require.Equal(t, "reviewed_catalogue", platform.Source.Kind)
 	require.Equal(t, "ready", platform.Readiness.State)
 	require.Len(t, platform.Distributions, 1)
 	require.True(t, platform.Registration.ComponentsComplete)
 	require.Equal(t, []string{"read", "dashboard_setup", "update_mcp_metadata", "disable_mcp"}, platform.Operations)
 
-	disabled := mcpFromInventory(mcpID, projectID, "Project", "project", "Reviewed", "reviewed", "disabled", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/platform", registrationID, "catalog", "registry", "reviewed/server", "registered", complete, complete, complete, complete, "ready", "checked", "expires", nil)
+	disabled := mcpFromInventory(mcpID, projectID, "Project", "project", "Reviewed", "reviewed", "disabled", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/platform", registrationID, "catalog", "registered", complete, complete, complete, complete, "ready", "checked", "expires", nil)
 	require.False(t, disabled.EffectiveEnabled)
 	require.Equal(t, "unknown", disabled.Readiness.State, "disabled Platform-managed MCPs do not expose stale readiness as effective")
 	require.Empty(t, disabled.Readiness.CheckedAt)
 	require.Equal(t, []string{"read", "dashboard_setup", "update_mcp_metadata", "enable_mcp"}, disabled.Operations)
 
-	incomplete := mcpFromInventory(mcpID, projectID, "Project", "project", "Incomplete", "incomplete", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/incomplete", registrationID, "catalog", "registry", "reviewed/incomplete", "pending", uuid.NullUUID{UUID: uuid.Nil, Valid: true}, complete, complete, complete, "", "", "", nil)
+	incomplete := mcpFromInventory(mcpID, projectID, "Project", "project", "Incomplete", "incomplete", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/incomplete", registrationID, "catalog", "pending", uuid.NullUUID{UUID: uuid.Nil, Valid: true}, complete, complete, complete, "", "", "", nil)
 	require.False(t, incomplete.Registration.ComponentsComplete, "zero UUID sentinels represent missing persisted components")
 	require.NotNil(t, incomplete.Distributions, "registered rows without distributions retain the stable empty array")
 	require.Empty(t, incomplete.Distributions)
 
-	dashboard := mcpFromInventory(mcpID, projectID, "Project", "project", "Dashboard", "dashboard", "private", "dashboard_managed", MCPBackendTunneled, "", uuid.Nil, "", "", "", "", uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, "", "", "", nil)
+	dashboard := mcpFromInventory(mcpID, projectID, "Project", "project", "Dashboard", "dashboard", "private", "dashboard_managed", MCPBackendTunneled, "", uuid.Nil, "", "", uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, "", "", "", nil)
 	require.Equal(t, "dashboard_managed", dashboard.Model)
 	require.Equal(t, MCPBackendTunneled, dashboard.BackendKind)
 	require.Equal(t, "dashboard_source", dashboard.Source.Kind, "the compatibility source kind remains unchanged")
 	require.Equal(t, "unsupported", dashboard.Readiness.State)
 	require.Equal(t, []string{"read", "dashboard_setup"}, dashboard.Operations)
 
-	legacy := mcpFromInventory(mcpID, projectID, "Project", "project", "Legacy", "legacy", "disabled", "legacy", MCPBackendLegacy, "", uuid.Nil, "", "", "", "", uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, "ready", "checked", "expires", nil)
+	legacy := mcpFromInventory(mcpID, projectID, "Project", "project", "Legacy", "legacy", "disabled", "legacy", MCPBackendLegacy, "", uuid.Nil, "", "", uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, uuid.NullUUID{}, "ready", "checked", "expires", nil)
 	require.Equal(t, "legacy", legacy.Model)
 	require.Equal(t, "unsupported", legacy.Readiness.State, "legacy rows never use readiness evidence or trigger egress")
 	require.False(t, legacy.EffectiveEnabled)
@@ -282,7 +282,7 @@ func TestMCPInventoryOutputProjectsOnlyAllowlistedFields(t *testing.T) {
 		Model:            "platform_managed",
 		BackendKind:      MCPBackendRemote,
 		UpstreamURL:      "https://mcp.example.test/upstream",
-		Source:           MCPSource{Kind: "reviewed_catalogue", Provider: "provider", Reference: "reference"},
+		Source:           MCPSource{Kind: "reviewed_catalogue"},
 		Registration:     &MCPRegistration{ID: "registration", Status: "registered", ComponentsComplete: true},
 		Readiness:        MCPReadiness{State: "ready", CheckedAt: "checked", ExpiresAt: "expires"},
 		Distributions:    []MCPDistribution{{PluginID: "plugin", PluginName: "Plugin", PluginSlug: "plugin", State: "attached", PublicationState: "published"}},
@@ -293,7 +293,7 @@ func TestMCPInventoryOutputProjectsOnlyAllowlistedFields(t *testing.T) {
 	require.ElementsMatch(t, []string{
 		"mcps", "next_cursor",
 		"id", "project_id", "project_name", "project_slug", "name", "slug", "version", "visibility", "effective_enabled", "enabled_state", "model", "backend_kind", "upstream_url",
-		"source", "kind", "provider", "reference",
+		"source", "kind",
 		"readiness", "state", "checked_at", "expires_at",
 		"distributions", "plugin_id", "plugin_name", "plugin_slug", "state", "publication_state",
 		"operations", "dashboard_path",
@@ -332,14 +332,14 @@ func TestMCPFromInventoryReportsPluginsForEveryModel(t *testing.T) {
 		PluginID: "plugin", PluginName: "Support", PluginSlug: "support", State: "", PublicationState: "",
 	}}}
 
-	dashboardManaged := mcpFromInventory(mcpID, projectID, "Project", "project", "Direct", "direct", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/direct", uuid.Nil, "", "", "", "", empty, empty, empty, empty, "", "", "", memberships)
+	dashboardManaged := mcpFromInventory(mcpID, projectID, "Project", "project", "Direct", "direct", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/direct", uuid.Nil, "", "", empty, empty, empty, empty, "", "", "", memberships)
 	require.Equal(t, "dashboard_managed", dashboardManaged.Model)
 	require.Len(t, dashboardManaged.Distributions, 1)
 	require.Equal(t, "support", dashboardManaged.Distributions[0].PluginSlug)
 	require.Equal(t, "Support", dashboardManaged.Distributions[0].PluginName)
 	require.Empty(t, dashboardManaged.Distributions[0].State, "a membership this flow did not create has no lifecycle state")
 
-	legacy := mcpFromInventory(mcpID, projectID, "Project", "project", "Legacy", "legacy", "private", "legacy", MCPBackendLegacy, "", uuid.Nil, "", "", "", "", empty, empty, empty, empty, "", "", "", memberships)
+	legacy := mcpFromInventory(mcpID, projectID, "Project", "project", "Legacy", "legacy", "private", "legacy", MCPBackendLegacy, "", uuid.Nil, "", "", empty, empty, empty, empty, "", "", "", memberships)
 	require.Len(t, legacy.Distributions, 1)
 	require.Equal(t, "support", legacy.Distributions[0].PluginSlug)
 }
@@ -349,7 +349,7 @@ func TestMCPFromInventoryReportsNoPluginsWhenUncarried(t *testing.T) {
 
 	mcpID, projectID := uuid.New(), uuid.New()
 	empty := uuid.NullUUID{}
-	uncarried := mcpFromInventory(mcpID, projectID, "Project", "project", "Direct", "direct", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/direct", uuid.Nil, "", "", "", "", empty, empty, empty, empty, "", "", "", map[uuid.UUID][]MCPDistribution{uuid.New(): {{PluginID: "other", PluginName: "Other", PluginSlug: "other", State: "", PublicationState: ""}}})
+	uncarried := mcpFromInventory(mcpID, projectID, "Project", "project", "Direct", "direct", "private", "dashboard_managed", MCPBackendRemote, "https://mcp.example.test/direct", uuid.Nil, "", "", empty, empty, empty, empty, "", "", "", map[uuid.UUID][]MCPDistribution{uuid.New(): {{PluginID: "other", PluginName: "Other", PluginSlug: "other", State: "", PublicationState: ""}}})
 	require.Empty(t, uncarried.Distributions)
 }
 
@@ -374,4 +374,41 @@ func TestRedactPluginNamesLeavesOnlyTheOpaqueID(t *testing.T) {
 		require.NotEmpty(t, membership.PluginID, "the opaque id stays; only the readable fields are withheld")
 	}
 	require.Equal(t, "attached", byMCPServer[mcpID][0].State, "lifecycle state is not a plugin name")
+}
+
+func TestInventoryWithholdsCredentialBearingUpstreamURL(t *testing.T) {
+	t.Parallel()
+
+	for _, registrationID := range []uuid.UUID{uuid.Nil, uuid.New()} {
+		for _, upstreamURL := range []string{
+			"https://mcp.example.test/mcp?api_key=fixture",
+			"https://mcp.example.test/mcp?X-API-Key=fixture",
+			"https://mcp.example.test/mcp?access.token=fixture",
+			"https://mcp.example.test/mcp?X-Amz-Signature=fixture",
+			"https://mcp.example.test/mcp?X-Goog-Signature=fixture",
+			"https://user:fixture@mcp.example.test/mcp",
+		} {
+			mcp := mcpFromInventoryRow(platformrepo.ListPlatformMCPInventoryRow{
+				McpServerID:       uuid.New(),
+				ProjectID:         uuid.New(),
+				Visibility:        "private",
+				RemoteMcpServerID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+				RegistrationID:    registrationID,
+				UpstreamUrl:       upstreamURL,
+			}, nil)
+			require.Equal(t, MCPBackendRemote, mcp.BackendKind)
+			require.Empty(t, mcp.UpstreamURL, "registration %s, url %s", registrationID, upstreamURL)
+		}
+
+		const nonsecret = "https://mcp.example.test/mcp?tenant=example"
+		mcp := mcpFromInventoryRow(platformrepo.ListPlatformMCPInventoryRow{
+			McpServerID:       uuid.New(),
+			ProjectID:         uuid.New(),
+			Visibility:        "private",
+			RemoteMcpServerID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+			RegistrationID:    registrationID,
+			UpstreamUrl:       nonsecret,
+		}, nil)
+		require.Equal(t, nonsecret, mcp.UpstreamURL)
+	}
 }

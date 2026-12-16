@@ -57,6 +57,10 @@ type CatalogCandidate struct {
 	// iconURL is the registry's icon for the server. It is fetched only to
 	// draw a result card and is never part of the tool output.
 	iconURL string
+	// remoteURLs are the server's resolved Streamable HTTP URLs, leaving out
+	// templates that need configuration. They are used only to show a result
+	// card as already added and are never part of the output.
+	remoteURLs []string
 }
 
 type CatalogConfigurationField struct {
@@ -408,7 +412,27 @@ func catalogCandidateFromEntry(descriptor CatalogDescriptor, entry *types.Extern
 		SupportsDCR: entry.SupportsDcr, SupportsCIMD: conv.PtrValOr(entry.SupportsCimd, false), AuthSetup: conv.PtrValOr(entry.AuthSetup, "unknown"),
 		SetupIntent: descriptor.SetupIntent,
 		iconURL:     strings.TrimSpace(conv.PtrValOr(entry.IconURL, "")),
+		remoteURLs:  catalogCandidateRemoteURLs(descriptor, entry),
 	}
+}
+
+// catalogCandidateRemoteURLs are the URLs a project server could proxy for
+// this candidate to count as added: the descriptor's allowed URL when it pins
+// one, or else every Streamable HTTP remote the entry advertises, since the
+// dashboard can add any one of them. URLs that need configuration to resolve
+// are left out.
+func catalogCandidateRemoteURLs(descriptor CatalogDescriptor, entry *types.ExternalMCPServerEntry) []string {
+	urls := []string{descriptor.AllowedRemoteURL}
+	if descriptor.AllowedRemoteURL == "" {
+		urls = streamableHTTPRemoteURLs(entry)
+	}
+	resolved := make([]string, 0, len(urls))
+	for _, remoteURL := range urls {
+		if remoteURL != "" && !hasUnresolvedRemoteTemplate(remoteURL) {
+			resolved = append(resolved, remoteURL)
+		}
+	}
+	return resolved
 }
 
 // WithIdentityService keeps continuation independent of the currently selected

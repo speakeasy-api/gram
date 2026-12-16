@@ -1678,3 +1678,64 @@ func TestClaimFallbackRegistrationEndpointSlugRespectsLastDeletion(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, standard, slug)
 }
+
+func TestPlatformMCPInventorySearchIgnoresWithheldURLText(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_inventory_withheld_url_search")
+	require.NoError(t, err)
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+
+	inventory := platformrepo.New(conn)
+	search := func(t *testing.T, query string) []platformrepo.ListPlatformMCPInventoryRow {
+		t.Helper()
+		rows, err := inventory.ListPlatformMCPInventory(ctx, platformrepo.ListPlatformMCPInventoryParams{
+			OrganizationID:          principal.OrganizationID,
+			ConnectionID:            uuid.NullUUID{UUID: connectionIDFromPrincipal(t, principal), Valid: true},
+			ConnectionGeneration:    uuid.NullUUID{UUID: connectionIDFromPrincipalGeneration(t, principal), Valid: true},
+			SkipAuthorizationFilter: true,
+			UserID:                  pgtype.Text{},
+			ActingSurface:           pgtype.Text{},
+			ProjectID:               uuid.NullUUID{UUID: project.ID, Valid: true},
+			AfterMcpID:              uuid.NullUUID{},
+			QueryText:               query,
+			ReadinessState:          pgtype.Text{},
+			LimitValue:              10,
+		})
+		require.NoError(t, err)
+		return rows
+	}
+
+	// Remote updates store a URL as given, which is how a credential-bearing
+	// URL reaches inventory.
+	remotes := remotemcprepo.New(conn)
+	setRemoteURL := func(t *testing.T, stored string) {
+		t.Helper()
+		servers, err := remotes.ListServersByProjectID(ctx, project.ID)
+		require.NoError(t, err)
+		var target remotemcprepo.RemoteMcpServer
+		for _, server := range servers {
+			if strings.Contains(server.Url, "cohort.example.test/mcp") {
+				target = server
+			}
+		}
+		require.NotEqual(t, uuid.Nil, target.ID)
+		_, err = remotes.UpdateServer(ctx, remotemcprepo.UpdateServerParams{Name: target.Name, Slug: target.Slug, TransportType: target.TransportType, Url: stored, ID: target.ID, ProjectID: project.ID})
+		require.NoError(t, err)
+	}
+
+	for _, stored := range []string{
+		"https://cohort.example.test/mcp?api_key=fixture-secret",
+		"https://fixture-secret@cohort.example.test/mcp",
+	} {
+		setRemoteURL(t, stored)
+
+		require.Empty(t, search(t, "fixture-secret"), "search must not match withheld URL text in %s", stored)
+		require.Empty(t, search(t, stored), "search must not match a withheld URL exactly: %s", stored)
+	}
+
+	setRemoteURL(t, "https://cohort.example.test/mcp?api_key=fixture-secret")
+	rows := search(t, "cohort.example.test/mcp")
+	require.Len(t, rows, 1, "the URL before its query stays searchable")
+}

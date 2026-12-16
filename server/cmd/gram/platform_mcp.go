@@ -924,6 +924,7 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		WithIdentityProviderAttachment(platformmcp.NewCatalogIdentityProviderAttachmentService(config.Logger, config.MeterProvider, config.DB, config.IdentityCommitter, config.GuardianPolicy, config.ServerURL)).
 		WithClientAdmission(platformmcp.NewClientAdmissionService(config.DB, config.AuditLogger).WithDashboardInspectClientRedirects(config.DashboardInspectClientID, config.DashboardInspectRedirectURIs)).
 		WithCardLogos(config.Logger, config.DB, config.AssetStorage).
+		WithCardReadAccess(config.Authz).
 		WithCatalogLogos(config.Logger, config.GuardianPolicy.PooledClient()).
 		WithTelemetry(telemetry)
 	feedback := platformmcp.NewFeedbackService(config.DB, config.ContentKeys)

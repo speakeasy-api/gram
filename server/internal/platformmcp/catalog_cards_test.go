@@ -9,11 +9,19 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
+	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotemcp/remotemcptest"
+	remoterepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
 
 func renderCatalogCarousel(t *testing.T, carousel catalogCarousel) string {
@@ -166,8 +174,9 @@ func TestCatalogSearchCarriesTheCarouselOnlyInMeta(t *testing.T) {
 	require.Equal(t, cardResourceURI, tools.Tools[0].Meta["openai/outputTemplate"])
 }
 
-// A search for a project marks the servers that project already has, with
-// their stored logo and a link to their dashboard page.
+// A search for a project marks the servers that project already has, however
+// they were added, by the URL they proxy, with their stored logo and a link to
+// their dashboard page.
 func TestCatalogSearchMarksServersTheProjectHas(t *testing.T) {
 	t.Parallel()
 
@@ -184,15 +193,16 @@ func TestCatalogSearchMarksServersTheProjectHas(t *testing.T) {
 	storage := assetstest.NewTestBlobStore(t)
 	dashboardURL, err := url.Parse("https://dashboard.example.test")
 	require.NoError(t, err)
-	added := CatalogCandidate{Name: "Reviewed MCP", ProviderKey: providerKey, CatalogRef: "app.example/mcp", SetupIntent: "dashboard_source_settings", AuthSetup: "dcr"}
-	other := CatalogCandidate{Name: "Other MCP", ProviderKey: providerKey, CatalogRef: "other.example/mcp", SetupIntent: "dashboard_source_settings", AuthSetup: "none"}
+	added := CatalogCandidate{Name: "Reviewed MCP", ProviderKey: providerKey, CatalogRef: "app.example/mcp", SetupIntent: "dashboard_source_settings", AuthSetup: "dcr", remoteURLs: []string{"https://reviewed.example.test/mcp"}}
+	other := CatalogCandidate{Name: "Other MCP", ProviderKey: providerKey, CatalogRef: "other.example/mcp", SetupIntent: "dashboard_source_settings", AuthSetup: "none", remoteURLs: []string{"https://other.example.test/mcp"}}
 	catalog := searchTestCatalog{
 		testCatalog: testCatalog{details: CatalogDetails{CatalogCandidate: added, Transport: "streamable-http", remoteURL: "https://reviewed.example.test/mcp"}},
 		candidates:  []CatalogCandidate{added, other},
 	}
 	registrations := newRegistrationService(catalog, &testRegistrationGate{enabled: true}, store).
 		WithDashboardURL(dashboardURL).
-		WithCardLogos(testenv.NewLogger(t), conn, storage)
+		WithCardLogos(testenv.NewLogger(t), conn, storage).
+		WithCardReadAccess(authz.NewEngine(testenv.NewLogger(t), conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()))
 	codec, err := newCatalogCursorCodec("test-cursor-key")
 	require.NoError(t, err)
 
@@ -200,9 +210,11 @@ func TestCatalogSearchMarksServersTheProjectHas(t *testing.T) {
 	registerCatalogRegistrationTool(reg, registrations, NewOnboardingService(conn))
 	registerCatalogTools(reg, catalog, allowBudget(), codec, nil, registrations)
 	reg.withExternalAuthorizer(allowExternalCallAuthorizer{})
+	readAll := []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID), authz.NewGrant(authz.ScopeMCPRead, authz.WildcardResource)}
+	grants := readAll
 	reg.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			return next(contextWithPrincipal(ctx, principal), method, req)
+			return next(platformMemberContext(ctx, principal, grants...), method, req)
 		}
 	})
 	session := connectTestClient(t, reg.server)
@@ -234,6 +246,33 @@ func TestCatalogSearchMarksServersTheProjectHas(t *testing.T) {
 	require.Contains(t, after, "/projects/"+project.Slug+"/mcp/")
 	require.Equal(t, 1, strings.Count(after, "data-message="), "only the server not yet added offers Add")
 	require.Contains(t, after, "Add the Other MCP MCP server from the catalog to the "+project.Slug+" project")
+
+	// A server added outside setup, in the dashboard, counts by the URL it
+	// proxies, however that URL is spelled.
+	remote := remotemcptest.SeedServer(t, ctx, conn, remoterepo.CreateServerParams{
+		ID: uuid.Nil, ProjectID: project.ID, Name: conv.ToPGText("Other"), Slug: conv.ToPGText("other"), TransportType: "streamable-http", Url: "HTTPS://OTHER.EXAMPLE.TEST:443/mcp",
+	})
+	dashboardServerID := uuid.New()
+	_, err = mcpserversrepo.New(conn).CreateMCPServer(ctx, mcpserversrepo.CreateMCPServerParams{
+		ID: dashboardServerID, ProjectID: project.ID, Name: conv.ToPGText("Other MCP"), Slug: conv.ToPGText("other-mcp"), EnvironmentID: uuid.NullUUID{}, UserSessionIssuerID: uuid.NullUUID{},
+		RemoteMcpServerID: uuid.NullUUID{UUID: remote.ID, Valid: true}, TunneledMcpServerID: uuid.NullUUID{}, ToolsetID: uuid.NullUUID{}, UnproxiedMcpServerID: uuid.NullUUID{}, ToolVariationsGroupID: uuid.NullUUID{},
+		Visibility: "private", NetworkAccessMode: pgtype.Text{},
+	})
+	require.NoError(t, err)
+	both := search(project.Slug)
+	require.Equal(t, 2, strings.Count(both, "In project"))
+	require.Equal(t, 0, strings.Count(both, "data-message="), "nothing is left to add")
+
+	// A server the caller cannot read is not shown as added: an organization
+	// administrator without read access to it still sees Add.
+	grants = []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID)}
+	unreadable := search(project.Slug)
+	require.Equal(t, 0, strings.Count(unreadable, "In project"))
+	grants = []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID), authz.NewGrant(authz.ScopeMCPRead, dashboardServerID.String())}
+	readable := search(project.Slug)
+	require.Equal(t, 1, strings.Count(readable, "In project"), "only the server the caller can read")
+	require.Contains(t, readable, "/mcp/other-mcp")
+	grants = readAll
 
 	unknown := search("no-such-project")
 	require.NotContains(t, unknown, "In project", "a project that does not resolve shows no added state")

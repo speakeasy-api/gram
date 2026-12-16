@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"net/url"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
@@ -170,29 +173,53 @@ func (s *RegistrationService) catalogCardProject(ctx context.Context, principal 
 	if eligible, err := s.store.EligibleCatalogRegistrationTarget(ctx, principal.OrganizationID, project); err != nil || !eligible {
 		return nil
 	}
-	rows, err := platformrepo.New(s.logos.db).ListPlatformMCPProjectCatalogServers(ctx, platformrepo.ListPlatformMCPProjectCatalogServersParams{
+	rows, err := platformrepo.New(s.logos.db).ListPlatformMCPProjectRemoteServers(ctx, platformrepo.ListPlatformMCPProjectRemoteServersParams{
 		OrganizationID: principal.OrganizationID,
 		ProjectID:      project.ID,
 	})
 	if err != nil {
-		s.logos.logger.WarnContext(ctx, "list platform mcp project catalog servers for card", attr.SlogError(err), attr.SlogProjectID(project.ID.String()))
+		s.logos.logger.WarnContext(ctx, "list platform mcp project remote servers for card", attr.SlogError(err), attr.SlogProjectID(project.ID.String()))
 		return nil
 	}
 
-	onPage := make(map[catalogServerKey]bool, len(page))
-	for _, candidate := range page {
-		onPage[catalogServerKey{providerKey: candidate.ProviderKey, catalogRef: candidate.CatalogRef}] = true
+	rows, err = s.readableCardServers(ctx, project.ID, rows)
+	if err != nil {
+		s.logos.logger.WarnContext(ctx, "filter platform mcp card servers by read access", attr.SlogError(err), attr.SlogProjectID(project.ID.String()))
+		return nil
 	}
-	addedOnPage := false
-	for _, row := range rows {
-		if onPage[catalogServerKey{providerKey: row.CatalogProvider, catalogRef: row.CatalogReference}] {
-			addedOnPage = true
-			break
+
+	// A candidate is added when a live server in the project the caller can
+	// read, however it was added, proxies the same endpoint. Rows are newest
+	// first, so the newest such server is the one a card links to.
+	byURL := make(map[string]int, len(rows))
+	for i, row := range rows {
+		key, ok := catalogEndpointKey(row.RemoteUrl)
+		if !ok {
+			continue
+		}
+		if _, seen := byURL[key]; !seen {
+			byURL[key] = i
+		}
+	}
+	matches := make(map[catalogServerKey]platformrepo.ListPlatformMCPProjectRemoteServersRow, len(page))
+	for _, candidate := range page {
+		newest := -1
+		for _, remoteURL := range candidate.remoteURLs {
+			key, ok := catalogEndpointKey(remoteURL)
+			if !ok {
+				continue
+			}
+			if i, found := byURL[key]; found && (newest < 0 || i < newest) {
+				newest = i
+			}
+		}
+		if newest >= 0 {
+			matches[catalogServerKey{providerKey: candidate.ProviderKey, catalogRef: candidate.CatalogRef}] = rows[newest]
 		}
 	}
 	// The organization slug is read once, and only when an Open link needs it.
 	organizationSlug := ""
-	if addedOnPage && s.dashboardURL != nil {
+	if len(matches) > 0 && s.dashboardURL != nil {
 		organization, err := organizationsrepo.New(s.logos.db).GetOrganizationMetadata(ctx, principal.OrganizationID)
 		if err != nil {
 			s.logos.logger.WarnContext(ctx, "read platform mcp card organization", attr.SlogError(err))
@@ -200,17 +227,10 @@ func (s *RegistrationService) catalogCardProject(ctx context.Context, principal 
 			organizationSlug = organization.Slug
 		}
 	}
-	cardProject := &catalogCardProject{Slug: project.Slug, Added: make(map[catalogServerKey]catalogAddedServer)}
-	for _, row := range rows {
-		key := catalogServerKey{providerKey: row.CatalogProvider, catalogRef: row.CatalogReference}
-		if !onPage[key] {
-			continue
-		}
-		if _, seen := cardProject.Added[key]; seen {
-			continue
-		}
+	cardProject := &catalogCardProject{Slug: project.Slug, Added: make(map[catalogServerKey]catalogAddedServer, len(matches))}
+	for key, row := range matches {
 		added := catalogAddedServer{
-			Logo:    s.logos.registrationLogo(ctx, principal.OrganizationID, project.ID, row.RegistrationID.String()),
+			Logo:    s.logos.serverLogo(ctx, principal.OrganizationID, project.ID, row.McpServerID),
 			OpenURL: "",
 		}
 		if route := mcpservers.DashboardRouteParam(row.McpServerSlug.String, row.McpServerID); organizationSlug != "" && route != "" {
@@ -219,4 +239,57 @@ func (s *RegistrationService) catalogCardProject(ctx context.Context, principal 
 		cardProject.Added[key] = added
 	}
 	return cardProject
+}
+
+// readableCardServers keeps the project servers the caller may read, so a
+// card never reveals a server, its logo or its dashboard link to someone who
+// cannot open it. Without an authorization engine no server is shown.
+func (s *RegistrationService) readableCardServers(ctx context.Context, projectID uuid.UUID, rows []platformrepo.ListPlatformMCPProjectRemoteServersRow) ([]platformrepo.ListPlatformMCPProjectRemoteServersRow, error) {
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	if s.cardAuthz == nil {
+		return nil, nil
+	}
+	checks := make([]authz.Check, 0, len(rows))
+	for _, row := range rows {
+		checks = append(checks, authz.MCPServer(authz.MCPServerIDOf(row.McpServerID), authz.ProjectIDOf(projectID)).Read())
+	}
+	decisions, err := s.cardAuthz.Decide(ctx, checks...)
+	if err != nil {
+		return nil, fmt.Errorf("decide card server read access: %w", err)
+	}
+	readable := make([]platformrepo.ListPlatformMCPProjectRemoteServersRow, 0, len(rows))
+	for i, row := range rows {
+		if decisions.Each[i].Allowed {
+			readable = append(readable, row)
+		}
+	}
+	return readable, nil
+}
+
+// catalogEndpointKey identifies the endpoint a remote URL names, for deciding
+// whether a catalog candidate is already in a project. Scheme and host case
+// and an explicit default port do not matter, nor does a trailing slash; the
+// path and query do, because they can name a different endpoint on the same
+// host.
+func catalogEndpointKey(raw string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		return "", false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return "", false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	defaultPort := map[string]string{"https": "443", "http": "80"}[scheme]
+	if port := parsed.Port(); port != "" && port != defaultPort {
+		host += ":" + port
+	}
+	key := scheme + "://" + host + strings.TrimRight(parsed.EscapedPath(), "/")
+	if parsed.RawQuery != "" {
+		key += "?" + parsed.RawQuery
+	}
+	return key, true
 }

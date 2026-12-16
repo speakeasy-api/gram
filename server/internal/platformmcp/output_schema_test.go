@@ -124,7 +124,7 @@ func TestFindAndGetMCPOutputSchemasAcceptPluginMemberships(t *testing.T) {
 		Model:            "platform_managed",
 		BackendKind:      MCPBackendRemote,
 		UpstreamURL:      "https://mcp.example.test/platform",
-		Source:           MCPSource{Kind: "catalog", Provider: "registry", Reference: "reviewed/server"},
+		Source:           MCPSource{Kind: "catalog"},
 		Registration:     &MCPRegistration{ID: "registration", Status: "registered", ComponentsComplete: true},
 		Readiness:        MCPReadiness{State: "ready", CheckedAt: "checked", ExpiresAt: "expires"},
 		Distributions: []MCPDistribution{

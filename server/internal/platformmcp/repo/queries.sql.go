@@ -2506,7 +2506,7 @@ func (q *Queries) GetPlatformMCPInstallTarget(ctx context.Context, arg GetPlatfo
 }
 
 const getPlatformMCPInventoryItem = `-- name: GetPlatformMCPInventoryItem :one
-SELECT mcp_server_id, project_id, project_name, project_slug, mcp_name, mcp_slug, visibility, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, upstream_url, registration_id, source_kind, catalog_provider, catalog_reference, registration_status, registration_remote_mcp_server_id, registration_user_session_issuer_id, registration_mcp_server_id, registration_mcp_endpoint_id, readiness_state, readiness_checked_at, readiness_expires_at
+SELECT mcp_server_id, project_id, project_name, project_slug, mcp_name, mcp_slug, visibility, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, upstream_url, registration_id, source_kind, registration_status, registration_remote_mcp_server_id, registration_user_session_issuer_id, registration_mcp_server_id, registration_mcp_endpoint_id, readiness_state, readiness_checked_at, readiness_expires_at
 FROM (
     SELECT
         m.id AS mcp_server_id,
@@ -2523,8 +2523,6 @@ FROM (
         COALESCE(remote.url, '') AS upstream_url,
         COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
         COALESCE(registration.source_kind, '') AS source_kind,
-        COALESCE(registration.catalog_provider, '') AS catalog_provider,
-        COALESCE(registration.catalog_reference, '') AS catalog_reference,
         COALESCE(registration.status, '') AS registration_status,
         COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
         COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
@@ -2603,8 +2601,6 @@ type GetPlatformMCPInventoryItemRow struct {
 	UpstreamUrl                     string
 	RegistrationID                  uuid.UUID
 	SourceKind                      string
-	CatalogProvider                 string
-	CatalogReference                string
 	RegistrationStatus              string
 	RegistrationRemoteMcpServerID   uuid.NullUUID
 	RegistrationUserSessionIssuerID uuid.NullUUID
@@ -2641,8 +2637,6 @@ func (q *Queries) GetPlatformMCPInventoryItem(ctx context.Context, arg GetPlatfo
 		&i.UpstreamUrl,
 		&i.RegistrationID,
 		&i.SourceKind,
-		&i.CatalogProvider,
-		&i.CatalogReference,
 		&i.RegistrationStatus,
 		&i.RegistrationRemoteMcpServerID,
 		&i.RegistrationUserSessionIssuerID,
@@ -3483,6 +3477,39 @@ func (q *Queries) GetPlatformMCPServerIssuerAttachment(ctx context.Context, arg 
 	var user_session_issuer_id uuid.NullUUID
 	err := row.Scan(&user_session_issuer_id)
 	return user_session_issuer_id, err
+}
+
+const getPlatformMCPServerLogo = `-- name: GetPlatformMCPServerLogo :one
+SELECT a.url, a.content_type, a.content_length
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.organization_id = $1 AND p.deleted IS FALSE
+JOIN mcp_metadata m ON m.mcp_server_id = s.id AND m.project_id = s.project_id
+JOIN assets a ON a.id = m.logo_id AND a.project_id = s.project_id
+WHERE s.id = $2
+  AND s.project_id = $3
+  AND s.deleted IS FALSE
+  AND a.kind = 'image'
+  AND a.deleted IS FALSE
+`
+
+type GetPlatformMCPServerLogoParams struct {
+	OrganizationID string
+	McpServerID    uuid.UUID
+	ProjectID      uuid.UUID
+}
+
+type GetPlatformMCPServerLogoRow struct {
+	Url           string
+	ContentType   string
+	ContentLength int64
+}
+
+// The stored logo of one MCP server in a project, for its result card.
+func (q *Queries) GetPlatformMCPServerLogo(ctx context.Context, arg GetPlatformMCPServerLogoParams) (GetPlatformMCPServerLogoRow, error) {
+	row := q.db.QueryRow(ctx, getPlatformMCPServerLogo, arg.OrganizationID, arg.McpServerID, arg.ProjectID)
+	var i GetPlatformMCPServerLogoRow
+	err := row.Scan(&i.Url, &i.ContentType, &i.ContentLength)
+	return i, err
 }
 
 const getPlatformMCPServerProject = `-- name: GetPlatformMCPServerProject :one
@@ -5210,8 +5237,6 @@ SELECT
     COALESCE(remote.url, '') AS upstream_url,
     COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
     COALESCE(registration.source_kind, '') AS source_kind,
-    COALESCE(registration.catalog_provider, '') AS catalog_provider,
-    COALESCE(registration.catalog_reference, '') AS catalog_reference,
     COALESCE(registration.status, '') AS registration_status,
     COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
     COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
@@ -5269,15 +5294,10 @@ WHERE m.deleted IS FALSE
       OR m.id::text ILIKE '%' || $10::text || '%'
       OR COALESCE(m.name, '') ILIKE '%' || $10::text || '%'
       OR COALESCE(m.slug, '') ILIKE '%' || $10::text || '%'
-      OR EXISTS (
-          SELECT 1
-          FROM platform_mcp_catalog_registrations AS source
-          WHERE source.organization_id = $1
-            AND source.project_id = m.project_id
-            AND source.mcp_server_id = m.id
-            AND source.deleted IS FALSE
-            AND source.catalog_reference ILIKE '%' || $10::text || '%'
-      )
+      -- A remote-backed server is also found by the URL it proxies. Only the
+      -- part before the query is searched, and never a URL with userinfo, so
+      -- search cannot confirm credential text that inventory withholds.
+      OR STRPOS(LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END), LOWER($10::text)) > 0
   )
   AND (
       $11::text IS NULL
@@ -5292,15 +5312,7 @@ WHERE m.deleted IS FALSE
 ORDER BY
     CASE
         WHEN $10::text <> ''
-         AND (m.id::text = $10::text OR LOWER(COALESCE(m.name, '')) = LOWER($10::text) OR LOWER(COALESCE(m.slug, '')) = LOWER($10::text) OR EXISTS (
-             SELECT 1
-             FROM platform_mcp_catalog_registrations AS source
-             WHERE source.organization_id = $1
-               AND source.project_id = m.project_id
-               AND source.mcp_server_id = m.id
-               AND source.deleted IS FALSE
-               AND LOWER(source.catalog_reference) = LOWER($10::text)
-         ))
+         AND (m.id::text = $10::text OR LOWER(COALESCE(m.name, '')) = LOWER($10::text) OR LOWER(COALESCE(m.slug, '')) = LOWER($10::text) OR LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END) = LOWER($10::text))
         THEN 0
         ELSE 1
     END,
@@ -5339,8 +5351,6 @@ type ListPlatformMCPInventoryRow struct {
 	UpstreamUrl                     string
 	RegistrationID                  uuid.UUID
 	SourceKind                      string
-	CatalogProvider                 string
-	CatalogReference                string
 	RegistrationStatus              string
 	RegistrationRemoteMcpServerID   uuid.NullUUID
 	RegistrationUserSessionIssuerID uuid.NullUUID
@@ -5395,8 +5405,6 @@ func (q *Queries) ListPlatformMCPInventory(ctx context.Context, arg ListPlatform
 			&i.UpstreamUrl,
 			&i.RegistrationID,
 			&i.SourceKind,
-			&i.CatalogProvider,
-			&i.CatalogReference,
 			&i.RegistrationStatus,
 			&i.RegistrationRemoteMcpServerID,
 			&i.RegistrationUserSessionIssuerID,
@@ -5423,6 +5431,10 @@ JOIN projects AS project
   ON project.id = m.project_id
  AND project.organization_id = $1
  AND project.deleted IS FALSE
+LEFT JOIN remote_mcp_servers AS remote
+  ON remote.id = m.remote_mcp_server_id
+ AND remote.project_id = m.project_id
+ AND remote.deleted IS FALSE
 WHERE m.deleted IS FALSE
   -- Same retired approvals server rule as ListPlatformMCPInventory.
   AND m.builtin_backend IS NULL
@@ -5433,28 +5445,15 @@ WHERE m.deleted IS FALSE
       OR m.id::text ILIKE '%' || $4::text || '%'
       OR COALESCE(m.name, '') ILIKE '%' || $4::text || '%'
       OR COALESCE(m.slug, '') ILIKE '%' || $4::text || '%'
-      OR EXISTS (
-          SELECT 1
-          FROM platform_mcp_catalog_registrations AS source
-          WHERE source.organization_id = $1
-            AND source.project_id = m.project_id
-            AND source.mcp_server_id = m.id
-            AND source.deleted IS FALSE
-            AND source.catalog_reference ILIKE '%' || $4::text || '%'
-      )
+      -- A remote-backed server is also found by the URL it proxies. Only the
+      -- part before the query is searched, and never a URL with userinfo, so
+      -- search cannot confirm credential text that inventory withholds.
+      OR STRPOS(LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END), LOWER($4::text)) > 0
   )
 ORDER BY
     CASE
         WHEN $4::text <> ''
-         AND (m.id::text = $4::text OR LOWER(COALESCE(m.name, '')) = LOWER($4::text) OR LOWER(COALESCE(m.slug, '')) = LOWER($4::text) OR EXISTS (
-             SELECT 1
-             FROM platform_mcp_catalog_registrations AS source
-             WHERE source.organization_id = $1
-               AND source.project_id = m.project_id
-               AND source.mcp_server_id = m.id
-               AND source.deleted IS FALSE
-               AND LOWER(source.catalog_reference) = LOWER($4::text)
-         ))
+         AND (m.id::text = $4::text OR LOWER(COALESCE(m.name, '')) = LOWER($4::text) OR LOWER(COALESCE(m.slug, '')) = LOWER($4::text) OR LOWER(CASE WHEN COALESCE(remote.url, '') ~ '^[^:/?#]+://[^/?#]*@' THEN '' ELSE split_part(split_part(COALESCE(remote.url, ''), '#', 1), '?', 1) END) = LOWER($4::text))
         THEN 0
         ELSE 1
     END,
@@ -6590,60 +6589,6 @@ func (q *Queries) ListPlatformMCPProjectAssistants(ctx context.Context, arg List
 	return items, nil
 }
 
-const listPlatformMCPProjectCatalogServers = `-- name: ListPlatformMCPProjectCatalogServers :many
-SELECT r.id AS registration_id, r.catalog_provider, r.catalog_reference, s.id AS mcp_server_id, s.slug AS mcp_server_slug
-FROM platform_mcp_catalog_registrations r
-JOIN mcp_servers s ON s.id = r.mcp_server_id AND s.project_id = r.project_id AND s.deleted IS FALSE
-WHERE r.organization_id = $1
-  AND r.project_id = $2
-  AND r.status = 'registered'
-  AND r.deleted IS FALSE
-ORDER BY r.created_at DESC, r.id
-LIMIT 500
-`
-
-type ListPlatformMCPProjectCatalogServersParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-}
-
-type ListPlatformMCPProjectCatalogServersRow struct {
-	RegistrationID   uuid.UUID
-	CatalogProvider  string
-	CatalogReference string
-	McpServerID      uuid.UUID
-	McpServerSlug    pgtype.Text
-}
-
-// The catalog servers a project already has, so catalog result cards can say
-// which are added and link to each one. Every join is pinned to the
-// registration's organization and project.
-func (q *Queries) ListPlatformMCPProjectCatalogServers(ctx context.Context, arg ListPlatformMCPProjectCatalogServersParams) ([]ListPlatformMCPProjectCatalogServersRow, error) {
-	rows, err := q.db.Query(ctx, listPlatformMCPProjectCatalogServers, arg.OrganizationID, arg.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPlatformMCPProjectCatalogServersRow
-	for rows.Next() {
-		var i ListPlatformMCPProjectCatalogServersRow
-		if err := rows.Scan(
-			&i.RegistrationID,
-			&i.CatalogProvider,
-			&i.CatalogReference,
-			&i.McpServerID,
-			&i.McpServerSlug,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPlatformMCPProjectPlugins = `-- name: ListPlatformMCPProjectPlugins :many
 
 SELECT
@@ -6695,6 +6640,51 @@ func (q *Queries) ListPlatformMCPProjectPlugins(ctx context.Context, arg ListPla
 			&i.Slug,
 			&i.IsDefault,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlatformMCPProjectRemoteServers = `-- name: ListPlatformMCPProjectRemoteServers :many
+SELECT s.id AS mcp_server_id, s.slug AS mcp_server_slug, remote.url AS remote_url
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.organization_id = $1 AND p.deleted IS FALSE
+JOIN remote_mcp_servers remote ON remote.id = s.remote_mcp_server_id AND remote.project_id = s.project_id AND remote.deleted IS FALSE
+WHERE s.project_id = $2
+  AND s.deleted IS FALSE
+ORDER BY s.created_at DESC, s.id
+LIMIT 500
+`
+
+type ListPlatformMCPProjectRemoteServersParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+}
+
+type ListPlatformMCPProjectRemoteServersRow struct {
+	McpServerID   uuid.UUID
+	McpServerSlug pgtype.Text
+	RemoteUrl     string
+}
+
+// The live remote-backed MCP servers a project has, however they were added,
+// so catalog result cards can say which candidates are already in it and link
+// to each one. The project is pinned to the caller's organization.
+func (q *Queries) ListPlatformMCPProjectRemoteServers(ctx context.Context, arg ListPlatformMCPProjectRemoteServersParams) ([]ListPlatformMCPProjectRemoteServersRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformMCPProjectRemoteServers, arg.OrganizationID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlatformMCPProjectRemoteServersRow
+	for rows.Next() {
+		var i ListPlatformMCPProjectRemoteServersRow
+		if err := rows.Scan(&i.McpServerID, &i.McpServerSlug, &i.RemoteUrl); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
