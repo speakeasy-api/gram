@@ -127,7 +127,7 @@ func newPrivateIngressRuntime(ctx context.Context, c *cli.Context, logger *slog.
 		return nil, err
 	}
 	r.cleanup = append(r.cleanup, stop)
-	redisClient, err := newRedisClient(ctx, redisClientOptions{redisAddr: c.String("redis-cache-addr"), redisPassword: c.String("redis-cache-password"), enableTracing: c.Bool("redis-enable-tracing")})
+	redisClient, err := newRedisClient(ctx, redisClientOptions{redisAddr: c.String("redis-cache-addr"), redisPassword: c.String("redis-cache-password"), redisCA: redisCacheCA(c), enableTracing: c.Bool("redis-enable-tracing")})
 	if err != nil {
 		return nil, err
 	}

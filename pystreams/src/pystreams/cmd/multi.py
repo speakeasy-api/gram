@@ -1,8 +1,10 @@
 import logging as stdlogging
 import os
 import signal
+import ssl
 from contextlib import AsyncExitStack
 from functools import partial
+from typing import Any
 
 import anyio
 import click
@@ -33,7 +35,7 @@ from redis.asyncio.retry import Retry as RedisRetry
 from redis.backoff import NoBackoff
 
 from pystreams import attr
-from pystreams.deps import logging, otel
+from pystreams.deps import logging, otel, redistls
 from pystreams.deps.blocking import activate_blocking_detection
 from pystreams.deps.loop_lag import monitor_event_loop_lag
 from pystreams.deps.scanner import build_presidio_scanner
@@ -114,6 +116,8 @@ async def multi(
     redis_next_addr: str | None,
     redis_next_password: str | None,
     risk_fingerprint_pepper_keyring: str | None,
+    redis_ca: str | None = None,
+    redis_next_ca: str | None = None,
 ):
     logging.configure_logging(
         pretty_log=pretty_log,
@@ -139,6 +143,13 @@ async def multi(
             "--redis-addr and --risk-fingerprint-pepper-keyring are required "
             "when --role=enforcement"
         )
+
+    # Checked before anything starts, so a bad CA fails startup instead of
+    # falling back to plaintext or failing the first reply.
+    redis_ca = _configured_ca(redis_ca, flags_enforce.REDIS_CA_ENVVAR, "--redis-ca")
+    redis_next_ca = _configured_ca(
+        redis_next_ca, flags_enforce.REDIS_NEXT_CA_ENVVAR, "--redis-next-ca"
+    )
 
     otel_options = otel.OTelOptions(
         service_name="gram-pystreams",
@@ -206,15 +217,20 @@ async def multi(
             ):
                 armed = bool(redis_next_addr)
                 enforce_redis = _enforce_redis_client(
-                    redis_addr, redis_password, armed=armed
+                    redis_addr, redis_password, armed=armed, ca=redis_ca
                 )
                 stack.push_async_callback(enforce_redis.aclose)
                 # Fail startup, not per-message: consuming without a reachable
                 # reply store would ACK requests while losing their replies.
                 await enforce_redis.ping()
                 if redis_next_addr:
+                    # Its own client, with its own CA and password: a write
+                    # after the move never uses the current instance's.
                     next_redis = _enforce_redis_client(
-                        redis_next_addr, redis_next_password, armed=True
+                        redis_next_addr,
+                        redis_next_password,
+                        armed=True,
+                        ca=redis_next_ca,
                     )
                     stack.push_async_callback(next_redis.aclose)
                     await next_redis.ping()
@@ -307,8 +323,25 @@ async def multi(
                 health_state.set_ready()
 
 
+def _configured_ca(value: str | None, envvar: str, flag: str) -> str | None:
+    """The CA to use, or None for plaintext; raises when it cannot be used.
+
+    click reads a variable set to an empty value as unset, so the environment
+    is checked again: an empty CA is a mistake, not a request for plaintext.
+    """
+    if value is None and envvar in os.environ:
+        value = os.environ[envvar]
+    if value is None:
+        return None
+    try:
+        redistls.client_ssl_context(value)
+    except redistls.InvalidCAError as err:
+        raise click.UsageError(f"{flag} ({envvar}) is not a usable CA: {err}") from err
+    return value
+
+
 def _enforce_redis_client(
-    addr: str, password: str | None, *, armed: bool
+    addr: str, password: str | None, *, armed: bool, ca: str | None = None
 ) -> redis_asyncio.Redis:
     """Build the reply-inbox client for a host:port address.
 
@@ -316,6 +349,9 @@ def _enforce_redis_client(
     write interrupted by the move is not replayed on the other instance. It
     does not name its connections: an instance may reject the CLIENT command,
     and a named client then cannot connect to it.
+
+    With ``ca`` the client uses TLS and trusts only that CA (see
+    ``pystreams.deps.redistls``); without it the client is plaintext.
     """
     host, sep, port = addr.rpartition(":")
     if not sep or "]" in port or (":" in host and "[" not in host):
@@ -323,6 +359,26 @@ def _enforce_redis_client(
         host, port = addr, ""
     # Accept bracketed IPv6 endpoints such as [::1]:6379.
     host = host.strip("[]")
+    if ca is not None:
+        tls: dict[str, Any] = {
+            "ssl": True,
+            "ssl_ca_data": ca,
+            "ssl_cert_reqs": "required",
+            "ssl_check_hostname": False,
+            "ssl_min_version": ssl.TLSVersion.TLSv1_2,
+        }
+        if armed:
+            tls["retry"] = RedisRetry(NoBackoff(), 0)
+        return redistls.use_ca_only(
+            redis_asyncio.Redis(
+                host=host or addr,
+                port=int(port) if port else 6379,
+                password=password or None,
+                socket_connect_timeout=1.0,
+                socket_timeout=2.0,
+                **tls,
+            )
+        )
     # Bounded timeouts: a Redis stall surfaces as an ACKed write failure
     # instead of hanging past the ack deadline.
     if not armed:

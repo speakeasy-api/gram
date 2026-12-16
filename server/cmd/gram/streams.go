@@ -264,6 +264,7 @@ func newStreamsCommand() *cli.Command {
 			Usage:   "Password for the redis cache server",
 			EnvVars: []string{"GRAM_REDIS_CACHE_PASSWORD"},
 		},
+		redisCacheCAFlag(),
 		&cli.StringSliceFlag{
 			Name:     "disallowed-cidr-blocks",
 			Usage:    "List of CIDR blocks to block for SSRF protection",
@@ -449,6 +450,7 @@ func newStreamsCommand() *cli.Command {
 			redisClient, err := newRedisClient(ctx, redisClientOptions{
 				redisAddr:     c.String("redis-cache-addr"),
 				redisPassword: c.String("redis-cache-password"),
+				redisCA:       redisCacheCA(c),
 				enableTracing: false,
 			})
 			if err != nil {

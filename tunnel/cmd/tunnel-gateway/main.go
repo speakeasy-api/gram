@@ -21,12 +21,17 @@ import (
 
 	"github.com/speakeasy-api/gram/tunnel/gateway"
 	"github.com/speakeasy-api/gram/tunnel/redisswitch"
+	"github.com/speakeasy-api/gram/tunnel/redistls"
 	"github.com/speakeasy-api/gram/tunnel/route"
 )
 
 // partitionAttrKey matches the gram.partition attribute the Speakeasy server
 // puts on its logs, so the gateway's logs filter the same way.
 const partitionAttrKey = "gram.partition"
+
+// redisStartupCheckTimeout bounds the startup PING to a TLS route store. It
+// matches the redis switch's own startup checks.
+const redisStartupCheckTimeout = 5 * time.Second
 
 // knownPartitions mirrors the closed set in server/internal/partition. Go's
 // internal visibility rule keeps this package from importing it, so the list
@@ -159,15 +164,59 @@ func buildRouteStore(logger *slog.Logger) (route.Store, error) {
 	if addr == "" {
 		return nil, errors.New("TUNNEL_REDIS_ADDR is required")
 	}
-	client, err := redisswitch.NewClient(context.Background(), logger, &redis.Options{
-		Addr:     addr,
-		Password: os.Getenv("TUNNEL_REDIS_PASSWORD"),
-	}, redisswitch.DefaultRole, redisswitch.NextFromEnv())
+	// Unset means plaintext; set means TLS verified against this CA.
+	tlsConfig, err := redistls.FromEnv("TUNNEL_REDIS_CA")
+	if err != nil {
+		return nil, fmt.Errorf("current redis instance: %w", err)
+	}
+	next, err := redisswitch.NextFromEnv()
 	if err != nil {
 		return nil, err
 	}
-	logger.InfoContext(context.Background(), "tunnel-gateway using redis route store", slog.String("addr", addr))
+	opts := &redis.Options{
+		Addr:      addr,
+		Password:  os.Getenv("TUNNEL_REDIS_PASSWORD"),
+		TLSConfig: tlsConfig,
+	}
+	if tlsConfig != nil {
+		// A CA that does not match the instance fails here, before the gateway
+		// reports healthy, rather than on the first route lookup.
+		if err := checkTLSRedis(opts, redisStartupCheckTimeout); err != nil {
+			return nil, err
+		}
+	}
+	client, err := redisswitch.NewClient(context.Background(), logger, opts, redisswitch.DefaultRole, next)
+	if err != nil {
+		return nil, err
+	}
+	logger.InfoContext(context.Background(), "tunnel-gateway using redis route store", slog.String("addr", addr), slog.Bool("tls", tlsConfig != nil))
 	return route.NewRedis(client), nil
+}
+
+// checkTLSRedis connects to the instance in opts with a throwaway client and
+// PINGs it. The whole check, from dialling through the TLS handshake to the
+// reply, ends within timeout.
+func checkTLSRedis(opts *redis.Options, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	probe := redis.NewClient(&redis.Options{
+		Addr:                  opts.Addr,
+		Password:              opts.Password,
+		TLSConfig:             opts.TLSConfig,
+		DialTimeout:           timeout,
+		ContextTimeoutEnabled: true,
+		MaxRetries:            -1,
+		DialerRetries:         1,
+		PoolSize:              1,
+		DisableIdentity:       true,
+	})
+	defer func() { _ = probe.Close() }()
+
+	if err := probe.Ping(ctx).Err(); err != nil {
+		return fmt.Errorf("check redis over tls: %w", err)
+	}
+	return nil
 }
 
 func buildKeyResolver(ctx context.Context) (*gateway.PostgresKeyResolver, error) {

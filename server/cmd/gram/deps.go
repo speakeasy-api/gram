@@ -118,6 +118,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/tunnel/redisswitch"
+	"github.com/speakeasy-api/gram/tunnel/redistls"
 )
 
 func noopShutdown(context.Context) error { return nil }
@@ -481,20 +482,41 @@ func newAssetStorage(ctx context.Context, logger *slog.Logger, opts assetStorage
 type redisClientOptions struct {
 	redisAddr     string
 	redisPassword string
+
+	// redisCA is the PEM CA of the instance at redisAddr, or nil when it is
+	// not configured and the connection is plaintext. A configured CA that is
+	// empty or invalid fails startup.
+	redisCA *string
+
 	enableTracing bool
 }
 
 func newRedisClient(ctx context.Context, opts redisClientOptions) (*redis.Client, error) {
+	var tlsConfig *tls.Config
+	if opts.redisCA != nil {
+		config, err := redistls.ClientConfig(*opts.redisCA)
+		if err != nil {
+			return nil, fmt.Errorf("redis cache CA: %w", err)
+		}
+		tlsConfig = config
+	}
+
+	next, err := redisswitch.NextFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("create redis client: %w", err)
+	}
+
 	db := 0
 	redisClient, err := redisswitch.NewClient(ctx, slog.Default(), &redis.Options{
 		Addr:            opts.redisAddr,
 		Password:        opts.redisPassword,
+		TLSConfig:       tlsConfig,
 		DB:              db,
 		DialTimeout:     1 * time.Second,
 		ReadTimeout:     300 * time.Millisecond,
 		WriteTimeout:    1 * time.Second,
 		DisableIdentity: true,
-	}, redisswitch.DefaultRole, redisswitch.NextFromEnv())
+	}, redisswitch.DefaultRole, next)
 	if err != nil {
 		return nil, fmt.Errorf("create redis client: %w", err)
 	}

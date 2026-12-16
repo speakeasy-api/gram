@@ -19,10 +19,19 @@
 // workload can move while the others stay. The hold key is shared: a copy
 // pauses every client of the instance, which is what lets the operator's job
 // prove nothing else wrote to it.
+//
+// The current and next instances may differ in whether they use TLS. When
+// either does, each new socket is encrypted and authenticated inside the
+// switch's dialer, with the TLS configuration and password of the instance
+// that dial chose, and the client itself sends no credentials. A move that
+// lands while a socket is being opened therefore cannot send one instance's
+// password to the other, or try TLS against a plaintext instance. When neither
+// uses TLS the client authenticates as an ordinary client does.
 package redisswitch
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -30,10 +39,13 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/speakeasy-api/gram/tunnel/redistls"
 )
 
 const (
@@ -56,6 +68,11 @@ const (
 	// EnvNextPassword names the environment variable holding the next
 	// instance's password.
 	EnvNextPassword = "GRAM_REDIS_NEXT_PASSWORD"
+
+	// EnvNextCA names the environment variable holding the PEM CA that signs
+	// the next instance's server certificate. When it is set, connections to
+	// the next instance use TLS; when it is unset, plaintext.
+	EnvNextCA = "GRAM_REDIS_NEXT_CA"
 
 	valueCurrent = "current"
 	movedPrefix  = "moved:"
@@ -132,14 +149,25 @@ type Target struct {
 
 	// Password is the instance's AUTH string.
 	Password string
+
+	// TLS encrypts connections to the instance and verifies its server
+	// certificate. It is nil for a plaintext instance.
+	TLS *tls.Config
 }
 
-// NextFromEnv reads the next instance from the environment.
-func NextFromEnv() Target {
+// NextFromEnv reads the next instance from the environment. It fails when the
+// CA variable is set but does not hold a usable CA.
+func NextFromEnv() (Target, error) {
+	config, err := redistls.FromEnv(EnvNextCA)
+	if err != nil {
+		return Target{}, fmt.Errorf("next redis instance: %w", err)
+	}
+
 	return Target{
 		Addr:     strings.TrimSpace(os.Getenv(EnvNextAddr)),
 		Password: os.Getenv(EnvNextPassword),
-	}
+		TLS:      config,
+	}, nil
 }
 
 // Switch tracks which instance a process should use for one role.
@@ -151,6 +179,11 @@ type Switch struct {
 	poller      *redis.Client
 	dialTimeout time.Duration
 	now         func() time.Time
+
+	// dialAuthenticates is set when either instance uses TLS. Each new socket
+	// is then authenticated inside dial for the instance dial chose, and the
+	// client sends no credentials of its own.
+	dialAuthenticates bool
 
 	mu       sync.Mutex
 	state    state
@@ -169,7 +202,8 @@ var switches sync.Map
 
 // NewClient returns a client for opts. When next names an instance, the client
 // follows the role's switch keys on the instance in opts; otherwise it is an
-// ordinary client. The poller runs for the life of the process: callers often
+// ordinary client. opts.TLSConfig, when set, is the current instance's TLS
+// configuration. The poller runs for the life of the process: callers often
 // pass a startup context, and a poller that stopped with it would leave the
 // process unable to see a hold.
 func NewClient(ctx context.Context, logger *slog.Logger, opts *redis.Options, role string, next Target) (*redis.Client, error) {
@@ -191,7 +225,8 @@ func NewClient(ctx context.Context, logger *slog.Logger, opts *redis.Options, ro
 		}
 	}
 
-	sw, err := start(context.WithoutCancel(ctx), logger, role, Target{Addr: opts.Addr, Password: opts.Password}, next, opts.DialTimeout)
+	current := Target{Addr: opts.Addr, Password: opts.Password, TLS: opts.TLSConfig}
+	sw, err := start(context.WithoutCancel(ctx), logger, role, current, next, opts.DialTimeout)
 	if err != nil {
 		close(reserved.ready)
 		return nil, err
@@ -259,11 +294,23 @@ func Wrap(opts *redis.Options) *redis.Client {
 // client builds a client bound to this switch. The gate, the dialer and the
 // credentials are always set together: a client with the gate but an ordinary
 // dialer would wait through a hold and then write to the instance being left.
-// The caller's options are copied, not changed.
+// The caller's options are copied, not changed. The dialer opens TLS itself,
+// so go-redis never applies the options' TLSConfig.
 func (s *Switch) client(opts *redis.Options) *redis.Client {
 	bound := *opts
 	bound.Dialer = s.dial
-	bound.CredentialsProvider = s.credentials
+	if s.dialAuthenticates {
+		// The dialer has already authenticated each socket to the instance it
+		// chose. Credentials read here, after the dial, could belong to the
+		// other instance if a move landed in between.
+		bound.Username = ""
+		bound.Password = ""
+		bound.CredentialsProvider = nil
+		bound.CredentialsProviderContext = nil
+		bound.StreamingCredentialsProvider = nil
+	} else {
+		bound.CredentialsProvider = s.credentials
+	}
 	// A command interrupted by the move must fail once. Replayed, it could run
 	// a second time on the other instance.
 	bound.MaxRetries = -1
@@ -280,15 +327,17 @@ func (s *Switch) client(opts *redis.Options) *redis.Client {
 
 func start(ctx context.Context, logger *slog.Logger, role string, current, next Target, dialTimeout time.Duration) (*Switch, error) {
 	sw := &Switch{
-		logger:      logger,
-		stateKey:    StateKey(role),
-		current:     current,
-		next:        next,
-		dialTimeout: dialTimeout,
-		now:         time.Now,
+		logger:            logger,
+		stateKey:          StateKey(role),
+		current:           current,
+		next:              next,
+		dialTimeout:       dialTimeout,
+		now:               time.Now,
+		dialAuthenticates: current.TLS != nil || next.TLS != nil,
 		poller: redis.NewClient(&redis.Options{
 			Addr:            current.Addr,
 			Password:        current.Password,
+			TLSConfig:       current.TLS,
 			DialTimeout:     pollTimeout,
 			ReadTimeout:     pollTimeout,
 			WriteTimeout:    pollTimeout,
@@ -328,6 +377,7 @@ func checkReachable(ctx context.Context, target Target) error {
 	client := redis.NewClient(&redis.Options{
 		Addr:            target.Addr,
 		Password:        target.Password,
+		TLSConfig:       target.TLS,
 		DialTimeout:     pollTimeout,
 		ReadTimeout:     pollTimeout,
 		WriteTimeout:    pollTimeout,
@@ -465,7 +515,7 @@ func (s *Switch) set(ctx context.Context, next state, readAt time.Time) {
 		s.mu.Unlock()
 
 		for _, conn := range stale {
-			_ = conn.Conn.Close()
+			conn.retire()
 		}
 
 		s.mu.Lock()
@@ -556,37 +606,46 @@ func (s *Switch) wait(ctx context.Context) error {
 	}
 }
 
-// dial connects to whichever instance the switch points at. A connection to
-// the current instance is handed over only if three checks pass: the process
-// holds a fresh reading that allows it before connecting; the instance itself,
-// asked on the new socket, says it is current and not held; and the reading
-// still allows it when the socket is registered. A command that slipped past
-// the gate, a process that stalled mid-dial, or a socket whose handshake was
-// delayed past the operator's connection close therefore cannot write to the
-// instance being copied.
+// dial connects to whichever instance the switch points at. The instance is
+// chosen once, before connecting, and the socket is encrypted for that
+// instance alone. When the switch authenticates in dial, it is authenticated
+// for that instance alone too.
+//
+// A connection to the current instance is handed over only if three checks
+// pass: the process holds a fresh reading that allows it before connecting;
+// the instance itself, asked on the new socket, says it is current and not
+// held; and the reading still allows it when the socket is registered. A
+// command that slipped past the gate, a process that stalled mid-dial, or a
+// socket whose handshake was delayed past the operator's connection close
+// therefore cannot write to the instance being copied.
 func (s *Switch) dial(ctx context.Context, network, _ string) (net.Conn, error) {
-	target, _ := s.load()
+	state, _ := s.load()
 
-	var addr string
-	switch target {
+	var target Target
+	switch state {
 	case stateCurrent:
-		addr = s.current.Addr
+		target = s.current
 	case stateNext:
-		addr = s.next.Addr
+		target = s.next
 	case stateHold, stateUnknown:
 		return nil, ErrHolding
 	}
 
-	timeout := s.dialTimeout
-	if timeout <= 0 {
-		timeout = defaultDialTimeout
-	}
-	dialer := &net.Dialer{Timeout: timeout, KeepAlive: keepAlive}
-	conn, err := dialer.DialContext(ctx, network, addr)
+	conn, err := s.open(ctx, network, target)
 	if err != nil {
-		return nil, fmt.Errorf("dial redis: %w", err)
+		return nil, err
 	}
-	if target == stateNext {
+
+	if state == stateNext {
+		if !s.dialAuthenticates {
+			return conn, nil
+		}
+		// Bounded by the dial's own deadline too, so TCP, TLS and
+		// authentication together never outlast the dial timeout.
+		if err := handshake(ctx, conn, target.Password, s.timeout(), true, pingProbe); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("authenticate to next redis instance: %w", err)
+		}
 		return conn, nil
 	}
 
@@ -597,7 +656,7 @@ func (s *Switch) dial(ctx context.Context, network, _ string) (net.Conn, error) 
 
 	// Checked and registered under one lock: a move cannot fall between the
 	// two and leave an unregistered connection to the instance being left.
-	tracked := &trackedConn{Conn: conn, sw: s}
+	tracked, handed := s.track(conn)
 	s.mu.Lock()
 	allowed := s.loadLocked() == stateCurrent
 	if allowed {
@@ -609,38 +668,105 @@ func (s *Switch) dial(ctx context.Context, network, _ string) (net.Conn, error) 
 		_ = conn.Close()
 		return nil, ErrHolding
 	}
-	return tracked, nil
+	return handed, nil
+}
+
+// timeout is the dial timeout, defaulted when the caller's options left it at
+// zero.
+func (s *Switch) timeout() time.Duration {
+	if s.dialTimeout <= 0 {
+		return defaultDialTimeout
+	}
+	return s.dialTimeout
+}
+
+// open dials target and, when it uses TLS, completes the handshake, all within
+// the dial timeout.
+func (s *Switch) open(ctx context.Context, network string, target Target) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout())
+	defer cancel()
+
+	dialer := &net.Dialer{Timeout: s.timeout(), KeepAlive: keepAlive}
+	conn, err := dialer.DialContext(ctx, network, target.Addr)
+	if err != nil {
+		return nil, fmt.Errorf("dial redis: %w", err)
+	}
+	if target.TLS == nil {
+		return conn, nil
+	}
+
+	config := target.TLS
+	if config.ServerName == "" {
+		// As tls.Dial does: the host dialled is the name sent in SNI and, for
+		// a configuration that checks names, the name checked. Go sends no
+		// SNI for an IP address.
+		host, _, err := net.SplitHostPort(target.Addr)
+		if err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("redis address: %w", err)
+		}
+		config = config.Clone()
+		config.ServerName = host
+	}
+
+	encrypted := tls.Client(conn, config)
+	if err := encrypted.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("tls handshake with redis: %w", err)
+	}
+	return encrypted, nil
 }
 
 // verifyCurrent reads the switch keys on a socket just opened to the current
 // instance and fails unless the instance says it is current and not held. It
 // is asked on this socket, not through the poller, so the answer is about the
-// instance this socket reached and is as fresh as the socket.
+// instance this socket reached and is as fresh as the socket. The same request
+// authenticates the socket with the current instance's password.
 func (s *Switch) verifyCurrent(ctx context.Context, conn net.Conn) error {
-	// A throwaway client speaks the protocol over the socket. Closing it must
-	// leave the socket open for the caller.
+	return handshake(ctx, conn, s.current.Password, pollTimeout, false, func(ctx context.Context, probe *redis.Client) error {
+		values, err := probe.MGet(ctx, s.stateKey, HoldKey).Result()
+		if err != nil {
+			return fmt.Errorf("read switch keys on new connection: %w", err)
+		}
+		if value, _ := values[0].(string); value != valueCurrent || values[1] != nil {
+			return ErrHolding
+		}
+		return nil
+	})
+}
+
+// pingProbe checks that an authenticated socket answers.
+func pingProbe(ctx context.Context, probe *redis.Client) error {
+	if err := probe.Ping(ctx).Err(); err != nil {
+		return fmt.Errorf("ping: %w", err)
+	}
+	return nil
+}
+
+// handshake authenticates conn with password and runs check over it, both
+// through a throwaway client that speaks the protocol over the socket and
+// leaves it open for the caller. Each command is bounded by timeout and, when
+// boundByContext is set, by ctx's deadline as well.
+func handshake(ctx context.Context, conn net.Conn, password string, timeout time.Duration, boundByContext bool, check func(context.Context, *redis.Client) error) error {
 	probe := redis.NewClient(&redis.Options{
-		Dialer:          func(context.Context, string, string) (net.Conn, error) { return keepOpen{Conn: conn}, nil },
-		Password:        s.current.Password,
-		Protocol:        2,
-		ReadTimeout:     pollTimeout,
-		WriteTimeout:    pollTimeout,
-		MaxRetries:      -1,
-		DialerRetries:   1,
-		PoolSize:        1,
-		DisableIdentity: true,
+		Dialer:                func(context.Context, string, string) (net.Conn, error) { return keepOpen{Conn: conn}, nil },
+		Password:              password,
+		Protocol:              2,
+		ReadTimeout:           timeout,
+		WriteTimeout:          timeout,
+		ContextTimeoutEnabled: boundByContext,
+		MaxRetries:            -1,
+		DialerRetries:         1,
+		PoolSize:              1,
+		DisableIdentity:       true,
 	})
 	defer func() { _ = probe.Close() }()
 
-	values, err := probe.MGet(ctx, s.stateKey, HoldKey).Result()
-	if err != nil {
-		return fmt.Errorf("read switch keys on new connection: %w", err)
-	}
-	if value, _ := values[0].(string); value != valueCurrent || values[1] != nil {
-		return ErrHolding
+	if err := check(ctx, probe); err != nil {
+		return err
 	}
 
-	// The probe set deadlines for its own command; the caller sets its own.
+	// The probe set deadlines for its own commands; the caller sets its own.
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		return fmt.Errorf("clear deadline on new connection: %w", err)
 	}
@@ -665,11 +791,34 @@ func (s *Switch) credentials() (string, string) {
 	return "", s.current.Password
 }
 
+// track wraps a connection to the current instance so the switch can close it
+// at the move. It returns the registry entry and the connection to hand to the
+// pool.
+//
+// Before reusing an idle connection the pool checks it through syscall.Conn
+// and discards it when that check fails. A plain socket is handed over with
+// its own raw socket, so the pool sees a connection the server closed. A TLS
+// connection has no raw socket the pool could read (it would see TLS records,
+// not Redis replies), so it is handed over with a stand-in that fails only
+// once the connection has been closed: an open TLS connection is reused, and
+// one the move closed is dropped rather than failing the next command.
+func (s *Switch) track(conn net.Conn) (*trackedConn, net.Conn) {
+	tracked := &trackedConn{Conn: conn, sw: s, closed: atomic.Bool{}}
+	if raw, ok := conn.(syscall.Conn); ok {
+		return tracked, &rawTrackedConn{trackedConn: tracked, raw: raw}
+	}
+	return tracked, &checkedTrackedConn{trackedConn: tracked}
+}
+
 // trackedConn is a connection to the current instance, closed when the switch
 // moves to the next one.
 type trackedConn struct {
 	net.Conn
 	sw *Switch
+
+	// closed is set once the connection has been closed, by its owner or by
+	// the move.
+	closed atomic.Bool
 }
 
 func (c *trackedConn) Close() error {
@@ -677,26 +826,78 @@ func (c *trackedConn) Close() error {
 	delete(c.sw.conns, c)
 	c.sw.mu.Unlock()
 
+	return c.closeSocket()
+}
+
+func (c *trackedConn) closeSocket() error {
+	c.closed.Store(true)
 	if err := c.Conn.Close(); err != nil {
 		return fmt.Errorf("close redis connection: %w", err)
 	}
 	return nil
 }
 
+// retire closes the connection at the move. Commands wait until every
+// connection is retired, so a TLS connection's transport is closed at once
+// instead of first sending close_notify, which can block for seconds on a
+// peer that is not reading. Errors are ignored: the connection is unusable
+// either way.
+func (c *trackedConn) retire() {
+	c.closed.Store(true)
+	if encrypted, ok := c.Conn.(*tls.Conn); ok {
+		_ = encrypted.NetConn().Close()
+		return
+	}
+	_ = c.Conn.Close()
+}
+
+// rawTrackedConn is a trackedConn over a plain socket.
+type rawTrackedConn struct {
+	*trackedConn
+	raw syscall.Conn
+}
+
 // SyscallConn exposes the wrapped socket, which the connection pool uses to
 // detect a connection the server has already closed.
-func (c *trackedConn) SyscallConn() (syscall.RawConn, error) {
-	inner, ok := c.Conn.(syscall.Conn)
-	if !ok {
-		return nil, errors.New("redis connection has no raw socket")
-	}
-
-	raw, err := inner.SyscallConn()
+func (c *rawTrackedConn) SyscallConn() (syscall.RawConn, error) {
+	raw, err := c.raw.SyscallConn()
 	if err != nil {
 		return nil, fmt.Errorf("raw redis connection: %w", err)
 	}
 	return raw, nil
 }
+
+// checkedTrackedConn is a trackedConn over a connection without a raw socket,
+// such as TLS.
+type checkedTrackedConn struct {
+	*trackedConn
+}
+
+// SyscallConn returns a stand-in for the raw socket that reports only whether
+// the connection has been closed.
+func (c *checkedTrackedConn) SyscallConn() (syscall.RawConn, error) {
+	return closedCheck{conn: c.trackedConn}, nil
+}
+
+// closedCheck stands in for a raw socket in the pool's liveness check. It
+// never touches the socket and never calls the function it is given: it fails
+// once the connection is closed and otherwise reports nothing to read.
+type closedCheck struct {
+	conn *trackedConn
+}
+
+func (r closedCheck) err() error {
+	if r.conn.closed.Load() {
+		return net.ErrClosed
+	}
+	return nil
+}
+
+func (r closedCheck) Control(func(fd uintptr)) error { return r.err() }
+
+func (r closedCheck) Read(func(fd uintptr) bool) error { return r.err() }
+
+func (r closedCheck) Write(func(fd uintptr) bool) error { return r.err() }
 
 type hook struct {
 	sw *Switch

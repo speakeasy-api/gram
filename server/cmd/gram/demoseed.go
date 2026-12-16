@@ -238,6 +238,7 @@ func newDemoSeedCommand() *cli.Command {
 			redisClient, err := newRedisClient(ctx, redisClientOptions{
 				redisAddr:     c.String("redis-cache-addr"),
 				redisPassword: c.String("redis-cache-password"),
+				redisCA:       redisCacheCA(c),
 				enableTracing: false,
 			})
 			if err != nil {

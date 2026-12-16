@@ -1,6 +1,13 @@
 from collections.abc import Sequence
+from typing import Final
 
 import click
+
+# The environment variables holding each Redis instance's CA. Read again by
+# the command: click treats a variable set to an empty value as unset, and an
+# empty CA must fail startup rather than mean plaintext.
+REDIS_CA_ENVVAR: Final = "GRAM_REDIS_CACHE_CA"
+REDIS_NEXT_CA_ENVVAR: Final = "GRAM_REDIS_NEXT_CA"
 
 
 def enforce_options() -> Sequence[click.Option]:
@@ -8,7 +15,7 @@ def enforce_options() -> Sequence[click.Option]:
 
     In the default ``all`` role, the lane activates only when both the Redis
     address and pepper keyring are set. The dedicated ``enforcement`` role
-    requires both. The Redis password is independently optional.
+    requires both. The Redis password and CAs are independently optional.
     """
     return [
         click.Option(
@@ -24,6 +31,13 @@ def enforce_options() -> Sequence[click.Option]:
             help="Redis password for enforcement reply inboxes.",
         ),
         click.Option(
+            ["--redis-ca"],
+            type=str,
+            envvar=REDIS_CA_ENVVAR,
+            help="PEM CA certificate(s) of the Redis instance. When set, "
+            "connections use TLS verified against it; unset means plaintext.",
+        ),
+        click.Option(
             ["--redis-next-addr"],
             type=str,
             envvar="GRAM_REDIS_NEXT_ADDR",
@@ -35,6 +49,13 @@ def enforce_options() -> Sequence[click.Option]:
             type=str,
             envvar="GRAM_REDIS_NEXT_PASSWORD",
             help="Redis password for the next instance.",
+        ),
+        click.Option(
+            ["--redis-next-ca"],
+            type=str,
+            envvar=REDIS_NEXT_CA_ENVVAR,
+            help="PEM CA certificate(s) of the next Redis instance. When set, "
+            "connections to it use TLS verified against it; unset means plaintext.",
         ),
         click.Option(
             ["--risk-fingerprint-pepper-keyring"],

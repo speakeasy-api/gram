@@ -234,6 +234,7 @@ func newAdminCommand() *cli.Command {
 			Usage:   "Password for the redis cache server",
 			EnvVars: []string{"GRAM_REDIS_CACHE_PASSWORD"},
 		},
+		redisCacheCAFlag(),
 		&cli.StringFlag{
 			Name:     "admin-encryption-key",
 			Usage:    "Key for App level AES encryption/decyryption",
@@ -442,6 +443,7 @@ func newAdminCommand() *cli.Command {
 			redisClient, err := newRedisClient(ctx, redisClientOptions{
 				redisAddr:     c.String("redis-cache-addr"),
 				redisPassword: c.String("redis-cache-password"),
+				redisCA:       redisCacheCA(c),
 				enableTracing: false,
 			})
 			if err != nil {

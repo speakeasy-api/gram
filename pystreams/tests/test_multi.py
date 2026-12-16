@@ -156,7 +156,7 @@ async def test_next_instance_equal_to_current_builds_an_unarmed_client(
     async def fake_publisher(*_args, **_kwargs):
         return object()
 
-    def fake_client(addr, _password, *, armed):
+    def fake_client(addr, _password, *, armed, ca=None):
         built.append((addr, armed))
         raise _StopAfterActivation
 
