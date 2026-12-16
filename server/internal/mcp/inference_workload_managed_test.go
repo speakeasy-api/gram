@@ -36,6 +36,18 @@ import (
 // transport is stubbed; it exercises the actual capture-ownership strategy.
 func TestWorkloadInference_ManagedCompletion(t *testing.T) {
 	t.Parallel()
+	t.Run("session", func(t *testing.T) {
+		t.Parallel()
+		testWorkloadInferenceManagedCompletion(t, false)
+	})
+	t.Run("direct", func(t *testing.T) {
+		t.Parallel()
+		testWorkloadInferenceManagedCompletion(t, true)
+	})
+}
+
+func testWorkloadInferenceManagedCompletion(t *testing.T, direct bool) {
+	t.Helper()
 	f := newWorkloadGrantFixture(t)
 	ctx := t.Context()
 	issuer := f.sharedIssuer(t)
@@ -77,7 +89,13 @@ func TestWorkloadInference_ManagedCompletion(t *testing.T) {
 	const sessionID = "managed-completion-acp-session"
 	_, err = q.InsertKitRuntimeSession(ctx, assistantrepo.InsertKitRuntimeSessionParams{SessionID: sessionID, RuntimeID: runtime.ID, ProjectID: project, AssistantID: a.ID, ThreadID: thread})
 	require.NoError(t, err)
-	token := requireWorkloadInferenceToken(t, f, issuer)
+	var token string
+	if direct {
+		enableDirectWorkload(t, f)
+		token = f.assertion(t, directInferenceAudience(f))
+	} else {
+		token = requireWorkloadInferenceToken(t, f, issuer)
+	}
 	manager := assistanttokens.New("test-secret", f.ti.conn, f.ti.authzEngine, nil, nil)
 	calls := 0
 	client := &managedInferenceCompletion{complete: func(ctx context.Context, request openrouter.CompletionRequest) (*openrouter.CompletionResponse, error) {

@@ -377,6 +377,7 @@ SELECT EXISTS (
       (a.match_kind = 'exact' AND a.subject = $4)
       OR (
         a.match_kind = 'wildcard'
+        AND NOT $5::boolean
         AND i.allow_wildcard_admission
         AND a.subject LIKE '%*'
         AND length(a.subject) > 1
@@ -391,6 +392,7 @@ type WorkloadIdentityIsAdmittedParams struct {
 	WorkloadIssuerID uuid.UUID
 	ProjectID        uuid.NullUUID
 	Subject          string
+	ExactOnly        bool
 }
 
 // Whether this tenant recognises one workload: a subject vouched for by one
@@ -441,6 +443,7 @@ func (q *Queries) WorkloadIdentityIsAdmitted(ctx context.Context, arg WorkloadId
 		arg.WorkloadIssuerID,
 		arg.ProjectID,
 		arg.Subject,
+		arg.ExactOnly,
 	)
 	var exists bool
 	err := row.Scan(&exists)

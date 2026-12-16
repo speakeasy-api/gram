@@ -199,3 +199,22 @@ func TestValidatorBoundaryAdmittedWorkloadSession(t *testing.T) {
 		})
 	}
 }
+
+func TestStampDirectWorkload(t *testing.T) {
+	t.Parallel()
+	validator := mcpidentity.NewValidatorBoundary()
+	id := uuid.New()
+	exp := time.Now().Add(time.Minute)
+	ctx, stamped := validator.StampDirectWorkload(t.Context(), id, exp)
+	require.True(t, stamped)
+	identity, ok := mcpidentity.FromContext(ctx)
+	require.True(t, ok)
+	require.Equal(t, mcpidentity.KindAgent, identity.Kind())
+	require.Equal(t, id.String(), identity.AgentID())
+	require.Equal(t, exp, identity.ExpiresAt())
+	require.Empty(t, identity.SessionJTI())
+	ctx, stamped = validator.StampDirectWorkload(t.Context(), id, time.Now().Add(-time.Minute))
+	require.False(t, stamped)
+	_, ok = mcpidentity.FromContext(ctx)
+	require.False(t, ok)
+}

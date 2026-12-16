@@ -80,6 +80,9 @@ func TestIsAdmitted_WildcardAdmitsEveryChannelUnderIt(t *testing.T) {
 		admitted, err := workloadidentity.IsAdmitted(t.Context(), conn, params)
 		require.NoError(t, err)
 		require.True(t, admitted, "subject %q should be admitted by the wildcard", subject)
+		exact, err := workloadidentity.IsExactlyAdmitted(t.Context(), conn, params)
+		require.NoError(t, err)
+		require.False(t, exact)
 	}
 }
 

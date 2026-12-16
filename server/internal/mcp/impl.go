@@ -217,7 +217,9 @@ type Service struct {
 	clientAssertionVerifier *privatekeyjwt.Verifier
 	// workloadGrant runs the workload assertion grant's stages. Nil on a
 	// surface without Redis, which refuses the grant.
-	workloadGrant *workloadGrant
+	workloadGrant   *workloadGrant
+	directIssuers   *workloadIssuerAdmission
+	directWorkloads *expirable.LRU[directWorkloadDigest, verifiedDirectWorkload]
 	// idJAGValidator authenticates enterprise identity grants, enforces replay
 	// protection, and resolves their subjects to provisioned Speakeasy users.
 	idJAGValidator *idjag.Validator
@@ -733,10 +735,15 @@ func NewService(aiCatalog *aivendors.Store,
 		cimdCandidates:            cimdcandidates.NewRecorder(db, meterProvider, logger),
 		dcrMetrics:                dcr.NewMetrics(meterProvider, logger),
 		clientAssertionVerifier:   newClientAssertionVerifier(redisClient, guardianPolicy, meterProvider, logger),
-		workloadGrant:             newWorkloadGrant(db, redisClient, guardianPolicy, meterProvider, logger),
-		idJAGValidator:            idJAGValidator,
-		idJAGTrust:                idJAGTrust,
-		aiToolBlockReads:          defaultAIToolBlockReads(),
+		// Direct JWTs are verified on the request path rather than only at
+		// exchange. Budget cold verifications independently (up to 1500 distinct
+		// JWTs per 15s cache window) and bound pre-auth project lookup separately.
+		directIssuers:    newWorkloadIssuerAdmission(workloadIssuerStoreLookup(db), ratelimit.New(ratelimit.NewRedisStore(redisClient), "direct_workload_lookup", ratelimit.PerSecond(100).WithBurst(250), ratelimit.WithMetrics(meterProvider)).Allow),
+		directWorkloads:  expirable.NewLRU[directWorkloadDigest, verifiedDirectWorkload](1024, nil, 15*time.Second),
+		workloadGrant:    newWorkloadGrant(db, redisClient, guardianPolicy, meterProvider, logger),
+		idJAGValidator:   idJAGValidator,
+		idJAGTrust:       idJAGTrust,
+		aiToolBlockReads: defaultAIToolBlockReads(),
 		toolProxy: gateway.NewToolProxy(
 			logger,
 			tracerProvider,

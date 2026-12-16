@@ -21,6 +21,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
@@ -121,6 +123,20 @@ func (s *Service) AuthorizeWorkloadInference(ctx context.Context, token string) 
 	}
 	inference := false
 	for _, audience := range claims.Audience {
+		if s.serverURL != nil {
+			origin := requestorigin.URLOrigin(s.serverURL.String())
+			prefix := origin + "/chat/completions?project_id="
+			if strings.HasPrefix(audience, prefix) {
+				if len(claims.Audience) != 1 || origin == "" || requestorigin.URLOrigin(requestorigin.BaseURL(ctx, origin)) != origin {
+					return ctx, true, oops.C(oops.CodeUnauthorized)
+				}
+				authorized, handled, err := s.directInference(ctx, token, audience, prefix)
+				if failure, ok := errors.AsType[*workloadGrantError](err); ok && failure.retryAfter > 0 {
+					ratelimit.SetRetryAfter(ctx, failure.retryAfter)
+				}
+				return authorized, handled, err
+			}
+		}
 		if audience == InferenceResource {
 			inference = true
 		}

@@ -159,10 +159,14 @@ type workloadIssuerResolution struct {
 // for a request refused before issuer resolution that must still cost, and
 // answer under an exhausted budget, as one that resolved.
 func (a *workloadIssuerAdmission) chargeLookup(ctx context.Context, tenancy workloadTenancy) error {
+	return a.chargeScope(ctx, workloadIssuerLookupScope(tenancy))
+}
+
+func (a *workloadIssuerAdmission) chargeScope(ctx context.Context, scope string) error {
 	if a.charge == nil {
 		return errWorkloadIssuerLimiterUnavailable
 	}
-	charged, err := a.charge(ctx, workloadIssuerLookupScope(tenancy))
+	charged, err := a.charge(ctx, scope)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errWorkloadIssuerLimiterUnavailable, err)
 	}

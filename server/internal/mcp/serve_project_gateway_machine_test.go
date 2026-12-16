@@ -443,6 +443,18 @@ func TestServeProjectGateway_AssistantTurnWorkloadCredential(t *testing.T) {
 
 func TestServeProjectGateway_KitWorkloadBuiltinsAndLiveGrantChanges(t *testing.T) {
 	t.Parallel()
+	t.Run("session", func(t *testing.T) {
+		t.Parallel()
+		testServeProjectGatewayKitWorkloadBuiltinsAndLiveGrantChanges(t, false)
+	})
+	t.Run("direct", func(t *testing.T) {
+		t.Parallel()
+		testServeProjectGatewayKitWorkloadBuiltinsAndLiveGrantChanges(t, true)
+	})
+}
+
+func testServeProjectGatewayKitWorkloadBuiltinsAndLiveGrantChanges(t *testing.T, direct bool) {
+	t.Helper()
 	f := newWorkloadGrantFixture(t)
 	authCtx, ok := contextvalues.GetAuthContext(f.ctx)
 	require.True(t, ok)
@@ -488,20 +500,33 @@ func TestServeProjectGateway_KitWorkloadBuiltinsAndLiveGrantChanges(t *testing.T
 	require.NoError(t, err)
 	require.True(t, ok)
 
-	form := url.Values{
-		oauthwire.ParamGrantType: {oauthwire.GrantTypeJWTBearer},
-		oauthwire.ParamAssertion: {f.assertion(t, target.Audience)},
-		oauthwire.ParamResource:  {target.Resource},
+	var bearer string
+	if direct {
+		enableDirectWorkload(t, f)
+		bearer = f.assertion(t, root+"?project_id="+authCtx.ProjectID.String())
+		_, handled, err := f.ti.service.AuthorizeWorkloadInference(t.Context(), bearer)
+		require.NoError(t, err)
+		require.False(t, handled)
+		for _, wrong := range []string{directInferenceAudience(f), root, root + "?project_id=" + uuid.NewString()} {
+			_, err = serveProjectGatewayHTTP(t, f.ti, fixture, fixture.projectSlug, f.assertion(t, wrong), listServersBody(t))
+			requireOopsCode(t, err, oops.CodeUnauthorized)
+		}
+	} else {
+		form := url.Values{
+			oauthwire.ParamGrantType: {oauthwire.GrantTypeJWTBearer},
+			oauthwire.ParamAssertion: {f.assertion(t, target.Audience)},
+			oauthwire.ParamResource:  {target.Resource},
+		}
+		router := goahttp.NewMuxer()
+		mcp.Attach(router, f.ti.service.Service, nil)
+		request := httptest.NewRequest(http.MethodPost, target.TokenEndpoint, strings.NewReader(form.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		bearer = decodeSharedTokenResponse(t, response).AccessToken
+		require.NotEmpty(t, bearer)
 	}
-	router := goahttp.NewMuxer()
-	mcp.Attach(router, f.ti.service.Service, nil)
-	request := httptest.NewRequest(http.MethodPost, target.TokenEndpoint, strings.NewReader(form.Encode()))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	bearer := decodeSharedTokenResponse(t, response).AccessToken
-	require.NotEmpty(t, bearer)
 
 	// 1. Built-in assistants toolset is listed and callable through the single
 	// Project Gateway endpoint; ungranted private project server is hidden.

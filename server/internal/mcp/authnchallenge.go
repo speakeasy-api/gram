@@ -56,6 +56,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
@@ -1278,7 +1279,24 @@ func (s *Service) authenticateIssuerGate(
 	// A gateway that serves people only refuses machine credentials. Other
 	// endpoints continue through their own admission.
 	machineCallers := endpoint.gatewayKind().admitsMachineCallers()
+	var direct *directClaims
+	var audience string
+	if endpoint.gatewayKind() == gatewayKindProject && strings.Count(authToken, ".") == 2 {
+		root, err := endpoint.RootURL(baseURL)
+		if err != nil {
+			return ctx, nil, nil, fmt.Errorf("direct gateway audience: %w", err)
+		}
+		// The URL alone can follow a deleted project's slug to a new tenant.
+		audience = root + "?project_id=" + endpoint.ProjectID.String()
+		direct = directWorkloadClaims(authToken, audience)
+	}
 	switch {
+	case direct != nil:
+		newCtx, subject, valErr = s.directGateway(ctx, authToken, audience, direct, endpoint)
+		if failure, ok := errors.AsType[*workloadGrantError](valErr); ok && failure.outcome != workloadGrantRefused {
+			w.Header().Set("Retry-After", ratelimit.RetryAfterSeconds(failure.retryAfter))
+			return ctx, nil, nil, valErr
+		}
 	case principalcredential.IsToken(authToken) && machineCallers:
 		newCtx, subject, valErr = s.authenticateIssuerGatePrincipalCredential(ctx, authToken, endpoint)
 	case principalcredential.IsToken(authToken):
@@ -1345,7 +1363,7 @@ func (s *Service) authenticateIssuerGate(
 			return ctx, nil, nil, oops.E(oops.CodeForbidden, valErr, "this organization is disabled, please reach out to support@speakeasy.com for more information")
 		}
 		const message = "expired or invalid access token"
-		if errors.Is(valErr, errCredentialRejected) && s.isWorkloadSessionBearer(authToken) {
+		if errors.Is(valErr, errCredentialRejected) && (direct != nil || s.isWorkloadSessionBearer(authToken)) {
 			if errors.Is(valErr, errAgentOwnerCannotConnect) {
 				return ctx, nil, nil, writeInvalidTokenChallenge(w, protectedResourceURL, AgentOwnerCannotConnectMessage)
 			}

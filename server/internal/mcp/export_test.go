@@ -647,3 +647,10 @@ func (s *Service) UserSessionGrantStored(ctx context.Context, key string) (bool,
 	}
 	return false, fmt.Errorf("read grant: %w", err)
 }
+
+// DisableDirectLookups simulates an exhausted cold verification budget.
+func (s *Service) DisableDirectLookups() {
+	s.directIssuers.charge = func(context.Context, string) (ratelimit.Result, error) {
+		return ratelimit.Result{Allowed: false, Remaining: 0, RetryAfter: time.Second}, nil
+	}
+}

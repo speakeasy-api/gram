@@ -116,7 +116,7 @@ func TestWakeRuntimeAuthority(t *testing.T) {
 						})
 					case strings.Contains(query, "WorkloadIdentityIsAdmitted"):
 						require.True(t, issuerLocked, "admission must be checked under the policy writer lock")
-						require.Equal(t, []any{"test-org", issuerID, uuid.NullUUID{UUID: projectID, Valid: true}, subject}, args)
+						require.Equal(t, []any{"test-org", issuerID, uuid.NullUUID{UUID: projectID, Valid: true}, subject, false}, args)
 						return wakeAuthorityRow(func(dest ...any) error {
 							if tc.infraAdmission {
 								return infraErr

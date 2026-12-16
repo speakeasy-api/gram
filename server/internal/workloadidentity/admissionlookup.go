@@ -43,6 +43,16 @@ type AdmissionParams struct {
 // False and an error must never be collapsed: false is a decision, an error is
 // the absence of one.
 func IsAdmitted(ctx context.Context, db repo.DBTX, params AdmissionParams) (bool, error) {
+	return isAdmitted(ctx, db, params, false)
+}
+
+// IsExactlyAdmitted requires a live exact rule, even for issuers that also
+// allow wildcard rules for token exchange.
+func IsExactlyAdmitted(ctx context.Context, db repo.DBTX, params AdmissionParams) (bool, error) {
+	return isAdmitted(ctx, db, params, true)
+}
+
+func isAdmitted(ctx context.Context, db repo.DBTX, params AdmissionParams, exactOnly bool) (bool, error) {
 	// Checked before the store, like ResolveIssuerByURL's organization: a
 	// tenancy hole should not depend on a data property a seed could break.
 	switch {
@@ -55,6 +65,7 @@ func IsAdmitted(ctx context.Context, db repo.DBTX, params AdmissionParams) (bool
 		ProjectID:        params.ProjectID,
 		WorkloadIssuerID: params.WorkloadIssuerID,
 		Subject:          params.Subject,
+		ExactOnly:        exactOnly,
 	})
 	if err != nil {
 		return false, fmt.Errorf("check workload identity admission: %w", err)

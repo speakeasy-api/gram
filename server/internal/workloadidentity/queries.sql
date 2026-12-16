@@ -97,6 +97,7 @@ SELECT EXISTS (
       (a.match_kind = 'exact' AND a.subject = @subject)
       OR (
         a.match_kind = 'wildcard'
+        AND NOT @exact_only::boolean
         AND i.allow_wildcard_admission
         AND a.subject LIKE '%*'
         AND length(a.subject) > 1

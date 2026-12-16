@@ -227,3 +227,12 @@ func (b *ValidatorBoundary) StampValidatedWorkloadSession(ctx context.Context, s
 	}
 	return context.WithValue(ctx, contextKey{}, Identity{kind: KindAgent, userID: "", apiKeyID: "", agentID: agentID.String(), expiresAt: session.ExpiresAt(), sessionJTI: session.JTI(), chatMinterUserID: ""})
 }
+
+// StampDirectWorkload records the agent resolved through live admission for
+// a verified bearer. Direct credentials have an expiry but no session JTI.
+func (b *ValidatorBoundary) StampDirectWorkload(ctx context.Context, agentID uuid.UUID, expiresAt time.Time) (context.Context, bool) {
+	if b == nil || !b.initialized || agentID == uuid.Nil || !expiresAt.After(time.Now()) {
+		return ctx, false
+	}
+	return context.WithValue(ctx, contextKey{}, Identity{kind: KindAgent, userID: "", apiKeyID: "", agentID: agentID.String(), expiresAt: expiresAt, sessionJTI: "", chatMinterUserID: ""}), true
+}
