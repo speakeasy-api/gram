@@ -1,3 +1,4 @@
+import { invalidateAllOrganizationRemoteSessionClientDelegationStatus } from "@gram/client/react-query/organizationRemoteSessionClientDelegationStatus.js";
 import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { InlineEditableText } from "@/components/inline-editable-text";
 import { isKnownEnumValue } from "@/lib/enum";
@@ -185,6 +186,7 @@ export function ClientCard({
       }),
       // Lists and breadcrumbs show the name, and a changed client ID
       // revokes the client's sessions.
+      invalidateAllOrganizationRemoteSessionClientDelegationStatus(queryClient),
       invalidateAllOrganizationRemoteSessionClients(queryClient, {
         refetchType: "all",
       }),

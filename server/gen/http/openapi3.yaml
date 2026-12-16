@@ -150659,6 +150659,12 @@ components:
                     enum:
                         - enabled
                         - disabled
+                expected_trusted_remote_session_client_id:
+                    type: string
+                    description: Require this linked client before applying the update. An empty string requires no linked client. A mismatch returns a conflict.
+                expected_trusted_remote_session_issuer_id:
+                    type: string
+                    description: Require this trusted provider before applying the update. An empty string requires no provider. A mismatch returns a conflict.
                 id:
                     type: string
                     description: The user_session_issuer id.

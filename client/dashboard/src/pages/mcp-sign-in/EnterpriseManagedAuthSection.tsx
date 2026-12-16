@@ -1,3 +1,4 @@
+import { SignInClient } from "./SignInClient";
 import { InfoSection } from "@/components/detail-fields";
 import { RequireScope } from "@/components/require-scope";
 import { LabeledValue } from "@/components/setup-steps/StepBlocks";
@@ -66,6 +67,17 @@ export function EnterpriseManagedAuthSection({
           {INTRO}
         </Text>
         <div className="border">{body}</div>
+        {!editing &&
+          !issuer.projectId &&
+          issuer.trustedRemoteSessionIssuerId && (
+            <RequireScope scope="org:admin" level="section" disallowSupport>
+              <SignInClient
+                key={`${issuer.id}:${issuer.trustedRemoteSessionIssuerId}:${issuer.trustedRemoteSessionClientId}`}
+                issuer={issuer}
+                providerId={issuer.trustedRemoteSessionIssuerId}
+              />
+            </RequireScope>
+          )}
       </InfoSection>
     </div>
   );

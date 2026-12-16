@@ -43,7 +43,7 @@ function infinite(page: PageState, fetchNextPage: () => Promise<unknown>) {
     isPending: page.isPending,
     error: page.error,
     hasNextPage: page.hasNextPage,
-    isFetchingNextPage: page.isFetchingNextPage,
+    isFetching: page.isFetchingNextPage,
     isFetchNextPageError: page.isFetchNextPageError,
     fetchNextPage,
   };
@@ -510,6 +510,13 @@ describe("OktaSignInSection", () => {
         /still trusts the sign-in client of a previous agent ID/,
       ),
     ).toBeTruthy();
+    expect(screen.getByText("Observations for previous")).toBeTruthy();
     expect(screen.getByText("Trusts a previous agent")).toBeTruthy();
   });
 });
+
+vi.mock("@/pages/mcp-sign-in/DelegationStatus", () => ({
+  DelegationStatus: ({ clientId }: { clientId: string }) => (
+    <span>Observations for {clientId}</span>
+  ),
+}));

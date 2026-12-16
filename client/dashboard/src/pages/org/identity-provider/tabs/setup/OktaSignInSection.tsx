@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useAllRemoteSessionClients,
+  useFetchAllPages,
+} from "@/pages/mcp-sign-in/useAllRemoteSessionClients";
+import { DelegationStatus } from "@/pages/mcp-sign-in/DelegationStatus";
+import { invalidateAllOrganizationRemoteSessionClientDelegationStatus } from "@gram/client/react-query/organizationRemoteSessionClientDelegationStatus.js";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -34,10 +40,7 @@ import {
   useListJsonWebKeySets,
 } from "@gram/client/react-query/listJsonWebKeySets.js";
 import { invalidateAllOrganizationRemoteSessionClient } from "@gram/client/react-query/organizationRemoteSessionClient.js";
-import {
-  invalidateAllOrganizationRemoteSessionClients,
-  useOrganizationRemoteSessionClientsInfinite,
-} from "@gram/client/react-query/organizationRemoteSessionClients.js";
+import { invalidateAllOrganizationRemoteSessionClients } from "@gram/client/react-query/organizationRemoteSessionClients.js";
 import {
   invalidateAllOrganizationUserSessionIssuers,
   useOrganizationUserSessionIssuersInfinite,
@@ -107,32 +110,6 @@ function footerHint(
   return `Okta (${orgUrl}) signs people in through the linked app.`;
 }
 
-/** Fetches every page; a failed page stops the walk and surfaces as `error`. */
-function useFetchAllPages(query: {
-  isPending: boolean;
-  error: Error | null;
-  hasNextPage: boolean;
-  isFetchingNextPage: boolean;
-  isFetchNextPageError: boolean;
-  fetchNextPage: () => Promise<unknown>;
-}): { isPending: boolean; error: Error | null } {
-  const {
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    fetchNextPage,
-  } = query;
-  useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
-      void fetchNextPage();
-    }
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
-  return {
-    isPending: query.isPending || (hasNextPage && !isFetchNextPageError),
-    error: query.error,
-  };
-}
-
 /** Every organization MCP sign-in, across all pages. */
 function useAllOrganizationSignInIssuers(): {
   issuers: UserSessionIssuer[];
@@ -153,33 +130,6 @@ function useAllOrganizationSignInIssuers(): {
     [query.data],
   );
   return { issuers, ...status };
-}
-
-/** Every client of the connection's issuer (a remote_session_issuers row), across all pages. */
-function useAllRemoteSessionClients(issuerId: string): {
-  clients: RemoteSessionClient[];
-  isPending: boolean;
-  isSuccess: boolean;
-  error: Error | null;
-} {
-  const query = useOrganizationRemoteSessionClientsInfinite(
-    { issuerId },
-    undefined,
-    { throwOnError: false, retry: false },
-  );
-  const status = useFetchAllPages(query);
-  const clients = useMemo(
-    () =>
-      query.data?.pages.flatMap((page) =>
-        page.result.items.map((item) => item.client),
-      ) ?? [],
-    [query.data],
-  );
-  return {
-    clients,
-    ...status,
-    isSuccess: !status.isPending && status.error == null,
-  };
 }
 
 function KeySetPicker({
@@ -358,6 +308,16 @@ function OktaSignInBody({
   const sets = allSets.filter((set) => !managedSetIds.has(set.id));
   const managedKeyIds = managedExternalKeyIds(allSets, managedSetIds);
   const issuers = issuersQuery.issuers;
+  const linkedClientIds = Array.from(
+    new Set(
+      issuers.flatMap((item) =>
+        item.trustedRemoteSessionIssuerId === remoteSessionIssuerId &&
+        item.trustedRemoteSessionClientId
+          ? [item.trustedRemoteSessionClientId]
+          : [],
+      ),
+    ),
+  );
   const rows = signInIssuerRows(
     issuers,
     remoteSessionIssuerId,
@@ -392,6 +352,9 @@ function OktaSignInBody({
     onSettled: () =>
       Promise.all([
         invalidateAllOrganizationRemoteSessionClients(queryClient),
+        invalidateAllOrganizationRemoteSessionClientDelegationStatus(
+          queryClient,
+        ),
         invalidateAllOrganizationRemoteSessionClient(queryClient),
         invalidateAllOrganizationUserSessionIssuers(queryClient),
         invalidateAllListJsonWebKeySets(queryClient),
@@ -479,6 +442,23 @@ function OktaSignInBody({
             customer-managed encryption keys. They are not enabled for this
             organization; contact Speakeasy to enable them.
           </Alert>
+        )}
+        {!issuersQuery.isPending && !issuersQuery.error && (
+          <RequireScope scope="org:admin" level="section" disallowSupport>
+            {linkedClientIds.map((id) => (
+              <div key={id} className="space-y-2">
+                <p className="break-all">
+                  Linked registration:{" "}
+                  {clients.find((item) => item.id === id)?.clientId ?? id} ·{" "}
+                  {issuers
+                    .filter((item) => item.trustedRemoteSessionClientId === id)
+                    .map((item) => item.slug)
+                    .join(", ")}
+                </p>
+                <DelegationStatus clientId={id} />
+              </div>
+            ))}
+          </RequireScope>
         )}
         {ready && client?.jsonWebKeySetId != null && !notEntitled && (
           <SignInPublicKey setId={client.jsonWebKeySetId} />

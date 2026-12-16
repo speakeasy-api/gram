@@ -106,6 +106,21 @@ func TestOrganizationUserSessionIssuerTrustedRemoteSessionIssuer(t *testing.T) {
 	require.Equal(t, organizationTargetID, createSnapshot["TrustedRemoteSessionIssuerID"])
 	require.Equal(t, organizationClientID, createSnapshot["TrustedRemoteSessionClientID"])
 
+	// Neither a stale replacement nor a stale unlink can change the live pair.
+	absent := ""
+	_, err = ti.service.UpdateIssuer(ctx, &orggen.UpdateIssuerPayload{
+		ID: created.ID, TrustedRemoteSessionClientID: &absent,
+		ExpectedTrustedRemoteSessionIssuerID: &organizationTargetID,
+		ExpectedTrustedRemoteSessionClientID: &absent,
+	})
+	requireOopsCode(t, err, oops.CodeConflict)
+	_, err = ti.service.UpdateIssuer(ctx, &orggen.UpdateIssuerPayload{
+		ID: created.ID, TrustedRemoteSessionClientID: &organizationClientID,
+		ExpectedTrustedRemoteSessionIssuerID: &absent,
+		ExpectedTrustedRemoteSessionClientID: &organizationClientID,
+	})
+	requireOopsCode(t, err, oops.CodeConflict)
+
 	mode := "interactive"
 	unchanged, err := ti.service.UpdateIssuer(ctx, &orggen.UpdateIssuerPayload{
 		ID:                 created.ID,

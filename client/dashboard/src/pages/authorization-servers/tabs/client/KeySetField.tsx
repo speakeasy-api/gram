@@ -1,3 +1,5 @@
+import { invalidateAllOrganizationRemoteSessionClients } from "@gram/client/react-query/organizationRemoteSessionClients.js";
+import { invalidateAllOrganizationRemoteSessionClientDelegationStatus } from "@gram/client/react-query/organizationRemoteSessionClientDelegationStatus.js";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -104,9 +106,13 @@ export function KeySetField({
 
   const onSettled = (organizationId: string) => async (message: string) => {
     if (!settledIn(organizationId)) return;
-    await invalidateAllOrganizationRemoteSessionClient(queryClient, {
-      refetchType: "all",
-    });
+    await Promise.all([
+      invalidateAllOrganizationRemoteSessionClientDelegationStatus(queryClient),
+      invalidateAllOrganizationRemoteSessionClients(queryClient),
+      invalidateAllOrganizationRemoteSessionClient(queryClient, {
+        refetchType: "all",
+      }),
+    ]);
     toast.success(message);
   };
 

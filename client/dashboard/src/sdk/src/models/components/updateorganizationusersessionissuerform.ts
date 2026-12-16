@@ -79,6 +79,14 @@ export type UpdateOrganizationUserSessionIssuerForm = {
     | UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode
     | undefined;
   /**
+   * Require this linked client before applying the update. An empty string requires no linked client. A mismatch returns a conflict.
+   */
+  expectedTrustedRemoteSessionClientId?: string | undefined;
+  /**
+   * Require this trusted provider before applying the update. An empty string requires no provider. A mismatch returns a conflict.
+   */
+  expectedTrustedRemoteSessionIssuerId?: string | undefined;
+  /**
    * The user_session_issuer id.
    */
   id: string;
@@ -132,6 +140,8 @@ export type UpdateOrganizationUserSessionIssuerForm$Outbound = {
   authn_challenge_mode?: string | undefined;
   client_id_metadata_admission_mode?: string | undefined;
   dynamic_client_registration_admission_mode?: string | undefined;
+  expected_trusted_remote_session_client_id?: string | undefined;
+  expected_trusted_remote_session_issuer_id?: string | undefined;
   id: string;
   session_duration_hours?: number | undefined;
   session_inactivity_timeout_seconds?: number | undefined;
@@ -157,6 +167,8 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
       dynamicClientRegistrationAdmissionMode: z.optional(
         UpdateOrganizationUserSessionIssuerFormDynamicClientRegistrationAdmissionMode$outboundSchema,
       ),
+      expectedTrustedRemoteSessionClientId: z.optional(z.string()),
+      expectedTrustedRemoteSessionIssuerId: z.optional(z.string()),
       id: z.string(),
       sessionDurationHours: z.optional(z.int()),
       sessionInactivityTimeoutSeconds: z.optional(z.int()),
@@ -171,6 +183,10 @@ export const UpdateOrganizationUserSessionIssuerForm$outboundSchema:
         clientIdMetadataAdmissionMode: "client_id_metadata_admission_mode",
         dynamicClientRegistrationAdmissionMode:
           "dynamic_client_registration_admission_mode",
+        expectedTrustedRemoteSessionClientId:
+          "expected_trusted_remote_session_client_id",
+        expectedTrustedRemoteSessionIssuerId:
+          "expected_trusted_remote_session_issuer_id",
         sessionDurationHours: "session_duration_hours",
         sessionInactivityTimeoutSeconds: "session_inactivity_timeout_seconds",
         trustedRemoteSessionClientId: "trusted_remote_session_client_id",

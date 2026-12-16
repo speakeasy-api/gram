@@ -52,6 +52,12 @@ type UpdateIssuerRequestBody struct {
 	// issuer. Omit to leave unchanged; pass an empty string to clear the link. A
 	// client requires a trusted issuer; an issuer may be trusted without one.
 	TrustedRemoteSessionClientID *string `form:"trusted_remote_session_client_id,omitempty" json:"trusted_remote_session_client_id,omitempty" xml:"trusted_remote_session_client_id,omitempty"`
+	// Require this trusted provider before applying the update. An empty string
+	// requires no provider. A mismatch returns a conflict.
+	ExpectedTrustedRemoteSessionIssuerID *string `form:"expected_trusted_remote_session_issuer_id,omitempty" json:"expected_trusted_remote_session_issuer_id,omitempty" xml:"expected_trusted_remote_session_issuer_id,omitempty"`
+	// Require this linked client before applying the update. An empty string
+	// requires no linked client. A mismatch returns a conflict.
+	ExpectedTrustedRemoteSessionClientID *string `form:"expected_trusted_remote_session_client_id,omitempty" json:"expected_trusted_remote_session_client_id,omitempty" xml:"expected_trusted_remote_session_client_id,omitempty"`
 	// The user_session_issuer id.
 	ID string `form:"id" json:"id" xml:"id"`
 	// Rename the slug.
@@ -4602,6 +4608,8 @@ func NewUpdateIssuerRequestBody(p *organizationusersessionissuers.UpdateIssuerPa
 	body := &UpdateIssuerRequestBody{
 		TrustedRemoteSessionIssuerID:           p.TrustedRemoteSessionIssuerID,
 		TrustedRemoteSessionClientID:           p.TrustedRemoteSessionClientID,
+		ExpectedTrustedRemoteSessionIssuerID:   p.ExpectedTrustedRemoteSessionIssuerID,
+		ExpectedTrustedRemoteSessionClientID:   p.ExpectedTrustedRemoteSessionClientID,
 		ID:                                     p.ID,
 		Slug:                                   p.Slug,
 		AuthnChallengeMode:                     p.AuthnChallengeMode,

@@ -658,6 +658,8 @@ var UpdateOrganizationUserSessionIssuerForm = Type("UpdateOrganizationUserSessio
 	Extend(UpdateUserSessionIssuerForm)
 	Attribute("trusted_remote_session_issuer_id", String, "Organization-level or global remote_session_issuer whose assertions this issuer trusts. Omit to leave unchanged; pass an empty string to clear the link.")
 	Attribute("trusted_remote_session_client_id", String, "Organization-level remote_session_client Speakeasy uses with the trusted issuer. Omit to leave unchanged; pass an empty string to clear the link. A client requires a trusted issuer; an issuer may be trusted without one.")
+	Attribute("expected_trusted_remote_session_issuer_id", String, "Require this trusted provider before applying the update. An empty string requires no provider. A mismatch returns a conflict.")
+	Attribute("expected_trusted_remote_session_client_id", String, "Require this linked client before applying the update. An empty string requires no linked client. A mismatch returns a conflict.")
 })
 
 var UserSessionIssuer = Type("UserSessionIssuer", func() {

@@ -405,6 +405,12 @@ type UpdateIssuerPayload struct {
 	// issuer. Omit to leave unchanged; pass an empty string to clear the link. A
 	// client requires a trusted issuer; an issuer may be trusted without one.
 	TrustedRemoteSessionClientID *string
+	// Require this trusted provider before applying the update. An empty string
+	// requires no provider. A mismatch returns a conflict.
+	ExpectedTrustedRemoteSessionIssuerID *string
+	// Require this linked client before applying the update. An empty string
+	// requires no linked client. A mismatch returns a conflict.
+	ExpectedTrustedRemoteSessionClientID *string
 	// The user_session_issuer id.
 	ID string
 	// Rename the slug.

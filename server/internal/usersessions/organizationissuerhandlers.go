@@ -529,6 +529,13 @@ func (s *Service) updateOrganizationIssuer(ctx context.Context, caller Organizat
 		}
 	}
 	beforeView := UserSessionIssuerView(existing)
+	// Compare the binding the admin reviewed under the same lock as the write.
+	if expected := payload.ExpectedTrustedRemoteSessionIssuerID; expected != nil && *expected != conv.PtrValOr(beforeView.TrustedRemoteSessionIssuerID, "") {
+		return nil, oops.E(oops.CodeConflict, nil, "The trusted identity provider changed. Reload the MCP sign-in and try again.").LogWarn(ctx, logger)
+	}
+	if expected := payload.ExpectedTrustedRemoteSessionClientID; expected != nil && *expected != conv.PtrValOr(beforeView.TrustedRemoteSessionClientID, "") {
+		return nil, oops.E(oops.CodeConflict, nil, "The linked client changed. Reload the MCP sign-in and try again.").LogWarn(ctx, logger)
+	}
 
 	// Settings and trust changes leave identity-chaining bindings intact:
 	// chaining reads the trusted issuer/client pair live on every request, and

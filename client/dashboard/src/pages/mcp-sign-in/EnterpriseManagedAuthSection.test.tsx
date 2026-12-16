@@ -235,3 +235,7 @@ describe("EnterpriseManagedAuthSection", () => {
     expect(screen.getByRole("dialog")).toBeDefined();
   });
 });
+
+vi.mock("@/pages/mcp-sign-in/SignInClient", () => ({
+  SignInClient: () => null,
+}));

@@ -62,7 +62,7 @@ vi.mock("@/components/require-scope", () => ({
 }));
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQueryClient: () => ({}),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
 vi.mock(
   "@gram/client/react-query/updateOrganizationRemoteSessionClient.js",
