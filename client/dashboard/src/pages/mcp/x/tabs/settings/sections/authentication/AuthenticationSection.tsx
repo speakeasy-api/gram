@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import type { McpServer } from "@gram/client/models/components/mcpserver.js";
 import type { RemoteSessionIssuer } from "@gram/client/models/components/remotesessionissuer.js";
 import { useUserSessionIssuer } from "@gram/client/react-query/userSessionIssuer.js";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { InlineEmptyState } from "@/components/inline-empty-state";
 import { AuthRow } from "./AuthRow";
 import { SettingsSection } from "@/components/detail/settings-section";
@@ -162,6 +162,7 @@ export function AuthenticationSectionBody({
   const [deleteTarget, setDeleteTarget] = useState<ProviderTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [modifyTarget, setModifyTarget] = useState<ProviderTarget | null>(null);
+  const signInRef = useRef<HTMLButtonElement>(null);
   const [modifyOpen, setModifyOpen] = useState(false);
 
   const isSupportSession = useIsSupportSession();
@@ -277,6 +278,7 @@ export function AuthenticationSectionBody({
       <SettingsSection.Panel>
         <div className="divide-y">
           <McpSignInField
+            triggerRef={signInRef}
             target={target}
             issuers={effectiveIssuersQuery.issuers}
             isLoading={effectiveIssuersQuery.isLoading}
@@ -310,6 +312,20 @@ export function AuthenticationSectionBody({
 
       {!isSupportSession && modifyTarget && serverId && (
         <ModifyAuthorizationServerSheet
+          signInChoice={
+            target.linkUserSessionIssuer &&
+            !effectiveIssuersQuery.isLoading &&
+            !effectiveIssuersQuery.isError &&
+            effectiveIssuersQuery.issuers.some(
+              ({ id }) => id !== target.userSessionIssuerId,
+            )
+              ? {
+                  trigger: signInRef,
+                  resourceId: target.permissionResourceId,
+                  projectId: target.projectId,
+                }
+              : undefined
+          }
           open={modifyOpen}
           onOpenChange={setModifyOpen}
           mcpServerId={serverId}

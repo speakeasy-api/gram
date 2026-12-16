@@ -62,18 +62,26 @@ import { useIssuerDuplicatePreflight } from "./useIssuerDuplicatePreflight";
 import { CONFIG_WRITE_META } from "@/lib/config-write";
 
 export function ModifyAuthorizationServerSheet({
+  signInChoice,
   open,
   onOpenChange,
   mcpServerId,
   issuer,
   association,
 }: {
+  signInChoice?: {
+    trigger: React.RefObject<HTMLButtonElement | null>;
+    resourceId: string;
+    projectId: string;
+  };
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mcpServerId: string;
   issuer: RemoteSessionIssuer;
   association: ServerClientAssociation;
 }): JSX.Element {
+  const focusSignIn = useRef(false);
+  const { hasAnyScope } = useRBAC();
   const client = useSdkClient();
   const { data: primaryClient, isLoading: isLoadingClient } =
     useRemoteSessionClient(
@@ -98,17 +106,21 @@ export function ModifyAuthorizationServerSheet({
       throwOnError: false,
     })),
   });
-  const affectedMcpServers = otherServers.filter((_, index) =>
+  const issuerServers = otherServers.filter((_, index) =>
     associations[index]?.data?.associations.some(
       (item) => item.remoteSessionIssuerId === issuer.id,
     ),
   );
-  const sharedServerCount = Math.max(
-    affectedMcpServers.length,
-    association.serverCount - 1,
+  const clientServers = otherServers.filter((_, index) =>
+    associations[index]?.data?.associations.some(
+      (item) =>
+        item.remoteSessionClientId === association.remoteSessionClientId,
+    ),
   );
   const impactPending =
-    serversQuery.isPending || associations.some((query) => query.isPending);
+    serversQuery.isPending ||
+    serversQuery.isFetching ||
+    associations.some((query) => query.isPending || query.isFetching);
   const impactUnavailable =
     serversQuery.isError || associations.some((query) => query.isError);
 
@@ -116,6 +128,14 @@ export function ModifyAuthorizationServerSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
+        onCloseAutoFocus={(event) => {
+          if (!focusSignIn.current) return;
+          focusSignIn.current = false;
+          const trigger = signInChoice?.trigger.current;
+          if (!trigger || trigger.disabled) return;
+          event.preventDefault();
+          trigger.focus();
+        }}
         className="flex w-[560px] flex-col sm:max-w-[560px]"
       >
         <SheetHeader className="px-6 pt-6 pb-0">
@@ -129,10 +149,24 @@ export function ModifyAuthorizationServerSheet({
             issuer={issuer}
             primaryClient={primaryClient}
             isLoadingClient={isLoadingClient}
-            affectedMcpServers={affectedMcpServers}
-            sharedServerCount={sharedServerCount}
+            issuerServers={issuerServers}
+            clientServers={clientServers}
+            registrationCount={association.serverCount}
             impactPending={impactPending}
             impactUnavailable={impactUnavailable}
+            onChooseSignIn={
+              signInChoice &&
+              hasAnyScope(
+                ["mcp:write"],
+                signInChoice.resourceId,
+                signInChoice.projectId,
+              )
+                ? () => {
+                    focusSignIn.current = true;
+                    onOpenChange(false);
+                  }
+                : undefined
+            }
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -145,19 +179,23 @@ function ModifyAuthorizationServerSheetBody({
   issuer,
   primaryClient,
   isLoadingClient,
-  affectedMcpServers,
-  sharedServerCount,
+  issuerServers,
+  clientServers,
+  registrationCount,
   impactPending,
   impactUnavailable,
+  onChooseSignIn,
   onClose,
 }: {
   issuer: RemoteSessionIssuer;
   primaryClient: RemoteSessionClient | undefined;
   isLoadingClient: boolean;
-  affectedMcpServers: { id: string; name?: string | undefined }[];
-  sharedServerCount: number;
+  issuerServers: { id: string; name?: string | undefined }[];
+  clientServers: { id: string; name?: string | undefined }[];
+  registrationCount: number;
   impactPending: boolean;
   impactUnavailable: boolean;
+  onChooseSignIn?: () => void;
   onClose: () => void;
 }) {
   const client = useSdkClient();
@@ -309,6 +347,49 @@ function ModifyAuthorizationServerSheetBody({
     if (isPrivateKeyJwtAuthMethod(method)) setClientSecret("");
   };
 
+  // Discovery can replace metadata even if the visible URLs stay the same.
+  const issuerDraft = {
+    name: name.trim(),
+    logoAssetId,
+    issuerUrl: issuerUrl.trim(),
+    authorizationEndpoint: authorizationEndpoint.trim(),
+    tokenEndpoint: tokenEndpoint.trim(),
+    registrationEndpoint: registrationEndpoint.trim(),
+    jwksUri: jwksUri.trim(),
+    discoveredSnapshot,
+  };
+  const [savedIssuer, setSavedIssuer] = useState(issuerDraft);
+  const issuerChanged = (
+    Object.keys(issuerDraft) as (keyof typeof issuerDraft)[]
+  ).some((key) => issuerDraft[key] !== savedIssuer[key]);
+  const clientOnly =
+    !issuerChanged &&
+    !!primaryClient &&
+    (!!clientSecret ||
+      tokenEndpointAuthMethod !==
+        (primaryClient.tokenEndpointAuthMethod ?? "") ||
+      (authAudienceFormat !== undefined &&
+        authAudienceFormat !== primaryClient.tokenEndpointAuthAudienceFormat) ||
+      scopeOverride !== (primaryClient.scope ?? []).join(", ") ||
+      audienceOverride !== (primaryClient.audience ?? ""));
+  const affectedMcpServers = clientOnly ? clientServers : issuerServers;
+  const sharedServerCount = Math.max(
+    affectedMcpServers.length,
+    registrationCount - 1,
+  );
+  const [impactTimedOut, setImpactTimedOut] = useState(false);
+  useEffect(() => {
+    if (!impactPending) {
+      setImpactTimedOut(false);
+      return;
+    }
+    const timeout = window.setTimeout(() => setImpactTimedOut(true), 10000);
+    return () => window.clearTimeout(timeout);
+  }, [impactPending]);
+  const checking = impactPending && !impactTimedOut;
+  const incomplete = impactUnavailable || impactTimedOut;
+  const [issuerSaved, setIssuerSaved] = useState(false);
+
   const modifyMutation = useMutation({
     meta: CONFIG_WRITE_META,
     mutationFn: async () => {
@@ -324,58 +405,71 @@ function ModifyAuthorizationServerSheetBody({
       // input directly (including "") so blanking out a field in the UI
       // actually clears the saved record — especially registration_endpoint,
       // which is the signal Speakeasy uses for "DCR is supported on this issuer".
-      await client.remoteSessionIssuers.update({
-        updateRemoteSessionIssuerForm: {
-          id: issuer.id,
-          issuer: issuerUrl.trim(),
-          // Empty string clears the saved display name to NULL, same three-state
-          // semantics the backend applies to the nullable endpoint fields.
-          name: name.trim(),
-          // Same three-state semantics: "" clears the saved logo to NULL.
-          logoAssetId,
-          authorizationEndpoint: authorizationEndpoint.trim(),
-          tokenEndpoint: tokenEndpoint.trim(),
-          registrationEndpoint: registrationEndpoint.trim(),
-          jwksUri: jwksUri.trim(),
-          scopesSupported: discoveredSnapshot?.scopesSupported,
-          grantTypesSupported: discoveredSnapshot?.grantTypesSupported,
-          // A reset snapshot means a new issuer URL; its profiles are unknown until rediscovery.
-          authorizationGrantProfilesSupported:
-            discoveredSnapshot?.authorizationGrantProfilesSupported ?? [],
-          responseTypesSupported: discoveredSnapshot?.responseTypesSupported,
-          tokenEndpointAuthMethodsSupported:
-            discoveredSnapshot?.tokenEndpointAuthMethodsSupported,
-          // Null (never captured) goes out as undefined so the server keeps
-          // NULL; a fresh discovery snapshot is never null and overwrites.
-          codeChallengeMethodsSupported:
-            discoveredSnapshot?.codeChallengeMethodsSupported ?? undefined,
-          // undefined when no snapshot — the server COALESCEs to keep the
-          // stored CIMD-support value; a fresh discovery overwrites it.
-          clientIdMetadataDocumentSupported:
-            discoveredSnapshot?.clientIdMetadataDocumentSupported,
-          // Discovery-only, no form inputs. The snapshot is seeded from the saved
-          // record, so absent a fresh discovery these round-trip unchanged; a
-          // fresh one overwrites them, and "" clears a URL the issuer dropped.
-          revocationEndpoint: discoveredSnapshot?.revocationEndpoint,
-          serviceDocumentation: discoveredSnapshot?.serviceDocumentation,
-          opPolicyUri: discoveredSnapshot?.opPolicyUri,
-          opTosUri: discoveredSnapshot?.opTosUri,
-          // Endpoints verbatim ("" clears a dropped URL); null seeded = keep.
-          userinfoEndpoint: discoveredSnapshot?.userinfoEndpoint,
-          introspectionEndpoint: discoveredSnapshot?.introspectionEndpoint,
-          introspectionEndpointAuthMethodsSupported:
-            discoveredSnapshot?.introspectionEndpointAuthMethodsSupported ??
-            undefined,
-          idTokenSigningAlgValuesSupported:
-            discoveredSnapshot?.idTokenSigningAlgValuesSupported ?? undefined,
-          claimsSupported: discoveredSnapshot?.claimsSupported ?? undefined,
-          backchannelLogoutSupported:
-            discoveredSnapshot?.backchannelLogoutSupported ?? undefined,
-          authorizationResponseIssParameterSupported:
-            discoveredSnapshot?.authorizationResponseIssParameterSupported ??
-            undefined,
-        },
-      });
+      if (issuerChanged) {
+        await client.remoteSessionIssuers.update({
+          updateRemoteSessionIssuerForm: {
+            id: issuer.id,
+            issuer: issuerUrl.trim(),
+            // Empty string clears the saved display name to NULL, same three-state
+            // semantics the backend applies to the nullable endpoint fields.
+            name: name.trim(),
+            // Same three-state semantics: "" clears the saved logo to NULL.
+            logoAssetId,
+            authorizationEndpoint: authorizationEndpoint.trim(),
+            tokenEndpoint: tokenEndpoint.trim(),
+            registrationEndpoint: registrationEndpoint.trim(),
+            jwksUri: jwksUri.trim(),
+            scopesSupported: discoveredSnapshot?.scopesSupported,
+            grantTypesSupported: discoveredSnapshot?.grantTypesSupported,
+            // A reset snapshot means a new issuer URL; its profiles are unknown until rediscovery.
+            authorizationGrantProfilesSupported:
+              discoveredSnapshot?.authorizationGrantProfilesSupported ?? [],
+            responseTypesSupported: discoveredSnapshot?.responseTypesSupported,
+            tokenEndpointAuthMethodsSupported:
+              discoveredSnapshot?.tokenEndpointAuthMethodsSupported,
+            // Null (never captured) goes out as undefined so the server keeps
+            // NULL; a fresh discovery snapshot is never null and overwrites.
+            codeChallengeMethodsSupported:
+              discoveredSnapshot?.codeChallengeMethodsSupported ?? undefined,
+            // undefined when no snapshot — the server COALESCEs to keep the
+            // stored CIMD-support value; a fresh discovery overwrites it.
+            clientIdMetadataDocumentSupported:
+              discoveredSnapshot?.clientIdMetadataDocumentSupported,
+            // Discovery-only, no form inputs. The snapshot is seeded from the saved
+            // record, so absent a fresh discovery these round-trip unchanged; a
+            // fresh one overwrites them, and "" clears a URL the issuer dropped.
+            revocationEndpoint: discoveredSnapshot?.revocationEndpoint,
+            serviceDocumentation: discoveredSnapshot?.serviceDocumentation,
+            opPolicyUri: discoveredSnapshot?.opPolicyUri,
+            opTosUri: discoveredSnapshot?.opTosUri,
+            // Endpoints verbatim ("" clears a dropped URL); null seeded = keep.
+            userinfoEndpoint: discoveredSnapshot?.userinfoEndpoint,
+            introspectionEndpoint: discoveredSnapshot?.introspectionEndpoint,
+            introspectionEndpointAuthMethodsSupported:
+              discoveredSnapshot?.introspectionEndpointAuthMethodsSupported ??
+              undefined,
+            idTokenSigningAlgValuesSupported:
+              discoveredSnapshot?.idTokenSigningAlgValuesSupported ?? undefined,
+            claimsSupported: discoveredSnapshot?.claimsSupported ?? undefined,
+            backchannelLogoutSupported:
+              discoveredSnapshot?.backchannelLogoutSupported ?? undefined,
+            authorizationResponseIssParameterSupported:
+              discoveredSnapshot?.authorizationResponseIssParameterSupported ??
+              undefined,
+          },
+        });
+
+        setSavedIssuer(issuerDraft);
+        setIssuerSaved(true);
+        // Refresh even if the client write fails, but never hold that write
+        // behind a refetch of shared settings.
+        void Promise.allSettled([
+          invalidateAllRemoteSessionIssuers(queryClient, {
+            refetchType: "all",
+          }),
+          invalidateAllRemoteSessionIssuer(queryClient, { refetchType: "all" }),
+        ]);
+      }
 
       // Update the remote_session_client overrides. Omit clientSecret when
       // private_key_jwt is selected or the input is blank; both keep the
@@ -406,8 +500,6 @@ function ModifyAuthorizationServerSheetBody({
     },
     onSuccess: async () => {
       await Promise.all([
-        invalidateAllRemoteSessionIssuers(queryClient, { refetchType: "all" }),
-        invalidateAllRemoteSessionIssuer(queryClient, { refetchType: "all" }),
         invalidateAllRemoteSessionClient(queryClient, { refetchType: "all" }),
         invalidateAllRemoteSessionClients(queryClient, { refetchType: "all" }),
         // Also invalidate MCP server queries so the sidebar readiness bar
@@ -473,7 +565,10 @@ function ModifyAuthorizationServerSheetBody({
         primaryClient.tokenEndpointAuthAudienceFormat,
       ));
   const submittable =
-    !!primaryClient && issuerUrl.trim().length > 0 && supportsClientEditing;
+    !checking &&
+    !!primaryClient &&
+    issuerUrl.trim().length > 0 &&
+    supportsClientEditing;
 
   const handleSubmit = () => {
     if (!submittable || submitting || logoUploading || !primaryClient) return;
@@ -483,39 +578,73 @@ function ModifyAuthorizationServerSheetBody({
   return (
     <>
       <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
-        {(sharedServerCount > 0 || impactPending || impactUnavailable) && (
-          <Alert variant="warning" dismissible={false}>
-            <Stack gap={2}>
-              {sharedServerCount > 0 && (
-                <Text className="font-medium">
-                  This authorization server is shared with at least{" "}
-                  {sharedServerCount === 1
-                    ? "1 other MCP server"
-                    : `${sharedServerCount} other MCP servers`}
-                  .
-                </Text>
-              )}
-              <Text small>
-                Issuer URL and endpoint edits affect every server using this
-                authorization server. Client credentials, scope, and audience
-                changes affect every server using this registration.
+        <Alert
+          variant={sharedServerCount > 0 || incomplete ? "warning" : "info"}
+          dismissible={false}
+        >
+          <Stack gap={2}>
+            {sharedServerCount > 0 && (
+              <Text className="font-medium">
+                This{" "}
+                {clientOnly ? "client registration" : "authorization server"} is
+                shared with at least{" "}
+                {sharedServerCount === 1
+                  ? "1 other MCP server"
+                  : `${sharedServerCount} other MCP servers`}
+                .
               </Text>
-              {impactPending && <Text small>Checking other MCP servers…</Text>}
-              {impactUnavailable && (
-                <Text small>Could not check all accessible MCP servers.</Text>
-              )}
-              {affectedMcpServers.length > 0 && (
-                <Text small mono>
-                  {affectedMcpServers
-                    .map(
-                      (server) => server.name?.trim() || server.id.slice(0, 8),
-                    )
-                    .join(", ")}
+            )}
+            {affectedMcpServers.length > 0 && (
+              <Text small mono>
+                {affectedMcpServers
+                  .map((server) => server.name?.trim() || server.id.slice(0, 8))
+                  .join(", ")}
+              </Text>
+            )}
+            {checking ? (
+              <Text small>Checking other MCP servers…</Text>
+            ) : incomplete ? (
+              <Text small>Could not check all accessible MCP servers.</Text>
+            ) : null}
+            <Text small>
+              {clientOnly
+                ? "Only servers using this client registration get these changes."
+                : "Changing URLs affects sign-in and token refresh on every server using this authorization server. Credentials, scopes and audience apply only to servers using this client registration."}{" "}
+              Saving doesn’t sign people out. If a connection can’t refresh,
+              they may need to sign in again.
+            </Text>
+            <Text small>
+              Other servers may use these settings through their MCP sign-in or
+              be outside your access.
+            </Text>
+            {issuerSaved && submitError && (
+              <Text small>
+                The authorization server changes were saved. Closing won’t undo
+                them. Check the error below before retrying.
+              </Text>
+            )}
+            {migrate.isSuccess && (
+              <Text small>
+                The callback URL migration was saved separately.
+              </Text>
+            )}
+            {onChooseSignIn && (
+              <>
+                <Text small>
+                  Discard unsaved edits and choose a different MCP sign-in for
+                  this server.
                 </Text>
-              )}
-            </Stack>
-          </Alert>
-        )}
+                <Button
+                  variant="secondary"
+                  disabled={submitting || logoUploading || migrate.isPending}
+                  onClick={onChooseSignIn}
+                >
+                  <Button.Text>Choose sign-in for this server only</Button.Text>
+                </Button>
+              </>
+            )}
+          </Stack>
+        </Alert>
 
         <IssuerUrlField
           issuerUrl={issuerUrl}
@@ -692,7 +821,15 @@ function ModifyAuthorizationServerSheetBody({
           }
           onClick={handleSubmit}
         >
-          <Button.Text>{submitting ? "Saving…" : "Save"}</Button.Text>
+          <Button.Text>
+            {submitting
+              ? "Saving…"
+              : clientOnly
+                ? "Save client settings"
+                : sharedServerCount > 0 || incomplete || issuerChanged
+                  ? "Save for all affected servers"
+                  : "Save"}
+          </Button.Text>
         </Button>
       </SheetFooter>
     </>

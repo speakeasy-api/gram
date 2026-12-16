@@ -4,13 +4,14 @@ import { CreateRemoteSessionClientFormTokenEndpointAuthMethod as AuthMethod } fr
 import { UpdateRemoteSessionClientFormTokenEndpointAuthAudienceFormat as AuthAudienceFormat } from "@gram/client/models/components/updateremotesessionclientform.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModifyAuthorizationServerSheet } from "./ModifyAuthorizationServerSheet";
 
@@ -19,6 +20,7 @@ const sdk = vi.hoisted(() => ({
   updateClient: vi.fn(async () => ({})),
   invalidateClient: vi.fn(async () => undefined),
   servers: vi.fn(() => ({
+    isFetching: false,
     data: { mcpServers: [] as { id: string; name: string }[] },
   })),
   associations:
@@ -41,7 +43,13 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
-    hasAnyScope: (scopes: string[]) => {
+    hasAnyScope: (scopes: string[], resource?: string, project?: string) => {
+      if (
+        scopes.includes("mcp:write") &&
+        resource === "server-1" &&
+        project === "blocked"
+      )
+        return false;
       rbac.requested.push(scopes);
       return rbac.canWrite;
     },
@@ -74,14 +82,6 @@ vi.mock("@/contexts/Sdk", () => ({
 }));
 vi.mock("@/components/asset-image-upload-field", () => ({
   AssetImageUploadField: () => null,
-}));
-vi.mock("@/components/ui/Sheet", () => ({
-  Sheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
-    open ? <>{children}</> : null,
-  SheetContent: ({ children }: { children: ReactNode }) => <>{children}</>,
-  SheetFooter: ({ children }: { children: ReactNode }) => <>{children}</>,
-  SheetHeader: ({ children }: { children: ReactNode }) => <>{children}</>,
-  SheetTitle: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock("@gram/client/react-query/mcpServers.js", () => ({
   useMcpServers: () => sdk.servers(),
@@ -211,6 +211,7 @@ const currentAssociation = {
 
 it("warns when another server is associated with the same issuer", async () => {
   sdk.servers.mockReturnValue({
+    isFetching: false,
     data: {
       mcpServers: [
         { id: "server-1", name: "Current server" },
@@ -221,21 +222,165 @@ it("warns when another server is associated with the same issuer", async () => {
   sdk.associations.mockResolvedValueOnce({
     associations: [{ remoteSessionIssuerId: "issuer-1" }],
   });
-  renderSheet();
+  const onOpenChange = vi.fn<(open: boolean) => void>();
+  const trigger = document.createElement("button");
+  document.body.append(trigger);
+  const { unmount } = renderSheet({
+    signInChoice: {
+      trigger: { current: trigger },
+      resourceId: "server-1",
+      projectId: "project-1",
+    },
+    onOpenChange,
+  });
+  expect(
+    (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
   expect(await screen.findByText("Other associated server")).toBeTruthy();
   expect(
     screen.getByText(/shared with at least 1 other MCP server/),
   ).toBeTruthy();
   expect(sdk.associations).toHaveBeenCalledExactlyOnceWith("server-2");
+  expect(
+    screen.getByText(/Changing URLs affects sign-in and token refresh/),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Save for all affected servers" }),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Choose sign-in for this server only" }),
+  );
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  unmount();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  trigger.remove();
+  expect(sdk.updateIssuer).not.toHaveBeenCalled();
+  expect(sdk.updateClient).not.toHaveBeenCalled();
 });
 
-function renderSheet() {
-  const queryClient = new QueryClient({
+it("keeps the ordinary save action for an unshared server", () => {
+  renderSheet();
+  expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+  expect(screen.queryByText(/shared with at least/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Choose sign-in/ })).toBeNull();
+});
+
+it("keeps the warning when names are missing and no alternative is available", () => {
+  renderSheet({ association: { ...currentAssociation, serverCount: 3 } });
+  expect(
+    screen.getByText(/shared with at least 2 other MCP servers/),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Save for all affected servers" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Choose sign-in/ })).toBeNull();
+});
+
+it("waits on cached results and respects project write blocks", () => {
+  sdk.servers.mockReturnValue({ data: { mcpServers: [] }, isFetching: true });
+  renderSheet({
+    signInChoice: {
+      trigger: { current: null },
+      resourceId: "server-1",
+      projectId: "blocked",
+    },
+  });
+  expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(screen.queryByRole("button", { name: /Choose sign-in/ })).toBeNull();
+});
+
+it("allows a warned save when the impact check stalls", () => {
+  vi.useFakeTimers();
+  try {
+    sdk.servers.mockReturnValue({ data: { mcpServers: [] }, isFetching: true });
+    renderSheet();
+    act(() => {
+      vi.advanceTimersByTime(10000);
+    });
+    expect(screen.getByText(/Could not check all accessible/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Save for all affected servers" }),
+    ).toHaveProperty("disabled", false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not write the shared authorization server for a secret rotation", async () => {
+  fixture.authMethod = "client_secret_basic";
+  sdk.servers.mockReturnValue({
+    data: { mcpServers: [{ id: "other", name: "Different client" }] },
+    isFetching: false,
+  });
+  sdk.associations.mockResolvedValueOnce({
+    associations: [{ remoteSessionIssuerId: "issuer-1" }],
+  });
+  renderSheet();
+  expect(await screen.findByText("Different client")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Rotate client secret"), {
+    target: { value: "replacement" },
+  });
+  expect(screen.queryByText("Different client")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save client settings" }));
+  await waitFor(() => expect(sdk.updateClient).toHaveBeenCalledOnce());
+  expect(sdk.updateIssuer).not.toHaveBeenCalled();
+});
+
+it("writes the client without waiting on a stalled issuer refresh", async () => {
+  fixture.authMethod = "client_secret_basic";
+  const queryClient = new QueryClient();
+  const invalidate = vi
+    .spyOn(queryClient, "invalidateQueries")
+    .mockReturnValueOnce(new Promise<void>(() => {}));
+  renderSheet({}, queryClient);
+  fireEvent.change(screen.getByLabelText("Issuer URL"), {
+    target: { value: "https://changed.example.com" },
+  });
+  fireEvent.change(screen.getByLabelText("Rotate client secret"), {
+    target: { value: "replacement" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save for all affected servers" }),
+  );
+  await waitFor(() => expect(sdk.updateClient).toHaveBeenCalledOnce());
+  expect(invalidate).toHaveBeenCalled();
+  expect(sdk.updateIssuer).toHaveBeenCalledOnce();
+});
+
+it("reports a partial save and avoids writing the same URLs again on retry", async () => {
+  const logError = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => undefined);
+  sdk.updateClient.mockRejectedValueOnce(new Error("Client update failed"));
+  renderSheet();
+  fireEvent.change(screen.getByLabelText("Issuer URL"), {
+    target: { value: "https://changed.example.com" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save for all affected servers" }),
+  );
+  expect(
+    await screen.findByText(/authorization server changes were saved/),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  await waitFor(() => expect(sdk.updateClient).toHaveBeenCalledTimes(2));
+  expect(sdk.updateIssuer).toHaveBeenCalledOnce();
+  logError.mockRestore();
+});
+
+function renderSheet(
+  props: Partial<ComponentProps<typeof ModifyAuthorizationServerSheet>> = {},
+  queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
       mutations: { retry: false },
     },
-  });
+  }),
+) {
   return render(
     <QueryClientProvider client={queryClient}>
       <ModifyAuthorizationServerSheet
@@ -243,6 +388,7 @@ function renderSheet() {
         onOpenChange={vi.fn<(open: boolean) => void>()}
         association={currentAssociation}
         mcpServerId="server-1"
+        {...props}
         issuer={
           {
             id: "issuer-1",
@@ -327,7 +473,7 @@ describe("ModifyAuthorizationServerSheet", () => {
       screen.getByRole("combobox", { name: "Authentication method" }),
       { target: { value: "private_key_jwt" } },
     );
-    const save = screen.getByRole("button", { name: "Save" });
+    const save = screen.getByRole("button", { name: /^Save/ });
     expect(save).toHaveProperty("disabled", true);
     fireEvent.click(save);
     expect(sdk.updateIssuer).not.toHaveBeenCalled();
@@ -338,7 +484,7 @@ describe("ModifyAuthorizationServerSheet", () => {
     fixture.authMethod = "client_secret_post";
     fixture.audienceFormat = "future_audience";
     renderSheet();
-    const save = screen.getByRole("button", { name: "Save" });
+    const save = screen.getByRole("button", { name: /^Save/ });
     expect(save).toHaveProperty("disabled", false);
     fireEvent.click(save);
     await waitFor(() =>
@@ -357,7 +503,7 @@ describe("ModifyAuthorizationServerSheet", () => {
       if (kind === "method") fixture.authMethod = "future_method";
       else fixture.audienceFormat = "future_audience";
       renderSheet();
-      const save = screen.getByRole("button", { name: "Save" });
+      const save = screen.getByRole("button", { name: /^Save/ });
       expect((save as HTMLButtonElement).disabled).toBe(true);
       fireEvent.click(save);
       expect(sdk.updateIssuer).not.toHaveBeenCalled();
@@ -429,7 +575,7 @@ describe("ModifyAuthorizationServerSheet", () => {
       screen.getByRole("combobox", { name: "Client assertion audience" }),
       { target: { value: AuthAudienceFormat.TokenEndpoint } },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
 
     await waitFor(() =>
       expect(sdk.updateClient).toHaveBeenCalledWith({
@@ -449,7 +595,7 @@ describe("ModifyAuthorizationServerSheet", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Issuer URL" }), {
       target: { value: "https://other.example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
 
     await waitFor(() =>
       expect(sdk.updateIssuer).toHaveBeenCalledWith({
@@ -463,8 +609,10 @@ describe("ModifyAuthorizationServerSheet", () => {
 
   it("keeps saved grant profiles on an unrelated save", async () => {
     renderGrantProfileSheet();
-
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(screen.getByPlaceholderText("My Authorization Server"), {
+      target: { value: "Renamed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
 
     await waitFor(() =>
       expect(sdk.updateIssuer).toHaveBeenCalledWith({
@@ -512,7 +660,7 @@ describe("ModifyAuthorizationServerSheet", () => {
         ).value,
       ).toBe(AuthAudienceFormat.Issuer),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
 
     await waitFor(() =>
       expect(sdk.updateClient).toHaveBeenCalledWith({

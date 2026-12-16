@@ -9,12 +9,14 @@ import type { UserSessionIssuer } from "@gram/client/models/components/usersessi
 import { userSessionIssuerLabel } from "./mcp-sign-in-select.utils";
 
 export function McpSignInSelect({
+  triggerRef,
   issuers,
   value,
   onValueChange,
   disabled = false,
   ariaLabel = "MCP sign-in",
 }: {
+  triggerRef?: React.Ref<HTMLButtonElement>;
   issuers: UserSessionIssuer[];
   value: string;
   onValueChange: (value: string) => void;
@@ -29,7 +31,11 @@ export function McpSignInSelect({
 
   return (
     <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger aria-label={ariaLabel} className="w-full max-w-md">
+      <SelectTrigger
+        ref={triggerRef}
+        aria-label={ariaLabel}
+        className="w-full max-w-md"
+      >
         <SelectValue placeholder="Choose an MCP sign-in" />
       </SelectTrigger>
       <SelectContent>

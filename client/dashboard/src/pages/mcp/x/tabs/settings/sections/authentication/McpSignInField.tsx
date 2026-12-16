@@ -22,6 +22,7 @@ import { CONFIG_WRITE_META } from "@/lib/config-write";
 import { sessionLengthSummary } from "@/components/sessions/durationLimit";
 
 export function McpSignInField({
+  triggerRef,
   target,
   issuers,
   isLoading,
@@ -29,6 +30,7 @@ export function McpSignInField({
   label = "MCP sign-in",
   onPendingChange,
 }: {
+  triggerRef?: React.Ref<HTMLButtonElement>;
   target: AuthTarget;
   issuers: UserSessionIssuer[];
   isLoading: boolean;
@@ -115,6 +117,7 @@ export function McpSignInField({
         <div className="flex items-center justify-end gap-2">
           <div className="w-full max-w-md min-w-0 [&_[data-slot=select-value]]:truncate">
             <McpSignInSelect
+              triggerRef={triggerRef}
               issuers={issuers}
               ariaLabel={label}
               value={selectedIssuerId}
@@ -165,6 +168,7 @@ export function McpSignInField({
         <RequireScope
           scope="mcp:write"
           resourceId={target.permissionResourceId}
+          projectId={target.projectId}
           level="component"
         >
           {({ disabled }) => (
