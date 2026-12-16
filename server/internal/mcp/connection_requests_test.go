@@ -1427,6 +1427,7 @@ func TestHostedReconnectIgnoresRefreshableSibling(t *testing.T) {
 	want, wantErr := servePublicHTTP(t, context.Background(), ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), neverLinked, nil)
 	require.Error(t, wantErr)
 	require.Len(t, rec.Rows(), 1, "a never-linked subject gets the gate row")
+	require.NotEqual(t, mcpconnectionattempts.CauseRenewalRefused, rec.Rows()[0].SubReason, "a missing connection is not a refused renewal")
 	baselineReason := rec.Rows()[0].Reason
 
 	subject := urn.NewUserSubject("gate-user-" + uuid.NewString())
@@ -1519,6 +1520,7 @@ func TestFreshInvalidGrantWritesOnlyTheRefreshRow(t *testing.T) {
 	require.Equal(t, oops.CodeUnauthorized, challenge.Code)
 	require.Contains(t, want.Header().Get("WWW-Authenticate"), "resource_metadata=")
 	require.Len(t, rec.Rows(), 1, "a never-linked subject gets the gate row")
+	require.NotEqual(t, mcpconnectionattempts.CauseRenewalRefused, rec.Rows()[0].SubReason, "a missing connection is not a refused renewal")
 
 	subject := urn.NewUserSubject("gate-user-" + uuid.NewString())
 	upsertExpiredRefreshableRemoteSession(t, ctx, ti, fixture.UserSessionIssuer.ID, fixture.RemoteSessionClient.ID, subject)
@@ -1536,6 +1538,16 @@ func TestFreshInvalidGrantWritesOnlyTheRefreshRow(t *testing.T) {
 	rows := rec.Rows()[1:]
 	require.Len(t, rows, 1)
 	require.Equal(t, mcpconnectionattempts.StepProviderRefresh.String(), rows[0].Step)
+
+	// The refusal cleared the grant, so the next request finds no connection and the row says why.
+	_, gotErr = servePublicHTTP(t, context.Background(), ti, fixture.Toolset.McpSlug.String, makeInitializeBody(), mintUserSessionBearerForSubject(t, ti, fixture.Toolset, subject), nil)
+	require.EqualError(t, gotErr, wantErr.Error())
+	rows = rec.Rows()[2:]
+	require.Len(t, rows, 1)
+	require.Equal(t, mcpconnectionattempts.StepMCPRequest.String(), rows[0].Step)
+	require.Equal(t, mcpconnectionattempts.CodeInvalidRemoteSession.String(), rows[0].Reason)
+	require.Equal(t, mcpconnectionattempts.CauseRenewalRefused, rows[0].SubReason)
+	require.Equal(t, fixture.RemoteSessionClient.ID.String(), rows[0].RemoteSessionClientID)
 }
 
 // upsertUnreadableRemoteSession stores a live connection whose access token can't be decrypted.

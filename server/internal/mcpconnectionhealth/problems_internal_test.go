@@ -753,8 +753,8 @@ func TestAlertFix_StoppedAgreesWithListedWhoFixes(t *testing.T) {
 	for _, subject := range []string{"user:a", "user:b"} {
 		episodes = append(episodes, mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{
 			SubjectURN: subject, ServerKind: "mcp", ServerID: wiki.String(), Part: mcpconnectionattempts.PartServiceSignIn,
-			Step: mcpconnectionattempts.StepProviderRefresh.String(), Reason: mcpconnectionattempts.CodeInvalidGrant.String(), OpeningReason: mcpconnectionattempts.CodeInvalidGrant.String(),
-			OpenedAt: refusedAt, ReasonSince: refusedAt, LastFailureAt: now.Add(-time.Hour), ProviderRefusedAt: refusedAt, ProviderRefusalReason: mcpconnectionattempts.CodeInvalidGrant.String(),
+			Step: mcpconnectionattempts.StepProviderRefresh.String(), Reason: mcpconnectionattempts.CodeUpstreamReconnectRequired.String(), OpeningReason: mcpconnectionattempts.CodeUpstreamReconnectRequired.String(),
+			OpenedAt: refusedAt, ReasonSince: refusedAt, LastFailureAt: now.Add(-time.Hour), ProviderRefusedAt: refusedAt, ProviderRefusalReason: mcpconnectionattempts.CodeUpstreamReconnectRequired.String(),
 		}, LastAnsweredForPersonAt: refusedAt.Add(-48 * time.Hour)})
 	}
 	got := problems.Group("org", episodes, nil, nil, now)
@@ -787,12 +787,12 @@ func TestAlertLines_StoppedChainReadsTheSameInOneOrSeparateEpisodes(t *testing.T
 	}
 	one := func(subject string) []mcpconnectionattempts.FailingPerson {
 		e := episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, refusedAt)
-		e.OpeningReason, e.ProviderRefusedAt, e.ProviderRefusalReason = mcpconnectionattempts.CodeInvalidGrant.String(), refusedAt, mcpconnectionattempts.CodeInvalidGrant.String()
+		e.OpeningReason, e.ProviderRefusedAt, e.ProviderRefusalReason = mcpconnectionattempts.CodeUpstreamReconnectRequired.String(), refusedAt, mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
 		return []mcpconnectionattempts.FailingPerson{e, renewOnToken(subject)}
 	}
 	separate := func(subject string) []mcpconnectionattempts.FailingPerson {
-		e := episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, refusedAt)
-		e.ProviderRefusedAt, e.ProviderRefusalReason = refusedAt, mcpconnectionattempts.CodeInvalidGrant.String()
+		e := episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, refusedAt)
+		e.ProviderRefusedAt, e.ProviderRefusalReason = refusedAt, mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
 		gone := episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, refusedAt.Add(time.Hour))
 		return []mcpconnectionattempts.FailingPerson{e, gone, renewOnToken(subject)}
 	}
@@ -802,7 +802,7 @@ func TestAlertLines_StoppedChainReadsTheSameInOneOrSeparateEpisodes(t *testing.T
 			got := problems.Group("org", append(shape("user:a"), shape("user:b")...), nil, nil, now)
 			require.Len(t, got, 1)
 			require.True(t, stoppedConnections(got[0]))
-			require.Equal(t, "Cause: their calls worked in the 7 days before, and now some find no usable account connection. The service no longer accepts the person's saved sign-in.", alertCause(got[0]))
+			require.Equal(t, "Cause: their calls worked in the 7 days before, and now some find no usable account connection. The person's connection to the service can no longer be renewed automatically.", alertCause(got[0]))
 			require.Equal(t, "Fix: each person (reconnect to the service)", alertFix(got[0]))
 		})
 	}

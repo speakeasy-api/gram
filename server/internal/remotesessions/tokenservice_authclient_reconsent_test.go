@@ -44,7 +44,7 @@ func TestResolveAuthClientAccessTokens_ServesAConsentFromADeletedSignIn(t *testi
 		require.Equal(t, "member-token", tokens[f.issuerID].Token, "%s: the deleted sign-in still names the consent's organization", name)
 		reconnect, err := f.mgr.AuthClientNeedsReconnect(callerCtx, f.request(subject, f.clientID))
 		require.NoError(t, err, name)
-		require.False(t, reconnect, name)
+		require.False(t, reconnect.Needed, name)
 	}
 }
 
@@ -119,7 +119,7 @@ func TestStoreRemoteSessionGrant_ReconsentInAnotherOrganizationStartsANewGrant(t
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "the grant no longer serves the first organization")
 	reconnect, err := r.mgr.AuthClientNeedsReconnect(ctx, inOrgA)
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 
 	// With the flags off the one live grant serves both sign-ins, as an
 	// in-place update did.

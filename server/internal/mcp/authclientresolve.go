@@ -940,27 +940,28 @@ var errAuthClientNoAccess = errors.New("caller has no access to the server's con
 // whose grant needs reconnecting unless identity chaining serves it. A hosted
 // server is undecided. A failed check is decided as no reconnect, so the
 // refresh fails open.
-func (s *Service) refreshNeedsAuthClientReconnect(ctx context.Context, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, jti string) (reconnect bool, chain upstreamChoice, decided bool, err error) {
+func (s *Service) refreshNeedsAuthClientReconnect(ctx context.Context, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject, jti string) (reconnect remotesessions.Reconnect, chain upstreamChoice, decided bool, err error) {
 	var none upstreamChoice
+	var stays remotesessions.Reconnect
 	// A hosted server records no choice for the resolver to read.
 	if !endpoint.McpServerID.Valid || endpoint.ToolsetID.Valid {
-		return false, none, false, nil
+		return stays, none, false, nil
 	}
 	selector, err := s.refreshSelector(ctx, endpoint, jti)
 	if err != nil {
-		return false, none, true, err
+		return stays, none, true, err
 	}
 	res, err := selector.resolveAuthClient(ctx, endpoint.McpServerID.UUID)
 	if err != nil {
-		return false, none, true, err
+		return stays, none, true, err
 	}
 	res = decideCompatibility(res)
 	switch {
 	case res.outcome == authClientGap:
-		return true, none, true, nil
+		return remotesessions.Reconnect{Needed: true, ClientID: uuid.Nil, RenewalRefused: false}, none, true, nil
 	case !res.choice.clientID.Valid:
 		// No-auth and headers-only choices hold no upstream session.
-		return false, none, true, nil
+		return stays, none, true, nil
 	}
 	reconnect, err = s.remoteChallengeMgr.AuthClientNeedsReconnect(ctx, remotesessions.AuthClientTokenRequest{
 		ProjectID:           endpoint.ProjectID,
@@ -972,10 +973,10 @@ func (s *Service) refreshNeedsAuthClientReconnect(ctx context.Context, endpoint 
 		Attribution:         remotesessions.RefreshAttribution{},
 	})
 	if err != nil {
-		return false, none, true, fmt.Errorf("check auth client reconnect: %w", err)
+		return stays, none, true, fmt.Errorf("check auth client reconnect: %w", err)
 	}
-	if reconnect && res.outcome == authClientLegacy {
-		return true, res.choice, true, nil
+	if reconnect.Needed && res.outcome == authClientLegacy {
+		return reconnect, res.choice, true, nil
 	}
 	return reconnect, none, true, nil
 }

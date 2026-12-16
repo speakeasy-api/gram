@@ -147,7 +147,7 @@ func TestResolveHostedRegistrationAccessTokens_SelfClientDoesNotNeedIssuerLink(t
 	require.Empty(t, tokens[fx.remoteIssuerID].Resource)
 	reconnect, err := mgr.HostedRegistrationNeedsReconnect(ctx, req)
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 }
 
 func TestResolveAccessTokens_SelfClientPresentsClientCredential(t *testing.T) {
@@ -305,7 +305,7 @@ func TestRemoteSessionsNeedReconnect_SkipsSelfClient(t *testing.T) {
 
 	reconnect, err := mgr.RemoteSessionsNeedReconnect(ctx, fx.projectID, fx.organizationID, fx.userIssuerID, urn.NewUserSubject("self-reconnect-user"))
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 }
 
 func TestResolveAuthorization_SelfClient(t *testing.T) {

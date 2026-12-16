@@ -106,7 +106,7 @@ func TestResolveAuthClientAccessTokens_ServesAConsentFromAnotherSignIn(t *testin
 
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(ctx, f.request(subject, f.clientID))
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 }
 
 func TestResolveHostedRegistrationAccessTokens_UsesOnlyAssignedGrant(t *testing.T) {
@@ -123,14 +123,14 @@ func TestResolveHostedRegistrationAccessTokens_UsesOnlyAssignedGrant(t *testing.
 	require.Equal(t, f.clientID, tokens[f.issuerID].RemoteSessionClientID)
 	reconnect, err := f.mgr.HostedRegistrationNeedsReconnect(ctx, req)
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 
 	unknown := f.request(subject, uuid.New())
 	_, err = f.mgr.ResolveHostedRegistrationAccessTokens(ctx, unknown)
 	require.ErrorIs(t, err, remotesessions.ErrChosenClientUnbound)
 	reconnect, err = f.mgr.HostedRegistrationNeedsReconnect(ctx, unknown)
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 
 	siblingOnly := urn.NewUserSubject("hosted-sibling-only")
 	f.consent(t, siblingOnly, f.signInB, sibling, "sibling-only-token")
@@ -138,7 +138,7 @@ func TestResolveHostedRegistrationAccessTokens_UsesOnlyAssignedGrant(t *testing.
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken)
 	reconnect, err = f.mgr.HostedRegistrationNeedsReconnect(ctx, f.request(siblingOnly, f.clientID))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 }
 
 func TestResolveHostedRegistrationAccessTokens_UsesExactAgentAttachment(t *testing.T) {
@@ -216,7 +216,7 @@ func TestResolveAuthClientAccessTokens_NeverServesAnotherSubject(t *testing.T) {
 
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(ctx, f.request(intruder, f.clientID))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 }
 
 func TestResolveAuthClientAccessTokens_RefusesAnotherProjectsRegistration(t *testing.T) {
@@ -233,7 +233,7 @@ func TestResolveAuthClientAccessTokens_RefusesAnotherProjectsRegistration(t *tes
 
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(ctx, f.request(subject, otherClient))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 }
 
 func TestResolveAuthClientAccessTokens_RefusesAnotherOrganizationsRegistration(t *testing.T) {
@@ -276,7 +276,7 @@ func TestResolveAuthClientAccessTokens_RefusesADeletedRegistrationOrIssuer(t *te
 
 			reconnect, err := f.mgr.AuthClientNeedsReconnect(ctx, f.request(subject, f.clientID))
 			require.NoError(t, err)
-			require.True(t, reconnect)
+			require.True(t, reconnect.Needed)
 		})
 	}
 }
@@ -293,7 +293,7 @@ func TestResolveAuthClientAccessTokens_AgentAttachmentsKeepTheSignInLink(t *test
 
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(ctx, f.request(agent, f.clientID))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 }
 
 func TestResolveAuthClientAccessTokens_SharedClientsOnOneIssuerEachResolve(t *testing.T) {

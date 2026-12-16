@@ -96,23 +96,23 @@ func (m *ChallengeManager) ResolveHostedRegistrationAccessTokens(ctx context.Con
 
 // HostedRegistrationNeedsReconnect checks the assigned registration's stored
 // grant without contacting the provider or requiring an issuer-client link.
-func (m *ChallengeManager) HostedRegistrationNeedsReconnect(ctx context.Context, req AuthClientTokenRequest) (bool, error) {
+func (m *ChallengeManager) HostedRegistrationNeedsReconnect(ctx context.Context, req AuthClientTokenRequest) (Reconnect, error) {
 	if req.ProjectID == uuid.Nil || req.OrganizationID == "" || req.UserSessionIssuerID == uuid.Nil || req.RegistrationID == uuid.Nil || req.Subject.IsZero() {
-		return false, ErrInvalidAuthorizationRequest
+		return reconnectNeeded(false), ErrInvalidAuthorizationRequest
 	}
 	client, err := m.reachableClient(ctx, req.ProjectID, req.OrganizationID, req.RegistrationID)
 	if errors.Is(err, ErrChosenClientUnbound) {
-		return true, nil
+		return Reconnect{Needed: true, ClientID: req.RegistrationID, RenewalRefused: false}, nil
 	}
 	if err != nil {
-		return false, err
+		return reconnectNeeded(false), err
 	}
 	if CredentialOwner(client.CredentialOwner) == CredentialOwnerSelf {
 		resources, err := m.selfClientResources(ctx, req.OrganizationID, []remotesessions_repo.ListRemoteSessionClientsForUserSessionIssuerRow{client}, false)
 		if err != nil {
-			return false, err
+			return reconnectNeeded(false), err
 		}
-		return clientCredentialRequestResource(client, resources[client.ClientID]) != "", nil
+		return reconnectNeeded(clientCredentialRequestResource(client, resources[client.ClientID]) != ""), nil
 	}
 	resource := ""
 	return m.storedGrantsNeedReconnectForResource(ctx, lookupAuthClient, req.ProjectID, req.OrganizationID, req.UserSessionIssuerID, []remotesessions_repo.ListRemoteSessionClientsForUserSessionIssuerRow{client}, req.Subject, &resource)
@@ -122,13 +122,13 @@ func (m *ChallengeManager) HostedRegistrationNeedsReconnect(ctx context.Context,
 // registration an auth client resolved to, judged from stored state alone and
 // without the inbound session issuer link. A registration that is gone or out of
 // reach needs reconnecting.
-func (m *ChallengeManager) AuthClientNeedsReconnect(ctx context.Context, req AuthClientTokenRequest) (bool, error) {
+func (m *ChallengeManager) AuthClientNeedsReconnect(ctx context.Context, req AuthClientTokenRequest) (Reconnect, error) {
 	if req.ProjectID == uuid.Nil || req.OrganizationID == "" || req.RegistrationID == uuid.Nil || req.Subject.IsZero() {
-		return false, ErrInvalidAuthorizationRequest
+		return reconnectNeeded(false), ErrInvalidAuthorizationRequest
 	}
 	attached, err := attachedCaller(ctx, req.Subject)
 	if err != nil {
-		return false, err
+		return reconnectNeeded(false), err
 	}
 	client, reachErr := m.reachableClient(ctx, req.ProjectID, req.OrganizationID, req.RegistrationID)
 	// As ResolveAuthClientAccessTokens: a self-held credential belongs to
@@ -136,21 +136,21 @@ func (m *ChallengeManager) AuthClientNeedsReconnect(ctx context.Context, req Aut
 	if attached && (errors.Is(reachErr, ErrChosenClientUnbound) || (reachErr == nil && client.CredentialOwner != string(CredentialOwnerSelf))) {
 		clients, err := m.listRemoteSessionClientRowsForUserSessionIssuer(ctx, req.ProjectID, req.OrganizationID, req.UserSessionIssuerID, false)
 		if err != nil {
-			return false, fmt.Errorf("list remote_session_clients: %w", err)
+			return reconnectNeeded(false), fmt.Errorf("list remote_session_clients: %w", err)
 		}
 		chosen := slices.DeleteFunc(clients, func(c remotesessions_repo.ListRemoteSessionClientsForUserSessionIssuerRow) bool {
 			return c.ClientID != req.RegistrationID
 		})
 		if len(chosen) == 0 {
-			return true, nil
+			return Reconnect{Needed: true, ClientID: req.RegistrationID, RenewalRefused: false}, nil
 		}
 		return m.storedGrantsNeedReconnect(ctx, lookupSignIn, req.ProjectID, req.OrganizationID, req.UserSessionIssuerID, chosen, req.Subject)
 	}
 	switch {
 	case errors.Is(reachErr, ErrChosenClientUnbound):
-		return true, nil
+		return Reconnect{Needed: true, ClientID: req.RegistrationID, RenewalRefused: false}, nil
 	case reachErr != nil:
-		return false, reachErr
+		return reconnectNeeded(false), reachErr
 	}
 	return m.storedGrantsNeedReconnect(ctx, lookupAuthClient, req.ProjectID, req.OrganizationID, req.UserSessionIssuerID, []remotesessions_repo.ListRemoteSessionClientsForUserSessionIssuerRow{client}, req.Subject)
 }

@@ -165,7 +165,7 @@ func needsReconnect(t *testing.T, env syntheticExpiryEnv) bool {
 	t.Helper()
 	reconnect, err := env.mgr.RemoteSessionsNeedReconnect(t.Context(), env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
 	require.NoError(t, err)
-	return reconnect
+	return reconnect.Needed
 }
 
 // A refresh replaces an unreadable access token under the current key, unseen by the person.

@@ -127,7 +127,7 @@ func TestResolveAuthClientAccessTokens_SharesAnOrganizationConsentAcrossProjects
 	require.Equal(t, session.ID, tokens[issuerID].RemoteSessionID)
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(ctx, f.request(fromP2, clientID))
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 
 	// A re-consent keeps the row's original sign-in and still serves.
 	f.consent(t, fromP2, f.signInA, clientID, "p1-token")
@@ -148,7 +148,7 @@ func TestResolveAuthClientAccessTokens_SharesAnOrganizationConsentAcrossProjects
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "a consent from another organization never serves")
 	reconnect, err = f.mgr.AuthClientNeedsReconnect(ctx, f.request(fromOtherOrg, clientID))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 
 	_, err = f.mgr.ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{ProjectID: otherProject, OrganizationID: otherOrg, UserSessionIssuerID: otherSignIn, Subject: fromP2, RegistrationID: clientID, SkipUnusable: false})
 	require.ErrorIs(t, err, remotesessions.ErrChosenClientUnbound, "another organization cannot reach the registration")
@@ -169,7 +169,7 @@ func TestResolveAuthClientAccessTokens_WorkloadServesItsOwnersConsent(t *testing
 	require.Equal(t, session.ID, tokens[f.issuerID].RemoteSessionID)
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(workloadCtx, f.request(caller, f.clientID))
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 
 	clientID, issuerID := f.orgRegistration(t, ctx, "ac-workload-org")
 	f.consent(t, owner, createUserSessionIssuerInProject(t, ctx, f.ti.conn, createProject(t, ctx, f.ti.conn, "ac-workload-p2"), "ac-workload-p2-usi"), clientID, "p2-token")
@@ -196,7 +196,7 @@ func TestResolveAuthClientAccessTokens_PrincipalCredentialServesTheAuthorizersCo
 	require.Equal(t, session.ID, tokens[f.issuerID].RemoteSessionID)
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(credentialCtx, f.request(caller, f.clientID))
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 
 	_, _, otherSignIn := f.otherOrganizationSignIn(t, ctx, "ac-principal-b")
 	clientID, _ := f.orgRegistration(t, ctx, "ac-principal-org")
@@ -205,7 +205,7 @@ func TestResolveAuthClientAccessTokens_PrincipalCredentialServesTheAuthorizersCo
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "a consent from another organization never serves")
 	reconnect, err = f.mgr.AuthClientNeedsReconnect(credentialCtx, f.request(caller, clientID))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 }
 
 // A principal-backed agent key that the typed auth client check let use its
@@ -226,7 +226,7 @@ func TestResolveAuthClientAccessTokens_PrincipalAPIKeyServesTheAuthorizersConsen
 	require.Equal(t, session.ID, tokens[f.issuerID].RemoteSessionID)
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(keyCtx, f.request(authorizer, f.clientID))
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 
 	signIn, err := f.mgr.ResolveClientAccessTokens(keyCtx, remotesessions.RefreshAttribution{}, f.projectID, f.organizationID, f.signInA, authorizer, f.clientID, false)
 	require.NoError(t, err)
@@ -270,7 +270,7 @@ func TestResolveAuthClientAccessTokens_GlobalRegistrationStaysInItsOrganization(
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "nor does the workload path")
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(workloadCtx, inOtherOrg(caller))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 
 	f.consent(t, member, otherSignIn, otherClientID, "org-b-token")
 	req := inOtherOrg(caller)
@@ -333,7 +333,7 @@ func TestResolveAuthClientAccessTokens_RefreshesAConsentFromAnotherSignIn(t *tes
 
 	reconnect, err := env.mgr.AuthClientNeedsReconnect(ctx, request(env.subject))
 	require.NoError(t, err)
-	require.False(t, reconnect, "an expired token with a refresh grant refreshes")
+	require.False(t, reconnect.Needed, "an expired token with a refresh grant refreshes")
 
 	tokens, err := env.mgr.ResolveAuthClientAccessTokens(ctx, request(env.subject))
 	require.NoError(t, err)
@@ -376,12 +376,12 @@ func TestAuthClientNeedsReconnect_ExpiredTokenWithoutARefreshGrant(t *testing.T)
 	upsert(pgtype.Text{})
 	reconnect, err := f.mgr.AuthClientNeedsReconnect(ctx, f.request(subject, f.clientID))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 
 	upsert(conv.ToPGText(refreshEnc))
 	reconnect, err = f.mgr.AuthClientNeedsReconnect(ctx, f.request(subject, f.clientID))
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 }
 
 func TestResolveAuthClientAccessTokens_ServesAServiceAccountWithoutTheSignInLink(t *testing.T) {

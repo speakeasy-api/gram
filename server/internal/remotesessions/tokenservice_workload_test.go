@@ -66,7 +66,7 @@ func TestResolveAuthorization_WorkloadOwner(t *testing.T) {
 	require.Equal(t, source.ID, resolved.RemoteSessionID)
 	reconnect, err := manager.RemoteSessionsNeedReconnect(workloadCtx, projectID, organizationID, userIssuer, caller)
 	require.NoError(t, err)
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 	unscoped, err := manager.ResolveAccessToken(workloadCtx, remotesessions.RefreshAttribution{}, clientID, urn.NewUserSubject(auth.UserID), "")
 	require.NoError(t, err)
 	require.Empty(t, unscoped, "workloads cannot impersonate an owner through unscoped resolution")

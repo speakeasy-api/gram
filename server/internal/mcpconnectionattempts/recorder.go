@@ -202,6 +202,10 @@ func Cause(subReason string) Option {
 	}}
 }
 
+// CauseRenewalRefused is the cause on a row that failed because the person's stored grant for the
+// service ended when the service refused to renew it: their saved sign-in reached the end of its life.
+const CauseRenewalRefused = "renewal_refused"
+
 // Provider is the provider's issuer URL or host, normalized here.
 func Provider(issuer string) Option {
 	return Option{apply: func(row *Row) { row.ProviderHost = NormalizeProviderHost(issuer) }}

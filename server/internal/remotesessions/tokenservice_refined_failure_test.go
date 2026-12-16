@@ -639,7 +639,7 @@ func TestResolveAccessTokens_UnauthorizedClientStaysMisconfigured(t *testing.T) 
 
 	reconnect, err := env.mgr.RemoteSessionsNeedReconnect(ctx, env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
 	require.NoError(t, err)
-	require.False(t, reconnect, "re-linking cannot repair a refused client request")
+	require.False(t, reconnect.Needed, "re-linking cannot repair a refused client request")
 }
 
 func TestResolveAccessTokens_InvalidClientNeedsReconnect(t *testing.T) {
@@ -660,7 +660,12 @@ func TestResolveAccessTokens_InvalidClientNeedsReconnect(t *testing.T) {
 
 	reconnect, err := env.mgr.RemoteSessionsNeedReconnect(ctx, env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
+	require.False(t, reconnect.RenewalRefused, "a rejected registration is not the grant reaching its end")
+
+	_, err = env.mgr.ResolveAccessTokens(ctx, remotesessions.RefreshAttribution{}, env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
+	_, refused := remotesessions.RenewalRefusedClient(err)
+	require.False(t, refused)
 }
 
 func TestResolveAccessTokens_InvalidGrantNeedsReconnect(t *testing.T) {
@@ -677,10 +682,20 @@ func TestResolveAccessTokens_InvalidGrantNeedsReconnect(t *testing.T) {
 	require.NotErrorIs(t, err, remotesessions.ErrRemoteSessionMisconfigured)
 	require.NotErrorIs(t, err, remotesessions.ErrRemoteSessionUnavailable)
 
-	// The failed refresh cleared the grant, so stored state now agrees.
+	_, refused := remotesessions.RenewalRefusedClient(err)
+	require.False(t, refused, "the refusal itself is the refresh's own failure")
+
+	// The failed refresh cleared the grant, so stored state now agrees, and says why.
 	reconnect, err := env.mgr.RemoteSessionsNeedReconnect(ctx, env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.Equal(t, remotesessions.Reconnect{Needed: true, ClientID: env.session.RemoteSessionClientID, RenewalRefused: true}, reconnect)
+
+	// Later requests find the refused grant without contacting the provider and name its connection.
+	_, err = env.mgr.ResolveAccessTokens(ctx, remotesessions.RefreshAttribution{}, env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
+	require.ErrorIs(t, err, remotesessions.ErrNoValidToken)
+	client, refused := remotesessions.RenewalRefusedClient(err)
+	require.True(t, refused)
+	require.Equal(t, env.session.RemoteSessionClientID, client)
 }
 
 func TestRemoteSessionsNeedReconnect_RenewableGrantDoesNotContactUpstream(t *testing.T) {
@@ -694,7 +709,7 @@ func TestRemoteSessionsNeedReconnect_RenewableGrantDoesNotContactUpstream(t *tes
 
 	reconnect, err := env.mgr.RemoteSessionsNeedReconnect(ctx, env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
 	require.NoError(t, err)
-	require.False(t, reconnect, "an expired access token with a refresh grant is still renewable")
+	require.False(t, reconnect.Needed, "an expired access token with a refresh grant is still renewable")
 	require.Zero(t, refreshAttempts.Load(), "the reconnect check must never refresh")
 }
 
@@ -707,7 +722,7 @@ func TestRemoteSessionsNeedReconnect_MissingSession(t *testing.T) {
 
 	reconnect, err := env.mgr.RemoteSessionsNeedReconnect(ctx, env.projectID, env.organizationID, env.session.UserSessionIssuerID, urn.NewUserSubject("never-linked-"+uuid.NewString()))
 	require.NoError(t, err)
-	require.True(t, reconnect)
+	require.True(t, reconnect.Needed)
 }
 
 // A client that needs re-linking outranks another client's failed refresh,

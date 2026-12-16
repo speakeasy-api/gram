@@ -1493,7 +1493,7 @@ func (s *Service) rotateRefreshToken(
 		if verdict.reconnect() {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request rejected", clientRow.ClientID, presentedAuthMethod, "refresh_token", string(upstreamCheck), attr.SlogUserSessionSubjectKind(string(refreshSession.SubjectUrn.Kind)))
 			writeErr := writeTokenError(ctx, w, logger, http.StatusBadRequest, oautherr.CodeInvalidGrant, remoteSessionReconnectDescription)
-			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, string(upstreamCheck), verdict.cause, &refreshSession.SubjectUrn)
+			return true, refuseInboundRefresh(ctx, tracker, r, writeErr, string(upstreamCheck), verdict.cause, &refreshSession.SubjectUrn, verdict.connection()...)
 		}
 	}
 
@@ -1862,11 +1862,11 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	if endpoint.ToolsetID.Valid && endpoint.McpServerID.Valid {
 		registrationID, err := s.hostedRegistration(ctx, endpoint.OrganizationID, endpoint.ProjectID, endpoint.McpServerID.UUID)
 		if errors.Is(err, remotesessions.ErrRemoteSessionMisconfigured) {
-			return upstreamRefreshVerdict{check: upstreamRefreshMisconfigured, cause: "hosted_registration_misconfigured"}
+			return upstreamRefreshVerdict{check: upstreamRefreshMisconfigured, cause: "hosted_registration_misconfigured", client: uuid.Nil}
 		}
 		if err != nil {
 			logger.WarnContext(ctx, "check hosted upstream assignment before refresh", attr.SlogError(err))
-			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 		}
 		if registrationID == uuid.Nil || !subjectReauthorizesToReconnect(subject) {
 			return upstreamRefreshOf(false, "")
@@ -1877,9 +1877,9 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		})
 		if err != nil {
 			logger.WarnContext(ctx, "check hosted outbound grant before refresh", attr.SlogError(err))
-			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 		}
-		return upstreamRefreshOf(reconnect, "hosted_registration_check")
+		return upstreamReconnectOf(reconnect, "hosted_registration_check")
 	}
 	// Where the auth client resolver serves the organization it decides the
 	// refresh: a choice it cannot use sends the session to reconnect rather
@@ -1888,21 +1888,21 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	resolverReconnect, chain, decided, err := s.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, jti)
 	if err != nil {
 		logger.WarnContext(ctx, "resolve auth client before refresh", attr.SlogError(err))
-		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 	}
 	if decided && !chain.clientID.Valid {
-		return upstreamRefreshOf(resolverReconnect, "auth_client_unusable")
+		return upstreamReconnectOf(resolverReconnect, "auth_client_unusable")
 	}
 	reauthorizes := subjectReauthorizesToReconnect(subject)
 	routing := consentRouting{backend: consentBackendNone, upstream: endpoint.UpstreamResource, members: nil, hostedClients: nil}
 	tunneled, proxied, err := s.consentDirectBackend(ctx, endpoint, routing)
 	if err != nil {
-		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 	}
 	if !proxied {
 		if decided {
 			// Chaining cannot serve it, so the reconnect stands.
-			return upstreamRefreshOf(true, "auth_client_unusable")
+			return upstreamReconnectOf(resolverReconnect, "auth_client_unusable")
 		}
 		if !reauthorizes {
 			return upstreamRefreshOf(false, "")
@@ -1910,13 +1910,13 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		reconnect, err := s.remoteChallengeMgr.RemoteSessionsNeedReconnect(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject)
 		if err != nil {
 			logger.WarnContext(ctx, "check upstream outbound sessions before refresh", attr.SlogError(err))
-			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 		}
-		return upstreamRefreshOf(reconnect, "grant_unusable")
+		return upstreamReconnectOf(reconnect, "grant_unusable")
 	}
 
 	// The resolver's registration already needs reconnecting.
-	choice, reconnect, cause := chain, decided, "auth_client_unusable"
+	choice, reconnect, cause := chain, resolverReconnect, "auth_client_unusable"
 	if !decided {
 		choice, err = s.refreshUpstreamChoice(ctx, endpoint, jti)
 		switch {
@@ -1926,7 +1926,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 			return upstreamRefreshOf(true, "selection_unusable")
 		case err != nil:
 			logger.WarnContext(ctx, "load outbound client choice before refresh", attr.SlogError(err))
-			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 		case choice.noAuth(), !reauthorizes:
 			return upstreamRefreshOf(false, "")
 		}
@@ -1934,7 +1934,7 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		reconnect, err = s.remoteChallengeMgr.ClientNeedsReconnect(ctx, endpoint.ProjectID, endpoint.OrganizationID, endpoint.UserSessionIssuerID, subject, choice.clientID.UUID)
 		if err != nil {
 			logger.WarnContext(ctx, "check chosen upstream outbound session before refresh", attr.SlogError(err))
-			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+			return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 		}
 	}
 	routing.backend = consentBackendRemote
@@ -1942,15 +1942,15 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 		routing.backend = consentBackendTunneled
 	}
 	// Identity chaining vouches for a known user, which an anonymous subject is not.
-	if !reconnect || s.identityChainer == nil || subject.Kind != urn.SessionSubjectKindUser || subject.ID == "" {
-		return upstreamRefreshOf(reconnect, cause)
+	if !reconnect.Needed || s.identityChainer == nil || subject.Kind != urn.SessionSubjectKindUser || subject.ID == "" {
+		return upstreamReconnectOf(reconnect, cause)
 	}
 	req, ok, err := s.directChainingRequest(ctx, endpoint, subject.ID, routing, choice)
 	switch {
 	case err != nil:
-		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: ""}
+		return upstreamRefreshVerdict{check: upstreamRefreshCheckFailed, cause: "", client: uuid.Nil}
 	case !ok:
-		return upstreamRefreshOf(true, cause)
+		return upstreamReconnectOf(reconnect, cause)
 	}
 	req.UserSessionJTI = jti
 	verdict := s.identityChainer.RefreshDecision(ctx, req)
@@ -1964,14 +1964,14 @@ func (s *Service) refreshNeedsUpstreamReconnect(ctx context.Context, logger *slo
 	case identitychaining.RefreshServed:
 		return upstreamRefreshOf(false, "")
 	case identitychaining.RefreshUnconfirmed:
-		return upstreamRefreshVerdict{check: unconfirmedRefreshCheck(verdict.Reason), cause: ""}
+		return upstreamRefreshVerdict{check: unconfirmedRefreshCheck(verdict.Reason), cause: "", client: uuid.Nil}
 	case identitychaining.RefreshRefused:
-		return upstreamRefreshVerdict{check: upstreamRefreshEMARefused, cause: string(verdict.Reason)}
+		return upstreamRefreshVerdict{check: upstreamRefreshEMARefused, cause: string(verdict.Reason), client: uuid.Nil}
 	case identitychaining.RefreshReauthenticate:
 		return upstreamRefreshOf(true, cmp.Or(reconnectableCause(verdict.Causes, verdict.Cause), "company_sign_in_required"))
 	case identitychaining.RefreshNotChained:
 	}
-	return upstreamRefreshOf(true, cause)
+	return upstreamReconnectOf(reconnect, cause)
 }
 
 func (s *Service) releaseRefreshTokenReplayLock(ctx context.Context, lockKey, lockOwner string, logger *slog.Logger) {

@@ -108,6 +108,8 @@ func Read(ctx context.Context, ch driver.Conn, db repo.DBTX, logsEnabled func(co
 		Subject:         "",
 		OwnEvidence:     false,
 		StartedFrom:     recordedSince,
+		// A problem is never a person's saved sign-in reaching the end of its life.
+		WithoutExpiredSignIns: true,
 	}, now)
 	if err != nil {
 		return none, fmt.Errorf("read failing now: %w", err)

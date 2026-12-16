@@ -58,7 +58,7 @@ func (p *RemoteMCPReadinessProber) TestUserConnection(ctx context.Context, organ
 	if err != nil {
 		return nil, fmt.Errorf("check user authorization: %w", err)
 	}
-	if reconnect {
+	if reconnect.Needed {
 		return setupConnectionResult("authorization_required", "upstream_authorization_required"), nil
 	}
 	tokens, err := p.sessions.ResolveAuthClientAccessTokens(ctx, registration)

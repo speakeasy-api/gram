@@ -1775,3 +1775,79 @@ func TestFailingNow_ProviderRefusedAtIsTheRunsFirstRefusal(t *testing.T) {
 		toldOnly.String():      "",
 	}, reasons, "the reason is the first refusal's, and a renewal since clears it with the time")
 }
+
+// A problem read leaves out an expired sign-in and what follows only from it until the person next
+// tries to sign in to the service. A row stamped with the refused renewal needs no refusal in the read;
+// an older row needs one on the connection it names, or on the only connection the person used there.
+func TestFailingNow_ExpiredSignInsUntilTheNextSignIn(t *testing.T) {
+	t.Parallel()
+	f := newFailingFixture(t)
+	c := uuid.New()
+	on := func(p *urn.SessionSubject, opts ...Option) []Option {
+		return append([]Option{Subject(p), RemoteSessionClient(c)}, opts...)
+	}
+	failedSignIn, untried, expiredAgain, otherRefusal, stamped, stampedTried, unnamed, unnamedOfTwo := person(), person(), person(), person(), person(), person(), person(), person()
+	retried, otherCause, otherDetail, unnamedOtherCause := person(), person(), person(), person()
+	f.attempt(f.direct(AppDCR), 48*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&failedSignIn)...)
+	f.attempt(f.direct(AppDCR), 4*time.Hour, StepProviderToken, CodeProviderOAuthInvalidGrant, on(&failedSignIn)...)
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepMCPRequest, CodeInvalidRemoteSession, on(&failedSignIn)...)
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&untried)...)
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepMCPRequest, CodeInvalidRemoteSession, on(&untried)...)
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&expiredAgain)...)
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepProviderToken, CodeProviderOAuthInvalidGrant, on(&expiredAgain)...)
+	f.attempt(f.direct(AppDCR), 4*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&expiredAgain)...)
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepProviderRefresh, CodeUpstreamReconnectRequired, on(&otherRefusal)...)
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepProviderToken, CodeProviderOAuthInvalidGrant, on(&otherRefusal)...)
+	f.attempt(f.direct(AppDCR), 4*time.Hour, StepMCPRequest, CodeInvalidRemoteSession, on(&otherRefusal)...)
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, on(&stamped, Cause(CauseRenewalRefused))...)
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepProviderToken, CodeProviderOAuthInvalidGrant, on(&stampedTried)...)
+	f.attempt(f.direct(AppDCR), time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, on(&stampedTried, Cause(CauseRenewalRefused))...)
+	// Rows written before the stamp, naming no connection.
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&unnamed)...)
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, Subject(&unnamed), Cause("grant_unusable"))
+	f.attempt(f.direct(AppDCR), 5*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&unnamedOfTwo)...)
+	other := f.onServer(unnamedOfTwo, AppDCR)
+	other.RemoteSessionClientID = uuid.NewString()
+	f.answered(other, 10*time.Hour)
+	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, Subject(&unnamedOfTwo), Cause("grant_unusable"))
+	// A failure from before the refusal is not part of the run that starts at the sign-in after it.
+	f.attempt(f.direct(AppDCR), 6*time.Hour, StepProviderToken, CodeProviderOAuthInvalidGrant, on(&retried)...)
+	f.attempt(f.direct(AppDCR), 2*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&retried)...)
+	f.attempt(f.direct(AppDCR), time.Minute, StepProviderToken, CodeProviderOAuthInvalidGrant, on(&retried)...)
+	// Failures written since, with another cause, beside an unrelated scheduled refusal.
+	background := ProviderSessionScope(f.org, f.project, AppBackground)
+	f.attempt(background, 2*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&otherCause)...)
+	f.attempt(f.direct(AppDCR), time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, on(&otherCause, Cause("chosen_grant_unusable"))...)
+	f.attempt(background, 2*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&otherDetail)...)
+	f.attempt(f.direct(AppDCR), time.Hour, StepMCPRequest, CodeInvalidRemoteSession, Subject(&otherDetail), Detail("upstream_selection_unavailable"))
+	f.attempt(background, 2*time.Hour, StepProviderRefresh, CodeInvalidGrant, on(&unnamedOtherCause)...)
+	f.attempt(f.direct(AppDCR), time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, Subject(&unnamedOtherCause), Cause("auth_client_unusable"))
+
+	type run struct {
+		opened, refused, tried time.Time
+		opening                string
+	}
+	runs := func(filter FailingNowFilter) map[string]run {
+		got := map[string]run{}
+		for _, p := range f.read(filter) {
+			got[p.SubjectURN+" "+p.Step] = run{opened: p.OpenedAt.UTC(), refused: p.ProviderRefusedAt.UTC(), tried: p.SignInTriedAt.UTC(), opening: p.OpeningReason}
+		}
+		return got
+	}
+	never := time.Time{}.UTC()
+	require.Equal(t, map[string]run{
+		failedSignIn.String() + " " + StepMCPRequest.String():        {opened: f.at(4 * time.Hour), refused: never, tried: never, opening: CodeProviderOAuthInvalidGrant.String()},
+		expiredAgain.String() + " " + StepProviderToken.String():     {opened: f.at(5 * time.Hour), refused: never, tried: never, opening: CodeProviderOAuthInvalidGrant.String()},
+		otherRefusal.String() + " " + StepMCPRequest.String():        {opened: f.at(6 * time.Hour), refused: f.at(6 * time.Hour), tried: f.at(5 * time.Hour), opening: CodeUpstreamReconnectRequired.String()},
+		stampedTried.String() + " " + StepInboundToken.String():      {opened: f.at(2 * time.Hour), refused: never, tried: never, opening: CodeProviderOAuthInvalidGrant.String()},
+		unnamedOfTwo.String() + " " + StepInboundToken.String():      {opened: f.at(3 * time.Hour), refused: never, tried: never, opening: CodeUpstreamReconnectRequired.String()},
+		otherCause.String() + " " + StepInboundToken.String():        {opened: f.at(time.Hour), refused: never, tried: never, opening: CodeUpstreamReconnectRequired.String()},
+		otherDetail.String() + " " + StepMCPRequest.String():         {opened: f.at(time.Hour), refused: never, tried: never, opening: CodeInvalidRemoteSession.String()},
+		unnamedOtherCause.String() + " " + StepInboundToken.String(): {opened: f.at(time.Hour), refused: never, tried: never, opening: CodeUpstreamReconnectRequired.String()},
+	}, runs(FailingNowFilter{WithoutExpiredSignIns: true}), "an expired sign-in and its follow-ons are left out until the next sign-in; a refusal for another reason stays")
+
+	all := runs(FailingNowFilter{})
+	require.Contains(t, all, untried.String()+" "+StepMCPRequest.String(), "a person's own view keeps the expiry")
+	require.Equal(t, f.at(6*time.Hour), all[retried.String()+" "+StepProviderToken.String()].opened, "without the boundary the retry would take the older run's start")
+	require.Contains(t, all, stamped.String()+" "+StepInboundToken.String())
+}

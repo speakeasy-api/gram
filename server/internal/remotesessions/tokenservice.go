@@ -324,6 +324,7 @@ func (m *ChallengeManager) resolveCredentialToken(ctx context.Context, attributi
 		// Reconnect routing stays an empty token; only the already-recorded fact travels.
 		zero.refreshFailureRecorded = RefreshFailureRecorded(err)
 		zero.refreshStepRecorded = RefreshStepRecorded(err)
+		zero.renewalRefused = errors.Is(err, ErrNoValidToken) && renewalRefused(sess)
 		// Nothing stored can be read, so only a new sign-in recreates the grant.
 		// The entry keeps a gateway from calling the member without it.
 		if errors.Is(err, errStoredTokenUnreadable) {
@@ -385,6 +386,7 @@ func (m *ChallengeManager) resolveCredentialToken(ctx context.Context, attributi
 		renewal:                            nil,
 		refreshFailureRecorded:             false,
 		refreshStepRecorded:                false,
+		renewalRefused:                     false,
 	}, nil
 }
 
@@ -524,6 +526,9 @@ type UpstreamToken struct {
 
 	// refreshStepRecorded marks an empty entry whose failed refresh already wrote its step on a carried attempt.
 	refreshStepRecorded bool
+
+	// renewalRefused marks an empty entry whose grant ended because its provider refused to renew it.
+	renewalRefused bool
 }
 
 // withRecordedRefresh is remedy, keeping whether the empty entry's failed refresh already wrote its row or step.
@@ -973,7 +978,7 @@ func (m *ChallengeManager) resolveClientTokens(
 			if rerr != nil {
 				return nil, rerr
 			}
-			if reconnect {
+			if reconnect.Needed {
 				// The re-link is about a different client, so its gate row is not a duplicate.
 				return nil, ErrNoValidToken
 			}
@@ -986,10 +991,10 @@ func (m *ChallengeManager) resolveClientTokens(
 			return nil, fmt.Errorf("resolve access token: %w", err)
 		case resolved.Token == "":
 			if skipUnusable {
-				attribution.skipped.Note(projectID, c.RemoteSessionIssuerID, c.ClientID, withRecordedRefresh(ErrNoValidToken, resolved))
+				attribution.skipped.Note(projectID, c.RemoteSessionIssuerID, c.ClientID, withRecordedRefresh(noValidToken(c.ClientID, resolved), resolved))
 				continue
 			}
-			return nil, withRecordedRefresh(ErrNoValidToken, resolved)
+			return nil, withRecordedRefresh(noValidToken(c.ClientID, resolved), resolved)
 		default:
 			tokens[c.RemoteSessionIssuerID] = resolved
 		}
@@ -1046,6 +1051,7 @@ func unavailableClientCredential(clientID uuid.UUID, resource string, err error)
 		renewal:                            nil,
 		refreshFailureRecorded:             false,
 		refreshStepRecorded:                false,
+		renewalRefused:                     false,
 	}
 }
 
@@ -1064,6 +1070,7 @@ func failedSessionCredential(sessionID, clientID uuid.UUID, resource string, fai
 		renewal:                            nil,
 		refreshFailureRecorded:             refreshFailureRecorded,
 		refreshStepRecorded:                refreshStepRecorded,
+		renewalRefused:                     false,
 	}
 }
 
@@ -1152,10 +1159,10 @@ func (m *ChallengeManager) RemoteSessionsNeedReconnect(
 	organizationID string,
 	userSessionIssuerID uuid.UUID,
 	subject urn.SessionSubject,
-) (bool, error) {
+) (Reconnect, error) {
 	clients, err := m.listRemoteSessionClientRowsForUserSessionIssuer(ctx, projectID, organizationID, userSessionIssuerID, false)
 	if err != nil {
-		return false, fmt.Errorf("list remote_session_clients: %w", err)
+		return reconnectNeeded(false), fmt.Errorf("list remote_session_clients: %w", err)
 	}
 	return m.storedGrantsNeedReconnect(ctx, lookupSignIn, projectID, organizationID, userSessionIssuerID, clients, subject)
 }
@@ -1170,16 +1177,16 @@ func (m *ChallengeManager) ClientNeedsReconnect(
 	userSessionIssuerID uuid.UUID,
 	subject urn.SessionSubject,
 	clientID uuid.UUID,
-) (bool, error) {
+) (Reconnect, error) {
 	clients, err := m.listRemoteSessionClientRowsForUserSessionIssuer(ctx, projectID, organizationID, userSessionIssuerID, false)
 	if err != nil {
-		return false, fmt.Errorf("list remote_session_clients: %w", err)
+		return reconnectNeeded(false), fmt.Errorf("list remote_session_clients: %w", err)
 	}
 	chosen := slices.IndexFunc(clients, func(c remotesessions_repo.ListRemoteSessionClientsForUserSessionIssuerRow) bool {
 		return c.ClientID == clientID
 	})
 	if chosen < 0 {
-		return true, nil
+		return Reconnect{Needed: true, ClientID: clientID, RenewalRefused: false}, nil
 	}
 	return m.storedGrantsNeedReconnect(ctx, lookupSignIn, projectID, organizationID, userSessionIssuerID, clients[chosen:chosen+1], subject)
 }
@@ -1197,7 +1204,7 @@ func (m *ChallengeManager) storedGrantsNeedReconnect(
 	userSessionIssuerID uuid.UUID,
 	clients []remotesessions_repo.ListRemoteSessionClientsForUserSessionIssuerRow,
 	subject urn.SessionSubject,
-) (bool, error) {
+) (Reconnect, error) {
 	return m.storedGrantsNeedReconnectForResource(ctx, lookup, projectID, organizationID, userSessionIssuerID, clients, subject, nil)
 }
 
@@ -1210,7 +1217,7 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 	clients []remotesessions_repo.ListRemoteSessionClientsForUserSessionIssuerRow,
 	subject urn.SessionSubject,
 	resource *string,
-) (bool, error) {
+) (Reconnect, error) {
 	// The auth client resolver serves principal credentials from the
 	// authorizing user's session, as resolveCallerUpstreamToken does. The
 	// sign-in lookup keeps its existing reconnect check unchanged, so behavior
@@ -1227,18 +1234,18 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 		var err error
 		principalID, attached, err = remoteSessionCallerPrincipal(ctx, subject)
 		if err != nil {
-			return false, err
+			return reconnectNeeded(false), err
 		}
 	}
 	var workloadOwner string
 	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok && actor.Type == urn.PrincipalTypeWorkload {
 		admission, err := m.workloadCredentialOwner(ctx, projectID, organizationID, subject)
 		if err != nil {
-			return false, err
+			return reconnectNeeded(false), err
 		}
 		workloadOwner = admission.OwnerUserID
 	} else if subject.Kind == urn.SessionSubjectKindWorkload {
-		return false, ErrInvalidAuthorizationRequest
+		return reconnectNeeded(false), ErrInvalidAuthorizationRequest
 	}
 	q := remotesessions_repo.New(m.db)
 	now := time.Now()
@@ -1253,7 +1260,7 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 			sess, err = tenantUserRemoteSession(ctx, q, lookup, urn.NewUserSubject(workloadOwner), c.ClientID, projectID, organizationID, userSessionIssuerID)
 		case authorizer != nil:
 			if *authorizer == "" {
-				return true, nil
+				return reconnectNeeded(true), nil
 			}
 			sess, err = tenantUserRemoteSession(ctx, q, lookup, urn.NewUserSubject(*authorizer), c.ClientID, projectID, organizationID, userSessionIssuerID)
 		case attached:
@@ -1269,24 +1276,24 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 		}
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			return true, nil
+			return Reconnect{Needed: true, ClientID: c.ClientID, RenewalRefused: false}, nil
 		case err != nil:
-			return false, fmt.Errorf("get remote_session for reconnect check: %w", err)
+			return reconnectNeeded(false), fmt.Errorf("get remote_session for reconnect check: %w", err)
 		}
 		if resource != nil && sess.Resource.String != *resource {
-			return true, nil
+			return Reconnect{Needed: true, ClientID: c.ClientID, RenewalRefused: false}, nil
 		}
 		if attached && sess.SubjectUrn.Kind != urn.SessionSubjectKindUser {
-			return true, nil
+			return Reconnect{Needed: true, ClientID: c.ClientID, RenewalRefused: false}, nil
 		}
 		// The rule resolution uses: a live readable access token serves, even
 		// inside the expiry skew, and a readable usable refresh token renews.
 		// A key that cannot open them right now is not a reason to reconnect.
 		if readStoredTokens(ctx, m.tokens, sess, now).needsSignIn() {
-			return true, nil
+			return grantReconnect(sess), nil
 		}
 	}
-	return false, nil
+	return reconnectNeeded(false), nil
 }
 
 // validateAndRefresh returns the outbound access token for sess, refreshing

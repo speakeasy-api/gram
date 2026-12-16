@@ -99,6 +99,10 @@ type Episode struct {
 
 	// ProviderRefusalReason is the reason of the failure ProviderRefusedAt is from, empty when none.
 	ProviderRefusalReason string
+
+	// SignInTriedAt is the person's first sign-in to the refused service after ProviderRefusedAt,
+	// worked or failed, zero when none. What fails from then on is not the refusal's.
+	SignInTriedAt time.Time
 }
 
 // Start says what an episode's OpenedAt is.
@@ -225,6 +229,9 @@ type attemptFacts struct {
 	// EndingSubject is the subject on the row End decides the attempt by.
 	EndingSubject string `ch:"ending_subject"`
 
+	// EndingSubReason is the finer label on the row End decides the attempt by.
+	EndingSubReason string `ch:"ending_sub_reason"`
+
 	// Users counts the attempt's distinct user subjects.
 	Users uint64 `ch:"users"`
 
@@ -263,6 +270,9 @@ var episodeColumns = attemptColumns + `,
 	if(countIf(is_final) > 0,
 		argMinIf(remote_session_client_id, (event_time, step, outcome, reason, remote_session_client_id), is_final),
 		argMax(remote_session_client_id, (event_time, step, reason, remote_session_client_id))) AS ending_client,
+	if(countIf(is_final) > 0,
+		argMinIf(toString(sub_reason), (event_time, step, outcome, reason, toString(sub_reason)), is_final),
+		argMax(toString(sub_reason), (event_time, step, reason, toString(sub_reason)))) AS ending_sub_reason,
 ` + creditColumns + `,
 	argMinIf(client_family, (event_time, client_family, client_version), ` + namedClientRows + `) AS named_family,
 	argMinIf(client_version, (event_time, client_family, client_version), ` + namedClientRows + `) AS named_version,
@@ -674,7 +684,8 @@ func serviceEndpoint(kind, server, member string) string {
 // part of a connection whose latest failure is not over and became known since since.
 // Evidence at exactly the failure's time does not end it. from is the earliest attempt
 // start read: a run's start is known only when the part was seen working after it.
-func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Episode {
+// expired, when read, dates the person's next sign-in to the service after a refused renewal.
+func openEpisodes(failures []failure, ev evidence, expired *expiredSignIns, since, from time.Time) []Episode {
 	byKey := map[string][]failure{}
 	for _, f := range failures {
 		byKey[f.connectionKey()] = append(byKey[f.connectionKey()], f)
@@ -700,14 +711,19 @@ func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Epis
 			Apps:      []EpisodeApp{{Key: a.AppKey, Family: a.ClientFamily, Version: a.ClientVersion}},
 			AppsTotal: 1,
 			Issuers:   nil, Unrecorded: false, ServiceClientID: "", ProviderRefusedAt: time.Time{}, ProviderRefusalReason: "",
+			SignInTriedAt: time.Time{},
 		}
 		if latest.part == PartServiceSignIn {
 			e.ServiceClientID = a.RemoteSessionClientID
 		}
 		apps := map[EpisodeApp]bool{e.Apps[0]: true}
 		opening, folded, sameReason := latest, false, true
+		var refusal failure
+		refused := false
 		// Newest first, so the kept apps are the latest when there are more than MaxEpisodeApps.
-		slices.SortFunc(fs, func(x, y failure) int { return y.end.At.Compare(x.end.At) })
+		slices.SortFunc(fs, func(x, y failure) int {
+			return cmp.Or(y.end.At.Compare(x.end.At), slices.Compare(y.a.AttemptID[:], x.a.AttemptID[:]))
+		})
 		for _, f := range fs {
 			if f.end.At.Before(worked) {
 				continue
@@ -716,7 +732,7 @@ func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Epis
 				e.ReasonSince = f.end.At
 			}
 			if f.end.Step == StepProviderRefresh.name && NoAccountConnection(f.end.Step, f.end.Reason) {
-				e.ProviderRefusedAt, e.ProviderRefusalReason = f.end.At, f.end.Reason
+				e.ProviderRefusedAt, e.ProviderRefusalReason, refusal, refused = f.end.At, f.end.Reason, f, true
 			}
 			e.Failures += f.a.Weight
 			folded = folded || f.a.Weight > 1
@@ -738,6 +754,9 @@ func openEpisodes(failures []failure, ev evidence, since, from time.Time) []Epis
 			}
 		}
 		e.OpenedAt, e.OpeningReason = opening.end.At, opening.end.Reason
+		if refused {
+			e.SignInTriedAt = expired.signInTriedAfter(refusal)
+		}
 		// An attempt started before from is not read, so one ending after the part worked is read only once it worked a live window after from.
 		// A row the limiter folded repeats into stands for earlier failures whose times were not kept.
 		if !worked.Before(from.Add(AttemptLiveWindow)) && worked.Before(e.OpenedAt) && !folded {

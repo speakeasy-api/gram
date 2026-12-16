@@ -104,6 +104,10 @@ type FailingNowFilter struct {
 	// StartedFrom, when set, is the earliest attempt start read at all, so nothing older
 	// opens or extends a failure: when logs were last turned on, or a retention start.
 	StartedFrom time.Time
+
+	// WithoutExpiredSignIns leaves out what follows only from a person's saved sign-in to a service
+	// reaching the end of its life, until they next try to sign in to it. A person's own view keeps it.
+	WithoutExpiredSignIns bool
 }
 
 // FailingPerson is a person who cannot use a server, gateway member or toolset right now.
@@ -175,9 +179,17 @@ func ReadFailingNow(ctx context.Context, ch driver.Conn, logsEnabled func(contex
 		return nil, err
 	}
 	ev := indexEvidence(attempts, served, answers, backing, now)
+	var expired *expiredSignIns
+	if filter.WithoutExpiredSignIns {
+		// Read across projects: a scheduled renewal and a new sign-in can be recorded under another.
+		if expired, err = readExpiredSignIns(ctx, ch, filter.OrganizationID, failures, attempts, ev, from, now); err != nil {
+			return nil, err
+		}
+		failures = slices.DeleteFunc(failures, expired.excludes)
+	}
 
 	var out []FailingPerson
-	for _, e := range openEpisodes(failures, ev, since, from) {
+	for _, e := range openEpisodes(failures, ev, expired, since, from) {
 		switch {
 		case now.Sub(e.OpenedAt) < GraceOf(e.Reason),
 			filter.ServerID != "" && e.ServerID != filter.ServerID && e.MemberID != filter.ServerID,

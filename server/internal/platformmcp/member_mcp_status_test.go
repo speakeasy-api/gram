@@ -118,8 +118,8 @@ func (r testMemberMCPConnectionReader) ListAuthClientRegistrations(_ context.Con
 	return slices.DeleteFunc(slices.Clone(r.authClients), func(client remotesessions.Client) bool { return !slices.Contains(ids, client.ID) }), nil
 }
 
-func (r testMemberMCPConnectionReader) HostedRegistrationNeedsReconnect(_ context.Context, request remotesessions.AuthClientTokenRequest) (bool, error) {
-	return request.RegistrationID != r.hostedReady, nil
+func (r testMemberMCPConnectionReader) HostedRegistrationNeedsReconnect(_ context.Context, request remotesessions.AuthClientTokenRequest) (remotesessions.Reconnect, error) {
+	return remotesessions.Reconnect{Needed: request.RegistrationID != r.hostedReady, ClientID: uuid.Nil, RenewalRefused: false}, nil
 }
 
 func (r testMemberMCPConnectionReader) AuthClientRemoteSessionStatuses(context.Context, urn.SessionSubject, uuid.UUID, string, []uuid.UUID) (map[uuid.UUID]remotesessions.RemoteSessionState, error) {

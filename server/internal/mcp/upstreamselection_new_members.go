@@ -191,14 +191,14 @@ func (s *Service) newMemberChoice(ctx context.Context, organizationID string, us
 			}
 			// An agent key with no usable attachment is served by its validated
 			// authorizer's own connection.
-			if reconnect && res.authorizerOwner != "" {
+			if reconnect.Needed && res.authorizerOwner != "" {
 				req.Subject = urn.NewUserSubject(res.authorizerOwner)
 				reconnect, err = s.remoteChallengeMgr.AuthClientNeedsReconnect(ctx, req)
 				if err != nil {
 					return none, unresolved, false, fmt.Errorf("check authorizer connection: %w", err)
 				}
 			}
-			if reconnect {
+			if reconnect.Needed {
 				return none, unresolved, false, nil
 			}
 			readyPersonalRegistration = row.RemoteSessionClientID

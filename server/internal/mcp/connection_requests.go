@@ -223,7 +223,9 @@ func (s *Service) memberConnectionOption(ctx context.Context, gate *metaGateCont
 // is the service client of the person's own sign-in the call sent, uuid.Nil for none.
 func (s *Service) recordMemberFailure(ctx context.Context, gate *metaGateContext, member metaMember, serviceClient uuid.UUID, what mcpconnectionattempts.Code, opts ...mcpconnectionattempts.Option) {
 	if what == mcpconnectionattempts.CodeInvalidRemoteSession {
-		what = gate.memberNoCredentialHappened(member)
+		if what = gate.memberNoCredentialHappened(member); what == mcpconnectionattempts.CodeInvalidRemoteSession {
+			opts = append(opts, renewalRefusedConnection(gate.skippedUpstreams.Reason(member.projectID, member.remoteSessionIssuerID.UUID, member.chosenClientID))...)
+		}
 	}
 	// Kept beside a provider_refresh row: only this row carries member_id.
 	s.recordRequestOutcome(ctx, gate.connectionScope(ctx, s.aiCatalog.SnapshotFor(ctx)), what, gate.request, append(s.memberConnection(ctx, gate, member, serviceClient), opts...)...)
@@ -278,6 +280,16 @@ func consentRefusalHappened(remedy staleChoiceRemedy) mcpconnectionattempts.Code
 	case staleChoiceReconnect, staleChoiceReconnectThenAdmin:
 	}
 	return mcpconnectionattempts.CodeConsentNotApproved
+}
+
+// renewalRefusedConnection names the connection, and the cause, on a row that failed because the
+// provider refused to renew the stored grant behind it; nothing for any other err.
+func renewalRefusedConnection(err error) []mcpconnectionattempts.Option {
+	client, ok := remotesessions.RenewalRefusedClient(err)
+	if !ok {
+		return nil
+	}
+	return []mcpconnectionattempts.Option{mcpconnectionattempts.Cause(mcpconnectionattempts.CauseRenewalRefused), mcpconnectionattempts.RemoteSessionClient(client)}
 }
 
 // resolveFailureHappened says who fixes a member credential that could not be resolved.

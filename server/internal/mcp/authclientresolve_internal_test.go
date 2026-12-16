@@ -958,7 +958,7 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	reconnect, chain, decided, err := f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, "jti")
 	require.NoError(t, err)
 	require.True(t, decided)
-	require.True(t, reconnect, "no stored grant needs a reconnect")
+	require.True(t, reconnect.Needed, "no stored grant needs a reconnect")
 	require.False(t, chain.clientID.Valid, "a client the resolver serves itself never chains")
 
 	accessEnc, err := f.service.enc.Encrypt([]byte("upstream-token"))
@@ -975,14 +975,14 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	reconnect, _, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, "jti")
 	require.NoError(t, err)
 	require.True(t, decided)
-	require.False(t, reconnect, "a live grant from another sign-in refreshes")
+	require.False(t, reconnect.Needed, "a live grant from another sign-in refreshes")
 
 	// A workload subject without workload authentication fails the check.
 	workload := urn.NewWorkloadSubject(uuid.New(), "run")
 	reconnect, _, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, workload, "jti")
 	require.ErrorIs(t, err, remotesessions.ErrInvalidAuthorizationRequest)
 	require.True(t, decided, "the outbound client choice never decides")
-	require.False(t, reconnect)
+	require.False(t, reconnect.Needed)
 	require.False(t, f.service.refreshNeedsUpstreamReconnect(ctx, testenv.NewLogger(t), endpoint, workload, "jti").reconnect(), "a failed check fails open")
 }
 

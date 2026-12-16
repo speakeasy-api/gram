@@ -22,6 +22,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	signinsrepo "github.com/speakeasy-api/gram/server/internal/signins/repo"
@@ -405,7 +407,7 @@ func TestInboundRefresh_UpstreamReconnect(t *testing.T) {
 	rec := mcpconnectionattemptstest.New(t)
 	ti.service.SetConnectionRecorder(rec.Recorder)
 	toolset, issuer, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
-	attachHostedRemoteSessionClient(t, ctx, ti, authCtx, issuer.ID, toolset.ID)
+	hosted := attachHostedRemoteSessionClient(t, ctx, ti, authCtx, issuer.ID, toolset.ID)
 
 	refused := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
 	require.NoError(t, refused.err)
@@ -414,8 +416,35 @@ func TestInboundRefresh_UpstreamReconnect(t *testing.T) {
 	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired)
 	require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
 	require.Equal(t, "hosted_registration_check", row.SubReason, "the row names which check sent the person to reconnect")
-	// The connection-problem detector reads a row naming no service connection as a follow-on of any refusal on the server.
-	require.Empty(t, row.RemoteSessionClientID, "the row names no service connection")
+	require.Equal(t, hosted.ID.String(), row.RemoteSessionClientID, "the row names the connection to reconnect")
+}
+
+// A connection the service refused to renew sends the app to reconnect, and the row says why and which connection.
+func TestInboundRefresh_UpstreamReconnectAfterRefusedRenewal(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	authCtx := requireProjectAuthContext(t, ctx)
+	rec := mcpconnectionattemptstest.New(t)
+	ti.service.SetConnectionRecorder(rec.Recorder)
+	toolset, issuer, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
+	hosted := attachHostedRemoteSessionClient(t, ctx, ti, authCtx, issuer.ID, toolset.ID)
+	subject := urn.NewUserSubject("refresh-replay-user")
+	upsertExpiredRefreshableRemoteSession(t, ctx, ti, issuer.ID, hosted.ID, subject)
+	sess, err := remotesessions_repo.New(ti.conn).GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: hosted.ID})
+	require.NoError(t, err)
+	_, err = remotesessions_repo.New(ti.conn).ClearRemoteSessionRefreshTokenAfterInvalidGrant(ctx, remotesessions_repo.ClearRemoteSessionRefreshTokenAfterInvalidGrantParams{
+		EndedReason: string(remotesessions.EndedReasonRenewalRefused), ID: sess.ID, SubjectUrn: subject, RemoteSessionClientID: hosted.ID, ExpectedUpdatedAt: sess.UpdatedAt,
+	})
+	require.NoError(t, err)
+
+	refused := performRefreshRequest(ctx, ti, toolset.McpSlug.String, client.ClientID, refreshToken)
+	require.NoError(t, refused.err)
+	require.Equal(t, http.StatusBadRequest, refused.code, refused.body)
+
+	row := rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired)
+	require.Equal(t, mcpconnectionattempts.CauseRenewalRefused, row.SubReason)
+	require.Equal(t, hosted.ID.String(), row.RemoteSessionClientID)
 }
 
 // A malformed request has no token to judge, and leaves without a no_verdict row.

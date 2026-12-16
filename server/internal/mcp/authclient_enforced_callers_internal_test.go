@@ -338,7 +338,7 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 		reconnect, chain, decided, err := f.service.refreshNeedsAuthClientReconnect(t.Context(), endpoint, subject, endpoint.Slug)
 		require.NoError(t, err)
 		require.True(t, decided)
-		require.True(t, reconnect, "no stored grant")
+		require.True(t, reconnect.Needed, "no stored grant")
 		require.Equal(t, validUUID(f.registration), chain.clientID, "identity chaining is asked before the refresh is refused")
 		verdict := f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, subject, endpoint.Slug)
 		require.True(t, verdict.reconnect(), "without identity chaining the reconnect stands")
@@ -348,7 +348,7 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 		reconnect, chain, decided, err = f.service.refreshNeedsAuthClientReconnect(t.Context(), endpoint, subject, endpoint.Slug)
 		require.NoError(t, err)
 		require.True(t, decided)
-		require.False(t, reconnect)
+		require.False(t, reconnect.Needed)
 		require.False(t, chain.clientID.Valid)
 		require.False(t, f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, subject, endpoint.Slug).reconnect(), "a live grant refreshes, though the sign-in links no client")
 	})
@@ -378,7 +378,7 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 		reconnect, _, decided, err := f.service.refreshNeedsAuthClientReconnect(t.Context(), endpoint, subject, endpoint.Slug)
 		require.NoError(t, err)
 		require.True(t, decided)
-		require.False(t, reconnect)
+		require.False(t, reconnect.Needed)
 	})
 
 	t.Run("a disabled client reconnects", func(t *testing.T) {

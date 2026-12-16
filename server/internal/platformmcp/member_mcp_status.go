@@ -49,7 +49,7 @@ type MemberMCPConnectionReader interface {
 	ListClients(ctx context.Context, projectID uuid.UUID, organizationID string, userSessionIssuerID uuid.UUID) ([]remotesessions.Client, error)
 	RemoteSessionStatuses(ctx context.Context, subject urn.SessionSubject, projectID uuid.UUID, organizationID string, userSessionIssuerID uuid.UUID) (map[uuid.UUID]remotesessions.RemoteSessionState, error)
 	ListAuthClientRegistrations(ctx context.Context, projectID uuid.UUID, organizationID string, ids []uuid.UUID) ([]remotesessions.Client, error)
-	HostedRegistrationNeedsReconnect(context.Context, remotesessions.AuthClientTokenRequest) (bool, error)
+	HostedRegistrationNeedsReconnect(context.Context, remotesessions.AuthClientTokenRequest) (remotesessions.Reconnect, error)
 	AuthClientRemoteSessionStatuses(ctx context.Context, subject urn.SessionSubject, projectID uuid.UUID, organizationID string, clientIDs []uuid.UUID) (map[uuid.UUID]remotesessions.RemoteSessionState, error)
 }
 
@@ -300,13 +300,14 @@ func (s *PluginsService) memberConnectionStatus(ctx context.Context, principal P
 		return output, nil
 	}
 	if target.hosted {
-		needsReconnect, err := s.remoteSessions.HostedRegistrationNeedsReconnect(ctx, remotesessions.AuthClientTokenRequest{
+		reconnect, err := s.remoteSessions.HostedRegistrationNeedsReconnect(ctx, remotesessions.AuthClientTokenRequest{
 			ProjectID: target.projectID, OrganizationID: principal.OrganizationID, UserSessionIssuerID: target.userSessionIssuerID,
 			Subject: urn.NewUserSubject(principal.UserID), RegistrationID: clients[0].ID, SkipUnusable: false, Attribution: remotesessions.RefreshAttribution{},
 		})
 		if err != nil {
 			return GetMyMCPConnectionStatusOutput{}, fmt.Errorf("read exact hosted authorization status: %w", err)
 		}
+		needsReconnect := reconnect.Needed
 		if clients[0].CredentialOwner != remotesessions.CredentialOwnerSelf {
 			statuses, err := s.remoteSessions.AuthClientRemoteSessionStatuses(ctx, urn.NewUserSubject(principal.UserID), target.projectID, principal.OrganizationID, []uuid.UUID{clients[0].ID})
 			if err != nil {

@@ -345,7 +345,7 @@ func (s *Service) headlessReadiness(ctx context.Context, endpoint *ResolvedMcpEn
 				return fmt.Errorf("check upstream connection: %w", err)
 			}
 			option.State = consentClientReady
-			if reconnect {
+			if reconnect.Needed {
 				option.State = consentClientConnect
 				connects = append(connects, option.registrationID.UUID)
 			}

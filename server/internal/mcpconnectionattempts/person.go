@@ -102,11 +102,9 @@ type PersonFailure struct {
 	LastWorkedAt    time.Time
 }
 
-// personAttempt is one of the person's attempts, with the finer label on its ending row.
+// personAttempt is one of the person's attempts, with the sign-in provider on its ending row.
 type personAttempt struct {
 	attemptFacts
-
-	EndingSubReason string `ch:"ending_sub_reason"`
 
 	// EndingSignInProvider is the sign-in provider on the ending row, empty for none.
 	EndingSignInProvider string `ch:"ending_sign_in_provider"`
@@ -192,7 +190,7 @@ func ReadPersonConnections(ctx context.Context, ch driver.Conn, logsEnabled func
 	failing, err := ReadFailingNow(ctx, ch, logsEnabled, FailingNowFilter{
 		OrganizationID: filter.OrganizationID, ProjectID: filter.ProjectID, IssuerID: uuid.Nil, IssuerServerIDs: nil,
 		ProviderHost: "", ServerID: filter.ServerID, TriedSince: filter.From, Subject: filter.Subject, OwnEvidence: true,
-		StartedFrom: filter.From,
+		StartedFrom: filter.From, WithoutExpiredSignIns: false,
 	}, now)
 	if err != nil {
 		return nil, err
@@ -221,9 +219,6 @@ func readPersonAttempts(ctx context.Context, ch driver.Conn, filter PersonFilter
 	settings["result_overflow_mode"] = "throw"
 	args := append([]any{filter.OrganizationID, filter.ProjectID, filter.From.UnixNano(), before.UnixNano(), now.UnixNano()}, filter.idArgs(before)...)
 	rows, err := ch.Query(clickhouse.Context(ctx, clickhouse.WithSettings(settings)), `SELECT * EXCEPT (sign_ins) FROM (SELECT`+episodeColumns+`,
-		if(countIf(is_final) > 0,
-			argMinIf(toString(sub_reason), (event_time, step, outcome, reason, toString(sub_reason)), is_final),
-			argMax(toString(sub_reason), (event_time, step, reason, toString(sub_reason)))) AS ending_sub_reason,
 		if(countIf(is_final) > 0,
 			argMinIf(remote_session_issuer_id, (event_time, step, outcome, reason, `+AttemptHostSQL+`), is_final),
 			argMax(remote_session_issuer_id, (event_time, step, reason, `+AttemptHostSQL+`))) AS ending_sign_in_provider

@@ -1210,3 +1210,16 @@ func TestGroup_EpisodesDifferingByConnectionKeepOneOrder(t *testing.T) {
 	slices.Reverse(eps)
 	require.Equal(t, want, problems.Group("org", eps, nil, nil, now))
 }
+
+// A refusal folds nothing from the person's next sign-in to the service: a follow-on after it is its own problem.
+func TestGroup_ARefusalFoldsNothingFromTheNextSignIn(t *testing.T) {
+	t.Parallel()
+	var eps []mcpconnectionattempts.FailingPerson
+	for _, p := range []string{"a", "b"} {
+		r := refusedRenewal(p, s1, 30*time.Hour)
+		r.SignInTriedAt = now.Add(-12 * time.Hour)
+		eps = append(eps, r, renewOnToken(p, s1, 29*time.Hour))
+	}
+	got := problems.Group("org", eps, nil, nil, now)
+	require.Len(t, got, 2, "the reconnects lasted past the new sign-in, so they are not the refusal's")
+}

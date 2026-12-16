@@ -1563,7 +1563,7 @@ func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication
 	if id, ok := remotesessions.UnreadableRemoteSessionID(cause); ok {
 		opts = append(opts, mcpconnectionattempts.RemoteSession(id))
 	}
-	opts = append(opts, extra...)
+	opts = append(append(opts, renewalRefusedConnection(cause)...), extra...)
 	if mcpconnectionattempts.AddressOf(code) != guardian.AddressFine {
 		opts = append(opts, remotesessions.OutageAddressOption(cause))
 	}

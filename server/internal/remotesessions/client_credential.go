@@ -204,6 +204,7 @@ func (m *ChallengeManager) resolveClientCredential(ctx context.Context, req Clie
 		renewal:                            &clientCredentialRenewal{credential: cred, request: req},
 		refreshFailureRecorded:             false,
 		refreshStepRecorded:                false,
+		renewalRefused:                     false,
 	}, nil
 }
 

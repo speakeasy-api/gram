@@ -38,7 +38,13 @@
 //     told to reconnect is recorded without one) can be explained by a refusal on any of them. A gateway where a member's renewal may explain a failure naming no member is
 //     grouped whole after its members. A group of only explained failures, or one person's, takes
 //     nothing and is not listed: its people are already counted with their renewal. A group with
-//     anyone else is listed whole.
+//     anyone else is listed whole. A refusal explains nothing from the person's next sign-in to the
+//     service on, worked or failed: a run still failing then is not a refused renewal.
+//  7. A renewal the service refused with invalid_grant is the person's saved sign-in reaching the end
+//     of its life, which they renew by signing in again. The read leaves it out, with the follow-on
+//     failures it explains until the person next tries to sign in to the service (FailingNowFilter's
+//     WithoutExpiredSignIns), so a problem is grouped from the other people alone. Refusals for any
+//     other reason count as in 6.
 package problems
 
 import (
@@ -524,9 +530,15 @@ func (g grouper) waitingGateways(idx []int) map[string]bool {
 	return out
 }
 
-// renewalRefused reports a missing connection whose run includes the service refusing to renew the person's sign-in.
+// renewalRefused reports a missing connection whose run includes the service refusing to renew the person's
+// sign-in, and ends before the person next tried to sign in to the service.
 func renewalRefused(e mcpconnectionattempts.FailingPerson) bool {
-	return MissingConnection(e) && !e.ProviderRefusedAt.IsZero()
+	return MissingConnection(e) && !e.ProviderRefusedAt.IsZero() && beforeSignInTried(e, e)
+}
+
+// beforeSignInTried reports that e's run ended before the person tried to sign in again after cause's refusal.
+func beforeSignInTried(cause, e mcpconnectionattempts.FailingPerson) bool {
+	return cause.SignInTriedAt.IsZero() || e.LastFailureAt.Before(cause.SignInTriedAt)
 }
 
 // RefusedRenewals are p's refused renewals when each of its episodes is one or follows one, else nil.
@@ -551,22 +563,16 @@ func RefusedRenewals(p Problem) []mcpconnectionattempts.FailingPerson {
 // needs renewing when the app renews its own sign-in or makes a request, or no usable connection
 // was found for a request. An agent's approval finding none is not the person's connection.
 func followOn(e mcpconnectionattempts.FailingPerson) bool {
-	switch e.Reason {
-	case mcpconnectionattempts.CodeUpstreamReconnectRequired.String():
-		return e.Step != mcpconnectionattempts.StepProviderRefresh.String()
-	case mcpconnectionattempts.CodeInvalidRemoteSession.String():
-		return e.Step != mcpconnectionattempts.StepInboundConsent.String()
-	}
-	return false
+	return mcpconnectionattempts.RenewalFollowOn(e.Step, e.Reason)
 }
 
 // follows reports that e, a follow-on failure, comes from the refused renewal cause: the same
-// person on the same server, opened no earlier than the refusal, on the refused service connection
-// unless e names none. A follow-on at a gateway naming no member can be any member's, so a member's renewal counts.
+// person on the same server, opened no earlier than the refusal and ended before the person next
+// tried to sign in, on the refused service connection unless e names none. A follow-on at a gateway naming no member can be any member's, so a member's renewal counts.
 func follows(cause, e mcpconnectionattempts.FailingPerson) bool {
 	sameServer := ServerOf(e) == ServerOf(cause) || (e.GatewayID() != "" && e.MemberID == "" && e.GatewayID() == cause.GatewayID())
 	sameConnection := e.ServiceClientID == "" || e.ServiceClientID == cause.ServiceClientID
-	return e.SubjectURN == cause.SubjectURN && sameServer && sameConnection && !e.OpenedAt.Before(cause.ProviderRefusedAt)
+	return e.SubjectURN == cause.SubjectURN && sameServer && sameConnection && !e.OpenedAt.Before(cause.ProviderRefusedAt) && beforeSignInTried(cause, e)
 }
 
 func (g grouper) aliveMembers(c *candidate, taken []bool) []int {
@@ -804,6 +810,8 @@ func compareEpisodes(a, b mcpconnectionattempts.FailingPerson) int {
 		cmp.Compare(a.Step, b.Step),
 		cmp.Compare(a.ServiceClientID, b.ServiceClientID),
 		a.ProviderRefusedAt.Compare(b.ProviderRefusedAt),
+		cmp.Compare(a.ProviderRefusalReason, b.ProviderRefusalReason),
+		a.SignInTriedAt.Compare(b.SignInTriedAt),
 		cmp.Compare(a.ProviderHost, b.ProviderHost),
 		a.LastFailureAt.Compare(b.LastFailureAt),
 		a.LastWorkedAt.Compare(b.LastWorkedAt),

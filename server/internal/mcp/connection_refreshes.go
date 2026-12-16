@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	"github.com/speakeasy-api/gram/server/internal/signins"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -89,6 +91,17 @@ const (
 type upstreamRefreshVerdict struct {
 	check upstreamRefreshCheck
 	cause string
+
+	// client is the connection a reconnect is for, uuid.Nil when no one connection decided it.
+	client uuid.UUID
+}
+
+// connection names the reconnect's connection on its row, when one decided it.
+func (v upstreamRefreshVerdict) connection() []mcpconnectionattempts.Option {
+	if v.client == uuid.Nil {
+		return nil
+	}
+	return []mcpconnectionattempts.Option{mcpconnectionattempts.RemoteSessionClient(v.client)}
 }
 
 func (v upstreamRefreshVerdict) reconnect() bool {
@@ -110,9 +123,23 @@ func unconfirmedRefreshCheck(reason identitychaining.Reason) upstreamRefreshChec
 // upstreamRefreshOf is a reconnect for cause, or a served refresh.
 func upstreamRefreshOf(reconnect bool, cause string) upstreamRefreshVerdict {
 	if reconnect {
-		return upstreamRefreshVerdict{check: upstreamRefreshReconnect, cause: cause}
+		return upstreamRefreshVerdict{check: upstreamRefreshReconnect, cause: cause, client: uuid.Nil}
 	}
-	return upstreamRefreshVerdict{check: upstreamRefreshServed, cause: ""}
+	return upstreamRefreshVerdict{check: upstreamRefreshServed, cause: "", client: uuid.Nil}
+}
+
+// upstreamReconnectOf is the stored-state reconnect r for the check cause names, or a served refresh.
+// A grant its provider refused to renew is the cause instead, so the row says the sign-in reached its end.
+func upstreamReconnectOf(r remotesessions.Reconnect, cause string) upstreamRefreshVerdict {
+	verdict := upstreamRefreshOf(r.Needed, cause)
+	if !r.Needed {
+		return verdict
+	}
+	if r.RenewalRefused {
+		verdict.cause = mcpconnectionattempts.CauseRenewalRefused
+	}
+	verdict.client = r.ClientID
+	return verdict
 }
 
 func (c upstreamRefreshCheck) reconnect() bool {
@@ -120,7 +147,7 @@ func (c upstreamRefreshCheck) reconnect() bool {
 }
 
 // refuseInboundRefresh records a refusal only after its response was delivered. Its sub-reason is cause, or reason when cause is empty.
-func refuseInboundRefresh(ctx context.Context, tracker *mcpconnectionattempts.Tracker, r *http.Request, writeErr error, reason, cause string, subject *urn.SessionSubject) error {
+func refuseInboundRefresh(ctx context.Context, tracker *mcpconnectionattempts.Tracker, r *http.Request, writeErr error, reason, cause string, subject *urn.SessionSubject, opts ...mcpconnectionattempts.Option) error {
 	if writeErr != nil {
 		tracker.Continue()
 		return writeErr
@@ -136,7 +163,7 @@ func refuseInboundRefresh(ctx context.Context, tracker *mcpconnectionattempts.Tr
 		tracker.Continue()
 		return nil
 	}
-	tracker.Refuse(ctx, code, mcpconnectionattempts.Cause(cmp.Or(cause, reason)), mcpconnectionattempts.Subject(subject), mcpconnectionattempts.FromRequest(r))
+	tracker.Refuse(ctx, code, append([]mcpconnectionattempts.Option{mcpconnectionattempts.Cause(cmp.Or(cause, reason)), mcpconnectionattempts.Subject(subject), mcpconnectionattempts.FromRequest(r)}, opts...)...)
 	return nil
 }
 

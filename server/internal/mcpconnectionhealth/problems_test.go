@@ -239,7 +239,7 @@ func TestListSuspectedProblems_GatewayRefreshesGroupByTheirMember(t *testing.T) 
 				person := urn.NewUserSubject("user-" + uuid.NewString())
 				client := uuid.New()
 				ti.servedOver(t, ti.server, member, person, client, 2*24*time.Hour)
-				ti.attemptAs(t, mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR), person, time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+				ti.attemptAs(t, mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR), person, time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(client))
 			}
 			got := ti.listProblems(t, ctx, nil, nil).Problems
 			if !sameMember {
@@ -263,7 +263,7 @@ func TestListSuspectedProblems_FollowOnFailuresJoinTheRefusedRenewal(t *testing.
 		person := urn.NewUserSubject("user-" + uuid.NewString())
 		client := uuid.New()
 		ti.servedOver(t, ti.server, member, person, client, 2*24*time.Hour)
-		ti.attemptAs(t, gateway, person, 3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+		ti.attemptAs(t, gateway, person, 3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(client))
 		ti.attemptAs(t, gateway, person, 2*time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired)
 		ti.failOn(t, ti.org, ti.project, ti.server, person, time.Hour, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.Member(member), mcpconnectionattempts.RemoteSessionClient(client))
 	}
@@ -315,7 +315,7 @@ func (ti *testInstance) observedChain(t *testing.T, ctx context.Context, namesCl
 			SubjectURN: p.subject.String(), AppKey: mcpconnectionattempts.AppDCR.String(), ClientFamily: "",
 			RemoteSessionClientID: p.client.String(), ServedAt: ti.now.Add(-2 * 24 * time.Hour), AnsweredAt: ti.now.Add(-2 * 24 * time.Hour),
 		}}))
-		ti.attemptAs(t, scope, p.subject, 3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(p.client), mcpconnectionattempts.UserSessionIssuer(ti.issuer))
+		ti.attemptAs(t, scope, p.subject, 3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(p.client), mcpconnectionattempts.UserSessionIssuer(ti.issuer))
 		ti.attemptAs(t, scope, p.subject, 2*time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(p.client), mcpconnectionattempts.UserSessionIssuer(ti.issuer))
 	}
 	stopped := ti.listProblems(t, ctx, nil, nil).Problems
@@ -352,7 +352,7 @@ func TestListSuspectedProblems_FollowOnsOnADirectServer(t *testing.T) {
 	t.Parallel()
 	type at = func(time.Duration, mcpconnectionattempts.Step, mcpconnectionattempts.Happened, ...mcpconnectionattempts.Option)
 	reconnect := func(step at) {
-		step(2*time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired)
+		step(2*time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
 	}
 	cases := []struct {
 		name     string
@@ -360,13 +360,13 @@ func TestListSuspectedProblems_FollowOnsOnADirectServer(t *testing.T) {
 		problems int
 	}{
 		{"refused, then told to reconnect, then no connection", func(_ urn.SessionSubject, step at, client uuid.UUID) {
-			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(client))
 			reconnect(step)
 			step(time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
 		}, 1},
 		{"refused in the middle of a run that opened on an outage", func(_ urn.SessionSubject, step at, client uuid.UUID) {
 			step(5*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeProviderUnreachable, mcpconnectionattempts.RemoteSessionClient(client))
-			step(4*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(4*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(client))
 			reconnect(step)
 			step(time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
 		}, 1},
@@ -376,13 +376,13 @@ func TestListSuspectedProblems_FollowOnsOnADirectServer(t *testing.T) {
 			reconnect(step)
 		}, 2},
 		{"refused, then renewed, then no connection", func(_ urn.SessionSubject, step at, client uuid.UUID) {
-			step(6*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(6*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(client))
 			step(5*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.ResultRefreshed, mcpconnectionattempts.RemoteSessionClient(client))
 			step(3*time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
 			reconnect(step)
 		}, 2},
 		{"refused on one service connection, told to reconnect on another", func(_ urn.SessionSubject, step at, client uuid.UUID) {
-			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(client))
 			step(2*time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(uuid.New()))
 			step(time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
 		}, 2},
@@ -402,6 +402,172 @@ func TestListSuspectedProblems_FollowOnsOnADirectServer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Real attempt rows: a renewal refused with invalid_grant is an expired sign-in and lists nothing, up to the person's next sign-in.
+// legacyReconnect is the cause an app told to reconnect over an expired stored grant was recorded with
+// before rows named the connection and recorded the refused renewal.
+var legacyReconnect = mcpconnectionattempts.Cause("grant_unusable")
+
+func TestListSuspectedProblems_ExpiredSignInsUntilTheNextSignIn(t *testing.T) {
+	t.Parallel()
+	type at = func(time.Duration, mcpconnectionattempts.Step, mcpconnectionattempts.Happened, ...mcpconnectionattempts.Option)
+	cases := []struct {
+		name     string
+		steps    func(step at, client uuid.UUID)
+		problems int
+		since    time.Duration
+	}{
+		{"expired, then told to reconnect, then no connection", func(step at, client uuid.UUID) {
+			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(2*time.Hour, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+			step(time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
+		}, 0, 0},
+		{"expired, then signing in again fails", func(step at, client uuid.UUID) {
+			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(2*time.Hour, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderOAuthInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+		}, 1, 0},
+		{"expired, then signing in again fails, then no connection", func(step at, client uuid.UUID) {
+			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(2*time.Hour, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderOAuthInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
+		}, 1, 2 * time.Hour},
+		{"expired, then signed in again, then no connection", func(step at, client uuid.UUID) {
+			step(3*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(2*time.Hour, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.ResultSignedIn, mcpconnectionattempts.RemoteSessionClient(client))
+			step(time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
+		}, 1, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestService(t)
+			ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+			ti.directChain(t, func(_ urn.SessionSubject, step func(time.Duration, mcpconnectionattempts.Step, mcpconnectionattempts.Happened, ...mcpconnectionattempts.Option), client uuid.UUID) {
+				tc.steps(step, client)
+			})
+			got := ti.listProblems(t, ctx, nil, nil).Problems
+			require.Len(t, got, tc.problems)
+			for _, p := range got {
+				require.Equal(t, int64(2), p.PeopleCount)
+				if tc.since != 0 {
+					require.Equal(t, ti.now.Add(-tc.since).Add(time.Second).UTC().Format(time.RFC3339Nano), p.Since, "the run starts again at the new sign-in")
+				}
+			}
+		})
+	}
+}
+
+// Real attempt rows: an expiry explains its follow-ons when the background renewal found it, or once its refusal is older than the day a failure stays listed.
+// expiryScopes are a server as two apps reach it, and the background renewal.
+type expiryScopes struct{ server, otherApp, background, orgBackground mcpconnectionattempts.Scope }
+
+func TestListSuspectedProblems_ExpiredSignInsFoundElsewhere(t *testing.T) {
+	t.Parallel()
+	type at = func(time.Duration, mcpconnectionattempts.Scope, mcpconnectionattempts.Step, mcpconnectionattempts.Happened, ...mcpconnectionattempts.Option)
+	cases := []struct {
+		name     string
+		steps    func(step at, on expiryScopes, client uuid.UUID)
+		problems int
+	}{
+		{"the background renewal refused, then requests find no connection and the app is told to reconnect", func(step at, on expiryScopes, client uuid.UUID) {
+			step(3*time.Hour, on.background, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(2*time.Hour, on.server, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
+			step(time.Hour, on.server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+		}, 0},
+		{"the background renewal of an organization connection refused, then the app is told to reconnect", func(step at, on expiryScopes, client uuid.UUID) {
+			step(3*time.Hour, on.orgBackground, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(time.Hour, on.server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+		}, 0},
+		{"the app is told to reconnect, stamped with a refusal older than the read", func(step at, on expiryScopes, client uuid.UUID) {
+			step(time.Hour, on.server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired,
+				mcpconnectionattempts.RemoteSessionClient(client), mcpconnectionattempts.Cause(mcpconnectionattempts.CauseRenewalRefused))
+		}, 0},
+		{"the background renewal refused for another reason", func(step at, on expiryScopes, client uuid.UUID) {
+			step(3*time.Hour, on.background, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeUpstreamReconnectRequired, mcpconnectionattempts.RemoteSessionClient(client))
+			step(2*time.Hour, on.server, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
+		}, 1},
+		{"the background renewal refused, then the app is told to reconnect on a server that answered over that connection", func(step at, on expiryScopes, client uuid.UUID) {
+			step(3*time.Hour, on.background, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(time.Hour, on.server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+		}, 0},
+		{"refused two days ago, the app still told to reconnect", func(step at, on expiryScopes, client uuid.UUID) {
+			step(48*time.Hour, on.server, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(47*time.Hour, on.server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+			step(time.Hour, on.server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+		}, 0},
+		{"refused, a new sign-in from another app failed two days ago, requests still find no connection", func(step at, on expiryScopes, client uuid.UUID) {
+			step(72*time.Hour, on.server, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(48*time.Hour, on.otherApp, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderOAuthInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+			step(time.Hour, on.server, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, mcpconnectionattempts.RemoteSessionClient(client))
+		}, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, ti := newTestService(t)
+			ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+			serverID := uuid.New()
+			on := expiryScopes{
+				server:        mcpconnectionattempts.ServerScope(ti.org, ti.project, serverID, mcpconnectionattempts.AppDCR),
+				otherApp:      mcpconnectionattempts.ServerScope(ti.org, ti.project, serverID, mcpconnectionattempts.AppUnverified),
+				background:    mcpconnectionattempts.ProviderSessionScope(ti.org, ti.project, mcpconnectionattempts.AppBackground),
+				orgBackground: mcpconnectionattempts.ProviderSessionScope(ti.org, uuid.Nil, mcpconnectionattempts.AppBackground),
+			}
+			for range 2 {
+				person := urn.NewUserSubject("user-" + uuid.NewString())
+				client := uuid.New()
+				require.NoError(t, mcpconnectionattempts.AppendServed(t.Context(), ti.ch, []mcpconnectionattempts.Served{{
+					OrganizationID: ti.org, ProjectID: ti.project, ServerKind: "mcp", ServerID: serverID.String(), MemberID: "",
+					SubjectURN: person.String(), AppKey: mcpconnectionattempts.AppDCR.String(), ClientFamily: "",
+					RemoteSessionClientID: client.String(), ServedAt: ti.now.Add(-4 * 24 * time.Hour), AnsweredAt: ti.now.Add(-4 * 24 * time.Hour),
+				}}))
+				tc.steps(func(ago time.Duration, scope mcpconnectionattempts.Scope, step mcpconnectionattempts.Step, what mcpconnectionattempts.Happened, opts ...mcpconnectionattempts.Option) {
+					ti.attemptAs(t, scope, person, ago, step, what, append(opts, mcpconnectionattempts.UserSessionIssuer(ti.issuer))...)
+				}, on, client)
+			}
+			got := ti.listProblems(t, ctx, nil, nil).Problems
+			require.Len(t, got, tc.problems)
+			for _, p := range got {
+				require.Equal(t, int64(2), p.PeopleCount)
+			}
+		})
+	}
+}
+
+// Only failures from the person's new sign-in on make the current run: the reconnect before it is the expiry's, so one person two hours into it is not yet a problem.
+func TestListSuspectedProblems_ARunAfterANewSignInStartsThere(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	server := mcpconnectionattempts.ServerScope(ti.org, ti.project, uuid.New(), mcpconnectionattempts.AppDCR)
+	person, client := urn.NewUserSubject("user-"+uuid.NewString()), uuid.New()
+	step := func(ago time.Duration, scope mcpconnectionattempts.Scope, s mcpconnectionattempts.Step, what mcpconnectionattempts.Happened, opts ...mcpconnectionattempts.Option) {
+		ti.attemptAs(t, scope, person, ago, s, what, append(opts, mcpconnectionattempts.UserSessionIssuer(ti.issuer))...)
+	}
+	step(48*time.Hour, mcpconnectionattempts.ProviderSessionScope(ti.org, ti.project, mcpconnectionattempts.AppBackground), mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+	step(47*time.Hour, server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+	step(2*time.Hour, server, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.CodeProviderOAuthInvalidGrant, mcpconnectionattempts.RemoteSessionClient(client))
+	step(time.Hour, server, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, legacyReconnect)
+	require.Empty(t, ti.listProblems(t, ctx, nil, nil).Problems)
+}
+
+// A refusal at a gateway names the connection but no member; the member's later missing connection on that connection is its follow-on, however old the refusal.
+func TestListSuspectedProblems_AGatewayExpiryExplainsItsMembersFollowOns(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	ctx = withProjectGrants(t, ctx, authz.ScopeProjectRead, authz.ScopeLogRead)
+	gateway := mcpconnectionattempts.GatewayScope(ti.org, ti.project, ti.server, mcpconnectionattempts.AppDCR)
+	member := uuid.New()
+	for range 2 {
+		person, client := urn.NewUserSubject("user-"+uuid.NewString()), uuid.New()
+		ti.servedOver(t, ti.server, member, person, client, 4*24*time.Hour)
+		ti.attemptAs(t, gateway, person, 48*time.Hour, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant,
+			mcpconnectionattempts.RemoteSessionClient(client), mcpconnectionattempts.UserSessionIssuer(ti.issuer))
+		ti.attemptAs(t, gateway, person, time.Hour, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession,
+			mcpconnectionattempts.Member(member), mcpconnectionattempts.RemoteSessionClient(client), mcpconnectionattempts.UserSessionIssuer(ti.issuer))
+	}
+	require.Empty(t, ti.listProblems(t, ctx, nil, nil).Problems)
 }
 
 // servedOver writes a request by person over one service connection that the gateway, or its member when not nil, answered ago before now.
