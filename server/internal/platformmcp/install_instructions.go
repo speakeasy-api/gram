@@ -106,6 +106,13 @@ func (s *PluginsService) GetMyInstallInstructions(ctx context.Context, principal
 	if name == "" {
 		name = row.Slug.String
 	}
+	private, err := s.privateMCPAddress(ctx, principal.OrganizationID, projectID, mcpID, row.NetworkAccessMode)
+	if err != nil {
+		return GetMyInstallInstructionsOutput{}, err
+	}
+	if private.privateOnly {
+		return privateMCPInstallInstructions(input.ClientFamily, name, private), nil
+	}
 	return s.standaloneMCPInstallInstructions(ctx, principal.OrganizationID, input.ClientFamily, name, row.EndpointSlug)
 }
 
@@ -193,18 +200,43 @@ func (s *PluginsService) pluginInstallInstructions(ctx context.Context, organiza
 }
 
 func (s *PluginsService) standaloneMCPInstallInstructions(ctx context.Context, organizationID string, client OnboardingClientFamily, name, slug string) (GetMyInstallInstructionsOutput, error) {
-	output := GetMyInstallInstructionsOutput{
-		TargetKind: "mcp", TargetName: name, ClientFamily: client,
-		Supported: false, Instructions: []InstallInstruction{}, Fallback: "",
-	}
 	// The slug goes into shell commands and config snippets. The API enforces
 	// this pattern, but the database does not, so check it again here.
 	if !installSlugPattern.MatchString(slug) || s.serverURL == nil {
-		output.Fallback = "This MCP server does not have a public installation endpoint. Use the dashboard or ask an organization administrator for the supported setup path."
-		return output, nil
+		return unavailableMCPInstallInstructions(client, name, "This MCP server does not have a public installation endpoint. Use the dashboard or ask an organization administrator for the supported setup path."), nil
 	}
 	serverURL, _ := s.memberLinkBases(ctx, organizationID)
-	endpoint := serverURL.JoinPath("mcp", slug).String()
+	return endpointMCPInstallInstructions(client, name, slug, serverURL.JoinPath("mcp", slug).String()), nil
+}
+
+// privateMCPInstallInstructions installs a private-only server from its
+// private network address, which the public host would refuse.
+func privateMCPInstallInstructions(client OnboardingClientFamily, name string, address privateMCPAddress) GetMyInstallInstructionsOutput {
+	if address.url == "" || !installSlugPattern.MatchString(address.endpointSlug) {
+		return unavailableMCPInstallInstructions(client, name, "This MCP server is only reachable on your organization's private network, and it has no private address yet. Ask an organization administrator to set one up.")
+	}
+	output := endpointMCPInstallInstructions(client, name, address.endpointSlug, address.url)
+	if output.Supported {
+		reach := InstallInstruction{Title: "Use a device on your private network", Description: "This server is only reachable on your organization's private network. Run the client and its browser sign-in on a device connected to that network.", URL: "", Snippet: ""}
+		output.Instructions = append([]InstallInstruction{reach}, output.Instructions...)
+	}
+	return output
+}
+
+func unavailableMCPInstallInstructions(client OnboardingClientFamily, name, fallback string) GetMyInstallInstructionsOutput {
+	return GetMyInstallInstructionsOutput{
+		TargetKind: "mcp", TargetName: name, ClientFamily: client,
+		Supported: false, Instructions: []InstallInstruction{}, Fallback: fallback,
+	}
+}
+
+func endpointMCPInstallInstructions(client OnboardingClientFamily, name, slug, endpoint string) GetMyInstallInstructionsOutput {
+	output := unavailableMCPInstallInstructions(client, name, "")
+	// The slug also names the server in commands, where a leading "-" would
+	// read as a flag.
+	if !installKeyPattern.MatchString(slug) {
+		slug = "mcp" + slug
+	}
 	switch client {
 	case OnboardingClientClaudeCode, OnboardingClientClaudeCowork, OnboardingClientCodex, OnboardingClientCursor, OnboardingClientOpencode, OnboardingClientVibe, OnboardingClientOther:
 		output.Supported = true
@@ -218,10 +250,12 @@ func (s *PluginsService) standaloneMCPInstallInstructions(ctx context.Context, o
 	default:
 		output.Fallback = "This client does not have reviewed installation guidance. Add the server as a remote Streamable HTTP MCP only if the client supports browser OAuth."
 	}
-	return output, nil
+	return output
 }
 
 var installSlugPattern = regexp.MustCompile(constants.SlugPattern)
+
+var installKeyPattern = regexp.MustCompile(`^[a-z0-9]`)
 
 // clientInstallSteps returns the shortest working way to add one remote MCP
 // endpoint in a client: a one-click link where the client has one, and a

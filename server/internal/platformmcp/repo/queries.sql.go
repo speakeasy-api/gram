@@ -2450,6 +2450,7 @@ const getPlatformMCPInstallTarget = `-- name: GetPlatformMCPInstallTarget :one
 SELECT
     m.name,
     m.slug,
+    m.network_access_mode,
     CASE
       WHEN m.visibility <> 'disabled'
         AND m.unproxied_mcp_server_id IS NULL
@@ -2483,9 +2484,10 @@ type GetPlatformMCPInstallTargetParams struct {
 }
 
 type GetPlatformMCPInstallTargetRow struct {
-	Name         pgtype.Text
-	Slug         pgtype.Text
-	EndpointSlug string
+	Name              pgtype.Text
+	Slug              pgtype.Text
+	NetworkAccessMode pgtype.Text
+	EndpointSlug      string
 }
 
 // Tenant-scoped exact MCP target plus its canonical public endpoint. Disabled
@@ -2494,7 +2496,12 @@ type GetPlatformMCPInstallTargetRow struct {
 func (q *Queries) GetPlatformMCPInstallTarget(ctx context.Context, arg GetPlatformMCPInstallTargetParams) (GetPlatformMCPInstallTargetRow, error) {
 	row := q.db.QueryRow(ctx, getPlatformMCPInstallTarget, arg.OrganizationID, arg.McpServerID, arg.ProjectID)
 	var i GetPlatformMCPInstallTargetRow
-	err := row.Scan(&i.Name, &i.Slug, &i.EndpointSlug)
+	err := row.Scan(
+		&i.Name,
+		&i.Slug,
+		&i.NetworkAccessMode,
+		&i.EndpointSlug,
+	)
 	return i, err
 }
 
@@ -6449,6 +6456,82 @@ func (q *Queries) ListPlatformMCPPluginSkills(ctx context.Context, arg ListPlatf
 			&i.PinnedVersionID,
 			&i.HasValidVersion,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlatformMCPPrivateConnectAddresses = `-- name: ListPlatformMCPPrivateConnectAddresses :many
+SELECT
+    ingress.dns_name::text AS dns_name,
+    e.slug
+FROM mcp_servers m
+JOIN projects project
+  ON project.id = m.project_id
+  AND project.organization_id = $1
+  AND project.deleted IS FALSE
+JOIN network_ingresses ingress
+  ON ingress.organization_id = $1
+  AND ingress.enabled IS TRUE
+  AND ingress.deleted IS FALSE
+  AND ingress.runtime = 'gateway'
+  AND ingress.status = 'online'
+  AND ingress.dns_name IS NOT NULL
+  AND ingress.dns_name <> ''
+JOIN mcp_endpoints e
+  ON e.mcp_server_id = m.id
+  AND e.project_id = m.project_id
+  AND e.deleted IS FALSE
+  AND (
+    (ingress.endpoint_namespace_kind = 'platform' AND e.custom_domain_id IS NULL)
+    OR (ingress.endpoint_namespace_kind = 'custom_domain' AND e.custom_domain_id = ingress.custom_domain_id)
+  )
+WHERE m.id = $2
+  AND m.project_id = $3
+  AND m.deleted IS FALSE
+  AND m.visibility <> 'disabled'
+  AND m.unproxied_mcp_server_id IS NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM network_ingresses other
+    WHERE other.dns_name = ingress.dns_name
+      AND other.id <> ingress.id
+      AND other.runtime = 'gateway'
+      AND other.enabled IS TRUE
+      AND other.deleted IS FALSE
+  )
+ORDER BY e.created_at ASC, e.id ASC
+`
+
+type ListPlatformMCPPrivateConnectAddressesParams struct {
+	OrganizationID string
+	McpServerID    uuid.UUID
+	ProjectID      uuid.UUID
+}
+
+type ListPlatformMCPPrivateConnectAddressesRow struct {
+	DnsName string
+	Slug    string
+}
+
+// Candidate addresses for a private-only MCP server, oldest endpoint first: the
+// organization's online gateway ingress host, when no other enabled gateway
+// ingress claims it, and each live endpoint in the namespace it serves.
+func (q *Queries) ListPlatformMCPPrivateConnectAddresses(ctx context.Context, arg ListPlatformMCPPrivateConnectAddressesParams) ([]ListPlatformMCPPrivateConnectAddressesRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformMCPPrivateConnectAddresses, arg.OrganizationID, arg.McpServerID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlatformMCPPrivateConnectAddressesRow
+	for rows.Next() {
+		var i ListPlatformMCPPrivateConnectAddressesRow
+		if err := rows.Scan(&i.DnsName, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

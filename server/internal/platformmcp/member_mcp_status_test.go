@@ -17,7 +17,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
+	networkingressrepo "github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -201,6 +203,123 @@ func TestMemberMCPConnectionStatusProjectsOnlyCallerState(t *testing.T) {
 	require.Contains(t, output.RequestAccessURL, "scope=mcp%3Aconnect")
 	require.Empty(t, output.ConnectionURL)
 	require.Equal(t, "request_access", output.NextAction)
+}
+
+// A private-only server is refused on the public host, so its connection link
+// must use the organization's private network address or be withheld.
+func TestMemberMCPConnectionStatusLinksPrivateOnlyServerPrivately(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_member_connection_private")
+	require.NoError(t, err)
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	rows, err := platformrepo.New(conn).ListPlatformMCPInventoryAuthorizationCandidates(ctx, principal.OrganizationID)
+	require.NoError(t, err)
+	var mcpID uuid.UUID
+	for _, row := range rows {
+		if row.ProjectID == project.ID {
+			mcpID = row.ID
+			break
+		}
+	}
+	require.NotEqual(t, uuid.Nil, mcpID)
+	remoteIssuer, err := remotesessionsrepo.New(conn).CreateRemoteSessionIssuer(ctx, remotesessionsrepo.CreateRemoteSessionIssuerParams{
+		ProjectID: conv.ToNullUUID(project.ID), OrganizationID: conv.ToPGText(principal.OrganizationID),
+		Slug: "member-private-" + uuid.NewString()[:8], Issuer: "https://provider.example.test",
+		ScopesSupported: []string{}, GrantTypesSupported: []string{}, ResponseTypesSupported: []string{},
+		TokenEndpointAuthMethodsSupported: []string{}, CodeChallengeMethodsSupported: []string{},
+	})
+	require.NoError(t, err)
+	_, err = testrepo.New(conn).SetMCPServerRemoteSessionIssuerFixture(ctx, testrepo.SetMCPServerRemoteSessionIssuerFixtureParams{
+		RemoteSessionIssuerID: conv.ToNullUUID(remoteIssuer.ID), ID: mcpID, ProjectID: project.ID,
+	})
+	require.NoError(t, err)
+	ctx = contextvalues.WithAuthenticatedActor(ctx, &contextvalues.AuthContext{ActiveOrganizationID: principal.OrganizationID, OrganizationSlug: "example-org"}, urn.NewPrincipal(urn.PrincipalTypeUser, principal.UserID))
+	ctx = authz.GrantsToContext(ctx, []authz.Grant{authz.NewGrant(authz.ScopeMCPConnect, mcpID.String())})
+	serverURL, err := url.Parse("https://gram.example.test")
+	require.NoError(t, err)
+	clientID := associateMemberMCPClient(t, ctx, conn, principal.OrganizationID, project.ID, mcpID, remoteIssuer.ID)
+	offerMemberMCPClient(t, ctx, conn, principal.OrganizationID, project.ID, mcpID, clientID)
+	target, err := platformrepo.New(conn).GetPlatformMCPInstallTarget(ctx, platformrepo.GetPlatformMCPInstallTargetParams{OrganizationID: principal.OrganizationID, McpServerID: mcpID, ProjectID: project.ID})
+	require.NoError(t, err)
+	require.NotEmpty(t, target.EndpointSlug)
+
+	reader := testMemberMCPConnectionReader{authClients: []remotesessions.Client{{ID: clientID, RemoteSessionIssuerID: remoteIssuer.ID}}}
+	service := NewPluginsService(conn, allowBudget(), "member-connection-private-key").WithAuthorization(authz.NewEngine(testenv.NewLogger(t), conn, func(context.Context, string) (bool, error) { return false, nil }, nil)).withMemberMCPConnectionReader(reader).WithInstallLinks(serverURL, serverURL)
+	input := GetMyMCPStatusInput{ProjectID: project.ID.String(), MCPID: mcpID.String()}
+	setMode := func(mode string) {
+		t.Helper()
+		updated, err := mcpserversrepo.New(conn).UpdateMCPServerNetworkAccessMode(ctx, mcpserversrepo.UpdateMCPServerNetworkAccessModeParams{
+			NetworkAccessMode: pgtype.Text{String: mode, Valid: true}, ID: mcpID, ProjectID: project.ID,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, updated)
+	}
+
+	setMode("private_only")
+	output, err := service.GetMyMCPConnectionStatus(ctx, principal, input)
+	require.NoError(t, err)
+	require.Equal(t, MCPConnectionStateSetupRequired, output.State)
+	require.Equal(t, "private_network_address_unavailable", output.Reason)
+	require.Equal(t, "ask_administrator", output.NextAction)
+	require.Empty(t, output.ConnectionURL)
+	installInput := GetMyInstallInstructionsInput{ProjectID: project.ID.String(), Plugin: "", MCPID: mcpID.String(), ClientFamily: OnboardingClientClaudeCode}
+	install, err := service.GetMyInstallInstructions(ctx, principal, installInput)
+	require.NoError(t, err)
+	require.False(t, install.Supported)
+	require.Empty(t, install.Instructions)
+	require.Contains(t, install.Fallback, "private network")
+
+	attestor := "member-private-" + uuid.NewString()[:8]
+	ingress, err := networkingressrepo.New(conn).CreateNetworkIngress(ctx, networkingressrepo.CreateNetworkIngressParams{
+		ID: uuid.New(), OrganizationID: principal.OrganizationID,
+		Provider: "tailscale", Hostname: "private-mcp", EndpointNamespaceKind: "platform",
+		Enabled:           true,
+		AttestorNamespace: attestor, AttestorServiceAccount: attestor,
+		ProviderResources: []byte(`{}`),
+		Runtime:           pgtype.Text{String: "gateway", Valid: true},
+	})
+	require.NoError(t, err)
+	observe := func(status string) {
+		t.Helper()
+		current, err := networkingressrepo.New(conn).GetNetworkIngressByID(ctx, networkingressrepo.GetNetworkIngressByIDParams{ID: ingress.ID, OrganizationID: principal.OrganizationID})
+		require.NoError(t, err)
+		observed, err := networkingressrepo.New(conn).RecordNetworkIngressObservation(ctx, networkingressrepo.RecordNetworkIngressObservationParams{
+			Status: status, DnsName: pgtype.Text{String: "private-mcp.example.test", Valid: true},
+			ID: ingress.ID, OrganizationID: principal.OrganizationID, ExpectedUpdatedAt: current.UpdatedAt,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, observed)
+	}
+
+	// A DNS name kept on an ingress that isn't serving is not an address.
+	observe("pending")
+	output, err = service.GetMyMCPConnectionStatus(ctx, principal, input)
+	require.NoError(t, err)
+	require.Equal(t, "private_network_address_unavailable", output.Reason)
+	require.Empty(t, output.ConnectionURL)
+
+	observe("online")
+
+	output, err = service.GetMyMCPConnectionStatus(ctx, principal, input)
+	require.NoError(t, err)
+	require.Equal(t, MCPConnectionStateNotConnected, output.State)
+	require.Equal(t, "https://private-mcp.example.test/mcp/"+target.EndpointSlug, output.ConnectionURL)
+	install, err = service.GetMyInstallInstructions(ctx, principal, installInput)
+	require.NoError(t, err)
+	require.True(t, install.Supported)
+	require.Equal(t, "Use a device on your private network", install.Instructions[0].Title)
+	require.Equal(t, "https://private-mcp.example.test/mcp/"+target.EndpointSlug, install.Instructions[1].URL)
+
+	setMode("dual")
+	output, err = service.GetMyMCPConnectionStatus(ctx, principal, input)
+	require.NoError(t, err)
+	require.Equal(t, MCPConnectionStateNotConnected, output.State)
+	require.Equal(t, "https://gram.example.test/mcp/"+target.EndpointSlug, output.ConnectionURL)
+	install, err = service.GetMyInstallInstructions(ctx, principal, installInput)
+	require.NoError(t, err)
+	require.Equal(t, "https://gram.example.test/mcp/"+target.EndpointSlug, install.Instructions[0].URL)
 }
 
 // A proxied server's status comes from its typed offers, not the server's
@@ -494,4 +613,15 @@ func TestHostedMemberStatusUsesOnlyAssignedRegistration(t *testing.T) {
 	require.Equal(t, MCPConnectionStateReauthorizationRequired, status.State)
 	require.Equal(t, "sign_in_unreadable", status.Reason)
 	require.Equal(t, "reconnect", status.NextAction)
+}
+
+// A slug starting with "-" stays in the URL but must not become a CLI flag.
+func TestPrivateMCPInstallInstructionsKeepSlugOutOfFlags(t *testing.T) {
+	t.Parallel()
+
+	address := privateMCPAddress{privateOnly: true, endpointSlug: "--help", url: "https://private.example.test/mcp/--help"}
+	install := privateMCPInstallInstructions(OnboardingClientCodex, "Example", address)
+	require.True(t, install.Supported)
+	require.Contains(t, install.Instructions[1].Snippet, address.url)
+	require.Regexp(t, `^codex mcp login [a-z0-9]`, install.Instructions[2].Snippet)
 }

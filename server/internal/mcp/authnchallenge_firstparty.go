@@ -15,9 +15,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
+	"github.com/speakeasy-api/gram/server/internal/mcpendpoints"
 	"github.com/speakeasy-api/gram/server/internal/oauthui"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 )
 
 // HandleFirstPartyConnect is the chi handler at
@@ -35,6 +37,12 @@ func (s *Service) HandleFirstPartyConnect(w http.ResponseWriter, r *http.Request
 	logger := s.logger.With(attr.SlogToolsetMCPSlug(mcpSlug))
 	endpoint, err := s.LoadResolvedMcpEndpointBySlug(ctx, logger, mcpSlug, mcproute.MCP)
 	if err != nil {
+		// The response hides the server, so record why it was refused. The
+		// private resolver marks misses as denials too and records its own
+		// outcome, so only public and custom-domain refusals are logged here.
+		if origin, ok := requestorigin.FromContext(ctx); mcpendpoints.IsPolicyDenied(err) && (!ok || origin.Surface != requestorigin.SurfacePrivateNetwork) {
+			logger.WarnContext(ctx, "first-party connect refused by mcp endpoint policy", attr.SlogError(err))
+		}
 		return err
 	}
 	return s.ServeFirstPartyConnect(w, r, endpoint)

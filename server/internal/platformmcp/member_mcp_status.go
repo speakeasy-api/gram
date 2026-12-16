@@ -4,19 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
+	"github.com/speakeasy-api/gram/server/internal/netingress"
+	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
+	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 	tunneledmcprepo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -78,10 +84,13 @@ type GetMyMCPConnectionStatusOutput struct {
 }
 
 type memberMCPStatusTarget struct {
-	projectID           uuid.UUID
-	mcpID               uuid.UUID
-	name                string
-	endpointSlug        string
+	projectID    uuid.UUID
+	mcpID        uuid.UUID
+	name         string
+	endpointSlug string
+	// networkAccessMode decides whether members connect through the public
+	// host or the organization's private network address.
+	networkAccessMode   pgtype.Text
 	canRead             bool
 	canConnect          bool
 	userSessionIssuerID uuid.UUID
@@ -175,14 +184,27 @@ func (s *PluginsService) memberConnectionStatus(ctx context.Context, principal P
 		output.NextAction = memberMCPAccessNextAction(output.RequestAccessURL)
 		return output, nil
 	}
-	if target.endpointSlug == "" || s.serverURL == nil {
+	private, err := s.privateMCPAddress(ctx, principal.OrganizationID, target.projectID, target.mcpID, target.networkAccessMode)
+	if err != nil {
+		return GetMyMCPConnectionStatusOutput{}, err
+	}
+	switch {
+	case private.privateOnly && private.url == "":
+		output.State = MCPConnectionStateSetupRequired
+		output.Reason = "private_network_address_unavailable"
+		output.NextAction = "ask_administrator"
+		return output, nil
+	case private.privateOnly:
+		output.ConnectionURL = private.url
+	case target.endpointSlug == "" || s.serverURL == nil:
 		output.State = MCPConnectionStateSetupRequired
 		output.Reason = "connection_endpoint_unavailable"
 		output.NextAction = "ask_administrator"
 		return output, nil
+	default:
+		serverURL, _ := s.memberLinkBases(ctx, principal.OrganizationID)
+		output.ConnectionURL = serverURL.JoinPath("mcp", target.endpointSlug).String()
 	}
-	serverURL, _ := s.memberLinkBases(ctx, principal.OrganizationID)
-	output.ConnectionURL = serverURL.JoinPath("mcp", target.endpointSlug).String()
 	if (target.typed || target.hosted) && len(target.associatedClients) == 0 {
 		switch {
 		case target.sharedCredential:
@@ -425,7 +447,8 @@ func (s *PluginsService) resolveMemberMCPStatusTarget(ctx context.Context, princ
 
 	target := memberMCPStatusTarget{
 		projectID: projectID, mcpID: mcpID, name: "", endpointSlug: row.EndpointSlug,
-		canRead: canRead, canConnect: canConnect,
+		networkAccessMode: server.NetworkAccessMode,
+		canRead:           canRead, canConnect: canConnect,
 		userSessionIssuerID:   server.UserSessionIssuerID.UUID,
 		remoteSessionIssuerID: uuid.Nil,
 		remoteMCPServerID:     server.RemoteMcpServerID,
@@ -638,4 +661,50 @@ func memberMCPReauthorizationReason(status remotesessions.RemoteSessionState, no
 		return "sign_in_unreadable"
 	}
 	return "access_expired"
+}
+
+// privateMCPAddress is where members reach a server the public host refuses:
+// the organization's private network ingress host and the server's endpoint
+// in the namespace that ingress serves. url is "" when there is none, and an
+// unreadable mode fails closed as private-only.
+type privateMCPAddress struct {
+	privateOnly  bool
+	endpointSlug string
+	url          string
+}
+
+func (s *PluginsService) privateMCPAddress(ctx context.Context, organizationID string, projectID, mcpID uuid.UUID, storedMode pgtype.Text) (privateMCPAddress, error) {
+	mode, err := networkaccess.Effective(storedMode)
+	if err == nil && mode.Allows(networkaccess.SurfacePublic) {
+		return privateMCPAddress{privateOnly: false, endpointSlug: "", url: ""}, nil
+	}
+	address := privateMCPAddress{privateOnly: true, endpointSlug: "", url: ""}
+	if err != nil {
+		return address, nil
+	}
+	rows, err := platformrepo.New(s.db).ListPlatformMCPPrivateConnectAddresses(ctx, platformrepo.ListPlatformMCPPrivateConnectAddressesParams{
+		OrganizationID: organizationID, McpServerID: mcpID, ProjectID: projectID,
+	})
+	if err != nil {
+		return privateMCPAddress{}, fmt.Errorf("list private MCP addresses: %w", err)
+	}
+	for _, row := range rows {
+		// The private listener reserves some paths that are valid slugs.
+		runtime := "/mcp/" + row.Slug
+		if !netingress.IsPrivateRoute(http.MethodGet, runtime) || !netingress.IsPrivateRoute(http.MethodGet, runtime+"/connect/first-party") {
+			continue
+		}
+		base, err := requestorigin.HTTPSBaseURL(row.DnsName)
+		if err != nil {
+			return address, nil
+		}
+		link, err := url.JoinPath(base, "mcp", row.Slug)
+		if err != nil {
+			continue
+		}
+		address.endpointSlug = row.Slug
+		address.url = link
+		return address, nil
+	}
+	return address, nil
 }
