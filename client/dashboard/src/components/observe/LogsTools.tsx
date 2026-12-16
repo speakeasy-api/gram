@@ -95,6 +95,7 @@ import { type DateRangePreset } from "@/elements";
 import { telemetryGetToolUsageFilterOptions } from "@gram/client/funcs/telemetryGetToolUsageFilterOptions";
 import type { OptionTypes } from "@gram/client/models/components/gettoolusagefilteroptionspayload";
 import { telemetryReadRetry } from "./telemetryReadRetry";
+import { toolLogsErrorMessage } from "./toolLogsError";
 import { telemetryGetToolUsageTargetTimeSeries } from "@gram/client/funcs/telemetryGetToolUsageTargetTimeSeries";
 import { telemetryGetToolUsageTotals } from "@gram/client/funcs/telemetryGetToolUsageTotals";
 import { telemetryListToolUsageTraces } from "@gram/client/funcs/telemetryListToolUsageTraces";
@@ -1059,9 +1060,8 @@ export function LogsTools({
 
   const isLogsDisabled = isLogsLogsDisabled;
   const isLoading = isFetching && traces.length === 0;
-  const displayError = error
-    ? new Error("Unable to load tool logs. Please try again.")
-    : null;
+  const errorMessage = toolLogsErrorMessage(error);
+  const displayError = errorMessage ? new Error(errorMessage) : null;
 
   let visibleFacetGroups = facetGroups;
   if (scope) {
