@@ -187,7 +187,7 @@ func expiredListingResult(member metaMember, result memberDescribeResult) member
 	if _, memberFailure := errors.AsType[*metaMemberError](result.err); memberFailure {
 		return result
 	}
-	return memberDescribeResult{catalog: nil, err: memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q did not answer within the gateway listing time", member.slug)}, status: 0, retryable: false, retryAfter: 0}}
+	return memberDescribeResult{catalog: nil, err: memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q did not answer within the gateway listing time", member.slug)}, status: 0, retryable: false, retryAfter: 0, method: ""}}
 }
 
 // memberAccessDenied reports a member the caller may not describe, which a

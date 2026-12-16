@@ -141,7 +141,7 @@ func (s *Service) describePlatformMember(
 
 	entries, err := filterToolsByMCPConnect(origCtx, logger, s.authz, member.serverID.String(), member.projectID.String(), entries)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q did not answer in time", member.slug)}, status: 0, retryable: false, retryAfter: 0}
+		return nil, memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q did not answer in time", member.slug)}, status: 0, retryable: false, retryAfter: 0, method: ""}
 	}
 	if err != nil {
 		return nil, err

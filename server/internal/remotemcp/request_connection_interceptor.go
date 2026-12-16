@@ -181,11 +181,7 @@ func (c *requestConnections) InterceptRequestFailure(ctx context.Context, failur
 		return
 	}
 	if code, ok := c.upstreamFailureHappened(failure.StatusCode, failure.SentHeader, failure.Header, failure.Err); ok {
-		opts := outageAddressOptions(code, failure.Err)
-		// A tool call's rows carry no method, however its failure was reported.
-		if failure.Method != mcpversions.MethodToolsCall {
-			opts = append(opts, mcpconnectionattempts.RequestMethod(requestMethodDetail(failure.Method)))
-		}
+		opts := append(outageAddressOptions(code, failure.Err), RequestMethod(failure.Method))
 		c.record(c.referenceFor(ctx, failure.StatusCode, failure.SentHeader), code, append(opts, c.Sent...)...)
 		return
 	}
@@ -314,6 +310,15 @@ func CredentialAnswerOf(status int, wwwAuthenticate []string) CredentialAnswer {
 	default:
 		return AnswerForbidden
 	}
+}
+
+// RequestMethod names the request a row is about, from a fixed set of labels. A tool call's rows
+// carry no method, however its failure was reported.
+func RequestMethod(method string) mcpconnectionattempts.Option {
+	if method == mcpversions.MethodToolsCall {
+		return mcpconnectionattempts.Option{}
+	}
+	return mcpconnectionattempts.RequestMethod(requestMethodDetail(method))
 }
 
 // requestMethodDetail bounds a client-supplied method to a known label.

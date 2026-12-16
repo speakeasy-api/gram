@@ -9,7 +9,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -89,4 +92,50 @@ func TestListUpstreamTools_UpstreamRejectionCarriesTheChallenge(t *testing.T) {
 	require.NotNil(t, refusal.Response)
 	require.Equal(t, http.StatusUnauthorized, refusal.Response.StatusCode)
 	require.Equal(t, `Bearer error="invalid_token"`, refusal.Response.Header.Get("WWW-Authenticate"))
+}
+
+// The tool catalog's own listing counts a server's 429 as a forwarded request does.
+func TestListUpstreamTools_CountsRateLimits(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(upstream.Close)
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
+	require.NoError(t, err)
+	reader := sdkmetric.NewManualReader()
+	p := &Proxy{
+		GuardianPolicy:      policy,
+		Logger:              testenv.NewLogger(t),
+		NonStreamingTimeout: DefaultNonStreamingTimeout,
+		StreamingTimeout:    DefaultStreamingTimeout,
+		RemoteURL:           upstream.URL,
+		Metrics:             NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), testenv.NewLogger(t)),
+		Identity:            ServerIdentity{RemoteMCPServerID: "srv-abc", TunneledMCPServerID: "", McpServerID: "mcp-abc", MetaMCPServerID: ""},
+	}
+
+	_, err = p.ListUpstreamTools(t.Context(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp", nil))
+	require.Error(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &rm))
+	counted := map[string]int64{}
+	for _, scope := range rm.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != MeterRateLimited {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			require.True(t, ok)
+			for _, point := range sum.DataPoints {
+				method, _ := point.Attributes.Value(attr.McpMethodKey)
+				server, _ := point.Attributes.Value(attr.McpServerIDKey)
+				require.Equal(t, "mcp-abc", server.AsString())
+				counted[method.AsString()] += point.Value
+			}
+		}
+	}
+	require.Equal(t, int64(1), counted["initialize"], "the listing's initialize was rate limited once")
 }

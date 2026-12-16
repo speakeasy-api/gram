@@ -21,6 +21,7 @@ const (
 	MeterStreams         = "gram.remote_mcp.proxy.streams"
 	MeterStreamDuration  = "gram.remote_mcp.proxy.stream.duration"
 	MeterUnrecorded      = "gram.remote_mcp.proxy.unrecorded_failures"
+	MeterRateLimited     = "gram.remote_mcp.proxy.rate_limited"
 )
 
 // UnrecordedReason names why a failed request owed a reply wrote no connection row.
@@ -116,6 +117,7 @@ type Metrics struct {
 	streams         metric.Int64Counter
 	streamDuration  metric.Float64Histogram
 	unrecorded      metric.Int64Counter
+	rateLimited     metric.Int64Counter
 
 	// httpStreams records every relayed stream on the histogram shared by all
 	// long-lived responses, so the proxy's streams are compared with the
@@ -194,6 +196,15 @@ func NewMetrics(meter metric.Meter, logger *slog.Logger) *Metrics {
 		logger.ErrorContext(ctx, "failed to create metric", attr.SlogMetricName(MeterUnrecorded), attr.SlogError(err))
 	}
 
+	rateLimited, err := meter.Int64Counter(
+		MeterRateLimited,
+		metric.WithDescription("Number of requests a remote MCP server answered with HTTP 429"),
+		metric.WithUnit("{request}"),
+	)
+	if err != nil {
+		logger.ErrorContext(ctx, "failed to create metric", attr.SlogMetricName(MeterRateLimited), attr.SlogError(err))
+	}
+
 	return &Metrics{
 		requests:        requests,
 		requestDuration: requestDuration,
@@ -201,6 +212,7 @@ func NewMetrics(meter metric.Meter, logger *slog.Logger) *Metrics {
 		streams:         streams,
 		streamDuration:  streamDuration,
 		unrecorded:      unrecorded,
+		rateLimited:     rateLimited,
 		httpStreams:     httpstream.NewMetrics(meter, logger),
 	}
 }
@@ -279,6 +291,19 @@ func (m *Metrics) RecordUnrecorded(ctx context.Context, identity ServerIdentity,
 		attr.RemoteMCPProxyUnrecordedReason(string(reason)),
 	}
 	m.unrecorded.Add(ctx, 1, metric.WithAttributes(identity.AppendAttributes(labels)...))
+}
+
+// RecordRateLimited counts a request the server answered with 429, by the server, the request's
+// JSON-RPC method and whether a gateway sent it. The gateway itself is left out, as on every counter here.
+func (m *Metrics) RecordRateLimited(ctx context.Context, identity ServerIdentity, jsonrpcMethod string) {
+	if m == nil || m.rateLimited == nil {
+		return
+	}
+	labels := []attribute.KeyValue{
+		attr.McpMethod(mcprequests.ClampMethod(jsonrpcMethod)),
+		attr.RemoteMCPProxyViaGateway(identity.MetaMCPServerID != ""),
+	}
+	m.rateLimited.Add(ctx, 1, metric.WithAttributes(identity.AppendAttributes(labels)...))
 }
 
 // RecordHTTPStreamEnd records a relayed SSE stream that ended on the histogram

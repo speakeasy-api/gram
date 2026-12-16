@@ -91,7 +91,7 @@ func TestCallerAssertionRetryMintsFreshTokenAndPreservesOAuth(t *testing.T) {
 		return &UpstreamResponseRetry{RemoteURL: upstream.URL, Headers: []ConfiguredHeader{{Name: "X-Retry", StaticValue: "yes"}}}, nil
 	}
 	req := httptest.NewRequest(http.MethodPost, "https://gram.example/mcp", nil)
-	_, resp, err := p.forwardRequestWithRetry(ctx, req, func() io.Reader { return nil }, nil)
+	_, resp, err := p.forwardRequestWithRetry(ctx, req, "", func() io.Reader { return nil }, nil)
 	require.NoError(t, err)
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 	first, second := <-received, <-received
@@ -120,7 +120,7 @@ func TestCallerAssertionNeverFollowsRedirect(t *testing.T) {
 	t.Cleanup(first.Close)
 	p, ctx, _ := assertionProxy(t, first.URL)
 	req := httptest.NewRequest(http.MethodPost, "https://gram.example/mcp", nil)
-	_, resp, err := p.forwardRequest(ctx, req, nil, nil)
+	_, resp, err := p.forwardRequest(ctx, req, "", nil, nil)
 	require.NoError(t, err)
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 	require.Equal(t, http.StatusFound, resp.StatusCode)

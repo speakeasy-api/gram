@@ -345,7 +345,7 @@ func (s *Service) metaMemberChainer(gate *metaGateContext, member metaMember, ki
 		case outcome.Reason == identitychaining.ReasonReauthenticationRequired:
 			return "", memberConnectionError{memberCredentialError{&metaMemberError{message: fmt.Sprintf("Server %q needs a new company sign-in. Reconnect this gateway in your AI client.", member.slug)}}, chainingReauthenticationHappened(outcome.Cause)}
 		case outcome.Retryable:
-			return "", memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("Company sign-in for server %q is temporarily unavailable. Try again in a moment.", member.slug)}, status: 0, retryable: outcome.SafeToRepeat() && ctx.Err() == nil, retryAfter: 0}
+			return "", memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("Company sign-in for server %q is temporarily unavailable. Try again in a moment.", member.slug)}, status: 0, retryable: outcome.SafeToRepeat() && ctx.Err() == nil, retryAfter: 0, method: ""}
 		}
 		if outcome.Reason == identitychaining.ReasonUnmanagedAccount {
 			return "", memberConnectionError{&metaMemberError{message: fmt.Sprintf("Company sign-in for server %q can't use your account, because your company doesn't manage it.", member.slug)}, mcpconnectionattempts.CodeUnmanagedAccount}

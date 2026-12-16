@@ -6,10 +6,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -69,7 +72,7 @@ func TestForwardRequestWithRetryClosesBodyOnRetryerError(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "http://gram.local/mcp", nil)
-	upstreamReq, upstreamResp, err := p.forwardRequestWithRetry(t.Context(), req, func() io.Reader { return nil }, nil)
+	upstreamReq, upstreamResp, err := p.forwardRequestWithRetry(t.Context(), req, "", func() io.Reader { return nil }, nil)
 	if upstreamResp != nil {
 		// Unreachable when the contract holds; guards the leak if it regresses.
 		defer func() { _ = upstreamResp.Body.Close() }()
@@ -123,7 +126,7 @@ func TestForwardRequestWithRetryReplacesOnlyAuthorization(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "http://gram.local/mcp", nil)
-	_, upstreamResp, err := p.forwardRequestWithRetry(t.Context(), req, func() io.Reader { return nil }, nil)
+	_, upstreamResp, err := p.forwardRequestWithRetry(t.Context(), req, "", func() io.Reader { return nil }, nil)
 	require.NoError(t, err)
 	defer func() { _ = upstreamResp.Body.Close() }()
 
@@ -185,4 +188,73 @@ func TestChainUpstreamResponseRetryers_StopsOnError(t *testing.T) {
 	_, err := chained(t.Context(), &http.Response{StatusCode: http.StatusUnauthorized})
 	require.ErrorIs(t, err, failure)
 	require.False(t, laterCalled)
+}
+
+// Every 429 the server sends is counted, the first answer of a retried request included.
+func TestForwardRequestWithRetry_CountsEveryRateLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		first, second int
+		want          int64
+	}{
+		{name: "renewed then rate limited", first: http.StatusUnauthorized, second: http.StatusTooManyRequests, want: 1},
+		{name: "rate limit cleared by the retry", first: http.StatusTooManyRequests, second: http.StatusOK, want: 1},
+		{name: "both attempts rate limited", first: http.StatusTooManyRequests, second: http.StatusTooManyRequests, want: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 1 {
+					w.WriteHeader(tc.first)
+					return
+				}
+				w.WriteHeader(tc.second)
+			}))
+			t.Cleanup(upstream.Close)
+
+			policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
+			require.NoError(t, err)
+			reader := sdkmetric.NewManualReader()
+			p := &Proxy{
+				GuardianPolicy:       policy,
+				Logger:               testenv.NewLogger(t),
+				Tracer:               testenv.NewTracerProvider(t).Tracer("test"),
+				NonStreamingTimeout:  5 * time.Second,
+				StreamingTimeout:     5 * time.Second,
+				MaxBufferedBodyBytes: DefaultMaxBufferedBodyBytes,
+				RemoteURL:            upstream.URL,
+				Metrics:              NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), testenv.NewLogger(t)),
+				UpstreamResponseRetryer: func(_ context.Context, resp *http.Response) (*UpstreamResponseRetry, error) {
+					if resp.StatusCode == tc.first {
+						return &UpstreamResponseRetry{AuthorizationOverride: "fresh"}, nil
+					}
+					return nil, nil
+				},
+			}
+
+			req := httptest.NewRequest(http.MethodPost, "http://gram.local/mcp", nil)
+			_, upstreamResp, err := p.forwardRequestWithRetry(t.Context(), req, "tools/list", func() io.Reader { return nil }, nil)
+			require.NoError(t, err)
+			_ = upstreamResp.Body.Close()
+			require.Equal(t, int32(2), calls.Load())
+
+			var rm metricdata.ResourceMetrics
+			require.NoError(t, reader.Collect(t.Context(), &rm))
+			var counted int64
+			for _, scope := range rm.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					if sum, ok := m.Data.(metricdata.Sum[int64]); ok && m.Name == MeterRateLimited {
+						for _, point := range sum.DataPoints {
+							counted += point.Value
+						}
+					}
+				}
+			}
+			require.Equal(t, tc.want, counted)
+		})
+	}
 }

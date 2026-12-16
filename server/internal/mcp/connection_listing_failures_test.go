@@ -1,6 +1,7 @@
 package mcp_test
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -49,6 +50,8 @@ type listingCase struct {
 	named    bool
 	status   string
 	label    string
+	// subReason is the member request a Direct listing's row names.
+	subReason string
 }
 
 func listingCases() []listingCase {
@@ -57,13 +60,13 @@ func listingCases() []listingCase {
 	}
 	return []listingCase{
 		{name: "saved key rejected", url: failing(http.StatusUnauthorized), savedKey: true},
-		{name: "rate limited", url: failing(http.StatusTooManyRequests), reason: mcpconnectionattempts.CodeProviderRateLimited, who: mcpconnectionattempts.WhoProvider, named: true, status: "unavailable", label: "Unavailable · The server is busy. Try again shortly."},
-		{name: "server error", url: failing(http.StatusInternalServerError), reason: mcpconnectionattempts.CodeProviderServerError, who: mcpconnectionattempts.WhoProvider, named: true, status: "unavailable", label: "Unavailable · The server had an error. Try again shortly."},
-		{name: "stopped", url: stoppedUpstream, reason: mcpconnectionattempts.CodeProviderUnreachable, who: mcpconnectionattempts.WhoProvider, named: true, status: "unavailable", label: "Unavailable · The server isn't responding. Try again shortly."},
+		{name: "rate limited", url: failing(http.StatusTooManyRequests), reason: mcpconnectionattempts.CodeProviderRateLimited, who: mcpconnectionattempts.WhoProvider, named: true, status: "unavailable", label: "Unavailable · The server is busy. Try again shortly.", subReason: "initialize"},
+		{name: "server error", url: failing(http.StatusInternalServerError), reason: mcpconnectionattempts.CodeProviderServerError, who: mcpconnectionattempts.WhoProvider, named: true, status: "unavailable", label: "Unavailable · The server had an error. Try again shortly.", subReason: "initialize"},
+		{name: "stopped", url: stoppedUpstream, reason: mcpconnectionattempts.CodeProviderUnreachable, who: mcpconnectionattempts.WhoProvider, named: true, status: "unavailable", label: "Unavailable · The server isn't responding. Try again shortly.", subReason: "initialize"},
 		{name: "unreadable listing", url: func(t *testing.T) string {
 			t.Helper()
 			return newListingUpstream(t, []any{map[string]any{"description": "no name", "inputSchema": map[string]any{"type": "object"}}}, nil)
-		}, reason: mcpconnectionattempts.CodeMemberToolsMissing, who: mcpconnectionattempts.WhoAdmin, status: "unavailable", label: "Unavailable · try again shortly, or ask your administrator"},
+		}, reason: mcpconnectionattempts.CodeMemberToolsMissing, who: mcpconnectionattempts.WhoAdmin, status: "unavailable", label: "Unavailable · try again shortly, or ask your administrator", subReason: "tools_list"},
 		{name: "no tools", url: func(t *testing.T) string { t.Helper(); return newListingUpstream(t, []any{}, nil) }, reason: mcpconnectionattempts.ResultAllowed, status: "no_sign_in", label: "Ready · no sign-in needed"},
 	}
 }
@@ -171,7 +174,9 @@ func TestGatewayDirectListingFailures(t *testing.T) {
 				rec.RequireNothing()
 				return
 			}
-			requireListingRow(t, rec.RequireEnded(mcpconnectionattempts.StepDiscoveryMember, code), tc, member.ID, url)
+			row := rec.RequireEnded(mcpconnectionattempts.StepDiscoveryMember, code)
+			requireListingRow(t, row, tc, member.ID, url)
+			require.Equal(t, tc.subReason, row.SubReason, "the member request that failed is named, as on a direct server")
 			require.Len(t, rec.Rows(), 1)
 		})
 	}
@@ -355,4 +360,67 @@ func happenedReason(what mcpconnectionattempts.Happened) string {
 		return code.String()
 	}
 	return ""
+}
+
+// A member that completes its handshake and then rate limits tools/list: the Direct listing's row names tools_list.
+func TestGatewayDirectListingNamesARateLimitedToolsList(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	rec := recordConnections(t, ti)
+	authCtx, _ := contextvalues.GetAuthContext(ctx)
+	slug := "gateway-" + uuid.NewString()
+	gateway := createMetaMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, slug, uuid.Nil)
+	url := rateLimitingUpstream(t, "tools/list")
+	member := seedListingMember(t, ti, *authCtx.ProjectID, gateway.ID, listingCase{}, url)
+	setGatewayMode(t, ctx, ti, gateway.ID, "direct")
+
+	_, err := servePublicHTTP(t, t.Context(), ti, slug, makeMetaRPCBody(t, "tools/list", map[string]any{}), "", nil)
+	require.NoError(t, err)
+	row := rec.RequireEnded(mcpconnectionattempts.StepDiscoveryMember, mcpconnectionattempts.CodeProviderRateLimited)
+	requireListingRow(t, row, listingCase{who: mcpconnectionattempts.WhoProvider, named: true}, member.ID, url)
+	require.Equal(t, "tools_list", row.SubReason)
+}
+
+// A member that repeats its tool listing cursor answered tools/list, so the Direct listing's row names it.
+func TestGatewayDirectListingNamesARepeatedCursor(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestMCPService(t)
+	rec := recordConnections(t, ti)
+	authCtx, _ := contextvalues.GetAuthContext(ctx)
+	slug := "gateway-" + uuid.NewString()
+	gateway := createMetaMcpEndpoint(t, ctx, ti.conn, *authCtx.ProjectID, authCtx.ActiveOrganizationID, slug, uuid.Nil)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&request) != nil {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if len(request.ID) == 0 {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		var result any = map[string]any{}
+		switch request.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "cursor", "version": "1"}}
+		case "tools/list":
+			result = map[string]any{"tools": []any{map[string]any{"name": "ping", "inputSchema": map[string]any{"type": "object"}}}, "nextCursor": "page-2"}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
+	}))
+	t.Cleanup(upstream.Close)
+	member := seedListingMember(t, ti, *authCtx.ProjectID, gateway.ID, listingCase{}, upstream.URL)
+	setGatewayMode(t, ctx, ti, gateway.ID, "direct")
+
+	_, err := servePublicHTTP(t, t.Context(), ti, slug, makeMetaRPCBody(t, "tools/list", map[string]any{}), "", nil)
+	require.NoError(t, err)
+	row := rec.RequireEnded(mcpconnectionattempts.StepDiscoveryMember, mcpconnectionattempts.CodeMemberToolsMissing)
+	require.Equal(t, member.ID.String(), row.MemberID)
+	require.Equal(t, "tools_list", row.SubReason)
 }

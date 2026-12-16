@@ -869,7 +869,7 @@ func (s *Service) applyMemberAuthClient(ctx context.Context, organizationID stri
 		return
 	}
 	if err != nil {
-		member.upstreamUnavailable = memberDiscoveryError{metaMemberError: &metaMemberError{message: connectionNotCheckedMessage}, status: 0, retryable: false, retryAfter: 0}
+		member.upstreamUnavailable = memberDiscoveryError{metaMemberError: &metaMemberError{message: connectionNotCheckedMessage}, status: 0, retryable: false, retryAfter: 0, method: ""}
 		return
 	}
 	switch res.outcome {

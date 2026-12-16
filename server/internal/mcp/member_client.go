@@ -3,6 +3,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -62,6 +63,8 @@ type memberAttempt struct {
 	lastRetryAfter string
 	// lastErr is the transport failure of the latest recorded exchange, if any.
 	lastErr error
+	// lastMethod is the JSON-RPC method of the latest recorded exchange.
+	lastMethod string
 	// lastCut marks a latest exchange the listing's own time ended, decided as it failed.
 	lastCut bool
 	// refused marks a tools/call the member itself answered with a JSON-RPC error.
@@ -84,7 +87,7 @@ type memberAttempt struct {
 type memberAttemptKey struct{}
 
 func newMemberAttempt(build memberProxyBuilder, tunneled bool) *memberAttempt {
-	return &memberAttempt{build: build, tunneled: tunneled, mu: sync.Mutex{}, rejected: 0, rejectedAnswer: memberRejection{challenges: nil, authorizationSent: false, configuredSent: false}, lastStatus: 0, lastTunnelError: "", lastForwarded: false, lastRetryAfter: "", lastErr: nil, lastCut: false, refused: false, refusedHeaders: false, relistFailed: false, sentCall: false}
+	return &memberAttempt{build: build, tunneled: tunneled, mu: sync.Mutex{}, rejected: 0, rejectedAnswer: memberRejection{challenges: nil, authorizationSent: false, configuredSent: false}, lastStatus: 0, lastTunnelError: "", lastForwarded: false, lastRetryAfter: "", lastErr: nil, lastMethod: "", lastCut: false, refused: false, refusedHeaders: false, relistFailed: false, sentCall: false}
 }
 
 func (a *memberAttempt) memberRefused() bool {
@@ -127,6 +130,7 @@ type memberOutcome interface {
 	forwarded() bool
 	retryAfter(now time.Time) time.Duration
 	cutByListing() bool
+	method() string
 }
 
 // memberRoundTripper runs every SDK request through the member's proxy builder,
@@ -205,7 +209,8 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	p, err := attempt.build(ctx)
 	if err != nil {
 		err = fmt.Errorf("%w: %w", errMemberUnroutable, err)
-		attempt.recordFailure(record, false, listingCutOff(ctx, tokenEndpointAnswered(err)), 0, "", err)
+		// Never sent, so it names no request.
+		attempt.recordFailure(record, "", false, listingCutOff(ctx, tokenEndpointAnswered(err)), 0, "", err)
 		return nil, err
 	}
 	if capture, ok := ctx.Value(memberToolResultKey{}).(*memberToolResult); ok {
@@ -262,6 +267,17 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		}
 		return nil
 	}
+	// A tunnel gateway refusal whose retry then found no route never reaches the response interceptor.
+	retryRefusal := ""
+	if retry := p.UpstreamResponseRetryer; retry != nil && attempt.tunneled {
+		p.UpstreamResponseRetryer = func(ctx context.Context, resp *http.Response) (*proxy.UpstreamResponseRetry, error) {
+			next, err := retry(ctx, resp)
+			if err != nil {
+				retryRefusal = resp.Header.Get(tunnelrouting.ErrorHeader)
+			}
+			return next, err
+		}
+	}
 	exchangeErr := serveProxyBackend(rec, out, p)
 	if rpc.Method == "initialize" && mintedSession != "" {
 		rt.sessionMu.Lock()
@@ -277,7 +293,7 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		attempt.mu.Unlock()
 	}
 	if exchangeErr != nil {
-		attempt.recordFailure(record, forwarded, listingCutOff(ctx, answeredStatus != 0), answeredStatus, tunnelError, exchangeErr)
+		attempt.recordFailure(record, sentMethod(rpc.Method, cmp.Or(tunnelError, retryRefusal), exchangeErr), forwarded, listingCutOff(ctx, answeredStatus != 0), answeredStatus, tunnelError, exchangeErr)
 		// A 401 or 403 whose body then failed is still the member's answer.
 		attempt.recordRejection(record, answeredStatus, tunnelError, answered)
 		return nil, exchangeErr
@@ -289,6 +305,7 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		attempt.lastForwarded = forwarded
 		attempt.lastRetryAfter = rec.header.Get("Retry-After")
 		attempt.lastErr = nil
+		attempt.lastMethod = sentMethod(rpc.Method, tunnelError, nil)
 		attempt.lastCut = false
 	}
 	attempt.mu.Unlock()
@@ -311,11 +328,23 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	}, nil
 }
 
-// recordFailure marks the latest exchange as unanswered, so classification
+// sentMethod is method when the member request left Speakeasy, else empty: the forward was
+// refused while it was set up, or the tunnel gateway refused it before a substream opened.
+func sentMethod(method, tunnelError string, err error) string {
+	if _, setup := errors.AsType[*proxy.ForwardSetupError](err); setup {
+		return ""
+	}
+	if tunnelError != "" && tunnelError != wire.TunnelErrorSubstreamFailed {
+		return ""
+	}
+	return method
+}
+
+// recordFailure marks the latest exchange, a request for method, as unanswered, so classification
 // does not report the status of an earlier exchange for it. forwarded keeps
 // that a tunnel client had started answering it, and cut that the listing's own time ended it.
 // The tunnel gateway's own answer keeps its status and error even when its body then failed.
-func (a *memberAttempt) recordFailure(record, forwarded, cut bool, status int, tunnelError string, err error) {
+func (a *memberAttempt) recordFailure(record bool, method string, forwarded, cut bool, status int, tunnelError string, err error) {
 	if !record {
 		return
 	}
@@ -329,6 +358,7 @@ func (a *memberAttempt) recordFailure(record, forwarded, cut bool, status int, t
 	a.lastForwarded = forwarded
 	a.lastRetryAfter = ""
 	a.lastErr = err
+	a.lastMethod = method
 	a.lastCut = cut
 }
 
@@ -383,6 +413,12 @@ func (a *memberAttempt) forwarded() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.lastForwarded
+}
+
+func (a *memberAttempt) method() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastMethod
 }
 
 // retryAfter is the latest exchange's Retry-After delay, as seconds or an HTTP
@@ -498,9 +534,37 @@ type memberDiscoveryError struct {
 
 	// retryAfter is the delay the upstream asked for before a retry, or 0.
 	retryAfter time.Duration
+
+	// method is the JSON-RPC method of the member request that failed, or empty when none was sent.
+	method string
 }
 
 func (e memberDiscoveryError) Unwrap() error { return e.metaMemberError }
+
+// memberRequestMethod names the member request a failure answered, as a direct server's row does.
+// A failure with no request sent names none.
+func memberRequestMethod(err error) mcpconnectionattempts.Option {
+	method := ""
+	if failure, ok := errors.AsType[memberDiscoveryError](err); ok {
+		method = failure.method
+	} else if failed, ok := errors.AsType[memberRequestError](err); ok {
+		method = failed.method
+	}
+	if method == "" {
+		return mcpconnectionattempts.Option{}
+	}
+	return remotemcp.RequestMethod(method)
+}
+
+// memberRequestError is a credential failure of the member request for method: its 401 or 403,
+// or a credential that could not be renewed or recovered after it. method is empty for none sent.
+type memberRequestError struct {
+	error
+
+	method string
+}
+
+func (e memberRequestError) Unwrap() error { return e.error }
 
 // memberNoAnswerMessage says why a member call got no answer: its setup stops it, or no reply came.
 func memberNoAnswerMessage(slug string, address guardian.AddressFailure) string {
@@ -570,7 +634,7 @@ func memberDeadlineRanOut(ctx context.Context, rt memberOutcome, dial memberDial
 // Failures it cannot attribute to the member are logged, since they may be ours.
 func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutcome, dial memberDial, member metaMember, err error) error {
 	if rt.cutByListing() {
-		return listingCutError{memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q did not answer within the gateway listing time", member.slug)}, status: 0, retryable: false, retryAfter: 0}}
+		return listingCutError{memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q did not answer within the gateway listing time", member.slug)}, status: 0, retryable: false, retryAfter: 0, method: rt.method()}}
 	}
 	// The SDK need not wrap a transport error, so consult the recorded
 	// exchange before reducing a credential failure to an upstream status.
@@ -590,9 +654,9 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 			tokenEndpoint, answered := errors.AsType[*remotesessions.TokenEndpointError](exchangeErr)
 			rateLimited := answered && tokenEndpoint.StatusCode == http.StatusTooManyRequests
 			outage.retryable = ctx.Err() == nil && !rateLimited && !errors.Is(exchangeErr, context.DeadlineExceeded) && !errors.Is(exchangeErr, context.Canceled)
-			return memberConnectionError{outage, code}
+			return memberConnectionError{memberRequestError{outage, rt.method()}, code}
 		}
-		return memberConnectionError{failure, code}
+		return memberConnectionError{memberRequestError{failure, rt.method()}, code}
 	}
 	if status, rejected := rt.rejection(); rejected {
 		// As on a direct server: only a rejected credential the final request still carried is recorded.
@@ -602,7 +666,7 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 		if status == http.StatusUnauthorized && sent.Attached && !dial.clientCredential && dial.recoverPersonal != nil {
 			if recoveryErr, ok := dial.recoverPersonal(ctx); ok {
 				if _, memberErr := errors.AsType[*metaMemberError](recoveryErr); memberErr {
-					return memberConnectionError{dial.upstreamFailed(recoveryErr, mcpconnectionattempts.CodeInvalidRemoteSession), mcpconnectionattempts.CodeInvalidRemoteSession}
+					return memberConnectionError{dial.upstreamFailed(memberRequestError{recoveryErr, rt.method()}, mcpconnectionattempts.CodeInvalidRemoteSession), mcpconnectionattempts.CodeInvalidRemoteSession}
 				}
 				return recoveryErr
 			}
@@ -616,7 +680,7 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 			// The message sends the person to connect first, so the row does too.
 			code = mcpconnectionattempts.CodeInvalidRemoteSession
 		}
-		failure := dial.upstreamFailed(memberAuthFailure(member, dial, status, sent.Configured, credentialRejected), code)
+		failure := dial.upstreamFailed(memberRequestError{memberAuthFailure(member, dial, status, sent.Configured, credentialRejected), rt.method()}, code)
 		if sent.Attached {
 			failure = memberRefusedCredentialError{failure}
 		}
@@ -629,7 +693,7 @@ func memberClientFailure(ctx context.Context, logger *slog.Logger, rt memberOutc
 	// Rate limits and server errors retry whatever JSON-RPC body they carry.
 	retryableStatus := status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
 	upstreamFailure := func(message string, retryable bool) error {
-		return memberDiscoveryError{metaMemberError: &metaMemberError{message: message}, status: status, retryable: retryable, retryAfter: rt.retryAfter(time.Now())}
+		return memberDiscoveryError{metaMemberError: &metaMemberError{message: message}, status: status, retryable: retryable, retryAfter: rt.retryAfter(time.Now()), method: rt.method()}
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):

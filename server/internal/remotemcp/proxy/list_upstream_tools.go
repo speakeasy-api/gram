@@ -318,7 +318,8 @@ func (t *upstreamListingTransport) RoundTrip(req *http.Request) (*http.Response,
 	}
 	maps.Copy(forwarded.Header, req.Header)
 
-	_, resp, err := t.proxy.forwardRequestWithRetry(req.Context(), forwarded, func() io.Reader { return bytes.NewReader(body) }, nil)
+	method, replyOwed := listingRequestMethod(body)
+	_, resp, err := t.proxy.forwardRequestWithRetry(req.Context(), forwarded, method, func() io.Reader { return bytes.NewReader(body) }, nil)
 	if err != nil {
 		return nil, t.refuse(&UpstreamListingRefusalError{Cause: err, Response: nil, Answered: false})
 	}
@@ -353,7 +354,9 @@ func (t *upstreamListingTransport) RoundTrip(req *http.Request) (*http.Response,
 	}
 
 	if t.proxy.JudgeListingAnswers {
-		method := listingRequestMethod(body)
+		if !replyOwed {
+			method = ""
+		}
 		sent := req.Header
 		if resp.Request != nil {
 			sent = resp.Request.Header
@@ -375,13 +378,13 @@ func (t *upstreamListingTransport) RoundTrip(req *http.Request) (*http.Response,
 	return resp, nil
 }
 
-// listingRequestMethod is the method of a listing request owed a reply, empty for anything else.
-func listingRequestMethod(body []byte) string {
+// listingRequestMethod is the method of a listing request, empty for anything else, and whether it is owed a reply.
+func listingRequestMethod(body []byte) (string, bool) {
 	msg, _ := jsonrpc.DecodeMessage(body)
-	if request, ok := msg.(*jsonrpc.Request); ok && request.ID.IsValid() {
-		return request.Method
+	if request, ok := msg.(*jsonrpc.Request); ok {
+		return request.Method, request.ID.IsValid()
 	}
-	return ""
+	return "", false
 }
 
 // judgeListingAnswer reads a listing's answer as a forwarded request's; a body found fine is put back.

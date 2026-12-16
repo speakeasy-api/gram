@@ -31,6 +31,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcprequests"
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
@@ -323,7 +324,7 @@ func (e memberUnavailableError) Unwrap() error { return e.memberDiscoveryError }
 
 func newMemberUnavailableError(message string, session error) memberUnavailableError {
 	return memberUnavailableError{
-		memberDiscoveryError: memberDiscoveryError{metaMemberError: &metaMemberError{message: message}, status: 0, retryable: false, retryAfter: 0},
+		memberDiscoveryError: memberDiscoveryError{metaMemberError: &metaMemberError{message: message}, status: 0, retryable: false, retryAfter: 0, method: ""},
 		session:              session,
 		address:              guardian.AddressFine,
 	}
@@ -339,7 +340,7 @@ func memberCredentialLoadError(member metaMember, err error) error {
 	if oops.IsInfrastructureFailure(err) || errors.Is(err, context.Canceled) {
 		return memberConnectionError{newMemberUnavailableError(fmt.Sprintf("server %q could not load its connection credentials. Retry shortly. If it keeps happening, ask your administrator to contact Speakeasy support", member.slug), nil), code}
 	}
-	return memberConnectionError{memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q could not load its connection credentials. If it keeps happening, ask your administrator to contact Speakeasy support", member.slug)}, status: 0, retryable: false, retryAfter: 0}, code}
+	return memberConnectionError{memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q could not load its connection credentials. If it keeps happening, ask your administrator to contact Speakeasy support", member.slug)}, status: 0, retryable: false, retryAfter: 0, method: ""}, code}
 }
 
 // chainMetaMember chains a member with no routed credential or one held without
@@ -834,7 +835,7 @@ func (s *Service) executeProxiedMemberTool(
 	}
 	if err != nil {
 		if failure, ok := errors.AsType[memberConnectionError](err); ok {
-			s.recordMemberFailure(ctx, gate, member, call.dial.serviceClient, failure.code, mcpconnectionattempts.Provider(memberUpstreamHost(err)), mcpconnectionattempts.RemoteSessionIssuer(call.dial.providerIssuer.UUID))
+			s.recordMemberFailure(ctx, gate, member, call.dial.serviceClient, failure.code, mcpconnectionattempts.Provider(memberUpstreamHost(err)), mcpconnectionattempts.RemoteSessionIssuer(call.dial.providerIssuer.UUID), memberRequestMethod(err))
 		}
 		// The gateway logs this failure only when the call never reached
 		// the upstream interceptor.
@@ -1027,7 +1028,7 @@ func listMemberSessionTools(ctx context.Context, logger *slog.Logger, session *m
 			NextCursor string           `json:"nextCursor"`
 		}
 		if uerr := json.Unmarshal(upstreamResult, &listing); uerr != nil {
-			return nil, memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q returned a tool listing the meta MCP could not read", member.slug)}, status: 0, retryable: false, retryAfter: 0}
+			return nil, memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q returned a tool listing the meta MCP could not read", member.slug)}, status: 0, retryable: false, retryAfter: 0, method: mcpversions.MethodToolsList}
 		}
 		for _, entry := range listing.Tools {
 			if entry == nil || entry.Name == "" {
@@ -1051,7 +1052,7 @@ func listMemberSessionTools(ctx context.Context, logger *slog.Logger, session *m
 			break
 		}
 		if listing.NextCursor == cursor || seenCursors[listing.NextCursor] {
-			return nil, memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q returned a repeated tool listing cursor", member.slug)}, status: 0, retryable: false, retryAfter: 0}
+			return nil, memberDiscoveryError{metaMemberError: &metaMemberError{message: fmt.Sprintf("server %q returned a repeated tool listing cursor", member.slug)}, status: 0, retryable: false, retryAfter: 0, method: mcpversions.MethodToolsList}
 		}
 		seenCursors[listing.NextCursor] = true
 		cursor = listing.NextCursor

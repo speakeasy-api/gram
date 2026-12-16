@@ -595,7 +595,7 @@ func TestMemberClientFailureRetriesOnlyTransportFailuresARetryCanChange(t *testi
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			attempt := newMemberAttempt(nil, false)
-			attempt.recordFailure(true, false, false, 0, "", tc.err)
+			attempt.recordFailure(true, "tools/call", false, false, 0, "", tc.err)
 			got := memberClientFailure(t.Context(), testenv.NewLogger(t), attempt, memberDial{}, metaMember{slug: "fixture"}, tc.err)
 			require.EqualError(t, got, tc.text)
 			failure, ok := errors.AsType[memberDiscoveryError](got)
@@ -1081,4 +1081,37 @@ func TestMemberClientDoesNotReportALostRetryAsRejected(t *testing.T) {
 	require.EqualValues(t, 1, executions.Load(), "the retry ran the tool")
 	require.False(t, invocation.rejected, "a call whose retry may have run is not reported as rejected")
 	require.False(t, attempt.memberRefusedHeaders())
+}
+
+// A tunnel gateway that refused before a substream opened, whose retry then found no route, sent the member nothing.
+func TestMemberRoundTripNamesNoMethodForARefusedTunnelRetry(t *testing.T) {
+	t.Parallel()
+
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(tunnelrouting.ErrorHeader, wire.TunnelErrorNoLiveSession)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(gateway.Close)
+	_, base := memberClientFixture(t, gateway.URL)
+	build := func(ctx context.Context) (*proxy.Proxy, error) {
+		p, err := base(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p.UpstreamResponseRetryer = func(context.Context, *http.Response) (*proxy.UpstreamResponseRetry, error) {
+			return nil, errors.New("list tunnel retry routes: route store down")
+		}
+		return p, nil
+	}
+	rt := &memberRoundTripper{memberAttempt: newMemberAttempt(build, true), deadline: time.Now().Add(time.Minute), closeFloor: time.Second}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := rt.RoundTrip(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.Error(t, err)
+	require.Error(t, rt.failure(), "the failure is recorded")
+	require.Empty(t, rt.method(), "nothing reached the member")
 }

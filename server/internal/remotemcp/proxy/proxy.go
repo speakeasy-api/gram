@@ -30,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcprequests"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -488,7 +489,7 @@ func (p *Proxy) Delete(w http.ResponseWriter, r *http.Request) (err error) {
 	}()
 
 	//nolint:bodyclose // Body is closed via the defer below; linter can't trace the close across the forwardRequest helper.
-	_, upstreamResp, err := p.forwardRequestWithRetry(ctx, r, func() io.Reader { return http.NoBody }, nil)
+	_, upstreamResp, err := p.forwardRequestWithRetry(ctx, r, "", func() io.Reader { return http.NoBody }, nil)
 	if err != nil {
 		return err
 	}
@@ -543,7 +544,7 @@ func (p *Proxy) Get(w http.ResponseWriter, r *http.Request) (err error) {
 		p.Metrics.Record(ctx, p.Identity, http.MethodGet, upstreamStatus, responseBytes, time.Since(start))
 	}()
 
-	upstreamReq, upstreamResp, err := p.forwardRequestWithRetry(ctx, r, func() io.Reader { return http.NoBody }, nil)
+	upstreamReq, upstreamResp, err := p.forwardRequestWithRetry(ctx, r, "", func() io.Reader { return http.NoBody }, nil)
 	if err != nil {
 		return err
 	}
@@ -942,7 +943,7 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 		}
 		return nil
 	}
-	upstreamReq, upstreamResp, err := p.forwardRequestWithRetry(forwardCtx, r, userReq.BodyReader, validateUpstreamRequest)
+	upstreamReq, upstreamResp, err := p.forwardRequestWithRetry(forwardCtx, r, jsonrpcMethod, userReq.BodyReader, validateUpstreamRequest)
 	if err != nil {
 		if rejection, ok := errors.AsType[*RejectError](err); ok {
 			// Refused before it was sent, like a request interceptor
@@ -1171,9 +1172,10 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	// A rate limiter in front of the server often answers in plain text, which the app can
 	// neither read nor tie to its request.
 	if judgeAnswer && rateLimitedAnswer(upstreamStatus, bodyBytes, msg, err) {
-		p.Logger.WarnContext(ctx, "remote mcp server rate limited a request without an MCP response",
+		p.logWithIdentity(ctx, slog.LevelWarn, "remote mcp server rate limited a request without an MCP response",
 			attr.SlogComponent("remotemcp.proxy"),
-			attr.SlogHTTPResponseStatusCode(upstreamStatus))
+			attr.SlogHTTPResponseStatusCode(upstreamStatus),
+			attr.SlogMcpMethod(mcprequests.ClampMethod(jsonrpcMethod)))
 		answer := newRateLimitedAnswer(upstreamResp, bodyBytes)
 		if toolsCallForwarded && r.Context().Err() != nil {
 			// A call the user canceled did not fail, as in the tool call's deferred report.
@@ -1391,9 +1393,12 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 // the response so callers can hand it to interceptors as
 // [RemoteMessage.RemoteHTTPRequest]. See the field doc for why this is
 // preferable to relying on [http.Response.Request].
+// forwardRequest sends r upstream once and counts an answer of 429 against jsonrpcMethod, the
+// request's JSON-RPC method or empty for none, as soon as the client returns it.
 func (p *Proxy) forwardRequest(
 	ctx context.Context,
 	r *http.Request,
+	jsonrpcMethod string,
 	body io.Reader,
 	validate func(*http.Request) error,
 ) (*http.Request, *http.Response, error) {
@@ -1472,6 +1477,13 @@ func (p *Proxy) forwardRequest(
 		forwardCancel()
 		return nil, nil, p.classifyForwardError(ctx, err, timedOut)
 	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		// A redirect that turned the request into a GET carried no JSON-RPC message.
+		if resp.Request != nil && resp.Request.Method != upstreamReq.Method {
+			jsonrpcMethod = ""
+		}
+		p.Metrics.RecordRateLimited(ctx, p.Identity, jsonrpcMethod)
+	}
 
 	// Atomically transition out of the headers-phase window. Stop returning
 	// false means the AfterFunc has already started — forwardCancel was
@@ -1513,13 +1525,16 @@ func (p *Proxy) forwardRequest(
 	return upstreamReq, resp, nil
 }
 
+// forwardRequestWithRetry forwards r, retrying once when the retryer asks. jsonrpcMethod is the
+// request's JSON-RPC method, or empty for none.
 func (p *Proxy) forwardRequestWithRetry(
 	ctx context.Context,
 	r *http.Request,
+	jsonrpcMethod string,
 	body func() io.Reader,
 	validate func(*http.Request) error,
 ) (*http.Request, *http.Response, error) {
-	upstreamReq, upstreamResp, err := p.forwardRequest(ctx, r, body(), validate)
+	upstreamReq, upstreamResp, err := p.forwardRequest(ctx, r, jsonrpcMethod, body(), validate)
 	if err != nil || p.UpstreamResponseRetryer == nil {
 		return upstreamReq, upstreamResp, err
 	}
@@ -1547,7 +1562,7 @@ func (p *Proxy) forwardRequestWithRetry(
 	if retry.AuthorizationOverride != "" {
 		p.AuthorizationOverride = retry.AuthorizationOverride
 	}
-	return p.forwardRequest(ctx, r, body(), validate)
+	return p.forwardRequest(ctx, r, jsonrpcMethod, body(), validate)
 }
 
 // relaySSEStream parses Server-Sent Events from the upstream body, relays

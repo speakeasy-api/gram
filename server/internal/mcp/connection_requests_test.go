@@ -543,6 +543,7 @@ func TestGatewayMemberRows(t *testing.T) {
 	_, isError = metaToolResultText(t, executeMetaTool(t, ti, metaSlug, bearer, "member--ping"))
 	require.True(t, isError)
 	row = rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRejected)
+	require.Equal(t, "initialize", row.SubReason, "the refused request is named, as on a direct server")
 	require.Equal(t, mcpconnectionattempts.NormalizeProviderHost(deny.URL), row.ProviderHost)
 	require.Equal(t, remoteIssuerID.String(), row.RemoteSessionIssuerID, "the provider of the sign-in that was sent")
 }
@@ -631,8 +632,85 @@ func TestGatewayMemberOutageRows(t *testing.T) {
 			require.NotEmpty(t, row.MemberID)
 			require.Equal(t, string(mcpconnectionattempts.WhoProvider), row.WhoFixes)
 			require.Equal(t, mcpconnectionattempts.NormalizeProviderHost(upstream.URL), row.ProviderHost, "a member's provider failure names its upstream")
+			require.Equal(t, "initialize", row.SubReason, "the member request that failed is named, as on a direct server")
 		})
 	}
+}
+
+// A member that rate limits one method: the row names it as a direct server's does, and a tool call's row names none.
+func TestGatewayMemberRateLimitNamesTheMethod(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		limited string
+		want    string
+	}{
+		{limited: "initialize", want: "initialize"},
+		{limited: "tools/call", want: ""},
+	} {
+		t.Run(tc.limited, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, ti := newTestMCPService(t)
+			authCtx := requireProjectAuthContext(t, ctx)
+			rec := mcpconnectionattemptstest.New(t)
+			ti.service.SetConnectionRecorder(rec.Recorder)
+			projectID, orgID := *authCtx.ProjectID, authCtx.ActiveOrganizationID
+
+			issuerID := createUserSessionIssuer(t, ctx, ti.conn, projectID)
+			metaSlug := "meta-limited-" + uuid.NewString()[:8]
+			meta := createMetaMcpEndpoint(t, ctx, ti.conn, projectID, orgID, metaSlug, issuerID)
+			upstream := rateLimitingUpstream(t, tc.limited)
+			clientID := createConsentRemoteClient(t, ctx, ti.conn, projectID, orgID, "meta-limited", "")
+			member := createMetaMember(t, ctx, ti.conn, projectID, meta.ID, "member", upstream, conv.ToNullUUID(clientRemoteIssuerID(t, ctx, ti.conn, projectID, orgID, clientID)), 0)
+			subject := createTestUser(t, ctx, ti, "meta-limited-user-"+uuid.NewString())
+			typed := seedTypedSessionClient(t, ctx, ti, orgID, projectID, member.mcpServerID, clientID, "remote_session", subject)
+			bearer := mintMetaIssuerBearer(t, ti, metaSlug, issuerID, subject, metaServingChoice{organizationID: orgID, serverID: member.mcpServerID, clientID: typed})
+			insertQualifiedRemoteSessionToken(t, ctx, ti, issuerID, clientID, subject, "token-limited", upstream)
+
+			_, isError := metaToolResultText(t, executeMetaTool(t, ti, metaSlug, bearer, "member--ping"))
+			require.True(t, isError)
+			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeProviderRateLimited)
+			require.NotEmpty(t, row.MemberID)
+			require.Equal(t, tc.want, row.SubReason)
+		})
+	}
+}
+
+// rateLimitingUpstream is an MCP server that answers limited with a plain-text 429 and serves every other request.
+func rateLimitingUpstream(t *testing.T, limited string) string {
+	t.Helper()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&request) != nil {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		switch {
+		case request.Method == limited:
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte("rate limit exceeded"))
+			return
+		case len(request.ID) == 0:
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		var result any = map[string]any{}
+		switch request.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "limited", "version": "1"}}
+		case "tools/list":
+			result = map[string]any{"tools": []any{map[string]any{"name": "ping", "inputSchema": map[string]any{"type": "object"}}}}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
+	}))
+	t.Cleanup(upstream.Close)
+	return upstream.URL
 }
 
 // A gateway's rows name the client its session reported, with the User-Agent as the fallback.

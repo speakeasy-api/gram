@@ -180,6 +180,7 @@ type stubMemberOutcome struct {
 	tunnelErr string
 	answered  bool
 	cut       bool
+	rpcMethod string
 }
 
 func (o stubMemberOutcome) failure() error { return o.err }
@@ -197,6 +198,72 @@ func (o stubMemberOutcome) tunnelError() string { return o.tunnelErr }
 func (o stubMemberOutcome) forwarded() bool { return o.answered }
 
 func (o stubMemberOutcome) retryAfter(time.Time) time.Duration { return 0 }
+
+func (o stubMemberOutcome) method() string { return o.rpcMethod }
+
+// A member failure keeps the method of the request the member answered, for its row.
+func TestMemberClientFailure_KeepsTheFailedMethod(t *testing.T) {
+	t.Parallel()
+
+	rejected := fmt.Errorf("call: %w", &jsonrpc.Error{Code: -32005, Message: sdkTransportRejected})
+	for _, method := range []string{"initialize", "tools/list", "tools/call"} {
+		err := memberClientFailure(t.Context(), testenv.NewLogger(t), stubMemberOutcome{code: http.StatusTooManyRequests, rpcMethod: method}, memberDial{}, metaMember{slug: "fixture"}, rejected)
+		failure, ok := errors.AsType[memberDiscoveryError](err)
+		require.True(t, ok, err)
+		require.Equal(t, method, failure.method)
+	}
+	cut := memberClientFailure(t.Context(), testenv.NewLogger(t), stubMemberOutcome{cut: true, rpcMethod: "tools/list"}, memberDial{}, metaMember{slug: "fixture"}, rejected)
+	failure, ok := errors.AsType[memberDiscoveryError](cut)
+	require.True(t, ok, cut)
+	require.Equal(t, "tools/list", failure.method, "a listing that ran out of time names the request it was waiting on")
+	require.Equal(t, mcpconnectionattempts.Option{}, memberRequestMethod(errors.New("no member request")))
+}
+
+// Only a member request that left Speakeasy keeps its method.
+func TestSentMethod(t *testing.T) {
+	t.Parallel()
+
+	setup := &proxy.ForwardSetupError{Err: errors.New("required header missing"), Kind: proxy.ForwardSetupConfiguration}
+	require.Empty(t, sentMethod("initialize", "", fmt.Errorf("forward: %w", setup)), "refused while the forward was set up")
+	require.Empty(t, sentMethod("tools/list", wire.TunnelErrorTunnelBusy, nil), "refused by the tunnel gateway before a substream opened")
+	require.Empty(t, sentMethod("tools/list", wire.TunnelErrorNoLiveSession, nil))
+	require.Equal(t, "tools/list", sentMethod("tools/list", wire.TunnelErrorSubstreamFailed, nil), "the substream opened, so the request may have reached the member")
+	require.Equal(t, "initialize", sentMethod("initialize", "", errors.New("connection reset")), "sent, with no answer")
+}
+
+// A member's 401 or 403 keeps the method of the refused request.
+func TestMemberClientFailure_RefusalKeepsTheMethod(t *testing.T) {
+	t.Parallel()
+
+	err := memberClientFailure(t.Context(), testenv.NewLogger(t), stubMemberOutcome{rejected: http.StatusUnauthorized, rpcMethod: "initialize"}, memberDial{}, metaMember{slug: "fixture"}, errors.New("call failed"))
+	refused, ok := errors.AsType[memberRequestError](err)
+	require.True(t, ok, err)
+	require.Equal(t, "initialize", refused.method)
+	require.NotEqual(t, mcpconnectionattempts.Option{}, memberRequestMethod(err))
+}
+
+// A personal reconnect link and a credential that could not be renewed keep the refused request's method, and their messages.
+func TestMemberClientFailure_RecoveryKeepsTheMethod(t *testing.T) {
+	t.Parallel()
+
+	recovery := &metaMemberError{message: "connect it again"}
+	dial := memberDial{recoverPersonal: func(context.Context) (error, bool) { return recovery, true }}
+	outcome := stubMemberOutcome{rejected: http.StatusUnauthorized, answer: memberRejection{challenges: nil, authorizationSent: true, configuredSent: false}, rpcMethod: "initialize"}
+	err := memberClientFailure(t.Context(), testenv.NewLogger(t), outcome, dial, metaMember{slug: "fixture"}, errors.New("call failed"))
+	require.EqualError(t, err, "connect it again")
+	failure, ok := errors.AsType[memberConnectionError](err)
+	require.True(t, ok, err)
+	require.Equal(t, mcpconnectionattempts.CodeInvalidRemoteSession, failure.code)
+	failed, ok := errors.AsType[memberRequestError](err)
+	require.True(t, ok, err)
+	require.Equal(t, "initialize", failed.method)
+
+	renewal := fmt.Errorf("renew: %w", remotesessions.ErrClientCredentialMisconfigured)
+	err = memberClientFailure(t.Context(), testenv.NewLogger(t), stubMemberOutcome{err: renewal, rpcMethod: "tools/list"}, memberDial{}, metaMember{slug: "fixture"}, errors.New("call failed"))
+	failed, ok = errors.AsType[memberRequestError](err)
+	require.True(t, ok, err)
+	require.Equal(t, "tools/list", failed.method)
+}
 
 // Preserve the SDK's JSON-RPC error text while recording the outcome code from the
 // upstream HTTP status and whether the call was sent.

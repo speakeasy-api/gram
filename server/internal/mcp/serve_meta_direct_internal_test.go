@@ -68,7 +68,7 @@ func TestDescribeMetaMemberWithRetryKeepsTheFailureWhenASlotFreesTooLate(t *test
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		rateLimited := memberDiscoveryError{metaMemberError: &metaMemberError{message: "rate limited"}, status: http.StatusTooManyRequests, retryable: true, retryAfter: 100 * time.Millisecond}
+		rateLimited := memberDiscoveryError{metaMemberError: &metaMemberError{message: "rate limited"}, status: http.StatusTooManyRequests, retryable: true, retryAfter: 100 * time.Millisecond, method: ""}
 		member := metaMember{slug: "linear", serverID: uuid.New(), projectID: uuid.New(), backend: metaMemberBackendProxied, upstreamUnavailable: rateLimited}
 		catalog := &connectionCatalog{Members: map[string]connectionCatalogMember{member.slug: {ServerID: member.serverID, ProjectID: member.projectID}}}
 		gate := &metaGateContext{catalog: catalog, execute: true}
