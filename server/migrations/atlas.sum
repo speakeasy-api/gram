@@ -1,4 +1,4 @@
-h1:2X6Ser9rSAYrtjE/fLRL7AQwqwD8b7L5M+HrKuyLe8U=
+h1:fZMPftVXJKP/FRvTwNfvRifxkHBmkbNMnLUjhhTc44A=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -612,3 +612,4 @@ h1:2X6Ser9rSAYrtjE/fLRL7AQwqwD8b7L5M+HrKuyLe8U=
 20261216002345_drop-external-mcp-tables.sql h1:IepflYBkLC1/A8OCJMULtwpQAXU/7KSuJfPwvtrblh4=
 20261216141552_remote-sessions-add-revocation-retry-at.sql h1:LjBgPUIhBjSrIi4kirzuny6J+ZkobJn0PivghFFQozg=
 20261216144340_oauth-org-key-only-indexes.sql h1:e5CdiviQ7IOR9V4+ht0OgzsrQXxCYo61xg2f57/sHos=
+20261216195707_audit_logs_actor_paging.sql h1:XChB9X5gf2N0I4j/1qvb8jQys0G4yadz3011Tkz9bWc=
