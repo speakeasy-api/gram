@@ -44,6 +44,11 @@ changelog:
 
 release:
   mode: keep-existing
+  # Runs only in the public gram repo (release.yaml), where the server proxies
+  # hooks downloads from. CLI releases stay the repo's latest.
+  make_latest: "false"
+  # Lets a rerun finish a release whose earlier run uploaded only some assets.
+  replace_existing_artifacts: true
 
 monorepo:
   tag_prefix: "hooks@"

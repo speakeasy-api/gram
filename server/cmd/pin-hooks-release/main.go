@@ -83,8 +83,8 @@ func run(version, checksums, path, generate, relayDir string) error {
 	}
 	retired[current.BinaryVersion] = current.SHA256s
 
-	// The workflow checks out the release's own commit, so the relay source
-	// here is exactly what the released binary carries: scan its Provider*
+	// The workflow passes the relay source from the release's own tag, so it
+	// is exactly what the released binary carries: scan its Provider*
 	// constants and pin them alongside the version.
 	providers, err := scanRelayProviders(relayDir)
 	if err != nil {

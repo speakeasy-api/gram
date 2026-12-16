@@ -22,6 +22,9 @@ permissions: {}
 # - gram publishes whatever version the mirrored main carries that isn't
 #   released yet, and never opens version PRs. Keep this file's name: npm
 #   trusted publishing for gram is bound to it.
+# - gram also releases the speakeasy-hooks binary when its sources changed
+#   since the last hooks@ tag (hooks-gate). aicp's release-hooks.yaml then
+#   opens the pin pull request.
 #
 # A mirror push can carry several commits, so gram builds and publishes from
 # the newest "chore: version packages" commit, not the tip: later commits may
@@ -376,3 +379,162 @@ jobs:
         run: cosign sign --yes "${IMAGE}@${STEPS_BUILD_OUTPUTS_DIGEST}"
         env:
           STEPS_BUILD_OUTPUTS_DIGEST: ${{ steps.build.outputs.digest }}
+
+  # The speakeasy-hooks binary releases from gram, not from changesets: the
+  # server proxies hook downloads from gram's public releases. aicp never
+  # publishes it; its release-hooks.yaml opens the pin pull request once a
+  # release here is out.
+  hooks-gate:
+    if: github.repository == 'speakeasy-api/gram'
+    name: Decide whether to release hooks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      version: ${{ steps.decide.outputs.version }}
+      sha: ${{ steps.decide.outputs.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          cache: false
+      # Compares against the newest hooks@ tag rather than the push's
+      # before-sha, so a run that was skipped or superseded is covered by the
+      # next one.
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Every file a release must carry; keep in sync with release-hooks.yaml.
+          HOOKS_RELEASE_ASSETS: >-
+            checksums.txt checksums.txt.sigstore.json speakeasy-hooks_darwin_amd64.zip speakeasy-hooks_darwin_arm64.zip speakeasy-hooks_linux_amd64.zip speakeasy-hooks_linux_arm64.zip speakeasy-hooks_windows_amd64.zip speakeasy-hooks_windows_arm64.zip
+        run: |
+          set -euo pipefail
+          latest=$(git tag -l 'hooks@*' | sed 's/^hooks@//' | sort -V | tail -1)
+          if [[ -z $latest ]]; then
+            echo "::error::No hooks@ tag in this repository to version from."
+            exit 1
+          fi
+          base=$(git rev-list -n1 "hooks@${latest}")
+
+          # The release job tags before goreleaser uploads, so a failed run
+          # leaves a tag with no complete release. Finish that release at its
+          # own commit instead of treating it as the baseline.
+          assets=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/hooks%40${latest}" \
+            --jq 'select(.draft | not) | .assets[] | select(.state == "uploaded") | .name' 2>/dev/null || true)
+          complete=true
+          for name in $HOOKS_RELEASE_ASSETS; do
+            grep -qxF "$name" <<< "$assets" || complete=false
+          done
+          if [[ $complete != true ]]; then
+            echo "hooks@${latest} is tagged but not fully published; retrying it at ${base}."
+            {
+              echo "release=true"
+              echo "version=${latest}"
+              echo "sha=${base}"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          IFS=. read -r major minor patch <<< "$latest"
+          echo "version=${major}.${minor}.$((patch + 1))" >> "$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+          changed=$(git diff --name-only "$base" HEAD)
+          if grep -qE '^(hooks/|\.goreleaser\.hooks\.yaml$)' <<< "$changed"; then
+            echo "The hooks sources changed since hooks@${latest}; releasing."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
+            echo "Nothing the hooks binary builds from changed since hooks@${latest}."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Most root dependency bumps land in packages only the server
+          # imports; release only when one reaches the binary.
+          go list -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' ./hooks/... | sort -u > "${RUNNER_TEMP}/linked-modules.txt"
+          git diff "$base" HEAD -- go.mod \
+            | sed -n 's/^[+-]\([^+-].*\)$/\1/p' \
+            | awk '{print $1}' | sort -u > "${RUNNER_TEMP}/bumped-modules.txt"
+          bumped=$(comm -12 "${RUNNER_TEMP}/bumped-modules.txt" "${RUNNER_TEMP}/linked-modules.txt")
+          if [[ -z $bumped ]]; then
+            echo "No bumped module is linked into the hooks binary."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Linked modules bumped:"
+          printf '%s\n' "$bumped"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+  release-hooks:
+    needs: [hooks-gate]
+    if: github.repository == 'speakeasy-api/gram' && needs.hooks-gate.outputs.release == 'true'
+    name: Release Speakeasy Hooks
+    runs-on: ubuntu-latest
+    # Holds the gram-release App key and the GoReleaser license.
+    environment: gram-release
+    permissions:
+      contents: write # to push the release tag
+      id-token: write # for cosign keyless signing
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.hooks-gate.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          # Reference: https://github.com/actions/setup-go/issues/495
+          cache: false
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Generate GitHub App token for the release
+        id: bot-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.GRAM_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.GRAM_RELEASE_PRIVATE_KEY }}
+          owner: speakeasy-api
+          repositories: gram,homebrew-tap
+          # goreleaser publishes the release and pushes the Homebrew formula.
+          permission-contents: write
+      # Safe to rerun: an existing tag must already be on this commit.
+      - name: Create release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.hooks-gate.outputs.version }}
+          SHA: ${{ needs.hooks-gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          tag="hooks@${VERSION}"
+          if sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha 2>/dev/null); then
+            if [[ $sha != "$SHA" ]]; then
+              echo "::error::Tag $tag already exists at $sha, not $SHA."
+              exit 1
+            fi
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$SHA" --silent
+          fi
+          git tag -f "$tag"
+          echo "Releasing $tag at $SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: goreleaser
+        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        with:
+          distribution: goreleaser-pro
+          version: "~> v2.17"
+          args: release --clean --config .goreleaser.hooks.yaml
+        env:
+          GITHUB_TOKEN: ${{ steps.bot-token.outputs.token }}
+          GORELEASER_KEY: ${{secrets.GORELEASER_PRO_LICENSE_KEY}}
