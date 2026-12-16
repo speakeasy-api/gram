@@ -246,6 +246,34 @@ func TestBuildAuthorizationUrl_RotatesRejectedRegistration(t *testing.T) {
 	requireEndedReason(t, storedSession(t, ctx, env.db, env.session.ID), remotesessions.EndedReasonRegistrationChanged)
 }
 
+// The sessions a rotation removes were issued to the replaced registration, so
+// their revocation authenticates as it, and a failure is never retried as the
+// replacement.
+func TestBuildAuthorizationUrl_RotationRevokesAsReplacedRegistration(t *testing.T) {
+	t.Parallel()
+
+	upstream := &rotationUpstream{refreshStatus: http.StatusUnauthorized, refreshBody: invalidClientBody}
+	ctx, env := newSyntheticExpiryEnv(t, "rotate-revoke", upstream.handler())
+	rejectedAt := time.Now().Add(-time.Hour)
+	stageRegistration(t, env, issuerTokenEndpoint(t, env)+"/register", &rejectedAt, nil)
+
+	spy := &revocationSpy{status: http.StatusServiceUnavailable}
+	revocation := newRevocationUpstream(t, spy)
+	require.NoError(t, env.q.MoveRemoteSessionIssuerRevocationEndpointFixture(ctx, repo.MoveRemoteSessionIssuerRevocationEndpointFixtureParams{
+		RevocationEndpoint: revocation.URL + "/revoke",
+		ID:                 env.issuerID,
+	}))
+
+	require.Equal(t, "rotated-cid", mintLogin(t, env))
+
+	calls, form, _ := spy.snapshot()
+	require.Positive(t, calls)
+	require.Equal(t, "synthetic-cid-rotate-revoke", form.Get("client_id"))
+	retryAt, err := env.q.GetRemoteSessionRevocationRetryAtFixture(ctx, env.session.ID)
+	require.NoError(t, err)
+	require.False(t, retryAt.Valid)
+}
+
 // A rejection the issuer does not confirm is not acted on: the probe finds
 // the client still authenticates (the issuer answers invalid_grant for the
 // made-up refresh token), nothing is registered, and the marker is cleared so

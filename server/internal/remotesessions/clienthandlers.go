@@ -961,6 +961,7 @@ func (s *Service) retireGrants(ctx context.Context, dbtx repo.DBTX, change clien
 			return nil, fmt.Errorf("log remote session revoke: %w", err)
 		}
 		creds = append(creds, RevokedCredentials{
+			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
 			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),

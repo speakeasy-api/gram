@@ -13,6 +13,21 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
+const backdateRemoteSessionRemovalFixture = `-- name: BackdateRemoteSessionRemovalFixture :exec
+UPDATE remote_sessions SET deleted_at = clock_timestamp() - make_interval(days => $1::int) WHERE id = $2
+`
+
+type BackdateRemoteSessionRemovalFixtureParams struct {
+	Days int32
+	ID   uuid.UUID
+}
+
+// Test fixture: a session removed the given number of days ago.
+func (q *Queries) BackdateRemoteSessionRemovalFixture(ctx context.Context, arg BackdateRemoteSessionRemovalFixtureParams) error {
+	_, err := q.db.Exec(ctx, backdateRemoteSessionRemovalFixture, arg.Days, arg.ID)
+	return err
+}
+
 const clearEMACredentialAccessTokenPlatformCopies = `-- name: ClearEMACredentialAccessTokenPlatformCopies :one
 WITH cleared AS (
     UPDATE remote_session_ema_credentials AS c
@@ -131,7 +146,7 @@ func (q *Queries) ClearRemoteSessionAccessTokenPlatformCopies(ctx context.Contex
 
 const clearRemoteSessionOrganizationFixture = `-- name: ClearRemoteSessionOrganizationFixture :one
 UPDATE remote_sessions SET organization_id = NULL WHERE id = $1
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 // Test fixture: a session whose organization_id was never backfilled.
@@ -170,6 +185,7 @@ func (q *Queries) ClearRemoteSessionOrganizationFixture(ctx context.Context, id 
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -234,6 +250,16 @@ func (q *Queries) ClearRemoteSessionRefreshTokenPlatformCopies(ctx context.Conte
 	var i ClearRemoteSessionRefreshTokenPlatformCopiesRow
 	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
 	return i, err
+}
+
+const clearRemoteSessionRevocationRetryFixture = `-- name: ClearRemoteSessionRevocationRetryFixture :exec
+UPDATE remote_sessions SET revocation_retry_at = NULL WHERE id = $1
+`
+
+// Test fixture: a removed session with no revocation retry pending.
+func (q *Queries) ClearRemoteSessionRevocationRetryFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearRemoteSessionRevocationRetryFixture, id)
+	return err
 }
 
 const clearTrustedIssuerSessionIdentityAssertionPlatformCopies = `-- name: ClearTrustedIssuerSessionIdentityAssertionPlatformCopies :one
@@ -974,7 +1000,7 @@ VALUES (
         WHERE client.id = $3
     )
 )
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateRemoteSessionFixtureParams struct {
@@ -1020,6 +1046,7 @@ func (q *Queries) CreateRemoteSessionFixture(ctx context.Context, arg CreateRemo
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -1079,8 +1106,51 @@ func (q *Queries) CreateTrustedIssuerSessionFixture(ctx context.Context, arg Cre
 	return i, err
 }
 
+const dueRemoteSessionRevocationRetryFixture = `-- name: DueRemoteSessionRevocationRetryFixture :exec
+UPDATE remote_sessions SET revocation_retry_at = clock_timestamp() - interval '1 second'
+WHERE id = $1 AND revocation_retry_at IS NOT NULL
+`
+
+// Test fixture: makes a scheduled upstream revocation retry due now.
+func (q *Queries) DueRemoteSessionRevocationRetryFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, dueRemoteSessionRevocationRetryFixture, id)
+	return err
+}
+
+const expireRemoteSessionAccessTokenFixture = `-- name: ExpireRemoteSessionAccessTokenFixture :exec
+UPDATE remote_sessions SET access_expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1
+`
+
+// Test fixture: an access token whose upstream lifetime has ended.
+func (q *Queries) ExpireRemoteSessionAccessTokenFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, expireRemoteSessionAccessTokenFixture, id)
+	return err
+}
+
+const expireRemoteSessionRefreshTokenFixture = `-- name: ExpireRemoteSessionRefreshTokenFixture :exec
+UPDATE remote_sessions SET refresh_expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1
+`
+
+// Test fixture: a refresh token whose upstream lifetime has ended.
+func (q *Queries) ExpireRemoteSessionRefreshTokenFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, expireRemoteSessionRefreshTokenFixture, id)
+	return err
+}
+
+const getRemoteSessionRevocationRetryAtFixture = `-- name: GetRemoteSessionRevocationRetryAtFixture :one
+SELECT revocation_retry_at FROM remote_sessions WHERE id = $1
+`
+
+// Test fixture: when a session's upstream revocation is next retried.
+func (q *Queries) GetRemoteSessionRevocationRetryAtFixture(ctx context.Context, id uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getRemoteSessionRevocationRetryAtFixture, id)
+	var revocation_retry_at pgtype.Timestamptz
+	err := row.Scan(&revocation_retry_at)
+	return revocation_retry_at, err
+}
+
 const getRemoteSessionRowFixture = `-- name: GetRemoteSessionRowFixture :one
-SELECT id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted FROM remote_sessions WHERE id = $1
+SELECT id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted FROM remote_sessions WHERE id = $1
 `
 
 // Test fixture: the session row as stored, soft-deleted or not.
@@ -1119,6 +1189,7 @@ func (q *Queries) GetRemoteSessionRowFixture(ctx context.Context, id uuid.UUID) 
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -2061,6 +2132,21 @@ func (q *Queries) ListTrustedIssuerSessionUpstreamSubjectsWaiting(ctx context.Co
 	return items, nil
 }
 
+const moveRemoteSessionIssuerRevocationEndpointFixture = `-- name: MoveRemoteSessionIssuerRevocationEndpointFixture :exec
+UPDATE remote_session_issuers SET revocation_endpoint = $1::text, updated_at = clock_timestamp() WHERE id = $2
+`
+
+type MoveRemoteSessionIssuerRevocationEndpointFixtureParams struct {
+	RevocationEndpoint string
+	ID                 uuid.UUID
+}
+
+// Test fixture: an issuer edited to name another revocation endpoint.
+func (q *Queries) MoveRemoteSessionIssuerRevocationEndpointFixture(ctx context.Context, arg MoveRemoteSessionIssuerRevocationEndpointFixtureParams) error {
+	_, err := q.db.Exec(ctx, moveRemoteSessionIssuerRevocationEndpointFixture, arg.RevocationEndpoint, arg.ID)
+	return err
+}
+
 const sealEMACredentialAccessTokenWaiting = `-- name: SealEMACredentialAccessTokenWaiting :execrows
 UPDATE remote_session_ema_credentials AS c
 SET access_token_org_encrypted = $1
@@ -2411,7 +2497,7 @@ WHERE s.id = $6
     WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
     FOR KEY SHARE
   ), 0) = $8
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type SetRemoteSessionTokensParams struct {
@@ -2494,6 +2580,7 @@ func (q *Queries) SetRemoteSessionTokens(ctx context.Context, arg SetRemoteSessi
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -2626,5 +2713,15 @@ UPDATE remote_sessions SET deleted_at = clock_timestamp() WHERE id = $1
 // Test fixture: soft-deletes a session, keeping its tokens as revocation does.
 func (q *Queries) SoftDeleteRemoteSessionFixture(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, softDeleteRemoteSessionFixture, id)
+	return err
+}
+
+const touchRemoteSessionClientFixture = `-- name: TouchRemoteSessionClientFixture :exec
+UPDATE remote_session_clients SET updated_at = clock_timestamp() WHERE id = $1
+`
+
+// Test fixture: a client edited now.
+func (q *Queries) TouchRemoteSessionClientFixture(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchRemoteSessionClientFixture, id)
 	return err
 }

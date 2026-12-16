@@ -736,6 +736,8 @@ func NewTemporalWorker(
 	temporalWorker.RegisterActivityWithOptions(issuerKeySweep.Sweep, activity.RegisterOptions{Name: InternalSessionIssuerKeySweepActivityName})
 	organizationEncryptionSweep := NewOrganizationEncryptionSweepActivities(logger, opts.OrganizationEncryptionSweeper)
 	temporalWorker.RegisterActivityWithOptions(organizationEncryptionSweep.Sweep, activity.RegisterOptions{Name: OrganizationEncryptionSweepActivityName})
+	remoteSessionRevokeRetrySweep := NewRemoteSessionRevokeRetrySweepActivities(logger, newRemoteSessionRevokeRetrier(logger, tracerProvider, meterProvider, opts))
+	temporalWorker.RegisterActivityWithOptions(remoteSessionRevokeRetrySweep.Sweep, activity.RegisterOptions{Name: RemoteSessionRevokeRetrySweepActivityName})
 	organizationEncryptionBackfill := NewOrganizationEncryptionBackfillActivities(logger, opts.OrganizationEncryptionMigrator)
 	temporalWorker.RegisterActivityWithOptions(organizationEncryptionBackfill.Backfill, activity.RegisterOptions{Name: OrganizationEncryptionBackfillActivityName})
 	temporalWorker.RegisterActivityWithOptions(organizationEncryptionBackfill.BackfillOrganization, activity.RegisterOptions{Name: OrganizationEncryptionBackfillOrganizationActivityName})
@@ -1011,6 +1013,7 @@ func NewTemporalWorker(
 	temporalWorker.RegisterWorkflow(PublishOutboxGCWorkflow)
 	temporalWorker.RegisterWorkflow(PlatformMCPReceiptGCWorkflow)
 	temporalWorker.RegisterWorkflow(SignInRevocationSweepWorkflow)
+	temporalWorker.RegisterWorkflow(RemoteSessionRevokeRetrySweepWorkflow)
 	temporalWorker.RegisterWorkflow(PluginGeneratorRolloutWorkflow)
 	temporalWorker.RegisterWorkflow(PluginPublishWorkflow)
 	temporalWorker.RegisterWorkflow(PluginPublishWorkflowDebounced)
@@ -1268,6 +1271,13 @@ func (w *Workers) registerSchedules(ctx context.Context) {
 	if err := AddSignInRevocationSweepSchedule(ctx, env); err != nil {
 		logger.ErrorContext(ctx, "failed to add sign-in revocation sweep schedule", attr.SlogError(err))
 	}
+
+	// The sweep revokes grants at real upstream providers. Preview databases
+	// clone dev's removed grants, so only the shared queue may run it. Nothing
+	// else drains the retries, so a failed registration is tried again.
+	go retryScheduleRegistration(ctx, logger, "remote session revoke retry sweep", func(ctx context.Context) error {
+		return AddRemoteSessionRevokeRetrySweepSchedule(ctx, env)
+	}, time.Second, 5*time.Minute)
 
 	if err := AddStagedTelemetrySweepSchedule(ctx, env); err != nil {
 		logger.ErrorContext(ctx, "failed to add staged telemetry sweep schedule", attr.SlogError(err))

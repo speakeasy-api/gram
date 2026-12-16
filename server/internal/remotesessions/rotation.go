@@ -611,7 +611,9 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 
 	// The revoked sessions' tokens are dropped at the issuer on the same
 	// best-effort terms as a delete: post-commit, bounded, never surfaced.
-	r.revoker.RevokeAllDetached(ctx, revokedCredentials(cascaded))
+	// They were issued to the replaced registration, so that is who revokes
+	// them, and a failure is not retried as its replacement.
+	r.revoker.RevokeAllIssuedToDetached(ctx, revokedCredentials(cascaded), issuingClientAuth(current))
 
 	logger.InfoContext(ctx, "replaced the client registration with the issuer; outbound sessions minted against the old client were revoked",
 		attr.SlogDBUpdatedRowsCount(int64(len(cascaded))),

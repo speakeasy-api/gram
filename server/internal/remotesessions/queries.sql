@@ -1042,7 +1042,7 @@ WHERE issuer.id = @user_session_issuer_id::uuid AND issuer.deleted
       AND p.organization_id = @organization_id::text AND (issuer.project_id IS NULL OR p.id = issuer.project_id)
       AND (c.project_id IS NULL OR c.project_id = p.id)
   )
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
 
 -- name: ListServerProjectsOnClientIssuers :many
 -- Derive issuer stamps only for servers with an actual registration association
@@ -1603,7 +1603,7 @@ SET deleted_at = stamp.stamped_at,
     ended_at = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
 FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE remote_session_client_id = @remote_session_client_id AND deleted IS FALSE
-RETURNING remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted;
+RETURNING id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted;
 
 -- name: LockLiveRemoteSessionDeadlinesForClient :many
 -- Locks every live grant of the client, in id order, and returns what its
@@ -2608,6 +2608,105 @@ WHERE s.id = @id
       AND (c.project_id = @project_id::uuid OR (c.project_id IS NULL AND c.organization_id = @organization_id::text))
   );
 
+-- name: ScheduleRemoteSessionRevocationRetries :exec
+-- Schedules another revocation of removed grants whose revocation failed in a
+-- way a later attempt could fix. Only removed grants are retried: a live one
+-- is still in use and is never revoked at its authorization server.
+UPDATE remote_sessions
+SET revocation_retry_at = clock_timestamp() + make_interval(secs => @delay_seconds::double precision)
+WHERE id = ANY(@ids::uuid[]) AND deleted IS TRUE;
+
+-- name: FinishRemoteSessionRevocationRetry :exec
+-- Settles one claimed retry: schedules the next attempt when retry is true and
+-- ends retrying otherwise. The lease the claim returned must still be the one
+-- stored, so a sweep that outlived its lease cannot undo a newer attempt.
+UPDATE remote_sessions
+SET revocation_retry_at = CASE
+        WHEN @retry::boolean THEN clock_timestamp() + make_interval(secs => @delay_seconds::double precision)
+    END
+WHERE id = @id AND revocation_retry_at = @lease;
+
+-- name: AbandonRemoteSessionRevocationRetries :many
+-- The retry sweep spans every organization by design. Stops retrying grants
+-- whatever their organization key's state when
+--   - they were removed longer ago than the retry window,
+--   - their authorization or every token they store has expired, so there is
+--     nothing left to revoke (a token with no stored expiry counts as usable),
+--   - the subject has connected through the same client again: the provider may
+--     have issued the new tokens under the same grant, and revoking the old
+--     one could end the new connection.
+-- Unbounded so that nothing it should stop is left for the claim that follows.
+UPDATE remote_sessions AS s
+SET revocation_retry_at = NULL
+WHERE s.id IN (
+    SELECT r.id
+    FROM remote_sessions AS r
+    WHERE r.revocation_retry_at IS NOT NULL
+      AND (
+        r.deleted_at < statement_timestamp() - make_interval(secs => @retry_window_seconds::double precision)
+        OR r.authorization_expires_at <= statement_timestamp()
+        OR NOT (
+            (COALESCE(r.refresh_token_encrypted <> '', FALSE) OR r.refresh_token_org_encrypted IS NOT NULL)
+              AND COALESCE(r.refresh_expires_at > statement_timestamp(), TRUE)
+            OR (COALESCE(r.access_token_encrypted <> '', FALSE) OR r.access_token_org_encrypted IS NOT NULL)
+              AND COALESCE(r.access_expires_at > statement_timestamp(), TRUE)
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM remote_sessions AS live
+            WHERE live.subject_urn = r.subject_urn
+              AND live.remote_session_client_id = r.remote_session_client_id
+              AND live.deleted IS FALSE
+        )
+      )
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING s.id, s.remote_session_client_id, s.organization_id;
+
+-- name: ClaimDueRemoteSessionRevocationRetries :many
+-- The retry sweep spans every organization by design. Leases due retries,
+-- oldest first, by moving their retry time past the lease so a crashed sweep
+-- releases them on its own. Returns the lease, which settling the retry
+-- restates. Skips organizations whose encryption is suspended ('suspended' is
+-- orgencryption.ConfigStateSuspended): their key cannot open the token until
+-- the health check resumes them. Due times compare with statement_timestamp(),
+-- which unlike clock_timestamp() can bound the index scan.
+UPDATE remote_sessions AS s
+SET revocation_retry_at = clock_timestamp() + make_interval(secs => @lease_seconds::double precision)
+WHERE s.id IN (
+    SELECT r.id
+    FROM remote_sessions AS r
+    WHERE r.revocation_retry_at IS NOT NULL
+      AND r.revocation_retry_at <= statement_timestamp()
+      AND r.deleted IS TRUE
+      AND NOT EXISTS (
+        SELECT 1
+        FROM organization_encryption_configs AS c
+        WHERE c.organization_id = r.organization_id
+          AND c.deleted IS FALSE
+          AND c.state = 'suspended'
+      )
+    ORDER BY r.revocation_retry_at, r.id
+    LIMIT @batch_size
+    FOR UPDATE OF r SKIP LOCKED
+)
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.refresh_expires_at, s.deleted_at, s.revocation_retry_at;
+
+-- name: RemovedRemoteSessionReconnected :one
+-- Whether the subject of a removed grant has connected through the same client
+-- again. Checked right before a retry is sent, since a claimed retry can wait
+-- behind slow ones long enough for that to happen. The retry sweep spans every
+-- organization by design; the id comes from the row it claimed.
+SELECT EXISTS (
+    SELECT 1
+    FROM remote_sessions AS r
+    JOIN remote_sessions AS live
+      ON live.subject_urn = r.subject_urn
+     AND live.remote_session_client_id = r.remote_session_client_id
+     AND live.deleted IS FALSE
+    WHERE r.id = @id
+) AS reconnected;
+
 -- name: GetRemoteSessionClientRevocationTargetByID :one
 -- Everything the post-commit RFC 7009 revoke needs to address one upstream:
 -- where to POST, and how to authenticate as the client the grant belongs to.
@@ -2633,7 +2732,9 @@ SELECT
     i.issuer                               AS issuer_url,
     i.metadata                             AS issuer_metadata,
     i.token_endpoint                       AS token_endpoint,
-    i.revocation_endpoint                  AS revocation_endpoint
+    i.revocation_endpoint                  AS revocation_endpoint,
+    c.updated_at                           AS client_updated_at,
+    i.updated_at                           AS issuer_updated_at
 FROM remote_session_clients AS c
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id
 WHERE c.id = @id;
@@ -3035,7 +3136,7 @@ WHERE s.subject_urn = @subject_urn
         AND (@project_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR p.id = @project_id::uuid)
     )
   )
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
 
 -- name: SoftDeleteRemoteSessionBySubjectAndClient :many
 -- Untyped disconnect is limited to the subject's grant minted on this exact
@@ -3065,7 +3166,7 @@ WHERE s.subject_urn = @subject_urn
   AND c.deleted IS FALSE
   AND usi.deleted IS FALSE
   AND s.deleted IS FALSE
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
 
 -- Best-effort refresh-grant keepalive. Each hourly workflow chain drains
 -- cross-project batches. Claiming stamps an independent attempt clock before
@@ -7611,7 +7712,7 @@ WHERE s.subject_urn = @subject_urn
   AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
   AND c.deleted IS FALSE
   AND s.deleted IS FALSE
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
 
 -- name: GetTenantUserRemoteSession :one
 -- A user's own session, only when its consent originated in this tenant and

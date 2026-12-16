@@ -1011,6 +1011,39 @@ RETURNING *;
 -- Test fixture: soft-deletes a session, keeping its tokens as revocation does.
 UPDATE remote_sessions SET deleted_at = clock_timestamp() WHERE id = @id;
 
+-- name: GetRemoteSessionRevocationRetryAtFixture :one
+-- Test fixture: when a session's upstream revocation is next retried.
+SELECT revocation_retry_at FROM remote_sessions WHERE id = @id;
+
+-- name: DueRemoteSessionRevocationRetryFixture :exec
+-- Test fixture: makes a scheduled upstream revocation retry due now.
+UPDATE remote_sessions SET revocation_retry_at = clock_timestamp() - interval '1 second'
+WHERE id = @id AND revocation_retry_at IS NOT NULL;
+
+-- name: ClearRemoteSessionRevocationRetryFixture :exec
+-- Test fixture: a removed session with no revocation retry pending.
+UPDATE remote_sessions SET revocation_retry_at = NULL WHERE id = @id;
+
+-- name: MoveRemoteSessionIssuerRevocationEndpointFixture :exec
+-- Test fixture: an issuer edited to name another revocation endpoint.
+UPDATE remote_session_issuers SET revocation_endpoint = @revocation_endpoint::text, updated_at = clock_timestamp() WHERE id = @id;
+
+-- name: BackdateRemoteSessionRemovalFixture :exec
+-- Test fixture: a session removed the given number of days ago.
+UPDATE remote_sessions SET deleted_at = clock_timestamp() - make_interval(days => @days::int) WHERE id = @id;
+
+-- name: ExpireRemoteSessionRefreshTokenFixture :exec
+-- Test fixture: a refresh token whose upstream lifetime has ended.
+UPDATE remote_sessions SET refresh_expires_at = clock_timestamp() - interval '1 minute' WHERE id = @id;
+
+-- name: ExpireRemoteSessionAccessTokenFixture :exec
+-- Test fixture: an access token whose upstream lifetime has ended.
+UPDATE remote_sessions SET access_expires_at = clock_timestamp() - interval '1 minute' WHERE id = @id;
+
+-- name: TouchRemoteSessionClientFixture :exec
+-- Test fixture: a client edited now.
+UPDATE remote_session_clients SET updated_at = clock_timestamp() WHERE id = @id;
+
 -- name: CreateTrustedIssuerSessionFixture :one
 -- Test fixture: a live trusted issuer session with no secrets.
 INSERT INTO trusted_issuer_sessions (organization_id, remote_session_client_id, subject_urn)

@@ -222,6 +222,7 @@ func (s *Service) RevokeRemoteSession(ctx context.Context, payload *gen.RevokeRe
 	// simply advertises no revocation endpoint must not turn a successful
 	// revoke into a failed request. See upstreamrevoke.go.
 	s.revoker.RevokeDetached(ctx, RevokedCredentials{
+		RemoteSessionID:       revoked.ID,
 		RemoteSessionClientID: revoked.RemoteSessionClientID,
 		OrganizationID:        revoked.OrganizationID,
 		AccessToken:           upstreamtokens.Stored(revoked.AccessTokenEncrypted, revoked.AccessTokenOrgEncrypted),

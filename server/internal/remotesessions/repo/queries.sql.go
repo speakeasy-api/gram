@@ -13,6 +13,71 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
+const abandonRemoteSessionRevocationRetries = `-- name: AbandonRemoteSessionRevocationRetries :many
+UPDATE remote_sessions AS s
+SET revocation_retry_at = NULL
+WHERE s.id IN (
+    SELECT r.id
+    FROM remote_sessions AS r
+    WHERE r.revocation_retry_at IS NOT NULL
+      AND (
+        r.deleted_at < statement_timestamp() - make_interval(secs => $1::double precision)
+        OR r.authorization_expires_at <= statement_timestamp()
+        OR NOT (
+            (COALESCE(r.refresh_token_encrypted <> '', FALSE) OR r.refresh_token_org_encrypted IS NOT NULL)
+              AND COALESCE(r.refresh_expires_at > statement_timestamp(), TRUE)
+            OR (COALESCE(r.access_token_encrypted <> '', FALSE) OR r.access_token_org_encrypted IS NOT NULL)
+              AND COALESCE(r.access_expires_at > statement_timestamp(), TRUE)
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM remote_sessions AS live
+            WHERE live.subject_urn = r.subject_urn
+              AND live.remote_session_client_id = r.remote_session_client_id
+              AND live.deleted IS FALSE
+        )
+      )
+    FOR UPDATE SKIP LOCKED
+)
+RETURNING s.id, s.remote_session_client_id, s.organization_id
+`
+
+type AbandonRemoteSessionRevocationRetriesRow struct {
+	ID                    uuid.UUID
+	RemoteSessionClientID uuid.UUID
+	OrganizationID        pgtype.Text
+}
+
+// The retry sweep spans every organization by design. Stops retrying grants
+// whatever their organization key's state when
+//   - they were removed longer ago than the retry window,
+//   - their authorization or every token they store has expired, so there is
+//     nothing left to revoke (a token with no stored expiry counts as usable),
+//   - the subject has connected through the same client again: the provider may
+//     have issued the new tokens under the same grant, and revoking the old
+//     one could end the new connection.
+//
+// Unbounded so that nothing it should stop is left for the claim that follows.
+func (q *Queries) AbandonRemoteSessionRevocationRetries(ctx context.Context, retryWindowSeconds float64) ([]AbandonRemoteSessionRevocationRetriesRow, error) {
+	rows, err := q.db.Query(ctx, abandonRemoteSessionRevocationRetries, retryWindowSeconds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AbandonRemoteSessionRevocationRetriesRow
+	for rows.Next() {
+		var i AbandonRemoteSessionRevocationRetriesRow
+		if err := rows.Scan(&i.ID, &i.RemoteSessionClientID, &i.OrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adoptSpeakeasyConsentEMACredential = `-- name: AdoptSpeakeasyConsentEMACredential :execrows
 UPDATE remote_session_ema_credentials
 SET user_session_id = $1::uuid
@@ -728,6 +793,85 @@ func (q *Queries) ClaimDueRemoteSessionRefreshCandidates(ctx context.Context, ar
 	return items, nil
 }
 
+const claimDueRemoteSessionRevocationRetries = `-- name: ClaimDueRemoteSessionRevocationRetries :many
+UPDATE remote_sessions AS s
+SET revocation_retry_at = clock_timestamp() + make_interval(secs => $1::double precision)
+WHERE s.id IN (
+    SELECT r.id
+    FROM remote_sessions AS r
+    WHERE r.revocation_retry_at IS NOT NULL
+      AND r.revocation_retry_at <= statement_timestamp()
+      AND r.deleted IS TRUE
+      AND NOT EXISTS (
+        SELECT 1
+        FROM organization_encryption_configs AS c
+        WHERE c.organization_id = r.organization_id
+          AND c.deleted IS FALSE
+          AND c.state = 'suspended'
+      )
+    ORDER BY r.revocation_retry_at, r.id
+    LIMIT $2
+    FOR UPDATE OF r SKIP LOCKED
+)
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.refresh_expires_at, s.deleted_at, s.revocation_retry_at
+`
+
+type ClaimDueRemoteSessionRevocationRetriesParams struct {
+	LeaseSeconds float64
+	BatchSize    int32
+}
+
+type ClaimDueRemoteSessionRevocationRetriesRow struct {
+	ID                       uuid.UUID
+	RemoteSessionClientID    uuid.UUID
+	OrganizationID           pgtype.Text
+	AccessTokenEncrypted     pgtype.Text
+	AccessTokenOrgEncrypted  pgtype.Text
+	RefreshTokenEncrypted    pgtype.Text
+	RefreshTokenOrgEncrypted pgtype.Text
+	RefreshExpiresAt         pgtype.Timestamptz
+	DeletedAt                pgtype.Timestamptz
+	RevocationRetryAt        pgtype.Timestamptz
+}
+
+// The retry sweep spans every organization by design. Leases due retries,
+// oldest first, by moving their retry time past the lease so a crashed sweep
+// releases them on its own. Returns the lease, which settling the retry
+// restates. Skips organizations whose encryption is suspended ('suspended' is
+// orgencryption.ConfigStateSuspended): their key cannot open the token until
+// the health check resumes them. Due times compare with statement_timestamp(),
+// which unlike clock_timestamp() can bound the index scan.
+func (q *Queries) ClaimDueRemoteSessionRevocationRetries(ctx context.Context, arg ClaimDueRemoteSessionRevocationRetriesParams) ([]ClaimDueRemoteSessionRevocationRetriesRow, error) {
+	rows, err := q.db.Query(ctx, claimDueRemoteSessionRevocationRetries, arg.LeaseSeconds, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimDueRemoteSessionRevocationRetriesRow
+	for rows.Next() {
+		var i ClaimDueRemoteSessionRevocationRetriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RemoteSessionClientID,
+			&i.OrganizationID,
+			&i.AccessTokenEncrypted,
+			&i.AccessTokenOrgEncrypted,
+			&i.RefreshTokenEncrypted,
+			&i.RefreshTokenOrgEncrypted,
+			&i.RefreshExpiresAt,
+			&i.DeletedAt,
+			&i.RevocationRetryAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimTrustedDelegationRefresh = `-- name: ClaimTrustedDelegationRefresh :one
 UPDATE trusted_issuer_sessions AS s
 SET refresh_claim_id = $1::uuid,
@@ -1179,7 +1323,7 @@ WHERE id = $2
   AND remote_session_client_id = $4
   AND deleted IS FALSE
   AND updated_at = $5
-RETURNING remote_sessions.id, remote_sessions.grant_generation, remote_sessions.subject_urn, remote_sessions.user_session_issuer_id, remote_sessions.remote_session_client_id, remote_sessions.organization_id, remote_sessions.access_token_encrypted, remote_sessions.access_token_org_encrypted, remote_sessions.access_expires_at, remote_sessions.refresh_token_encrypted, remote_sessions.refresh_token_org_encrypted, remote_sessions.authorized_at, remote_sessions.session_expires_at, remote_sessions.session_idle_expires_at, remote_sessions.authorization_expires_at, remote_sessions.refresh_expires_at, remote_sessions.scopes, remote_sessions.resource, remote_sessions.auto_refresh, remote_sessions.last_refresh_attempt_at, remote_sessions.last_used_at, remote_sessions.upstream_subject, remote_sessions.upstream_email, remote_sessions.upstream_display_name, remote_sessions.identity_source, remote_sessions.enrichment, remote_sessions.last_validated_at, remote_sessions.validation_status, remote_sessions.validation_reason, remote_sessions.ended_reason, remote_sessions.ended_at, remote_sessions.created_at, remote_sessions.updated_at, remote_sessions.deleted_at, remote_sessions.deleted
+RETURNING remote_sessions.id, remote_sessions.grant_generation, remote_sessions.subject_urn, remote_sessions.user_session_issuer_id, remote_sessions.remote_session_client_id, remote_sessions.organization_id, remote_sessions.access_token_encrypted, remote_sessions.access_token_org_encrypted, remote_sessions.access_expires_at, remote_sessions.refresh_token_encrypted, remote_sessions.refresh_token_org_encrypted, remote_sessions.authorized_at, remote_sessions.session_expires_at, remote_sessions.session_idle_expires_at, remote_sessions.authorization_expires_at, remote_sessions.refresh_expires_at, remote_sessions.scopes, remote_sessions.resource, remote_sessions.auto_refresh, remote_sessions.last_refresh_attempt_at, remote_sessions.last_used_at, remote_sessions.upstream_subject, remote_sessions.upstream_email, remote_sessions.upstream_display_name, remote_sessions.identity_source, remote_sessions.enrichment, remote_sessions.last_validated_at, remote_sessions.validation_status, remote_sessions.validation_reason, remote_sessions.ended_reason, remote_sessions.ended_at, remote_sessions.revocation_retry_at, remote_sessions.created_at, remote_sessions.updated_at, remote_sessions.deleted_at, remote_sessions.deleted
 `
 
 type ClearRemoteSessionRefreshTokenAfterInvalidGrantParams struct {
@@ -1242,6 +1386,7 @@ func (q *Queries) ClearRemoteSessionRefreshTokenAfterInvalidGrant(ctx context.Co
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -3600,6 +3745,34 @@ func (q *Queries) EnsureEMABinding(ctx context.Context, arg EnsureEMABindingPara
 	return err
 }
 
+const finishRemoteSessionRevocationRetry = `-- name: FinishRemoteSessionRevocationRetry :exec
+UPDATE remote_sessions
+SET revocation_retry_at = CASE
+        WHEN $1::boolean THEN clock_timestamp() + make_interval(secs => $2::double precision)
+    END
+WHERE id = $3 AND revocation_retry_at = $4
+`
+
+type FinishRemoteSessionRevocationRetryParams struct {
+	Retry        bool
+	DelaySeconds float64
+	ID           uuid.UUID
+	Lease        pgtype.Timestamptz
+}
+
+// Settles one claimed retry: schedules the next attempt when retry is true and
+// ends retrying otherwise. The lease the claim returned must still be the one
+// stored, so a sweep that outlived its lease cannot undo a newer attempt.
+func (q *Queries) FinishRemoteSessionRevocationRetry(ctx context.Context, arg FinishRemoteSessionRevocationRetryParams) error {
+	_, err := q.db.Exec(ctx, finishRemoteSessionRevocationRetry,
+		arg.Retry,
+		arg.DelaySeconds,
+		arg.ID,
+		arg.Lease,
+	)
+	return err
+}
+
 const forceRemoteSessionClientRegistrationFixture = `-- name: ForceRemoteSessionClientRegistrationFixture :execrows
 UPDATE remote_session_clients
 SET client_secret_expires_at = $1,
@@ -3651,7 +3824,7 @@ func (q *Queries) ForceRemoteSessionIssuerRegistrationEndpointFixture(ctx contex
 }
 
 const getActiveRemoteSession = `-- name: GetActiveRemoteSession :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 FROM remote_sessions AS s
 WHERE s.subject_urn = $1
   AND s.remote_session_client_id = $2
@@ -3705,6 +3878,7 @@ func (q *Queries) GetActiveRemoteSession(ctx context.Context, arg GetActiveRemot
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -3714,7 +3888,7 @@ func (q *Queries) GetActiveRemoteSession(ctx context.Context, arg GetActiveRemot
 }
 
 const getActiveRemoteSessionInTenant = `-- name: GetActiveRemoteSessionInTenant :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted FROM remote_sessions s
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted FROM remote_sessions s
 JOIN remote_session_clients c ON c.id = s.remote_session_client_id AND NOT c.deleted
 JOIN remote_session_issuers i ON i.id = c.remote_session_issuer_id AND NOT i.deleted
 JOIN user_session_issuers u ON u.id = s.user_session_issuer_id
@@ -3781,6 +3955,7 @@ func (q *Queries) GetActiveRemoteSessionInTenant(ctx context.Context, arg GetAct
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -3918,7 +4093,7 @@ func (q *Queries) GetClientCredentialsGrantClient(ctx context.Context, arg GetCl
 }
 
 const getDueRemoteSessionRecheckCandidate = `-- name: GetDueRemoteSessionRecheckCandidate :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.remote_session_issuer_id, i.issuer AS issuer_url
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.remote_session_issuer_id, i.issuer AS issuer_url
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id AND c.deleted IS FALSE
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.deleted IS FALSE
@@ -4129,6 +4304,7 @@ func (q *Queries) GetDueRemoteSessionRecheckCandidate(ctx context.Context, arg G
 		&i.RemoteSession.ValidationReason,
 		&i.RemoteSession.EndedReason,
 		&i.RemoteSession.EndedAt,
+		&i.RemoteSession.RevocationRetryAt,
 		&i.RemoteSession.CreatedAt,
 		&i.RemoteSession.UpdatedAt,
 		&i.RemoteSession.DeletedAt,
@@ -4140,7 +4316,7 @@ func (q *Queries) GetDueRemoteSessionRecheckCandidate(ctx context.Context, arg G
 }
 
 const getDueRemoteSessionRefreshCandidate = `-- name: GetDueRemoteSessionRefreshCandidate :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.project_id AS client_project_id, eligible.resources,
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.project_id AS client_project_id, eligible.resources,
   -- The earlier of the grant's stored deadlines, past which the grant must
   -- not be presented; NULL when it has neither. When only the member rule
   -- qualifies and the client sets no inactivity timeout, the end of the
@@ -4406,6 +4582,7 @@ func (q *Queries) GetDueRemoteSessionRefreshCandidate(ctx context.Context, arg G
 		&i.RemoteSession.ValidationReason,
 		&i.RemoteSession.EndedReason,
 		&i.RemoteSession.EndedAt,
+		&i.RemoteSession.RevocationRetryAt,
 		&i.RemoteSession.CreatedAt,
 		&i.RemoteSession.UpdatedAt,
 		&i.RemoteSession.DeletedAt,
@@ -5114,7 +5291,7 @@ func (q *Queries) GetLocalFixtureOrganizationRemoteSessionClient(ctx context.Con
 }
 
 const getOrganizationRemoteSessionByID = `-- name: GetOrganizationRemoteSessionByID :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
   c.project_id AS client_project_id,
   u.display_name AS subject_display_name,
   u.email AS subject_email
@@ -5182,6 +5359,7 @@ func (q *Queries) GetOrganizationRemoteSessionByID(ctx context.Context, arg GetO
 		&i.RemoteSession.ValidationReason,
 		&i.RemoteSession.EndedReason,
 		&i.RemoteSession.EndedAt,
+		&i.RemoteSession.RevocationRetryAt,
 		&i.RemoteSession.CreatedAt,
 		&i.RemoteSession.UpdatedAt,
 		&i.RemoteSession.DeletedAt,
@@ -5471,7 +5649,7 @@ func (q *Queries) GetOrganizationRemoteSessionRegistration(ctx context.Context, 
 }
 
 const getPrincipalRemoteSessionBinding = `-- name: GetPrincipalRemoteSessionBinding :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 FROM principal_remote_session_bindings AS b
 JOIN agents AS a ON a.id = b.principal_id AND a.organization_id = b.organization_id
   AND a.deleted IS FALSE AND a.revoked_at IS NULL AND a.suspended_at IS NULL
@@ -5559,6 +5737,7 @@ func (q *Queries) GetPrincipalRemoteSessionBinding(ctx context.Context, arg GetP
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -5808,7 +5987,7 @@ func (q *Queries) GetReachableRemoteSessionClientMaximumDuration(ctx context.Con
 }
 
 const getRemoteSessionByID = `-- name: GetRemoteSessionByID :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
 JOIN user_session_issuers AS usi ON usi.id = s.user_session_issuer_id
@@ -5863,6 +6042,7 @@ func (q *Queries) GetRemoteSessionByID(ctx context.Context, arg GetRemoteSession
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -5872,7 +6052,7 @@ func (q *Queries) GetRemoteSessionByID(ctx context.Context, arg GetRemoteSession
 }
 
 const getRemoteSessionByIDIncludingDeleted = `-- name: GetRemoteSessionByIDIncludingDeleted :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
 WHERE s.id = $1
@@ -5920,6 +6100,7 @@ func (q *Queries) GetRemoteSessionByIDIncludingDeleted(ctx context.Context, arg 
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -6252,7 +6433,9 @@ SELECT
     i.issuer                               AS issuer_url,
     i.metadata                             AS issuer_metadata,
     i.token_endpoint                       AS token_endpoint,
-    i.revocation_endpoint                  AS revocation_endpoint
+    i.revocation_endpoint                  AS revocation_endpoint,
+    c.updated_at                           AS client_updated_at,
+    i.updated_at                           AS issuer_updated_at
 FROM remote_session_clients AS c
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id
 WHERE c.id = $1
@@ -6273,6 +6456,8 @@ type GetRemoteSessionClientRevocationTargetByIDRow struct {
 	IssuerMetadata                  []byte
 	TokenEndpoint                   pgtype.Text
 	RevocationEndpoint              pgtype.Text
+	ClientUpdatedAt                 pgtype.Timestamptz
+	IssuerUpdatedAt                 pgtype.Timestamptz
 }
 
 // Everything the post-commit RFC 7009 revoke needs to address one upstream:
@@ -6303,6 +6488,8 @@ func (q *Queries) GetRemoteSessionClientRevocationTargetByID(ctx context.Context
 		&i.IssuerMetadata,
 		&i.TokenEndpoint,
 		&i.RevocationEndpoint,
+		&i.ClientUpdatedAt,
+		&i.IssuerUpdatedAt,
 	)
 	return i, err
 }
@@ -7815,7 +8002,7 @@ func (q *Queries) GetTenantRemoteSessionIssuerByIDForUpdate(ctx context.Context,
 }
 
 const getTenantUserRemoteSession = `-- name: GetTenantUserRemoteSession :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted FROM remote_sessions s
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted FROM remote_sessions s
 JOIN remote_session_clients c ON c.id = s.remote_session_client_id AND NOT c.deleted
 JOIN remote_session_issuers i ON i.id = c.remote_session_issuer_id AND NOT i.deleted
 JOIN user_session_issuers u ON u.id = s.user_session_issuer_id AND NOT u.deleted
@@ -7883,6 +8070,7 @@ func (q *Queries) GetTenantUserRemoteSession(ctx context.Context, arg GetTenantU
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -7892,7 +8080,7 @@ func (q *Queries) GetTenantUserRemoteSession(ctx context.Context, arg GetTenantU
 }
 
 const getTenantUserRemoteSessionForClient = `-- name: GetTenantUserRemoteSessionForClient :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted FROM remote_sessions s
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted FROM remote_sessions s
 JOIN remote_session_clients c ON c.id = s.remote_session_client_id AND NOT c.deleted
 JOIN remote_session_issuers i ON i.id = c.remote_session_issuer_id AND NOT i.deleted
 JOIN user_session_issuers u ON u.id = s.user_session_issuer_id
@@ -7962,6 +8150,7 @@ func (q *Queries) GetTenantUserRemoteSessionForClient(ctx context.Context, arg G
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -9353,7 +9542,7 @@ func (q *Queries) ListEMAVendorIssuerCandidates(ctx context.Context, organizatio
 }
 
 const listEligiblePrincipalRemoteSessionBindings = `-- name: ListEligiblePrincipalRemoteSessionBindings :many
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 FROM principal_remote_session_bindings AS b
 JOIN agents AS a ON a.id = b.principal_id AND a.organization_id = b.organization_id
   AND a.deleted IS FALSE AND a.revoked_at IS NULL AND a.suspended_at IS NULL
@@ -9444,6 +9633,7 @@ func (q *Queries) ListEligiblePrincipalRemoteSessionBindings(ctx context.Context
 			&i.ValidationReason,
 			&i.EndedReason,
 			&i.EndedAt,
+			&i.RevocationRetryAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -11079,7 +11269,7 @@ func (q *Queries) ListOrganizationRemoteSessionIssuersByIssuerURL(ctx context.Co
 }
 
 const listOrganizationRemoteSessionsByClientID = `-- name: ListOrganizationRemoteSessionsByClientID :many
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
   u.display_name AS subject_display_name,
   u.email AS subject_email
 FROM remote_sessions AS s
@@ -11184,6 +11374,7 @@ func (q *Queries) ListOrganizationRemoteSessionsByClientID(ctx context.Context, 
 			&i.RemoteSession.ValidationReason,
 			&i.RemoteSession.EndedReason,
 			&i.RemoteSession.EndedAt,
+			&i.RemoteSession.RevocationRetryAt,
 			&i.RemoteSession.CreatedAt,
 			&i.RemoteSession.UpdatedAt,
 			&i.RemoteSession.DeletedAt,
@@ -11397,7 +11588,7 @@ func (q *Queries) ListPrincipalRemoteSessionBindings(ctx context.Context, arg Li
 }
 
 const listPrincipalRemoteSessionCandidates = `-- name: ListPrincipalRemoteSessionCandidates :many
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, u.display_name AS subject_display_name, u.email AS subject_email
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, u.display_name AS subject_display_name, u.email AS subject_email
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
 JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id
@@ -11487,6 +11678,7 @@ func (q *Queries) ListPrincipalRemoteSessionCandidates(ctx context.Context, arg 
 			&i.RemoteSession.ValidationReason,
 			&i.RemoteSession.EndedReason,
 			&i.RemoteSession.EndedAt,
+			&i.RemoteSession.RevocationRetryAt,
 			&i.RemoteSession.CreatedAt,
 			&i.RemoteSession.UpdatedAt,
 			&i.RemoteSession.DeletedAt,
@@ -13181,7 +13373,7 @@ func (q *Queries) ListRemoteSessionStatusesInTenant(ctx context.Context, arg Lis
 }
 
 const listRemoteSessionsByProjectID = `-- name: ListRemoteSessionsByProjectID :many
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted,
   u.display_name AS subject_display_name,
   u.email AS subject_email
 FROM remote_sessions AS s
@@ -13269,6 +13461,7 @@ func (q *Queries) ListRemoteSessionsByProjectID(ctx context.Context, arg ListRem
 			&i.RemoteSession.ValidationReason,
 			&i.RemoteSession.EndedReason,
 			&i.RemoteSession.EndedAt,
+			&i.RemoteSession.RevocationRetryAt,
 			&i.RemoteSession.CreatedAt,
 			&i.RemoteSession.UpdatedAt,
 			&i.RemoteSession.DeletedAt,
@@ -14504,7 +14697,7 @@ func (q *Queries) LockRemoteSessionClientsForIssuerRetirement(ctx context.Contex
 }
 
 const lockRemoteSessionGrantForBindingRefresh = `-- name: LockRemoteSessionGrantForBindingRefresh :one
-SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, u.display_name AS subject_display_name, u.email AS subject_email
+SELECT s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, u.display_name AS subject_display_name, u.email AS subject_email
 FROM remote_sessions AS s
 JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id AND NOT c.deleted
 JOIN remote_session_issuers AS ri ON ri.id = c.remote_session_issuer_id AND NOT ri.deleted
@@ -14586,6 +14779,7 @@ func (q *Queries) LockRemoteSessionGrantForBindingRefresh(ctx context.Context, a
 		&i.RemoteSession.ValidationReason,
 		&i.RemoteSession.EndedReason,
 		&i.RemoteSession.EndedAt,
+		&i.RemoteSession.RevocationRetryAt,
 		&i.RemoteSession.CreatedAt,
 		&i.RemoteSession.UpdatedAt,
 		&i.RemoteSession.DeletedAt,
@@ -15777,6 +15971,29 @@ func (q *Queries) RemoteSessionDeadlineClock(ctx context.Context) (pgtype.Timest
 	return now, err
 }
 
+const removedRemoteSessionReconnected = `-- name: RemovedRemoteSessionReconnected :one
+SELECT EXISTS (
+    SELECT 1
+    FROM remote_sessions AS r
+    JOIN remote_sessions AS live
+      ON live.subject_urn = r.subject_urn
+     AND live.remote_session_client_id = r.remote_session_client_id
+     AND live.deleted IS FALSE
+    WHERE r.id = $1
+) AS reconnected
+`
+
+// Whether the subject of a removed grant has connected through the same client
+// again. Checked right before a retry is sent, since a claimed retry can wait
+// behind slow ones long enough for that to happen. The retry sweep spans every
+// organization by design; the id comes from the row it claimed.
+func (q *Queries) RemovedRemoteSessionReconnected(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, removedRemoteSessionReconnected, id)
+	var reconnected bool
+	err := row.Scan(&reconnected)
+	return reconnected, err
+}
+
 const replaceRemoteSessionClientRegistration = `-- name: ReplaceRemoteSessionClientRegistration :one
 UPDATE remote_session_clients
 SET client_id = $1,
@@ -16122,7 +16339,7 @@ WHERE issuer.id = $2::uuid AND issuer.deleted
       AND p.organization_id = $4::text AND (issuer.project_id IS NULL OR p.id = issuer.project_id)
       AND (c.project_id IS NULL OR c.project_id = p.id)
   )
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
 `
 
 type RetireOrphanedGrantsForDeletedIssuerParams struct {
@@ -16133,6 +16350,7 @@ type RetireOrphanedGrantsForDeletedIssuerParams struct {
 }
 
 type RetireOrphanedGrantsForDeletedIssuerRow struct {
+	ID                       uuid.UUID
 	RemoteSessionClientID    uuid.UUID
 	OrganizationID           pgtype.Text
 	AccessTokenEncrypted     pgtype.Text
@@ -16161,6 +16379,7 @@ func (q *Queries) RetireOrphanedGrantsForDeletedIssuer(ctx context.Context, arg 
 	for rows.Next() {
 		var i RetireOrphanedGrantsForDeletedIssuerRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.RemoteSessionClientID,
 			&i.OrganizationID,
 			&i.AccessTokenEncrypted,
@@ -16403,7 +16622,7 @@ WHERE s.id = $2
   AND s.deleted IS FALSE
   AND c.deleted IS FALSE
   AND i.deleted IS FALSE
-RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.project_id AS client_project_id
+RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted, c.project_id AS client_project_id
 `
 
 type RevokeOrganizationRemoteSessionParams struct {
@@ -16444,6 +16663,7 @@ type RevokeOrganizationRemoteSessionRow struct {
 	ValidationReason         pgtype.Text
 	EndedReason              pgtype.Text
 	EndedAt                  pgtype.Timestamptz
+	RevocationRetryAt        pgtype.Timestamptz
 	CreatedAt                pgtype.Timestamptz
 	UpdatedAt                pgtype.Timestamptz
 	DeletedAt                pgtype.Timestamptz
@@ -16490,6 +16710,7 @@ func (q *Queries) RevokeOrganizationRemoteSession(ctx context.Context, arg Revok
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -16522,7 +16743,7 @@ WHERE s.id = $2
   AND (c.project_id = $3::uuid OR (c.project_id IS NULL AND (c.organization_id IS NULL OR c.organization_id = $4::text)))
   AND s.deleted IS FALSE
   AND c.deleted IS FALSE
-RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 `
 
 type RevokeRemoteSessionParams struct {
@@ -16575,6 +16796,7 @@ func (q *Queries) RevokeRemoteSession(ctx context.Context, arg RevokeRemoteSessi
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -16700,6 +16922,25 @@ func (q *Queries) RotateLocalFixtureOrganizationRemoteSessionClient(ctx context.
 		&i.Deleted,
 	)
 	return i, err
+}
+
+const scheduleRemoteSessionRevocationRetries = `-- name: ScheduleRemoteSessionRevocationRetries :exec
+UPDATE remote_sessions
+SET revocation_retry_at = clock_timestamp() + make_interval(secs => $1::double precision)
+WHERE id = ANY($2::uuid[]) AND deleted IS TRUE
+`
+
+type ScheduleRemoteSessionRevocationRetriesParams struct {
+	DelaySeconds float64
+	Ids          []uuid.UUID
+}
+
+// Schedules another revocation of removed grants whose revocation failed in a
+// way a later attempt could fix. Only removed grants are retried: a live one
+// is still in use and is never revoked at its authorization server.
+func (q *Queries) ScheduleRemoteSessionRevocationRetries(ctx context.Context, arg ScheduleRemoteSessionRevocationRetriesParams) error {
+	_, err := q.db.Exec(ctx, scheduleRemoteSessionRevocationRetries, arg.DelaySeconds, arg.Ids)
+	return err
 }
 
 const setDuplicatedCIMDRemoteSessionClientAuthentication = `-- name: SetDuplicatedCIMDRemoteSessionClientAuthentication :one
@@ -17422,7 +17663,7 @@ FROM remote_session_clients c
 WHERE s.id = $3
   AND s.remote_session_client_id = c.id
   AND c.project_id = $4
-RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
+RETURNING s.id, s.grant_generation, s.subject_urn, s.user_session_issuer_id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.access_expires_at, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.authorized_at, s.session_expires_at, s.session_idle_expires_at, s.authorization_expires_at, s.refresh_expires_at, s.scopes, s.resource, s.auto_refresh, s.last_refresh_attempt_at, s.last_used_at, s.upstream_subject, s.upstream_email, s.upstream_display_name, s.identity_source, s.enrichment, s.last_validated_at, s.validation_status, s.validation_reason, s.ended_reason, s.ended_at, s.revocation_retry_at, s.created_at, s.updated_at, s.deleted_at, s.deleted
 `
 
 type SetRemoteSessionEndedFixtureParams struct {
@@ -17473,6 +17714,7 @@ func (q *Queries) SetRemoteSessionEndedFixture(ctx context.Context, arg SetRemot
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -17818,7 +18060,7 @@ WHERE s.subject_urn = $2
   AND c.deleted IS FALSE
   AND usi.deleted IS FALSE
   AND s.deleted IS FALSE
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
 `
 
 type SoftDeleteRemoteSessionBySubjectAndClientParams struct {
@@ -17831,6 +18073,7 @@ type SoftDeleteRemoteSessionBySubjectAndClientParams struct {
 }
 
 type SoftDeleteRemoteSessionBySubjectAndClientRow struct {
+	ID                       uuid.UUID
 	RemoteSessionClientID    uuid.UUID
 	OrganizationID           pgtype.Text
 	AccessTokenEncrypted     pgtype.Text
@@ -17858,6 +18101,7 @@ func (q *Queries) SoftDeleteRemoteSessionBySubjectAndClient(ctx context.Context,
 	for rows.Next() {
 		var i SoftDeleteRemoteSessionBySubjectAndClientRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.RemoteSessionClientID,
 			&i.OrganizationID,
 			&i.AccessTokenEncrypted,
@@ -17911,7 +18155,7 @@ WHERE s.subject_urn = $2
   AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
   AND c.deleted IS FALSE
   AND s.deleted IS FALSE
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
 `
 
 type SoftDeleteRemoteSessionBySubjectAndClientInTenantParams struct {
@@ -17923,6 +18167,7 @@ type SoftDeleteRemoteSessionBySubjectAndClientInTenantParams struct {
 }
 
 type SoftDeleteRemoteSessionBySubjectAndClientInTenantRow struct {
+	ID                       uuid.UUID
 	RemoteSessionClientID    uuid.UUID
 	OrganizationID           pgtype.Text
 	AccessTokenEncrypted     pgtype.Text
@@ -17954,6 +18199,7 @@ func (q *Queries) SoftDeleteRemoteSessionBySubjectAndClientInTenant(ctx context.
 	for rows.Next() {
 		var i SoftDeleteRemoteSessionBySubjectAndClientInTenantRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.RemoteSessionClientID,
 			&i.OrganizationID,
 			&i.AccessTokenEncrypted,
@@ -18073,7 +18319,7 @@ SET deleted_at = stamp.stamped_at,
     ended_at = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_at WHEN NULLIF($1::text, '') IS NOT NULL THEN stamp.stamped_at END
 FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE remote_session_client_id = $2 AND deleted IS FALSE
-RETURNING remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted
+RETURNING id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted
 `
 
 type SoftDeleteRemoteSessionsByClientIDParams struct {
@@ -18082,6 +18328,7 @@ type SoftDeleteRemoteSessionsByClientIDParams struct {
 }
 
 type SoftDeleteRemoteSessionsByClientIDRow struct {
+	ID                       uuid.UUID
 	RemoteSessionClientID    uuid.UUID
 	OrganizationID           pgtype.Text
 	AccessTokenEncrypted     pgtype.Text
@@ -18101,6 +18348,7 @@ func (q *Queries) SoftDeleteRemoteSessionsByClientID(ctx context.Context, arg So
 	for rows.Next() {
 		var i SoftDeleteRemoteSessionsByClientIDRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.RemoteSessionClientID,
 			&i.OrganizationID,
 			&i.AccessTokenEncrypted,
@@ -18190,7 +18438,7 @@ WHERE s.subject_urn = $4
         AND ($6::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR p.id = $6::uuid)
     )
   )
-RETURNING s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted
 `
 
 type SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerParams struct {
@@ -18205,6 +18453,7 @@ type SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerParams struct {
 }
 
 type SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerRow struct {
+	ID                       uuid.UUID
 	RemoteSessionClientID    uuid.UUID
 	OrganizationID           pgtype.Text
 	AccessTokenEncrypted     pgtype.Text
@@ -18236,6 +18485,7 @@ func (q *Queries) SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuer(ctx cont
 	for rows.Next() {
 		var i SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.RemoteSessionClientID,
 			&i.OrganizationID,
 			&i.AccessTokenEncrypted,
@@ -19123,7 +19373,7 @@ WHERE subject_urn = $7
   AND remote_session_client_id = $8
   AND deleted IS FALSE
   AND updated_at = $9
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateRefreshedRemoteSessionIfUnchangedParams struct {
@@ -19193,6 +19443,7 @@ func (q *Queries) UpdateRefreshedRemoteSessionIfUnchanged(ctx context.Context, a
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -19499,7 +19750,7 @@ WHERE id = $8
   AND remote_session_client_id = $10
   AND deleted IS FALSE
   AND updated_at = $11
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateRemoteSessionIdentityParams struct {
@@ -19579,6 +19830,7 @@ func (q *Queries) UpdateRemoteSessionIdentity(ctx context.Context, arg UpdateRem
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -20117,7 +20369,7 @@ WHERE subject_urn = $9
   AND remote_session_client_id = $10
   AND deleted IS FALSE
   AND updated_at = $11
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateRemoteSessionTokensIfUnchangedFixtureParams struct {
@@ -20192,6 +20444,7 @@ func (q *Queries) UpdateRemoteSessionTokensIfUnchangedFixture(ctx context.Contex
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -20518,7 +20771,7 @@ DO UPDATE SET
     ended_reason = NULL,
     ended_at = NULL,
     updated_at = clock_timestamp()
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type UpsertRemoteSessionFixtureParams struct {
@@ -20612,6 +20865,7 @@ func (q *Queries) UpsertRemoteSessionFixture(ctx context.Context, arg UpsertRemo
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -20714,7 +20968,7 @@ DO UPDATE SET
     ended_reason = NULL,
     ended_at = NULL,
     updated_at = clock_timestamp()
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type UpsertRemoteSessionGrantParams struct {
@@ -20802,6 +21056,7 @@ func (q *Queries) UpsertRemoteSessionGrant(ctx context.Context, arg UpsertRemote
 		&i.ValidationReason,
 		&i.EndedReason,
 		&i.EndedAt,
+		&i.RevocationRetryAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,

@@ -263,6 +263,7 @@ func (s *Service) RevokeSession(ctx context.Context, payload *orgsessionsgen.Rev
 	// Best-effort outbound revocation, post-commit. Same rationale as the
 	// project-scoped RevokeRemoteSession; see upstreamrevoke.go.
 	s.revoker.RevokeDetached(ctx, RevokedCredentials{
+		RemoteSessionID:       revoked.ID,
 		RemoteSessionClientID: revoked.RemoteSessionClientID,
 		OrganizationID:        revoked.OrganizationID,
 		AccessToken:           upstreamtokens.Stored(revoked.AccessTokenEncrypted, revoked.AccessTokenOrgEncrypted),

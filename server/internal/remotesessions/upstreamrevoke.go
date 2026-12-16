@@ -15,6 +15,17 @@
 // revoke that reports failure because someone else's server was slow would be
 // both wrong and unactionable, so failures are logged and metered, never
 // returned.
+//
+// A failure that a later attempt could still fix is retried: the organization's
+// key could not open the stored token, the provider was unreachable or
+// answered 429 or 503, Speakeasy hit an internal error, or a bulk batch ran
+// out of budget before reaching the session. The removed row keeps its token,
+// so the revocation is scheduled on the row and RetryFailedRevocations sends
+// it again every revokeRetryDelay until it gets a final answer, the grant
+// expires upstream, its client or issuer changes, the person connects again, or
+// the retry window ends. A rejection the provider will
+// repeat, a token that does not decrypt, or an issuer with no revocation
+// endpoint is final.
 
 package remotesessions
 
@@ -24,6 +35,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"sync/atomic"
 	"time"
@@ -63,13 +75,42 @@ const (
 	// Revoking every session on a client is an operator action performed from a
 	// dashboard that is waiting on the response, so the batch cannot be allowed
 	// to grow a deadline proportional to its size. Sessions still unattempted
-	// when it expires are counted and logged rather than silently dropped.
+	// when it expires are counted, logged and scheduled for a retry.
 	bulkRevokeTimeout = 30 * time.Second
 
 	// bulkRevokeConcurrency caps in-flight POSTs within one batch. A batch can
 	// span several clients' upstream hosts, but an unbounded fan-out would
 	// still read as a burst from Speakeasy against a customer's identity provider.
 	bulkRevokeConcurrency = 8
+
+	// RevokeRetryBatchSize bounds the removed grants one retry pass claims.
+	// At bulkRevokeConcurrency in flight, each under upstreamRevokeTimeout,
+	// a full batch finishes in well under a minute.
+	RevokeRetryBatchSize = 50
+
+	// revokeRetryDelay is how long a failed revocation waits before it is
+	// tried again. Key and provider outages last minutes to hours, and the
+	// organization encryption health check that resumes a suspended
+	// organization runs hourly, so retrying sooner mostly fails again. One
+	// minute under the retry sweep's 15-minute interval, so a retry is due by
+	// the next sweep rather than just after it.
+	revokeRetryDelay = 14 * time.Minute
+
+	// revokeRetryLease keeps other retry passes off a claimed grant. It must
+	// outlast a pass, which a full batch keeps under a minute; a pass that
+	// dies releases its grants when the lease runs out.
+	revokeRetryLease = 10 * time.Minute
+
+	// revokeRetryWindow bounds how long after its removal a grant with no
+	// stored expiry is retried. A key revoked for good or a provider gone for
+	// good would otherwise keep it retrying forever, and 90 days outlasts the
+	// refresh token lifetime of most providers that set one.
+	revokeRetryWindow = 90 * 24 * time.Hour
+
+	// revokeRetryMarkTimeout bounds scheduling a retry. It runs detached from
+	// the revocation's own deadline, so a revocation that used its budget
+	// still records that it must be retried.
+	revokeRetryMarkTimeout = 5 * time.Second
 )
 
 // UpstreamRevoker pushes RFC 7009 revocations to the issuers Speakeasy holds Outbound
@@ -143,6 +184,11 @@ func NewUpstreamRevoker(logger *slog.Logger, tracerProvider trace.TracerProvider
 // canonical than the others. Naming the three fields the revocation actually
 // reads keeps every caller honest about what it is handing over.
 type RevokedCredentials struct {
+	// RemoteSessionID identifies the removed session, so a failed revocation
+	// can be scheduled for a retry on its row. uuid.Nil leaves a failed
+	// revocation unretried.
+	RemoteSessionID uuid.UUID
+
 	// RemoteSessionClientID identifies the client whose registration and issuer
 	// supply the revocation endpoint and the client authentication to use.
 	RemoteSessionClientID uuid.UUID
@@ -190,6 +236,7 @@ func revokedCredentials(rows []repo.SoftDeleteRemoteSessionsByClientIDRow) []Rev
 	creds := make([]RevokedCredentials, 0, len(rows))
 	for _, row := range rows {
 		creds = append(creds, RevokedCredentials{
+			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
 			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
@@ -240,6 +287,7 @@ func (r *UpstreamRevoker) softDeleteSubjectSessions(ctx context.Context, tx repo
 	creds := make([]RevokedCredentials, 0, len(rows))
 	for _, row := range rows {
 		creds = append(creds, RevokedCredentials{
+			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
 			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
@@ -270,6 +318,7 @@ func (r *UpstreamRevoker) RetireDeletedUserSessionIssuer(ctx context.Context, tx
 	var creds []RevokedCredentials
 	for _, row := range rows {
 		creds = append(creds, RevokedCredentials{
+			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
 			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
@@ -303,7 +352,9 @@ func (r *UpstreamRevoker) RevokeDetached(ctx context.Context, cred RevokedCreden
 	revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), upstreamRevokeTimeout)
 	defer cancel()
 
-	r.revoke(revokeCtx, cred.RemoteSessionClientID, nil, cred.tokens())
+	if r.revoke(revokeCtx, cred.RemoteSessionClientID, nil, cred.tokens(), notRetrying) {
+		r.scheduleRetries(ctx, cred.RemoteSessionClientID, nil, []uuid.UUID{cred.RemoteSessionID})
+	}
 }
 
 // RevokeUnstoredDetached is RevokeDetached for a pair Speakeasy exchanged upstream
@@ -320,7 +371,8 @@ func (r *UpstreamRevoker) RevokeUnstoredDetached(ctx context.Context, clientID u
 	revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), upstreamRevokeTimeout)
 	defer cancel()
 
-	r.revoke(revokeCtx, clientID, nil, revocationTokens{access: accessToken, refresh: refreshToken, stored: nil})
+	// No row records the grant, so a failure has nowhere to schedule a retry.
+	_ = r.revoke(revokeCtx, clientID, nil, revocationTokens{access: accessToken, refresh: refreshToken, stored: nil}, notRetrying)
 }
 
 // RevokeAllDetached runs outbound revocations for a batch of sessions that have
@@ -401,17 +453,21 @@ func (r *UpstreamRevoker) revokeAll(ctx context.Context, creds []RevokedCredenti
 	group.SetLimit(bulkRevokeConcurrency)
 
 	var attempted atomic.Int64
-	for _, cred := range creds {
+	reached := make([]bool, len(creds))
+	for i, cred := range creds {
 		group.Go(func() error {
 			if batchCtx.Err() != nil {
 				return nil
 			}
 			attempted.Add(1)
+			reached[i] = true
 
 			revokeCtx, cancelOne := context.WithTimeout(batchCtx, upstreamRevokeTimeout)
 			defer cancelOne()
 
-			r.revoke(revokeCtx, cred.RemoteSessionClientID, issuedTo, cred.tokens())
+			if r.revoke(revokeCtx, cred.RemoteSessionClientID, issuedTo, cred.tokens(), notRetrying) {
+				r.scheduleRetries(ctx, cred.RemoteSessionClientID, issuedTo, []uuid.UUID{cred.RemoteSessionID})
+			}
 			return nil
 		})
 	}
@@ -431,16 +487,34 @@ func (r *UpstreamRevoker) revokeAll(ctx context.Context, creds []RevokedCredenti
 	for range dropped {
 		r.metrics.Record(ctx, "", remotesessionmetrics.RevokeOutcomeDropped)
 	}
+
+	// Nothing was sent for these, so each is retried like any other failure.
+	// A batch issued to an edited client holds one client's sessions.
+	unreached := make([]uuid.UUID, 0, dropped)
+	for i, cred := range creds {
+		if !reached[i] {
+			unreached = append(unreached, cred.RemoteSessionID)
+		}
+	}
+	r.scheduleRetries(ctx, creds[0].RemoteSessionClientID, issuedTo, unreached)
 }
+
+// notRetrying is the removal time of an attempt that is not a retry.
+var notRetrying = pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}
 
 // revoke performs the whole sequence for one session and reports exactly one
 // outcome, on both a span and the metric. Split from RevokeDetached so the bulk
-// path can drive it directly under the batch's own budget and concurrency limit.
-func (r *UpstreamRevoker) revoke(ctx context.Context, clientID uuid.UUID, issuedTo *IssuingClientAuth, tokens revocationTokens) {
+// path can drive it directly under the batch's own budget and concurrency
+// limit.
+//
+// It reports whether a later attempt could still revoke the grant; recording
+// that on the removed row is the caller's. A retry passes when the grant was
+// removed as removedAt, and any other attempt passes notRetrying.
+func (r *UpstreamRevoker) revoke(ctx context.Context, clientID uuid.UUID, issuedTo *IssuingClientAuth, tokens revocationTokens, removedAt pgtype.Timestamptz) bool {
 	ctx, span := r.tracer.Start(ctx, "remote_session.upstream_revoke")
 	defer span.End()
 
-	issuerURL, outcome := r.revokeOnce(ctx, clientID, issuedTo, tokens)
+	issuerURL, outcome, retry := r.revokeOnce(ctx, clientID, issuedTo, tokens, removedAt)
 
 	// Reported in one place so the span and the metric can never disagree about
 	// how a revocation ended. Without a span the revocation is only visible in a
@@ -448,12 +522,193 @@ func (r *UpstreamRevoker) revoke(ctx context.Context, clientID uuid.UUID, issued
 	// exchange whenever an issuer advertises one URL for both endpoints.
 	span.SetAttributes(attr.OAuthIssuer(issuerURL), attr.Outcome(outcome))
 	r.metrics.Record(ctx, issuerURL, outcome)
+
+	return retry
 }
 
-// revokeOnce runs the sequence and reports where it stopped. The returned
-// issuer URL attributes the outcome, and is empty when the revocation failed
-// before any issuer could be identified.
-func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, issuedTo *IssuingClientAuth, tokens revocationTokens) (issuerURL string, outcome remotesessionmetrics.RevokeOutcome) {
+// retryableRejection reports whether a provider's non-2xx answer asks to be
+// tried again: 429, or 503 as RFC 7009 §2.2.1 says a client SHOULD retry. Any
+// other answer is final.
+func retryableRejection(statusCode int) bool {
+	return statusCode == http.StatusTooManyRequests || statusCode == http.StatusServiceUnavailable
+}
+
+// scheduleRetries records on removed rows that their revocations must be
+// tried again. A retry authenticates as the client as stored when it runs, so
+// nothing is scheduled without a row, or for grants issued to credentials an
+// edit replaced: those exist only in the caller's memory, and a retry would
+// authenticate as the wrong client.
+func (r *UpstreamRevoker) scheduleRetries(ctx context.Context, clientID uuid.UUID, issuedTo *IssuingClientAuth, sessionIDs []uuid.UUID) {
+	logger := r.logger.With(attr.SlogRemoteSessionClientID(clientID.String()))
+
+	ids := make([]uuid.UUID, 0, len(sessionIDs))
+	for _, id := range sessionIDs {
+		if id != uuid.Nil {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+
+	markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeRetryMarkTimeout)
+	defer cancel()
+
+	if issuedTo != nil && !r.storedClientAuthenticatesAs(markCtx, clientID, *issuedTo) {
+		logger.ErrorContext(ctx, "upstream revoke: not retrying grants issued to credentials an edit replaced; the outbound grants stay live until they expire",
+			attr.SlogValueInt(len(ids)),
+		)
+		return
+	}
+
+	if err := repo.New(r.db).ScheduleRemoteSessionRevocationRetries(markCtx, repo.ScheduleRemoteSessionRevocationRetriesParams{
+		DelaySeconds: revokeRetryDelay.Seconds(),
+		Ids:          ids,
+	}); err != nil {
+		logger.ErrorContext(ctx, "upstream revoke: could not schedule retries; the outbound grants stay live until they expire",
+			attr.SlogValueInt(len(ids)),
+			attr.SlogError(err),
+		)
+	}
+}
+
+// storedClientAuthenticatesAs reports whether the client as stored now
+// authenticates with the credentials a grant was issued to, such as after an
+// edit that changed only session limits. A re-sealed secret reads as changed,
+// which only costs a retry, never a wrong one.
+func (r *UpstreamRevoker) storedClientAuthenticatesAs(ctx context.Context, clientID uuid.UUID, issuedTo IssuingClientAuth) bool {
+	client, err := repo.New(r.db).GetRemoteSessionClientRevocationTargetByID(ctx, clientID)
+	if err != nil {
+		return false
+	}
+
+	return client.ExternalClientID == issuedTo.ClientID &&
+		client.ClientSecretEncrypted == issuedTo.ClientSecretEncrypted &&
+		client.ClientSecretOrgEncrypted == issuedTo.ClientSecretOrgEncrypted &&
+		client.TokenEndpointAuthMethod == issuedTo.TokenEndpointAuthMethod &&
+		client.TokenEndpointAuthAudienceFormat == issuedTo.TokenEndpointAuthAudienceFormat &&
+		client.JsonWebKeySetID == issuedTo.JsonWebKeySetID
+}
+
+// RetryFailedRevocations sends the upstream revocations that failed in a way
+// a later attempt could fix, for one batch of removed grants, and reports how
+// many it claimed.
+//
+// It first stops retrying grants that have expired upstream, were removed
+// longer ago than the retry window, or whose subject has connected again,
+// whatever their organization key's state, so a key or provider gone for good
+// cannot leave retries pending forever. It then claims due grants whose
+// organization is not suspended, since its key could not open their tokens,
+// and revokes them. A final outcome ends the retry; another retryable failure
+// schedules the next attempt.
+func (r *UpstreamRevoker) RetryFailedRevocations(ctx context.Context) (int, error) {
+	q := repo.New(r.db)
+
+	abandoned, err := q.AbandonRemoteSessionRevocationRetries(ctx, revokeRetryWindow.Seconds())
+	if err != nil {
+		return 0, fmt.Errorf("abandon upstream revoke retries: %w", err)
+	}
+	for _, row := range abandoned {
+		r.logger.WarnContext(ctx, "upstream revoke: stopped retrying; the outbound grant has expired, the subject connected again, or the retry window ended",
+			attr.SlogRemoteSessionID(row.ID.String()),
+			attr.SlogRemoteSessionClientID(row.RemoteSessionClientID.String()),
+			attr.SlogOrganizationID(row.OrganizationID.String),
+		)
+		r.metrics.Record(ctx, "", remotesessionmetrics.RevokeOutcomeAbandoned)
+	}
+
+	claimed, err := q.ClaimDueRemoteSessionRevocationRetries(ctx, repo.ClaimDueRemoteSessionRevocationRetriesParams{
+		LeaseSeconds: revokeRetryLease.Seconds(),
+		BatchSize:    RevokeRetryBatchSize,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("claim due upstream revoke retries: %w", err)
+	}
+
+	group := &errgroup.Group{}
+	group.SetLimit(bulkRevokeConcurrency)
+	for _, row := range claimed {
+		group.Go(func() error {
+			// Past the activity's deadline the rest stay leased and are
+			// claimed again once the lease runs out.
+			if ctx.Err() != nil {
+				return nil
+			}
+
+			revokeCtx, cancel := context.WithTimeout(ctx, upstreamRevokeTimeout)
+			defer cancel()
+
+			cred := RevokedCredentials{
+				RemoteSessionID:       row.ID,
+				RemoteSessionClientID: row.RemoteSessionClientID,
+				OrganizationID:        row.OrganizationID,
+				AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
+				RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+			}
+			if row.RefreshExpiresAt.Valid && !row.RefreshExpiresAt.Time.After(time.Now()) {
+				// The refresh token is dead, but the access token still works.
+				none := pgtype.Text{String: "", Valid: false}
+				cred.RefreshToken = upstreamtokens.Stored(none, none)
+			}
+
+			var retry bool
+			reconnected, err := q.RemovedRemoteSessionReconnected(revokeCtx, row.ID)
+			switch {
+			case err != nil:
+				// Sending could end a new connection, so wait for the next pass.
+				r.logger.ErrorContext(ctx, "upstream revoke: could not check for a new connection before a retry",
+					attr.SlogRemoteSessionID(row.ID.String()),
+					attr.SlogError(err),
+				)
+				retry = true
+			case reconnected:
+				r.logger.WarnContext(ctx, "upstream revoke: stopped retrying; the subject connected again",
+					attr.SlogRemoteSessionID(row.ID.String()),
+					attr.SlogRemoteSessionClientID(row.RemoteSessionClientID.String()),
+				)
+				r.metrics.Record(ctx, "", remotesessionmetrics.RevokeOutcomeAbandoned)
+			default:
+				retry = r.revoke(revokeCtx, cred.RemoteSessionClientID, nil, cred.tokens(), row.DeletedAt)
+			}
+
+			finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(ctx), revokeRetryMarkTimeout)
+			defer cancelFinish()
+
+			if err := q.FinishRemoteSessionRevocationRetry(finishCtx, repo.FinishRemoteSessionRevocationRetryParams{
+				Retry:        retry,
+				DelaySeconds: revokeRetryDelay.Seconds(),
+				ID:           row.ID,
+				Lease:        row.RevocationRetryAt,
+			}); err != nil {
+				// The lease runs out and the grant is retried once more,
+				// which RFC 7009 makes harmless.
+				r.logger.ErrorContext(ctx, "upstream revoke: could not settle a retry",
+					attr.SlogRemoteSessionID(row.ID.String()),
+					attr.SlogError(err),
+				)
+			}
+			return nil
+		})
+	}
+	_ = group.Wait()
+
+	return len(claimed), nil
+}
+
+// revokeOnce runs the sequence and reports where it stopped, and whether a
+// later attempt could still revoke the grant: the key or the provider was
+// unavailable, the provider asked to be retried, or a transient internal
+// failure such as a database error. Configuration that stays wrong until
+// someone changes it is not retried.
+//
+// A retry, which passes when the grant was removed, stops when the client or
+// its issuer has changed since: the stored endpoint may now belong to another
+// provider, which must never receive the token. Both rows' updated_at move for
+// harmless edits and metadata refreshes too, which only costs the retry.
+//
+// The returned issuer URL attributes the outcome, and is empty when the
+// revocation failed before any issuer could be identified.
+func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, issuedTo *IssuingClientAuth, tokens revocationTokens, removedAt pgtype.Timestamptz) (issuerURL string, outcome remotesessionmetrics.RevokeOutcome, retry bool) {
 	logger := r.logger.With(
 		attr.SlogRemoteSessionClientID(clientID.String()),
 	)
@@ -464,10 +719,10 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		// the row is gone outright — a hard delete racing the revoke. Nothing is
 		// addressable without it and nothing is recoverable.
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", remotesessionmetrics.RevokeOutcomeSkipped
+			return "", remotesessionmetrics.RevokeOutcomeSkipped, false
 		}
 		logger.WarnContext(ctx, "upstream revoke: could not load client", attr.SlogError(err))
-		return "", remotesessionmetrics.RevokeOutcomeInternal
+		return "", remotesessionmetrics.RevokeOutcomeInternal, true
 	}
 
 	if issuedTo != nil {
@@ -484,6 +739,11 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		attr.SlogRemoteSessionIssuerID(client.RemoteSessionIssuerID.String()),
 	)
 
+	if removedAt.Valid && (client.ClientUpdatedAt.Time.After(removedAt.Time) || client.IssuerUpdatedAt.Time.After(removedAt.Time)) {
+		logger.WarnContext(ctx, "upstream revoke: stopped retrying; the client or its issuer changed after the grant was removed")
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeAbandoned, false
+	}
+
 	// Most upstreams advertise no revocation_endpoint, so this is the common
 	// path and must not log.
 	endpoint := ""
@@ -491,11 +751,13 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		endpoint = client.RevocationEndpoint.String
 	}
 	if endpoint == "" {
-		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeSkipped
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeSkipped, false
 	}
 
+	// Configuration stays wrong until someone changes it, so a retry would
+	// fail the same way.
 	if !usableUpstreamEndpoint(ctx, logger, "revocation", endpoint) {
-		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal, false
 	}
 
 	token, hint, skipped := r.tokenToRevoke(ctx, tokens)
@@ -503,16 +765,25 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		// There was no token at all, a stored one could not be decrypted, or
 		// the organization's key could not open it right now. None is the
 		// upstream's fault, and tokenToRevoke has already logged a stored
-		// token it could not open.
-		return client.IssuerUrl, skipped
+		// token it could not open. Only a token that could not be opened
+		// right now is worth another attempt.
+		return client.IssuerUrl, skipped, skipped != remotesessionmetrics.RevokeOutcomeSkipped
 	}
 
 	var clientSecret string
 	if stored := clientsecrets.Stored(client.ClientSecretEncrypted, client.ClientSecretOrgEncrypted); clientsecrets.Has(stored) && client.TokenEndpointAuthMethod.String != string(TokenEndpointAuthMethodPrivateKeyJWT) {
 		clientSecret, err = r.secrets.Open(ctx, nil, clientsecrets.OwnerOf(client.ClientOrganizationID, uuid.NullUUID{UUID: uuid.Nil, Valid: false}), stored)
 		if err != nil {
+			// A key that cannot open the secret right now blocks the
+			// revocation just like one that cannot open the token.
+			if !orgencryption.IsUnreadable(err) && orgencryption.IsKeyProblem(err) {
+				logger.ErrorContext(ctx, "upstream revoke: organization key could not open the client secret right now; the outbound grant stays live until a retry revokes it or it expires", attr.SlogError(err))
+				return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeKeyUnavailable, true
+			}
+			// A secret that does not decrypt stays that way; anything else,
+			// such as a database failure, can clear.
 			logger.WarnContext(ctx, "upstream revoke: client secret could not be read", attr.SlogError(err))
-			return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal
+			return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal, !orgencryption.IsUnreadable(err)
 		}
 	}
 
@@ -523,7 +794,7 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 	authMethod, err := ResolveTokenEndpointAuthMethod(client.TokenEndpointAuthMethod.String, clientSecret)
 	if err != nil {
 		logger.WarnContext(ctx, "upstream revoke: client auth configuration is invalid", attr.SlogError(err))
-		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal, false
 	}
 	assertionAudience := ""
 	if authMethod == TokenEndpointAuthMethodPrivateKeyJWT {
@@ -534,7 +805,7 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		)
 		if err != nil {
 			logger.WarnContext(ctx, "upstream revoke: client assertion audience is invalid", attr.SlogError(err))
-			return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal
+			return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal, false
 		}
 	}
 
@@ -553,14 +824,18 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		AssertionSigner:       r.assertions,
 	})
 	if err != nil {
+		// Building can sign a client assertion, whose signing key can be
+		// briefly unavailable. A missing signer or key is configuration.
 		logger.WarnContext(ctx, "upstream revoke: could not build request", attr.SlogError(err))
-		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal, !clientAssertionUnconfigured(err)
 	}
 
 	doer, err := upstreamHTTPDoer(r.client, r.tunnels, client.TunneledMcpServerID)
 	if err != nil {
+		// Only a deployment with no tunnel transport fails here. A tunnel that
+		// is down fails the request below instead, and is retried.
 		logger.WarnContext(ctx, "upstream revoke: no transport to the identity provider", attr.SlogError(err))
-		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeUnreachable
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeUnreachable, false
 	}
 
 	resp, err := doer.Do(req)
@@ -569,7 +844,7 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 			attr.SlogOAuthGrant(hint),
 			attr.SlogError(err),
 		)
-		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeUnreachable
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeUnreachable, true
 	}
 	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
 
@@ -579,15 +854,15 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 
 	if resp.StatusCode/100 != 2 {
-		// Not escalated beyond a warning even for a 5xx. RFC 7009 §2.2.1 suggests
-		// a client SHOULD retry a 503, but there is no durable retry here by
-		// design (see the file comment), and paging on another operator's
-		// authorization server having a bad minute is not actionable for Speakeasy.
+		// Not escalated beyond a warning even for a 5xx: paging on another
+		// operator's authorization server having a bad minute is not
+		// actionable for Speakeasy. A 429 or 503 is retried (RFC 7009 §2.2.1
+		// says a client SHOULD retry a 503); any other answer is final.
 		logger.WarnContext(ctx, "upstream revoke: identity provider rejected the revocation",
 			attr.SlogOAuthGrant(hint),
 			attr.SlogHTTPResponseStatusCode(resp.StatusCode),
 		)
-		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeRejected
+		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeRejected, retryableRejection(resp.StatusCode)
 	}
 
 	// Info rather than Debug: "Speakeasy asked a provider to destroy a token" is a
@@ -599,7 +874,7 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		attr.SlogOAuthGrant(hint),
 		attr.SlogOAuthIssuer(client.IssuerUrl),
 	)
-	return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeSuccess
+	return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeSuccess, false
 }
 
 // tokenToRevoke picks which of the grant's two credentials to send, returning
@@ -648,18 +923,24 @@ func (r *UpstreamRevoker) tokenToRevoke(ctx context.Context, tokens revocationTo
 			attr.SlogError(fmt.Errorf("decrypt %s: %w", hint, err)),
 		)
 		return "", "", remotesessionmetrics.RevokeOutcomeSkipped
-	case err != nil:
-		// The token could not be opened right now. The revocation is not
-		// retried, so the outbound grant stays live until it expires; the local
-		// revoke has already taken effect.
-		r.logger.ErrorContext(ctx, "upstream revoke: stored token could not be opened right now; the outbound grant stays live",
+	case err != nil && orgencryption.IsKeyProblem(err):
+		// The organization's key could not open the token right now. The
+		// caller schedules a retry where the grant has a row to record it on;
+		// the local revoke has already taken effect.
+		r.logger.ErrorContext(ctx, "upstream revoke: organization key could not open the stored token right now; the outbound grant stays live until a retry revokes it or it expires",
 			attr.SlogOAuthGrant(hint),
 			attr.SlogOrganizationID(stored.OrganizationID.String),
 			attr.SlogError(fmt.Errorf("open %s: %w", hint, err)),
 		)
-		if orgencryption.IsKeyProblem(err) {
-			return "", "", remotesessionmetrics.RevokeOutcomeKeyUnavailable
-		}
+		return "", "", remotesessionmetrics.RevokeOutcomeKeyUnavailable
+	case err != nil:
+		// Not a key problem, such as a database failure. The caller
+		// schedules a retry like any other internal error.
+		r.logger.ErrorContext(ctx, "upstream revoke: stored token could not be opened; the outbound grant stays live until a retry revokes it or it expires",
+			attr.SlogOAuthGrant(hint),
+			attr.SlogOrganizationID(stored.OrganizationID.String),
+			attr.SlogError(fmt.Errorf("open %s: %w", hint, err)),
+		)
 		return "", "", remotesessionmetrics.RevokeOutcomeInternal
 	}
 	return plain, hint, ""

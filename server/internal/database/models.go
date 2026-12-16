@@ -6691,6 +6691,9 @@ type RemoteSession struct {
 	EndedReason pgtype.Text
 	// @access: confidential
 	EndedAt pgtype.Timestamptz
+	// When to retry revoking a removed grant at its authorization server after an attempt failed in a way a later attempt could fix. NULL means no retry is pending.
+	// @access: confidential
+	RevocationRetryAt pgtype.Timestamptz
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
