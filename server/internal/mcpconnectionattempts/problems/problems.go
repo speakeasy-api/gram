@@ -529,6 +529,24 @@ func renewalRefused(e mcpconnectionattempts.FailingPerson) bool {
 	return MissingConnection(e) && !e.ProviderRefusedAt.IsZero()
 }
 
+// RefusedRenewals are p's refused renewals when each of its episodes is one or follows one, else nil.
+func RefusedRenewals(p Problem) []mcpconnectionattempts.FailingPerson {
+	var out []mcpconnectionattempts.FailingPerson
+	bySubject := map[string][]mcpconnectionattempts.FailingPerson{}
+	for _, e := range p.Episodes {
+		if renewalRefused(e) {
+			out = append(out, e)
+			bySubject[e.SubjectURN] = append(bySubject[e.SubjectURN], e)
+		}
+	}
+	for _, e := range p.Episodes {
+		if !renewalRefused(e) && (!followOn(e) || !slices.ContainsFunc(bySubject[e.SubjectURN], func(c mcpconnectionattempts.FailingPerson) bool { return follows(c, e) })) {
+			return nil
+		}
+	}
+	return out
+}
+
 // followOn reports a run whose latest failure a refused renewal leads to: the service connection
 // needs renewing when the app renews its own sign-in or makes a request, or no usable connection
 // was found for a request. An agent's approval finding none is not the person's connection.

@@ -824,6 +824,25 @@ func TestGroup_FollowOnFailuresJoinTheRefusedRenewal(t *testing.T) {
 		require.True(t, problems.MissingConnection(e))
 	}
 	require.Equal(t, mcpconnectionattempts.CodeInvalidGrant.String(), p.Episodes[0].Reason, "the refused renewal opened first")
+
+	causes := problems.RefusedRenewals(p)
+	require.Len(t, causes, 2, "the refused renewals, not the failures after them")
+	for _, e := range causes {
+		require.Equal(t, mcpconnectionattempts.CodeInvalidGrant.String(), e.Reason)
+	}
+}
+
+// A stopped problem's cause is known only when each episode is a refused renewal or follows one.
+func TestRefusedRenewals_OnlyWhenEveryoneHasOne(t *testing.T) {
+	t.Parallel()
+	on := func(episodes ...mcpconnectionattempts.FailingPerson) problems.Problem {
+		return problems.Problem{Episodes: episodes}
+	}
+	require.Len(t, problems.RefusedRenewals(on(refusedRenewal("a", s1, 30*time.Hour), sessionGone("a", s1, 28*time.Hour))), 1)
+	require.Nil(t, problems.RefusedRenewals(on(refusedRenewal("a", s1, 30*time.Hour), sessionGone("b", s1, 28*time.Hour))), "b has no refusal")
+	require.Nil(t, problems.RefusedRenewals(on(refusedRenewal("a", s1, 30*time.Hour), sessionGone("a", s1, 31*time.Hour))), "opened before the refusal")
+	require.Nil(t, problems.RefusedRenewals(on(sessionGone("a", s1, 28*time.Hour), sessionGone("b", s1, 28*time.Hour))), "no refusal recorded")
+	require.Nil(t, problems.RefusedRenewals(on()))
 }
 
 func TestGroup_FollowOnFailures(t *testing.T) {

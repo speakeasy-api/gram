@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -552,6 +553,35 @@ func TestAlertLines_EachStageOwnerAndShape(t *testing.T) {
 	token, request, inbound := mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.StepInboundToken
 	unreachable, rejected, limited := mcpconnectionattempts.CodeProviderUnreachable, mcpconnectionattempts.CodeProviderRejected, mcpconnectionattempts.CodeProviderRateLimited
 	unreachableCause := "Speakeasy could not reach the service or the server, or it did not answer in time."
+	refusedAt := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	refused := func(subject string) mcpconnectionattempts.FailingPerson {
+		e := ep(wiki, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant)
+		e.SubjectURN, e.OpenedAt, e.ProviderRefusedAt, e.ProviderRefusalReason = subject, refusedAt, refusedAt, mcpconnectionattempts.CodeInvalidGrant.String()
+		return e
+	}
+	renew := func(subject string) mcpconnectionattempts.FailingPerson {
+		e := refused(subject)
+		e.Reason, e.OpeningReason = mcpconnectionattempts.CodeUpstreamReconnectRequired.String(), mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
+		e.ProviderRefusalReason = mcpconnectionattempts.CodeUpstreamReconnectRequired.String()
+		return e
+	}
+	unnamed := func(subject string) mcpconnectionattempts.FailingPerson {
+		e := refused(subject)
+		e.ProviderRefusalReason = ""
+		return e
+	}
+	refusedThenGone := func(subject string) mcpconnectionattempts.FailingPerson {
+		e := refused(subject)
+		e.Step, e.Reason = request.String(), mcpconnectionattempts.CodeInvalidRemoteSession.String()
+		return e
+	}
+	gone := func(subject string) mcpconnectionattempts.FailingPerson {
+		e := ep(wiki, request, mcpconnectionattempts.CodeInvalidRemoteSession)
+		e.SubjectURN, e.OpenedAt = subject, refusedAt.Add(time.Hour)
+		return e
+	}
+	stoppedCause := "Cause: their calls worked in the 7 days before, and now some find no usable account connection."
+	refusedCause := stoppedCause + " The service no longer accepts the person's saved sign-in."
 
 	cases := []struct {
 		name                          string
@@ -597,7 +627,53 @@ func TestAlertLines_EachStageOwnerAndShape(t *testing.T) {
 			name:     "stopped after recent use",
 			problem:  onWiki(mcpconnectionattempts.PartAppSignIn, mcpconnectionattempts.WhoPerson, ep(wiki, inbound, mcpconnectionattempts.CodeInvalidRemoteSession), ep(wiki, inbound, mcpconnectionattempts.CodeInvalidRemoteSession)),
 			headline: "Connections to `wiki` stopped working for 2 people",
-			cause:    "Cause: their calls worked in the 7 days before, and now some find no usable account connection.",
+			cause:    stoppedCause,
+			fix:      "Fix: their admin should look",
+		},
+		{
+			name:     "stopped after the service refused each renewal",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, refused("user:a"), refused("user:b")),
+			headline: "Connections to `wiki` stopped working for 2 people",
+			cause:    refusedCause,
+			fix:      "Fix: each person (reconnect to the service)",
+		},
+		{
+			name: "stopped after refused renewals and the failures they lead to",
+			problem: func() problems.Problem {
+				p := onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, refused("user:a"), gone("user:a"), refused("user:b"))
+				p.People = 2
+				return p
+			}(),
+			headline: "Connections to `wiki` stopped working for 2 people",
+			cause:    refusedCause,
+			fix:      "Fix: each person (reconnect to the service)",
+		},
+		{
+			name:     "stopped after refusals with different reasons names the owner alone",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, refused("user:a"), renew("user:b")),
+			headline: "Connections to `wiki` stopped working for 2 people",
+			cause:    stoppedCause,
+			fix:      "Fix: each person",
+		},
+		{
+			name:     "stopped after refusals, then later failures in the same episode, keeps the refusal's advice",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, refusedThenGone("user:a"), refusedThenGone("user:b")),
+			headline: "Connections to `wiki` stopped working for 2 people",
+			cause:    refusedCause,
+			fix:      "Fix: each person (reconnect to the service)",
+		},
+		{
+			name:     "stopped after a refusal with no reason recorded names the owner alone",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, refused("user:a"), unnamed("user:b")),
+			headline: "Connections to `wiki` stopped working for 2 people",
+			cause:    stoppedCause,
+			fix:      "Fix: each person",
+		},
+		{
+			name:     "stopped, one person with no refusal recorded",
+			problem:  onWiki(mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.WhoPerson, refused("user:a"), gone("user:b")),
+			headline: "Connections to `wiki` stopped working for 2 people",
+			cause:    stoppedCause,
 			fix:      "Fix: their admin should look",
 		},
 		{
@@ -666,21 +742,137 @@ func TestAlertLines_EachStageOwnerAndShape(t *testing.T) {
 	}
 }
 
+// When the service refused everyone's renewal, a stopped problem's alert names the owner its listing reports.
+// The listing reports a person for every stopped problem; without a known refusal the alert says an admin should look.
+func TestAlertFix_StoppedAgreesWithListedWhoFixes(t *testing.T) {
+	t.Parallel()
+	wiki := uuid.New()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	refusedAt := now.Add(-30 * time.Hour)
+	var episodes []mcpconnectionattempts.FailingPerson
+	for _, subject := range []string{"user:a", "user:b"} {
+		episodes = append(episodes, mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{
+			SubjectURN: subject, ServerKind: "mcp", ServerID: wiki.String(), Part: mcpconnectionattempts.PartServiceSignIn,
+			Step: mcpconnectionattempts.StepProviderRefresh.String(), Reason: mcpconnectionattempts.CodeInvalidGrant.String(), OpeningReason: mcpconnectionattempts.CodeInvalidGrant.String(),
+			OpenedAt: refusedAt, ReasonSince: refusedAt, LastFailureAt: now.Add(-time.Hour), ProviderRefusedAt: refusedAt, ProviderRefusalReason: mcpconnectionattempts.CodeInvalidGrant.String(),
+		}, LastAnsweredForPersonAt: refusedAt.Add(-48 * time.Hour)})
+	}
+	got := problems.Group("org", episodes, nil, nil, now)
+	require.Len(t, got, 1)
+	p := got[0]
+	require.True(t, stoppedConnections(p))
+
+	n := names{servers: map[string][]repo.ListServerNamesRow{wiki.String(): {{ID: wiki, Name: "wiki", Kind: "mcp"}}}, people: map[string]person{}}
+	view, _ := problemView(n, p, "")
+	listed := mcpconnectionattempts.WhoFixes(*view.WhoFixes)
+	require.Equal(t, mcpconnectionattempts.WhoPerson, listed)
+	require.Equal(t, "Fix: "+listed.Contact()+" (reconnect to the service)", alertFix(p))
+}
+
+// A refused renewal followed by a missing session and a request to reconnect reads the same whether its
+// failures were recorded as one episode or as several: the advice comes from the refusal.
+func TestAlertLines_StoppedChainReadsTheSameInOneOrSeparateEpisodes(t *testing.T) {
+	t.Parallel()
+	wiki := uuid.New()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	refusedAt := now.Add(-30 * time.Hour)
+	episode := func(subject string, part mcpconnectionattempts.Part, step mcpconnectionattempts.Step, reason mcpconnectionattempts.Code, opened time.Time) mcpconnectionattempts.FailingPerson {
+		return mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{
+			SubjectURN: subject, ServerKind: "mcp", ServerID: wiki.String(), Part: part, Step: step.String(), Reason: reason.String(), OpeningReason: reason.String(),
+			OpenedAt: opened, ReasonSince: opened, LastFailureAt: now.Add(-time.Hour),
+		}, LastAnsweredForPersonAt: refusedAt.Add(-48 * time.Hour)}
+	}
+	renewOnToken := func(subject string) mcpconnectionattempts.FailingPerson {
+		return episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeUpstreamReconnectRequired, refusedAt.Add(2*time.Hour))
+	}
+	one := func(subject string) []mcpconnectionattempts.FailingPerson {
+		e := episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, refusedAt)
+		e.OpeningReason, e.ProviderRefusedAt, e.ProviderRefusalReason = mcpconnectionattempts.CodeInvalidGrant.String(), refusedAt, mcpconnectionattempts.CodeInvalidGrant.String()
+		return []mcpconnectionattempts.FailingPerson{e, renewOnToken(subject)}
+	}
+	separate := func(subject string) []mcpconnectionattempts.FailingPerson {
+		e := episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepProviderRefresh, mcpconnectionattempts.CodeInvalidGrant, refusedAt)
+		e.ProviderRefusedAt, e.ProviderRefusalReason = refusedAt, mcpconnectionattempts.CodeInvalidGrant.String()
+		gone := episode(subject, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.CodeInvalidRemoteSession, refusedAt.Add(time.Hour))
+		return []mcpconnectionattempts.FailingPerson{e, gone, renewOnToken(subject)}
+	}
+	for name, shape := range map[string]func(string) []mcpconnectionattempts.FailingPerson{"one episode": one, "separate episodes": separate} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := problems.Group("org", append(shape("user:a"), shape("user:b")...), nil, nil, now)
+			require.Len(t, got, 1)
+			require.True(t, stoppedConnections(got[0]))
+			require.Equal(t, "Cause: their calls worked in the 7 days before, and now some find no usable account connection. The service no longer accepts the person's saved sign-in.", alertCause(got[0]))
+			require.Equal(t, "Fix: each person (reconnect to the service)", alertFix(got[0]))
+		})
+	}
+}
+
+// A refusal recorded on episodes changes nothing in an alert for a problem whose connections did not stop.
+func TestAlertLines_NotStoppedIgnoreRefusals(t *testing.T) {
+	t.Parallel()
+	wiki := uuid.New()
+	refusedAt := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	ep := func(subject string, step mcpconnectionattempts.Step, reason string) mcpconnectionattempts.FailingPerson {
+		return mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: subject, ServerKind: "mcp", ServerID: wiki.String(), Step: step.String(), Reason: reason, OpeningReason: reason, OpenedAt: refusedAt}}
+	}
+	refuse := func(p problems.Problem) problems.Problem {
+		p.Episodes = slices.Clone(p.Episodes)
+		for i := range p.Episodes {
+			p.Episodes[i].ProviderRefusedAt, p.Episodes[i].ProviderRefusalReason = refusedAt, mcpconnectionattempts.CodeInvalidGrant.String()
+		}
+		return p
+	}
+	invalidClient := mcpconnectionattempts.CodeProviderOAuthInvalidClient.String()
+	p := problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: wiki.String()}, Part: mcpconnectionattempts.PartServiceSignIn, WhoFixes: mcpconnectionattempts.WhoAdmin, People: 2,
+		Episodes: []mcpconnectionattempts.FailingPerson{ep("user:a", mcpconnectionattempts.StepProviderToken, invalidClient), ep("user:b", mcpconnectionattempts.StepProviderToken, invalidClient)}}
+	require.Contains(t, alertFix(refuse(p)), "check the client ID and secret")
+
+	for _, code := range mcpconnectionattempts.Codes() {
+		for _, step := range []mcpconnectionattempts.Step{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.StepProviderRefresh} {
+			for _, part := range []mcpconnectionattempts.Part{mcpconnectionattempts.PartServer, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.PartAppSignIn} {
+				meaning, _ := mcpconnectionattempts.MeaningOf(code)
+				p := problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: wiki.String()}, Part: part, WhoFixes: meaning.WhoFixes, People: 2,
+					Episodes: []mcpconnectionattempts.FailingPerson{ep("user:a", step, code), ep("user:b", step, code)}}
+				if stoppedConnections(p) {
+					continue
+				}
+				require.Equal(t, alertFix(p), alertFix(refuse(p)), code)
+				require.Equal(t, alertCause(p), alertCause(refuse(p)), code)
+			}
+		}
+	}
+}
+
 // Every reason's cause line stays short: the step and at most one sentence of the catalog's cause.
 func TestAlertCause_StaysShortForEveryReason(t *testing.T) {
 	t.Parallel()
 	server := uuid.New()
 	longest := ""
 	for _, code := range mcpconnectionattempts.Codes() {
-		for _, step := range []mcpconnectionattempts.Step{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.StepInboundToken} {
+		for _, step := range []mcpconnectionattempts.Step{mcpconnectionattempts.StepMCPRequest, mcpconnectionattempts.StepProviderToken, mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.StepProviderRefresh} {
 			for _, part := range []mcpconnectionattempts.Part{mcpconnectionattempts.PartServer, mcpconnectionattempts.PartServiceSignIn, mcpconnectionattempts.PartAppSignIn} {
-				e := mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:a", ServerKind: "mcp", ServerID: server.String(), Step: step.String(), Reason: code}}
-				cause := alertCause(problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: server.String()}, Part: part, People: 1, Episodes: []mcpconnectionattempts.FailingPerson{e}})
-				require.LessOrEqual(t, strings.Count(cause, ". ")+1, 2, cause)
-				if len(cause) > len(longest) {
-					longest = cause
+				for _, refusedAt := range []time.Time{{}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)} {
+					e := mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:a", ServerKind: "mcp", ServerID: server.String(), Step: step.String(), Reason: code, OpenedAt: refusedAt, ProviderRefusedAt: refusedAt}}
+					cause := alertCause(problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: server.String()}, Part: part, People: 1, Episodes: []mcpconnectionattempts.FailingPerson{e}})
+					require.LessOrEqual(t, strings.Count(cause, ". ")+1, 2, cause)
+					if len(cause) > len(longest) {
+						longest = cause
+					}
 				}
 			}
+		}
+	}
+	// A stopped problem's cause names the refusal's reason, whatever it is.
+	for _, refusal := range mcpconnectionattempts.Codes() {
+		refusedAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		e := mcpconnectionattempts.FailingPerson{Episode: mcpconnectionattempts.Episode{SubjectURN: "user:a", ServerKind: "mcp", ServerID: server.String(), Step: mcpconnectionattempts.StepMCPRequest.String(), Reason: mcpconnectionattempts.CodeInvalidRemoteSession.String(), OpenedAt: refusedAt, ProviderRefusedAt: refusedAt, ProviderRefusalReason: refusal}}
+		p := problems.Problem{Rule: problems.RuleSameServer, Scope: problems.Scope{Kind: problems.ScopeServer, Key: server.String()}, Part: mcpconnectionattempts.PartServiceSignIn, People: 1, Episodes: []mcpconnectionattempts.FailingPerson{e}}
+		require.True(t, stoppedConnections(p))
+		cause := alertCause(p)
+		require.LessOrEqual(t, strings.Count(cause, ". ")+1, 2, cause)
+		if len(cause) > len(longest) {
+			longest = cause
 		}
 	}
 	require.LessOrEqual(t, len(longest), 200, longest)

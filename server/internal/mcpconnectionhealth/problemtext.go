@@ -270,9 +270,17 @@ func alertServers(n names, p problems.Problem, headline, serverID string) string
 }
 
 // alertCause is the step that fails, then the catalog's cause under the fact line's rule, or that reasons differ.
+// For connections that stopped, the cause of the refusal behind everyone's, when they share one.
 func alertCause(p problems.Problem) string {
 	if stoppedConnections(p) {
-		return "Cause: " + fill(alertStopped, "{days}", strconv.Itoa(int(problems.RecentUse/(24*time.Hour))))
+		out := "Cause: " + fill(alertStopped, "{days}", strconv.Itoa(int(problems.RecentUse/(24*time.Hour))))
+		// A missing session's sentence repeats the clause before it.
+		if reason := refusalReason(p); reason != "" && reason != mcpconnectionattempts.CodeInvalidRemoteSession.String() {
+			if meaning, _ := mcpconnectionattempts.MeaningOf(reason); meaning.WhatHappenedForAdmin != "" {
+				out += " " + firstSentence(meaning.WhatHappenedForAdmin) + "."
+			}
+		}
+		return out
 	}
 	out := "Cause: " + alertStages[stageOf(p)] + "."
 	if slices.ContainsFunc(p.Episodes, func(e mcpconnectionattempts.FailingPerson) bool { return e.Reason != p.Episodes[0].Reason }) {
@@ -285,10 +293,20 @@ func alertCause(p problems.Problem) string {
 }
 
 // alertFix is who owns the fix: the catalog's advice when everyone shares one reason,
-// unclear when reasons point at different owners, and an admin's look for connections that stopped.
+// unclear when reasons point at different owners. For connections that stopped, the owner when a
+// refusal is behind everyone's, with that refusal's advice when they share one; else an admin's look.
 func alertFix(p problems.Problem) string {
 	if stoppedConnections(p) {
-		return "Fix: their admin should look"
+		owner := p.WhoFixes.Contact()
+		if owner == "" || problems.RefusedRenewals(p) == nil {
+			return "Fix: their admin should look"
+		}
+		if meaning, ok := mcpconnectionattempts.MeaningOf(refusalReason(p)); ok && meaning.WhoFixes == p.WhoFixes {
+			if advice := steps(meaning.WhatToDo); advice != "" {
+				owner += " (" + advice + ")"
+			}
+		}
+		return "Fix: " + owner
 	}
 	var owners []mcpconnectionattempts.WhoFixes
 	for _, e := range p.Episodes {
@@ -311,6 +329,25 @@ func alertFix(p problems.Problem) string {
 		}
 	}
 	return "Fix: " + owner
+}
+
+// refusalReason is the refusal reason shared by the refused renewals behind everyone in p, empty when
+// any differs, is missing, or is not a refusal.
+func refusalReason(p problems.Problem) string {
+	refused := problems.RefusedRenewals(p)
+	if len(refused) == 0 {
+		return ""
+	}
+	reason := refused[0].ProviderRefusalReason
+	for _, e := range refused[1:] {
+		if e.ProviderRefusalReason != reason {
+			return ""
+		}
+	}
+	if !mcpconnectionattempts.NoAccountConnection(mcpconnectionattempts.StepProviderRefresh.String(), reason) {
+		return ""
+	}
+	return reason
 }
 
 // firstSentence is the first sentence of a catalog text, without its stop.

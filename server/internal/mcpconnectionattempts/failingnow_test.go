@@ -1760,13 +1760,18 @@ func TestFailingNow_ProviderRefusedAtIsTheRunsFirstRefusal(t *testing.T) {
 	f.attempt(f.direct(AppDCR), 3*time.Hour, StepMCPRequest, CodeInvalidRemoteSession, Subject(&renewedSince))
 	f.attempt(f.direct(AppDCR), 3*time.Hour, StepInboundToken, CodeUpstreamReconnectRequired, Subject(&toldOnly))
 
-	refusedAt := map[string]time.Time{}
+	refusedAt, reasons := map[string]time.Time{}, map[string]string{}
 	for _, p := range f.failing() {
-		refusedAt[p.SubjectURN] = p.ProviderRefusedAt
+		refusedAt[p.SubjectURN], reasons[p.SubjectURN] = p.ProviderRefusedAt, p.ProviderRefusalReason
 	}
 	require.Equal(t, map[string]time.Time{
 		refusedMidRun.String(): f.at(5 * time.Hour),
 		renewedSince.String():  {},
 		toldOnly.String():      {},
 	}, refusedAt)
+	require.Equal(t, map[string]string{
+		refusedMidRun.String(): CodeInvalidGrant.String(),
+		renewedSince.String():  "",
+		toldOnly.String():      "",
+	}, reasons, "the reason is the first refusal's, and a renewal since clears it with the time")
 }
