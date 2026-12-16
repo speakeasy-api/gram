@@ -88,14 +88,8 @@ type Service struct {
 	registry           *mcpregistry.Service
 	remoteSessions     *remotesessions.Service
 
-	// organizationIssuers runs the temporary Consolidation Station; nil, or
-	// organizationIssuersUnavailable set, outside prod/us.
-	organizationIssuers            *usersessions.Service
-	organizationIssuersUnavailable error
-
 	// organizationIssuerHosts are the hosts the shared authorization server of
-	// an organization's first MCP sign-in is served on, for organizations
-	// created here and Consolidation Station's creates.
+	// the first MCP sign-in of an organization created here is served on.
 	organizationIssuerHosts authserver.Hosts
 
 	// tailscaleOAuthMigration serves the temporary Tailscale OAuth client
@@ -360,7 +354,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, connectionProblems: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuers: nil, organizationIssuersUnavailable: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, connectionProblems: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, tailscaleOAuthMigration: nil, secretBackfillPlatformKey: nil, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -600,6 +594,12 @@ func (s *Service) dashboardRedirect(ctx context.Context, organizationID, organiz
 	return redirect, nil
 }
 
+// SetOrganizationIssuerHosts supplies the hosts the first MCP sign-in of an
+// organization created here is served on.
+func (s *Service) SetOrganizationIssuerHosts(hosts authserver.Hosts) {
+	s.organizationIssuerHosts = hosts
+}
+
 func Attach(mux goahttp.Muxer, service *Service) {
 	endpoints := gen.NewEndpoints(service)
 	endpoints.Use(middleware.MapErrors())
@@ -667,13 +667,6 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.ListGlobalIssuerConvergenceCandidates = service.preauthorizeAdmin(server.ListGlobalIssuerConvergenceCandidates)
 	server.GetGlobalIssuerMigratePreflight = service.preauthorizeAdmin(server.GetGlobalIssuerMigratePreflight)
 	server.MigrateToGlobalIssuer = service.strictAdminJSON(server.MigrateToGlobalIssuer, func() any { return new(adminserver.MigrateToGlobalIssuerRequestBody) })
-	server.ListOrganizationUserSessionIssuers = service.preauthorizeAdmin(server.ListOrganizationUserSessionIssuers)
-	server.CreateOrganizationUserSessionIssuer = service.strictAdminJSON(server.CreateOrganizationUserSessionIssuer, func() any { return new(adminserver.CreateOrganizationUserSessionIssuerRequestBody) })
-	server.RenameOrganizationUserSessionIssuer = service.strictAdminJSON(server.RenameOrganizationUserSessionIssuer, func() any { return new(adminserver.RenameOrganizationUserSessionIssuerRequestBody) })
-	server.GetOrganizationUserSessionIssuerMigratePreflight = service.strictAdminJSON(server.GetOrganizationUserSessionIssuerMigratePreflight, func() any { return new(adminserver.GetOrganizationUserSessionIssuerMigratePreflightRequestBody) })
-	server.MigrateOrganizationUserSessionIssuer = service.strictAdminJSON(server.MigrateOrganizationUserSessionIssuer, func() any { return new(adminserver.MigrateOrganizationUserSessionIssuerRequestBody) })
-	server.CountOrganizationsWithoutUserSessionIssuer = service.preauthorizeAdmin(server.CountOrganizationsWithoutUserSessionIssuer)
-	server.CreateDefaultUserSessionIssuers = service.strictAdminJSON(server.CreateDefaultUserSessionIssuers, func() any { return new(adminserver.CreateDefaultUserSessionIssuersRequestBody) })
 	server.UploadPlatformImage = service.preauthorizeAdmin(server.UploadPlatformImage)
 	server.ListRegistryEntries = service.preauthorizeAdmin(server.ListRegistryEntries)
 	server.GetRegistryEntry = service.preauthorizeAdmin(server.GetRegistryEntry)

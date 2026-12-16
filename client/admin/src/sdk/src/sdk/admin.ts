@@ -14,16 +14,13 @@ import { adminCancelStripeSubscription } from "../funcs/adminCancelStripeSubscri
 import { adminChangeTrialEndDate } from "../funcs/adminChangeTrialEndDate.js";
 import { adminClearOrganizationHooksRollout } from "../funcs/adminClearOrganizationHooksRollout.js";
 import { adminCloneOnboardingPlaybook } from "../funcs/adminCloneOnboardingPlaybook.js";
-import { adminCountOrganizationsWithoutUserSessionIssuer } from "../funcs/adminCountOrganizationsWithoutUserSessionIssuer.js";
 import { adminCreateAIProduct } from "../funcs/adminCreateAIProduct.js";
 import { adminCreateAIProductDocument } from "../funcs/adminCreateAIProductDocument.js";
-import { adminCreateDefaultUserSessionIssuers } from "../funcs/adminCreateDefaultUserSessionIssuers.js";
 import { adminCreateGcpIamPlatformCredential } from "../funcs/adminCreateGcpIamPlatformCredential.js";
 import { adminCreateGlobalIssuer } from "../funcs/adminCreateGlobalIssuer.js";
 import { adminCreateOnboardingPlaybook } from "../funcs/adminCreateOnboardingPlaybook.js";
 import { adminCreateOnboardingUseCase } from "../funcs/adminCreateOnboardingUseCase.js";
 import { adminCreateOrganization } from "../funcs/adminCreateOrganization.js";
-import { adminCreateOrganizationUserSessionIssuer } from "../funcs/adminCreateOrganizationUserSessionIssuer.js";
 import { adminCreateRegistryEntry } from "../funcs/adminCreateRegistryEntry.js";
 import { adminCreateSignupOffer } from "../funcs/adminCreateSignupOffer.js";
 import { adminCurateRegistryPromotionCandidate } from "../funcs/adminCurateRegistryPromotionCandidate.js";
@@ -68,7 +65,6 @@ import { adminGetOrganizationHooksRollout } from "../funcs/adminGetOrganizationH
 import { adminGetOrganizationOnboardingPlaybook } from "../funcs/adminGetOrganizationOnboardingPlaybook.js";
 import { adminGetOrganizationOnboardingStack } from "../funcs/adminGetOrganizationOnboardingStack.js";
 import { adminGetOrganizationStats } from "../funcs/adminGetOrganizationStats.js";
-import { adminGetOrganizationUserSessionIssuerMigratePreflight } from "../funcs/adminGetOrganizationUserSessionIssuerMigratePreflight.js";
 import { adminGetPaygBillingSummary } from "../funcs/adminGetPaygBillingSummary.js";
 import { adminGetProject } from "../funcs/adminGetProject.js";
 import { adminGetProjectRedeployPreview } from "../funcs/adminGetProjectRedeployPreview.js";
@@ -102,7 +98,6 @@ import { adminListOrganizationEncryptionTransitions } from "../funcs/adminListOr
 import { adminListOrganizationMembers } from "../funcs/adminListOrganizationMembers.js";
 import { adminListOrganizationProjects } from "../funcs/adminListOrganizationProjects.js";
 import { adminListOrganizations } from "../funcs/adminListOrganizations.js";
-import { adminListOrganizationUserSessionIssuers } from "../funcs/adminListOrganizationUserSessionIssuers.js";
 import { adminListPlatformExternalCredentials } from "../funcs/adminListPlatformExternalCredentials.js";
 import { adminListPlatformMcpFeedback } from "../funcs/adminListPlatformMcpFeedback.js";
 import { adminListPluginRepositoryMigrations } from "../funcs/adminListPluginRepositoryMigrations.js";
@@ -119,7 +114,6 @@ import { adminMarkEnterpriseTrialConverted } from "../funcs/adminMarkEnterpriseT
 import { adminMigrateOrganizationAssistantIdentities } from "../funcs/adminMigrateOrganizationAssistantIdentities.js";
 import { adminMigrateOrganizationAssistantSlack } from "../funcs/adminMigrateOrganizationAssistantSlack.js";
 import { adminMigrateOrganizationAssistantsToKit } from "../funcs/adminMigrateOrganizationAssistantsToKit.js";
-import { adminMigrateOrganizationUserSessionIssuer } from "../funcs/adminMigrateOrganizationUserSessionIssuer.js";
 import { adminMigrateToGlobalIssuer } from "../funcs/adminMigrateToGlobalIssuer.js";
 import { adminPreviewAPIKeyRevocation } from "../funcs/adminPreviewAPIKeyRevocation.js";
 import { adminPreviewDcrAdmissionChange } from "../funcs/adminPreviewDcrAdmissionChange.js";
@@ -128,7 +122,6 @@ import { adminPromoteRegistryCandidate } from "../funcs/adminPromoteRegistryCand
 import { adminRearmTrial } from "../funcs/adminRearmTrial.js";
 import { adminRedeployProject } from "../funcs/adminRedeployProject.js";
 import { adminRefreshGlobalIssuerMetadata } from "../funcs/adminRefreshGlobalIssuerMetadata.js";
-import { adminRenameOrganizationUserSessionIssuer } from "../funcs/adminRenameOrganizationUserSessionIssuer.js";
 import { adminRepairInferenceKey } from "../funcs/adminRepairInferenceKey.js";
 import { adminRepairOrganizationAssistantAgentNames } from "../funcs/adminRepairOrganizationAssistantAgentNames.js";
 import { adminReprovisionPluginRepository } from "../funcs/adminReprovisionPluginRepository.js";
@@ -198,7 +191,6 @@ import { AdminDcrAdmissionChange } from "../models/components/admindcradmissionc
 import { AdminDcrUsageReport } from "../models/components/admindcrusagereport.js";
 import { AdminDeleteCustomDomainResult } from "../models/components/admindeletecustomdomainresult.js";
 import { AdminEnterpriseConnectionProblems } from "../models/components/adminenterpriseconnectionproblems.js";
-import { AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody } from "../models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.js";
 import { AdminHookClientsResult } from "../models/components/adminhookclientsresult.js";
 import { AdminHookFleetResult } from "../models/components/adminhookfleetresult.js";
 import { AdminHooksReleaseProgress } from "../models/components/adminhooksreleaseprogress.js";
@@ -222,7 +214,6 @@ import { AdminMcpServerToolCalls } from "../models/components/adminmcpservertool
 import { AdminMemoryEvalOptions } from "../models/components/adminmemoryevaloptions.js";
 import { AdminMemoryEvalRun } from "../models/components/adminmemoryevalrun.js";
 import { AdminMeterUsageResponse } from "../models/components/adminmeterusageresponse.js";
-import { AdminMigrateOrganizationUserSessionIssuerRequestBody } from "../models/components/adminmigrateorganizationusersessionissuerrequestbody.js";
 import { AdminOnboardingPlaybook } from "../models/components/adminonboardingplaybook.js";
 import { AdminOnboardingPlaybookList } from "../models/components/adminonboardingplaybooklist.js";
 import { AdminOnboardingStack } from "../models/components/adminonboardingstack.js";
@@ -276,14 +267,11 @@ import { CancelStripeSubscriptionRequestBody } from "../models/components/cancel
 import { ChangeTrialEndDateRequestBody } from "../models/components/changetrialenddaterequestbody.js";
 import { ClearOrganizationHooksRolloutRequestBody } from "../models/components/clearorganizationhooksrolloutrequestbody.js";
 import { CloneOnboardingPlaybookRequestBody } from "../models/components/cloneonboardingplaybookrequestbody.js";
-import { CountOrganizationsWithoutUserSessionIssuerResult } from "../models/components/countorganizationswithoutusersessionissuerresult.js";
 import { CreateAIProductDocumentRequestBody } from "../models/components/createaiproductdocumentrequestbody.js";
 import { CreateAIProductRequestBody } from "../models/components/createaiproductrequestbody.js";
-import { CreateDefaultUserSessionIssuersResult } from "../models/components/createdefaultusersessionissuersresult.js";
 import { CreateOnboardingPlaybookRequestBody } from "../models/components/createonboardingplaybookrequestbody.js";
 import { CreateOnboardingUseCaseRequestBody } from "../models/components/createonboardingusecaserequestbody.js";
 import { CreateOrganizationRequestBody } from "../models/components/createorganizationrequestbody.js";
-import { CreateOrganizationUserSessionIssuerRequestBody } from "../models/components/createorganizationusersessionissuerrequestbody.js";
 import { CreatePlatformGcpIamCredentialForm } from "../models/components/createplatformgcpiamcredentialform.js";
 import { CreateRegistryEntryRequestBody } from "../models/components/createregistryentryrequestbody.js";
 import { CreateRemoteSessionIssuerForm } from "../models/components/createremotesessionissuerform.js";
@@ -305,7 +293,6 @@ import { GlobalRemoteSessionIssuer } from "../models/components/globalremotesess
 import { IssuerMigratePreflight } from "../models/components/issuermigratepreflight.js";
 import { ListAIProductsResponseBody } from "../models/components/listaiproductsresponsebody.js";
 import { ListCIMDClientCandidatesResponseBody } from "../models/components/listcimdclientcandidatesresponsebody.js";
-import { ListDeploymentForm } from "../models/components/listdeploymentform.js";
 import { ListExternalCredentialsResult } from "../models/components/listexternalcredentialsresult.js";
 import { ListPlatformMcpFeedbackResponseBody } from "../models/components/listplatformmcpfeedbackresponsebody.js";
 import { ListSignupOffersResponseBody } from "../models/components/listsignupoffersresponsebody.js";
@@ -314,10 +301,8 @@ import { MarkEnterpriseTrialConvertedResult } from "../models/components/markent
 import { MigrateOrganizationAssistantIdentitiesRequestBody } from "../models/components/migrateorganizationassistantidentitiesrequestbody.js";
 import { MigrateOrganizationAssistantSlackRequestBody } from "../models/components/migrateorganizationassistantslackrequestbody.js";
 import { MigrateOrganizationAssistantsToKitRequestBody } from "../models/components/migrateorganizationassistantstokitrequestbody.js";
-import { MigrateOrganizationUserSessionIssuerResult } from "../models/components/migrateorganizationusersessionissuerresult.js";
 import { MigrateRemoteSessionIssuerRequestBody } from "../models/components/migrateremotesessionissuerrequestbody.js";
 import { MigrateRemoteSessionIssuerResult } from "../models/components/migrateremotesessionissuerresult.js";
-import { OrganizationUserSessionIssuerMigratePreflight } from "../models/components/organizationusersessionissuermigratepreflight.js";
 import { PreviewAPIKeyRevocationRequestBody } from "../models/components/previewapikeyrevocationrequestbody.js";
 import { ProductFeatures } from "../models/components/productfeatures.js";
 import { PromoteRegistryCandidateRequestBody } from "../models/components/promoteregistrycandidaterequestbody.js";
@@ -327,7 +312,6 @@ import { RemoteSessionIssuer } from "../models/components/remotesessionissuer.js
 import { RemoteSessionIssuerDraft } from "../models/components/remotesessionissuerdraft.js";
 import { RemoteSessionIssuerDuplicatePreflight } from "../models/components/remotesessionissuerduplicatepreflight.js";
 import { RemoteSessionIssuerRefresh } from "../models/components/remotesessionissuerrefresh.js";
-import { RenameOrganizationUserSessionIssuerRequestBody } from "../models/components/renameorganizationusersessionissuerrequestbody.js";
 import { RepairInferenceKeyRequestBody } from "../models/components/repairinferencekeyrequestbody.js";
 import { RepairOrganizationAssistantAgentNamesRequestBody } from "../models/components/repairorganizationassistantagentnamesrequestbody.js";
 import { ReprovisionPluginRepositoryRequestBody } from "../models/components/reprovisionpluginrepositoryrequestbody.js";
@@ -369,7 +353,6 @@ import { UpdateOrganizationRequestBody } from "../models/components/updateorgani
 import { UpdateRemoteSessionIssuerForm } from "../models/components/updateremotesessionissuerform.js";
 import { UpdateSignupOfferRequestBody } from "../models/components/updatesignupofferrequestbody.js";
 import { UpdateSupportMatrixRequestBody } from "../models/components/updatesupportmatrixrequestbody.js";
-import { UserSessionIssuer } from "../models/components/usersessionissuer.js";
 import { VerifyPlatformCredentialResult } from "../models/components/verifyplatformcredentialresult.js";
 import { AdminDeleteGlobalIssuerRequest } from "../models/operations/admindeleteglobalissuer.js";
 import { AdminDescribeMcpServerHealthRequest } from "../models/operations/admindescribemcpserverhealth.js";
@@ -433,10 +416,6 @@ import {
   AdminListOrganizationsRequest,
   AdminListOrganizationsResponse,
 } from "../models/operations/adminlistorganizations.js";
-import {
-  AdminListOrganizationUserSessionIssuersRequest,
-  AdminListOrganizationUserSessionIssuersResponse,
-} from "../models/operations/adminlistorganizationusersessionissuers.js";
 import { AdminListPlatformExternalCredentialsRequest } from "../models/operations/adminlistplatformexternalcredentials.js";
 import { AdminListPlatformMcpFeedbackRequest } from "../models/operations/adminlistplatformmcpfeedback.js";
 import { AdminListPluginRepositoryMigrationsRequest } from "../models/operations/adminlistpluginrepositorymigrations.js";
@@ -3172,128 +3151,6 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminOrganization> {
     return unwrapAsync(adminStartTrial(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * countOrganizationsWithoutUserSessionIssuer admin
-   *
-   * @remarks
-   * Count the active organizations with no live organization-owned user_session_issuer. Requires platform admin.
-   */
-  async countOrganizationsWithoutUserSessionIssuer(
-    options?: RequestOptions,
-  ): Promise<CountOrganizationsWithoutUserSessionIssuerResult> {
-    return unwrapAsync(adminCountOrganizationsWithoutUserSessionIssuer(
-      this,
-      options,
-    ));
-  }
-
-  /**
-   * createDefaultUserSessionIssuers admin
-   *
-   * @remarks
-   * Give the next batch of active organizations with no live organization-owned user_session_issuer, in id order after the cursor, a default one, exactly as a new organization gets: slug default, the default session limits, a shared authorization server on the server URL. An organization that gained an organization-owned issuer meanwhile is skipped, so running it again is safe. Each creation is recorded in that organization's audit log with the staff member as the actor. Requires platform admin.
-   */
-  async createDefaultUserSessionIssuers(
-    request: ListDeploymentForm,
-    options?: RequestOptions,
-  ): Promise<CreateDefaultUserSessionIssuersResult> {
-    return unwrapAsync(adminCreateDefaultUserSessionIssuers(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * createOrganizationUserSessionIssuer admin
-   *
-   * @remarks
-   * Create the first organization-owned user_session_issuer in the named organization, with the default session limits new MCP sign-ins get, as a shared authorization server on the server URL. Refused with 409 when the organization already has a live organization-owned issuer, whatever its slug; project-specific issuers do not count. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
-   */
-  async createOrganizationUserSessionIssuer(
-    request: CreateOrganizationUserSessionIssuerRequestBody,
-    options?: RequestOptions,
-  ): Promise<UserSessionIssuer> {
-    return unwrapAsync(adminCreateOrganizationUserSessionIssuer(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * getOrganizationUserSessionIssuerMigratePreflight admin
-   *
-   * @remarks
-   * Report the impact, blockers, and configuration warnings for consolidating one user_session_issuer onto another in the named organization, exactly as organizationUserSessionIssuers.getMigratePreflight reports them. It takes the consolidation's locks and returns 409 when another writer holds them for too long. Requires platform admin.
-   */
-  async getOrganizationUserSessionIssuerMigratePreflight(
-    request: AdminGetOrganizationUserSessionIssuerMigratePreflightRequestBody,
-    options?: RequestOptions,
-  ): Promise<OrganizationUserSessionIssuerMigratePreflight> {
-    return unwrapAsync(adminGetOrganizationUserSessionIssuerMigratePreflight(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * listOrganizationUserSessionIssuers admin
-   *
-   * @remarks
-   * List an organization's user_session_issuers, organization-owned and project-specific, each with the number of live MCP servers attached to it, how many of those are hosted, and whether Platform MCP setup created it. Requires platform admin.
-   */
-  async listOrganizationUserSessionIssuers(
-    request: AdminListOrganizationUserSessionIssuersRequest,
-    options?: RequestOptions,
-  ): Promise<
-    PageIterator<
-      AdminListOrganizationUserSessionIssuersResponse,
-      { cursor: string }
-    >
-  > {
-    return unwrapResultIterator(adminListOrganizationUserSessionIssuers(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * migrateOrganizationUserSessionIssuer admin
-   *
-   * @remarks
-   * Consolidate a source user_session_issuer onto a target issuer in the named organization, exactly as organizationUserSessionIssuers.migrate does: clients, sessions, attachments, and remote-session credentials move and the source is soft-deleted. Refused while the preflight reports a blocker, or when its warnings fingerprint is not confirmed. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
-   */
-  async migrateOrganizationUserSessionIssuer(
-    request: AdminMigrateOrganizationUserSessionIssuerRequestBody,
-    options?: RequestOptions,
-  ): Promise<MigrateOrganizationUserSessionIssuerResult> {
-    return unwrapAsync(adminMigrateOrganizationUserSessionIssuer(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * renameOrganizationUserSessionIssuer admin
-   *
-   * @remarks
-   * Rename an organization-owned user_session_issuer in the named organization, exactly as organizationUserSessionIssuers.update does when given only a slug. The slug is not part of any issuer URL, so clients and tokens are unaffected. Recorded in the organization's audit log with the staff member as the actor. Requires platform admin.
-   */
-  async renameOrganizationUserSessionIssuer(
-    request: RenameOrganizationUserSessionIssuerRequestBody,
-    options?: RequestOptions,
-  ): Promise<UserSessionIssuer> {
-    return unwrapAsync(adminRenameOrganizationUserSessionIssuer(
       this,
       request,
       options,

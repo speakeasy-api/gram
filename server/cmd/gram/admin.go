@@ -66,7 +66,6 @@ import (
 	stripeclient "github.com/speakeasy-api/gram/server/internal/thirdparty/stripe"
 	"github.com/speakeasy-api/gram/server/internal/trialemails"
 	"github.com/speakeasy-api/gram/server/internal/usage"
-	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/cimd"
 )
@@ -705,15 +704,9 @@ func newAdminCommand() *cli.Command {
 				adminService.SetMCPSourceStorage(assetStorage)
 			}
 			adminService.SetGCPIdentity(gcpIdentity)
-			// Consolidation Station: temporary, prod/us only.
-			consolidationHosts, consolidationUnavailable := admin.ConsolidationHosts(c.String("environment"), PullPartition(ctx), platformHosts)
 			// A new organization's MCP sign-in is served on the server URL, which
 			// is all the provisioner's shared authorization server check needs.
-			organizationIssuerHosts := consolidationHosts
-			if consolidationUnavailable != nil {
-				organizationIssuerHosts = authserver.Hosts{ServerURL: mcpServerURL.String(), AuthenticationHostBaseURL: "", PlatformHosts: platformHosts}
-			}
-			adminService.SetOrganizationIssuerService(usersessions.NewOrganizationIssuerService(logger, tracerProvider, db, audit.NewLogger(), consolidationHosts), organizationIssuerHosts, consolidationUnavailable)
+			adminService.SetOrganizationIssuerHosts(authserver.Hosts{ServerURL: mcpServerURL.String(), AuthenticationHostBaseURL: "", PlatformHosts: platformHosts})
 			admin.Attach(mux, adminService)
 			if c.Bool("admin-mcp-enabled") {
 				key := c.String("admin-mcp-signing-key")

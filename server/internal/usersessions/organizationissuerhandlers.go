@@ -172,28 +172,10 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orggen.CreateIssuer
 	if err != nil {
 		return nil, err
 	}
-	return s.CreateOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload)
+	return s.createOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload)
 }
 
-// ErrOrganizationIssuerExists refuses CreateFirstOrganizationIssuer for an
-// organization that already has a live organization-owned issuer.
-var ErrOrganizationIssuerExists = errors.New("organization already has an organization MCP sign-in")
-
-// CreateOrganizationIssuer creates an organization-owned issuer in the
-// caller's organization. The caller must already be authorized for it.
-func (s *Service) CreateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
-	return s.createOrganizationIssuer(ctx, caller, payload, authserver.ModeEndpoint, false)
-}
-
-// CreateFirstOrganizationIssuer is CreateOrganizationIssuer for an
-// organization with no live organization-owned issuer, in shared mode on the
-// server URL, as a new organization's issuer is. It returns ErrOrganizationIssuerExists otherwise, checked under
-// the organization writer lock so concurrent creates cannot both succeed.
-func (s *Service) CreateFirstOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
-	return s.createOrganizationIssuer(ctx, caller, payload, authserver.ModeShared, true)
-}
-
-func (s *Service) createOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload, mode authserver.Mode, onlyFirst bool) (*types.UserSessionIssuer, error) {
+func (s *Service) createOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.CreateIssuerPayload) (*types.UserSessionIssuer, error) {
 	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	if payload.Slug == "" {
 		return nil, oops.E(oops.CodeBadRequest, nil, "slug is required").LogError(ctx, logger)
@@ -236,22 +218,6 @@ func (s *Service) createOrganizationIssuer(ctx context.Context, caller Organizat
 		return nil, oops.E(oops.CodeUnexpected, err, "lock organization Client writer scope").LogError(ctx, logger)
 	}
 
-	if onlyFirst {
-		existing, err := repo.New(dbtx).ListOrganizationUserSessionIssuers(ctx, repo.ListOrganizationUserSessionIssuersParams{
-			OrganizationID:         caller.OrganizationID,
-			IncludeOrganizational:  true,
-			IncludeProjectSpecific: false,
-			Cursor:                 uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-			LimitValue:             1,
-		})
-		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "check for an organization MCP sign-in").LogError(ctx, logger)
-		}
-		if len(existing) > 0 {
-			return nil, fmt.Errorf("%w: %q", ErrOrganizationIssuerExists, existing[0].UserSessionIssuer.Slug)
-		}
-	}
-
 	if trustedIssuerID.Valid {
 		var trustErr error
 		if trustedClientID.Valid {
@@ -282,16 +248,11 @@ func (s *Service) createOrganizationIssuer(ctx context.Context, caller Organizat
 		AllowedRedirectHosts:            allowedRedirectHosts,
 		TrustedRemoteSessionIssuerID:    trustedIssuerID,
 		TrustedRemoteSessionClientID:    trustedClientID,
-		AuthorizationServerMode:         conv.ToPGText(string(mode)),
+		AuthorizationServerMode:         conv.ToPGText(string(authserver.ModeEndpoint)),
 		UseAuthenticationHost:           pgtype.Bool{Bool: false, Valid: true},
 	})
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "create organization MCP sign-in").LogError(ctx, logger)
-	}
-	if mode == authserver.ModeShared {
-		if _, err := s.sharedHosts.SharedAuthorizationServer(row); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "shared authorization server is unavailable").LogError(ctx, logger)
-		}
 	}
 
 	if err := s.audit.LogUserSessionIssuerCreate(ctx, dbtx, audit.LogUserSessionIssuerCreateEvent{
@@ -329,12 +290,12 @@ func (s *Service) ListIssuers(ctx context.Context, payload *orggen.ListIssuersPa
 	if err != nil {
 		return nil, err
 	}
-	return s.ListOrganizationIssuers(ctx, authCtx.ActiveOrganizationID, payload)
+	return s.listOrganizationIssuers(ctx, authCtx.ActiveOrganizationID, payload)
 }
 
-// ListOrganizationIssuers lists an organization's issuers, organization-owned
+// listOrganizationIssuers lists an organization's issuers, organization-owned
 // and project-specific. The caller must already be authorized to read them.
-func (s *Service) ListOrganizationIssuers(ctx context.Context, organizationID string, payload *orggen.ListIssuersPayload) (*orggen.ListOrganizationUserSessionIssuersResult, error) {
+func (s *Service) listOrganizationIssuers(ctx context.Context, organizationID string, payload *orggen.ListIssuersPayload) (*orggen.ListOrganizationUserSessionIssuersResult, error) {
 	limit := pageLimit(payload.Limit)
 	cursor, err := parseCursor(payload.Cursor)
 	if err != nil {
@@ -488,25 +449,6 @@ func (s *Service) updateIssuer(ctx context.Context, payload *orggen.UpdateIssuer
 		return nil, err
 	}
 	return s.updateOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload, expectedTrustedIssuerID)
-}
-
-// RenameOrganizationIssuer changes an organization-owned issuer's slug and
-// nothing else, as UpdateIssuer does when given only a slug. The caller must
-// already be authorized for it.
-func (s *Service) RenameOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, issuerID string, slug string) (*types.UserSessionIssuer, error) {
-	return s.updateOrganizationIssuer(ctx, caller, &orggen.UpdateIssuerPayload{
-		SessionToken:                           nil,
-		ID:                                     issuerID,
-		Slug:                                   &slug,
-		AuthnChallengeMode:                     nil,
-		SessionDurationHours:                   nil,
-		SessionInactivityTimeoutSeconds:        nil,
-		AllowedRedirectHosts:                   nil,
-		ClientIDMetadataAdmissionMode:          nil,
-		DynamicClientRegistrationAdmissionMode: nil,
-		TrustedRemoteSessionIssuerID:           nil,
-		TrustedRemoteSessionClientID:           nil,
-	}, nil)
 }
 
 func (s *Service) updateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.UpdateIssuerPayload, expectedTrustedIssuerID *string) (*types.UserSessionIssuer, error) {

@@ -438,12 +438,12 @@ func (s *Service) GetIssuerMigratePreflight(ctx context.Context, payload *orggen
 	if err != nil {
 		return nil, err
 	}
-	return s.PreviewOrganizationIssuerMigration(ctx, callerFromAuthContext(authCtx), payload)
+	return s.previewOrganizationIssuerMigration(ctx, callerFromAuthContext(authCtx), payload)
 }
 
-// PreviewOrganizationIssuerMigration is GetIssuerMigratePreflight for an
+// previewOrganizationIssuerMigration is GetIssuerMigratePreflight for an
 // explicit caller, who must already be authorized for it.
-func (s *Service) PreviewOrganizationIssuerMigration(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.GetIssuerMigratePreflightPayload) (*types.OrganizationUserSessionIssuerMigratePreflight, error) {
+func (s *Service) previewOrganizationIssuerMigration(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.GetIssuerMigratePreflightPayload) (*types.OrganizationUserSessionIssuerMigratePreflight, error) {
 	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	sourceID, targetID, err := parseUserSessionMigrationIDs(payload.SourceID, payload.TargetID)
 	if err != nil {
@@ -864,12 +864,12 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orggen.MigrateIssu
 	if err != nil {
 		return nil, err
 	}
-	return s.MigrateOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload)
+	return s.migrateOrganizationIssuer(ctx, callerFromAuthContext(authCtx), payload)
 }
 
-// MigrateOrganizationIssuer is MigrateIssuer for an explicit caller, who must
+// migrateOrganizationIssuer is MigrateIssuer for an explicit caller, who must
 // already be authorized for it.
-func (s *Service) MigrateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.MigrateIssuerPayload) (*types.MigrateOrganizationUserSessionIssuerResult, error) {
+func (s *Service) migrateOrganizationIssuer(ctx context.Context, caller OrganizationIssuerCaller, payload *orggen.MigrateIssuerPayload) (*types.MigrateOrganizationUserSessionIssuerResult, error) {
 	logger := s.logger.With(attr.SlogOrganizationID(caller.OrganizationID))
 	sourceID, targetID, err := parseUserSessionMigrationIDs(payload.SourceID, payload.TargetID)
 	if err != nil {

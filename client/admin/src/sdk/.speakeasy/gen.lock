@@ -44,16 +44,13 @@ trackedFiles:
   src/funcs/adminChangeTrialEndDate.ts: {}
   src/funcs/adminClearOrganizationHooksRollout.ts: {}
   src/funcs/adminCloneOnboardingPlaybook.ts: {}
-  src/funcs/adminCountOrganizationsWithoutUserSessionIssuer.ts: {}
   src/funcs/adminCreateAIProduct.ts: {}
   src/funcs/adminCreateAIProductDocument.ts: {}
-  src/funcs/adminCreateDefaultUserSessionIssuers.ts: {}
   src/funcs/adminCreateGcpIamPlatformCredential.ts: {}
   src/funcs/adminCreateGlobalIssuer.ts: {}
   src/funcs/adminCreateOnboardingPlaybook.ts: {}
   src/funcs/adminCreateOnboardingUseCase.ts: {}
   src/funcs/adminCreateOrganization.ts: {}
-  src/funcs/adminCreateOrganizationUserSessionIssuer.ts: {}
   src/funcs/adminCreateRegistryEntry.ts: {}
   src/funcs/adminCreateSignupOffer.ts: {}
   src/funcs/adminCurateRegistryPromotionCandidate.ts: {}
@@ -98,7 +95,6 @@ trackedFiles:
   src/funcs/adminGetOrganizationOnboardingPlaybook.ts: {}
   src/funcs/adminGetOrganizationOnboardingStack.ts: {}
   src/funcs/adminGetOrganizationStats.ts: {}
-  src/funcs/adminGetOrganizationUserSessionIssuerMigratePreflight.ts: {}
   src/funcs/adminGetPaygBillingSummary.ts: {}
   src/funcs/adminGetProject.ts: {}
   src/funcs/adminGetProjectRedeployPreview.ts: {}
@@ -131,7 +127,6 @@ trackedFiles:
   src/funcs/adminListOrganizationEncryptionTransitions.ts: {}
   src/funcs/adminListOrganizationMembers.ts: {}
   src/funcs/adminListOrganizationProjects.ts: {}
-  src/funcs/adminListOrganizationUserSessionIssuers.ts: {}
   src/funcs/adminListOrganizations.ts: {}
   src/funcs/adminListPlatformExternalCredentials.ts: {}
   src/funcs/adminListPlatformMcpFeedback.ts: {}
@@ -149,7 +144,6 @@ trackedFiles:
   src/funcs/adminMigrateOrganizationAssistantIdentities.ts: {}
   src/funcs/adminMigrateOrganizationAssistantSlack.ts: {}
   src/funcs/adminMigrateOrganizationAssistantsToKit.ts: {}
-  src/funcs/adminMigrateOrganizationUserSessionIssuer.ts: {}
   src/funcs/adminMigrateToGlobalIssuer.ts: {}
   src/funcs/adminPreviewAPIKeyRevocation.ts: {}
   src/funcs/adminPreviewDcrAdmissionChange.ts: {}
@@ -158,7 +152,6 @@ trackedFiles:
   src/funcs/adminRearmTrial.ts: {}
   src/funcs/adminRedeployProject.ts: {}
   src/funcs/adminRefreshGlobalIssuerMetadata.ts: {}
-  src/funcs/adminRenameOrganizationUserSessionIssuer.ts: {}
   src/funcs/adminRepairInferenceKey.ts: {}
   src/funcs/adminRepairOrganizationAssistantAgentNames.ts: {}
   src/funcs/adminReprovisionPluginRepository.ts: {}
@@ -267,7 +260,6 @@ trackedFiles:
   src/models/components/admindeviceagentcell.ts: {}
   src/models/components/adminenterpriseconnectionproblem.ts: {}
   src/models/components/adminenterpriseconnectionproblems.ts: {}
-  src/models/components/admingetorganizationusersessionissuermigratepreflightrequestbody.ts: {}
   src/models/components/adminhookclientorganization.ts: {}
   src/models/components/adminhookclientsessioncell.ts: {}
   src/models/components/adminhookclientsresult.ts: {}
@@ -329,7 +321,6 @@ trackedFiles:
   src/models/components/adminmemoryevalrunconfig.ts: {}
   src/models/components/adminmeterusagebucket.ts: {}
   src/models/components/adminmeterusageresponse.ts: {}
-  src/models/components/adminmigrateorganizationusersessionissuerrequestbody.ts: {}
   src/models/components/adminnewaiproductforapproval.ts: {}
   src/models/components/adminonboardingplan.ts: {}
   src/models/components/adminonboardingplatform.ts: {}
@@ -359,7 +350,6 @@ trackedFiles:
   src/models/components/adminorganizationmember.ts: {}
   src/models/components/adminorganizationonboardingplaybook.ts: {}
   src/models/components/adminorganizationstats.ts: {}
-  src/models/components/adminorganizationusersessionissuer.ts: {}
   src/models/components/adminpaygbillingsummary.ts: {}
   src/models/components/adminplatformmcpfeedback.ts: {}
   src/models/components/adminpluginrepositorymigration.ts: {}
@@ -418,21 +408,17 @@ trackedFiles:
   src/models/components/changetrialenddaterequestbody.ts: {}
   src/models/components/clearorganizationhooksrolloutrequestbody.ts: {}
   src/models/components/cloneonboardingplaybookrequestbody.ts: {}
-  src/models/components/countorganizationswithoutusersessionissuerresult.ts: {}
   src/models/components/createaiproductdocumentrequestbody.ts: {}
   src/models/components/createaiproductrequestbody.ts: {}
-  src/models/components/createdefaultusersessionissuersresult.ts: {}
   src/models/components/createonboardingplaybookrequestbody.ts: {}
   src/models/components/createonboardingusecaserequestbody.ts: {}
   src/models/components/createorganizationrequestbody.ts: {}
-  src/models/components/createorganizationusersessionissuerrequestbody.ts: {}
   src/models/components/createplatformgcpiamcredentialform.ts: {}
   src/models/components/createregistryentryrequestbody.ts: {}
   src/models/components/createremotesessionissuerform.ts: {}
   src/models/components/createsignupofferrequestbody.ts: {}
   src/models/components/curateregistrypromotioncandidaterequestbody.ts: {}
   src/models/components/decidecimdclientcandidaterequestbody.ts: {}
-  src/models/components/defaultusersessionissuerfailure.ts: {}
   src/models/components/deletecustomdomainrequestbody.ts: {}
   src/models/components/deleteonboardingplaybookrequestbody.ts: {}
   src/models/components/deleteonboardingusecaserequestbody.ts: {}
@@ -451,10 +437,8 @@ trackedFiles:
   src/models/components/issuerconvergencecandidate.ts: {}
   src/models/components/issuerfieldmismatch.ts: {}
   src/models/components/issuermigratepreflight.ts: {}
-  src/models/components/listadminorganizationusersessionissuersresult.ts: {}
   src/models/components/listaiproductsresponsebody.ts: {}
   src/models/components/listcimdclientcandidatesresponsebody.ts: {}
-  src/models/components/listdeploymentform.ts: {}
   src/models/components/listexternalcredentialsresult.ts: {}
   src/models/components/listglobalremotesessionissuersresult.ts: {}
   src/models/components/listissuerconvergencecandidatesresult.ts: {}
@@ -467,10 +451,8 @@ trackedFiles:
   src/models/components/migrateorganizationassistantidentitiesrequestbody.ts: {}
   src/models/components/migrateorganizationassistantslackrequestbody.ts: {}
   src/models/components/migrateorganizationassistantstokitrequestbody.ts: {}
-  src/models/components/migrateorganizationusersessionissuerresult.ts: {}
   src/models/components/migrateremotesessionissuerrequestbody.ts: {}
   src/models/components/migrateremotesessionissuerresult.ts: {}
-  src/models/components/organizationusersessionissuermigratepreflight.ts: {}
   src/models/components/previewapikeyrevocationrequestbody.ts: {}
   src/models/components/productfeatures.ts: {}
   src/models/components/promoteregistrycandidaterequestbody.ts: {}
@@ -481,7 +463,6 @@ trackedFiles:
   src/models/components/remotesessionissuerduplicatematch.ts: {}
   src/models/components/remotesessionissuerduplicatepreflight.ts: {}
   src/models/components/remotesessionissuerrefresh.ts: {}
-  src/models/components/renameorganizationusersessionissuerrequestbody.ts: {}
   src/models/components/repairinferencekeyrequestbody.ts: {}
   src/models/components/repairorganizationassistantagentnamesrequestbody.ts: {}
   src/models/components/reprovisionpluginrepositoryrequestbody.ts: {}
@@ -533,12 +514,6 @@ trackedFiles:
   src/models/components/updateremotesessionissuerform.ts: {}
   src/models/components/updatesignupofferrequestbody.ts: {}
   src/models/components/updatesupportmatrixrequestbody.ts: {}
-  src/models/components/usersessionissuer.ts: {}
-  src/models/components/usersessionissuerfieldmismatch.ts: {}
-  src/models/components/usersessionissuermigrationclient.ts: {}
-  src/models/components/usersessionissuermigrationserverimpact.ts: {}
-  src/models/components/usersessionissuerregisteredredirectclient.ts: {}
-  src/models/components/usersessionissuerregisteredredirectclientsource.ts: {}
   src/models/components/verifyplatformcredentialresult.ts: {}
   src/models/errors/apierror.ts: {}
   src/models/errors/gramerror.ts: {}
@@ -593,7 +568,6 @@ trackedFiles:
   src/models/operations/adminlistorganizationmembers.ts: {}
   src/models/operations/adminlistorganizationprojects.ts: {}
   src/models/operations/adminlistorganizations.ts: {}
-  src/models/operations/adminlistorganizationusersessionissuers.ts: {}
   src/models/operations/adminlistplatformexternalcredentials.ts: {}
   src/models/operations/adminlistplatformmcpfeedback.ts: {}
   src/models/operations/adminlistpluginrepositorymigrations.ts: {}
@@ -617,15 +591,11 @@ trackedFiles:
   src/react-query/adminCancelStripeSubscription.ts: {}
   src/react-query/adminChangeTrialEndDate.ts: {}
   src/react-query/adminClearOrganizationHooksRollout.ts: {}
-  src/react-query/adminCountOrganizationsWithoutUserSessionIssuer.core.ts: {}
-  src/react-query/adminCountOrganizationsWithoutUserSessionIssuer.ts: {}
   src/react-query/adminCreateAIProduct.ts: {}
   src/react-query/adminCreateAIProductDocument.ts: {}
-  src/react-query/adminCreateDefaultUserSessionIssuers.ts: {}
   src/react-query/adminCreateGcpIamPlatformCredential.ts: {}
   src/react-query/adminCreateGlobalIssuer.ts: {}
   src/react-query/adminCreateOrganization.ts: {}
-  src/react-query/adminCreateOrganizationUserSessionIssuer.ts: {}
   src/react-query/adminCreateRegistryEntry.ts: {}
   src/react-query/adminCreateSignupOffer.ts: {}
   src/react-query/adminCurateRegistryPromotionCandidate.ts: {}
@@ -687,7 +657,6 @@ trackedFiles:
   src/react-query/adminGetOrganizationHooksRollout.ts: {}
   src/react-query/adminGetOrganizationStats.core.ts: {}
   src/react-query/adminGetOrganizationStats.ts: {}
-  src/react-query/adminGetOrganizationUserSessionIssuerMigratePreflight.ts: {}
   src/react-query/adminGetPaygBillingSummary.core.ts: {}
   src/react-query/adminGetPaygBillingSummary.ts: {}
   src/react-query/adminGetProject.core.ts: {}
@@ -745,8 +714,6 @@ trackedFiles:
   src/react-query/adminListOrganizationMembers.ts: {}
   src/react-query/adminListOrganizationProjects.core.ts: {}
   src/react-query/adminListOrganizationProjects.ts: {}
-  src/react-query/adminListOrganizationUserSessionIssuers.core.ts: {}
-  src/react-query/adminListOrganizationUserSessionIssuers.ts: {}
   src/react-query/adminListOrganizations.core.ts: {}
   src/react-query/adminListOrganizations.ts: {}
   src/react-query/adminListPlatformExternalCredentials.core.ts: {}
@@ -776,7 +743,6 @@ trackedFiles:
   src/react-query/adminMigrateOrganizationAssistantIdentities.ts: {}
   src/react-query/adminMigrateOrganizationAssistantSlack.ts: {}
   src/react-query/adminMigrateOrganizationAssistantsToKit.ts: {}
-  src/react-query/adminMigrateOrganizationUserSessionIssuer.ts: {}
   src/react-query/adminMigrateToGlobalIssuer.ts: {}
   src/react-query/adminOnboardingPlaybooks.core.ts: {}
   src/react-query/adminOnboardingPlaybooks.ts: {}
@@ -801,7 +767,6 @@ trackedFiles:
   src/react-query/adminRearmTrial.ts: {}
   src/react-query/adminRedeployProject.ts: {}
   src/react-query/adminRefreshGlobalIssuerMetadata.ts: {}
-  src/react-query/adminRenameOrganizationUserSessionIssuer.ts: {}
   src/react-query/adminRepairInferenceKey.ts: {}
   src/react-query/adminRepairOrganizationAssistantAgentNames.ts: {}
   src/react-query/adminReprovisionPluginRepository.ts: {}

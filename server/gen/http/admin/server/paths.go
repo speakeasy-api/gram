@@ -832,41 +832,6 @@ func ReprovisionPluginRepositoryAdminPath() string {
 	return "/admin/plugin-repository-migrations/reprovision"
 }
 
-// ListOrganizationUserSessionIssuersAdminPath returns the URL path to the admin service listOrganizationUserSessionIssuers HTTP endpoint.
-func ListOrganizationUserSessionIssuersAdminPath() string {
-	return "/admin/user-session-issuers.listOrganizationIssuers"
-}
-
-// CreateOrganizationUserSessionIssuerAdminPath returns the URL path to the admin service createOrganizationUserSessionIssuer HTTP endpoint.
-func CreateOrganizationUserSessionIssuerAdminPath() string {
-	return "/admin/user-session-issuers.createOrganizationIssuer"
-}
-
-// RenameOrganizationUserSessionIssuerAdminPath returns the URL path to the admin service renameOrganizationUserSessionIssuer HTTP endpoint.
-func RenameOrganizationUserSessionIssuerAdminPath() string {
-	return "/admin/user-session-issuers.renameOrganizationIssuer"
-}
-
-// GetOrganizationUserSessionIssuerMigratePreflightAdminPath returns the URL path to the admin service getOrganizationUserSessionIssuerMigratePreflight HTTP endpoint.
-func GetOrganizationUserSessionIssuerMigratePreflightAdminPath() string {
-	return "/admin/user-session-issuers.getOrganizationIssuerMigratePreflight"
-}
-
-// MigrateOrganizationUserSessionIssuerAdminPath returns the URL path to the admin service migrateOrganizationUserSessionIssuer HTTP endpoint.
-func MigrateOrganizationUserSessionIssuerAdminPath() string {
-	return "/admin/user-session-issuers.migrateOrganizationIssuer"
-}
-
-// CountOrganizationsWithoutUserSessionIssuerAdminPath returns the URL path to the admin service countOrganizationsWithoutUserSessionIssuer HTTP endpoint.
-func CountOrganizationsWithoutUserSessionIssuerAdminPath() string {
-	return "/admin/user-session-issuers.countOrganizationsWithoutIssuer"
-}
-
-// CreateDefaultUserSessionIssuersAdminPath returns the URL path to the admin service createDefaultUserSessionIssuers HTTP endpoint.
-func CreateDefaultUserSessionIssuersAdminPath() string {
-	return "/admin/user-session-issuers.createDefaultIssuers"
-}
-
 // GetOrganizationDcrUsageAdminPath returns the URL path to the admin service getOrganizationDcrUsage HTTP endpoint.
 func GetOrganizationDcrUsageAdminPath() string {
 	return "/admin/organization.dcrUsage"

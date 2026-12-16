@@ -14,7 +14,6 @@ import { Route as AiClientsRouteImport } from './routes/ai-clients'
 import { Route as ApiKeysRouteImport } from './routes/api-keys'
 import { Route as AssistantsRouteImport } from './routes/assistants'
 import { Route as ConnectionProblemsRouteImport } from './routes/connection-problems'
-import { Route as ConsolidationStationRouteImport } from './routes/consolidation-station'
 import { Route as CustomDomainsRouteImport } from './routes/custom-domains'
 import { Route as CustomerUsageRouteImport } from './routes/customer-usage'
 import { Route as EncryptionTransitionsRouteImport } from './routes/encryption-transitions'
@@ -103,11 +102,6 @@ const AssistantsRoute = AssistantsRouteImport.update({
 const ConnectionProblemsRoute = ConnectionProblemsRouteImport.update({
   id: '/connection-problems',
   path: '/connection-problems',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConsolidationStationRoute = ConsolidationStationRouteImport.update({
-  id: '/consolidation-station',
-  path: '/consolidation-station',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CustomDomainsRoute = CustomDomainsRouteImport.update({
@@ -466,7 +460,6 @@ export interface FileRoutesByFullPath {
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
   '/connection-problems': typeof ConnectionProblemsRoute
-  '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
   '/encryption-transitions': typeof EncryptionTransitionsRoute
@@ -537,7 +530,6 @@ export interface FileRoutesByTo {
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
   '/connection-problems': typeof ConnectionProblemsRoute
-  '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
   '/encryption-transitions': typeof EncryptionTransitionsRoute
@@ -598,7 +590,6 @@ export interface FileRoutesById {
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
   '/connection-problems': typeof ConnectionProblemsRoute
-  '/consolidation-station': typeof ConsolidationStationRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
   '/encryption-transitions': typeof EncryptionTransitionsRoute
@@ -672,7 +663,6 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/assistants'
     | '/connection-problems'
-    | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
     | '/encryption-transitions'
@@ -743,7 +733,6 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/assistants'
     | '/connection-problems'
-    | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
     | '/encryption-transitions'
@@ -803,7 +792,6 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/assistants'
     | '/connection-problems'
-    | '/consolidation-station'
     | '/custom-domains'
     | '/customer-usage'
     | '/encryption-transitions'
@@ -876,7 +864,6 @@ export interface RootRouteChildren {
   ApiKeysRoute: typeof ApiKeysRoute
   AssistantsRoute: typeof AssistantsRoute
   ConnectionProblemsRoute: typeof ConnectionProblemsRoute
-  ConsolidationStationRoute: typeof ConsolidationStationRoute
   CustomDomainsRoute: typeof CustomDomainsRoute
   CustomerUsageRoute: typeof CustomerUsageRoute
   EncryptionTransitionsRoute: typeof EncryptionTransitionsRoute
@@ -937,13 +924,6 @@ declare module '@tanstack/react-router' {
       path: '/connection-problems'
       fullPath: '/connection-problems'
       preLoaderRoute: typeof ConnectionProblemsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/consolidation-station': {
-      id: '/consolidation-station'
-      path: '/consolidation-station'
-      fullPath: '/consolidation-station'
-      preLoaderRoute: typeof ConsolidationStationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/custom-domains': {
@@ -1630,7 +1610,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiKeysRoute: ApiKeysRoute,
   AssistantsRoute: AssistantsRoute,
   ConnectionProblemsRoute: ConnectionProblemsRoute,
-  ConsolidationStationRoute: ConsolidationStationRoute,
   CustomDomainsRoute: CustomDomainsRoute,
   CustomerUsageRoute: CustomerUsageRoute,
   EncryptionTransitionsRoute: EncryptionTransitionsRoute,

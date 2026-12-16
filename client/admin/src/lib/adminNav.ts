@@ -142,14 +142,6 @@ export const ADMIN_NAV_GROUPS = [
         icon: MessageSquareIcon,
       },
       {
-        // Temporary, one-time tool.
-        to: "/consolidation-station",
-        label: "Consolidation Station",
-        keywords:
-          "mcp sign-in organization default consolidate merge user session issuers",
-        icon: KeyRoundIcon,
-      },
-      {
         to: "/tailscale-oauth-migration",
         label: "Tailscale OAuth migration",
         keywords:

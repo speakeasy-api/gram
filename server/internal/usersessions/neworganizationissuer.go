@@ -8,13 +8,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
-	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
@@ -52,45 +50,19 @@ func NewOrganizationIssuerProvisioner(auditLogger *audit.Logger, hosts authserve
 // organization-level issuer, so signup and the identity
 // provider's mirror of the same organization end with exactly one.
 func ProvisionNewOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, hosts authserver.Hosts, organizationID string, actor urn.Principal, actorDisplayName *string) error {
-	_, err := provisionOrganizationIssuerTx(ctx, tx, auditLogger, hosts, organizationID, actor, actorDisplayName)
-	return err
-}
-
-// ProvisionOrganizationIssuer runs the same provisioning for an organization
-// that already exists, in its own transaction, and reports whether it created
-// an issuer. It creates nothing, and reports false, for an organization that
-// already has a live organization-level issuer, so running it again is safe.
-func ProvisionOrganizationIssuer(ctx context.Context, db *pgxpool.Pool, auditLogger *audit.Logger, hosts authserver.Hosts, organizationID string, actor urn.Principal, actorDisplayName *string) (bool, error) {
-	tx, err := db.Begin(ctx)
-	if err != nil {
-		return false, fmt.Errorf("begin transaction: %w", err)
-	}
-	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-
-	created, err := provisionOrganizationIssuerTx(ctx, tx, auditLogger, hosts, organizationID, actor, actorDisplayName)
-	if err != nil {
-		return false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("commit organization user session issuer: %w", err)
-	}
-	return created, nil
-}
-
-func provisionOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, hosts authserver.Hosts, organizationID string, actor urn.Principal, actorDisplayName *string) (bool, error) {
 	// Serializes two creators of the same organization, such as signup and the
 	// identity provider's mirror, so the second sees the first one's issuer.
 	reconcileScope, err := upstreamclients.LockOrganizationScope(ctx, tx, organizationID)
 	if err != nil {
-		return false, fmt.Errorf("lock organization client writer scope: %w", err)
+		return fmt.Errorf("lock organization client writer scope: %w", err)
 	}
 
 	existing, err := upstreamclientsrepo.New(tx).ListOrganizationLevelUserSessionIssuerIDs(ctx, organizationID)
 	if err != nil {
-		return false, fmt.Errorf("list organization-level user session issuers: %w", err)
+		return fmt.Errorf("list organization-level user session issuers: %w", err)
 	}
 	if len(existing) > 0 {
-		return false, nil
+		return nil
 	}
 
 	sessionDuration := time.Duration(sessionlimits.DefaultIssuerMaximumHours) * time.Hour
@@ -107,10 +79,10 @@ func provisionOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogger *
 		UseAuthenticationHost:           pgtype.Bool{Bool: false, Valid: true},
 	})
 	if err != nil {
-		return false, fmt.Errorf("create organization user session issuer: %w", err)
+		return fmt.Errorf("create organization user session issuer: %w", err)
 	}
 	if _, err := hosts.SharedAuthorizationServer(row); err != nil {
-		return false, fmt.Errorf("check shared authorization server: %w", err)
+		return fmt.Errorf("check shared authorization server: %w", err)
 	}
 
 	if err := auditLogger.LogUserSessionIssuerCreate(ctx, tx, audit.LogUserSessionIssuerCreateEvent{
@@ -123,15 +95,15 @@ func provisionOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogger *
 		Slug:                           row.Slug,
 		UserSessionIssuerSnapshotAfter: UserSessionIssuerView(row),
 	}); err != nil {
-		return false, fmt.Errorf("audit organization user session issuer creation: %w", err)
+		return fmt.Errorf("audit organization user session issuer creation: %w", err)
 	}
 
 	// Whether the organization has one organization-level issuer decides
 	// whether its gateway fronts every server. A new organization has no
 	// servers yet, but reconciling keeps that true if it ever does.
 	if err := upstreamclients.ReconcileOrganizationInLockedTransaction(ctx, tx, organizationID, reconcileScope); err != nil {
-		return false, fmt.Errorf("reconcile organization clients: %w", err)
+		return fmt.Errorf("reconcile organization clients: %w", err)
 	}
 
-	return true, nil
+	return nil
 }

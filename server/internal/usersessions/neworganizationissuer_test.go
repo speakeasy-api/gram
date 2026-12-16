@@ -128,7 +128,7 @@ func TestProvisionNewOrganizationIssuerTx_CreatesSharedIssuerOnServerURL(t *test
 
 // Local development has no authentication host; the sign-in resolves on the
 // server URL there too.
-func TestProvisionOrganizationIssuer_SharedOnServerURLWithoutAuthenticationHost(t *testing.T) {
+func TestProvisionNewOrganizationIssuerTx_SharedOnServerURLWithoutAuthenticationHost(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -141,12 +141,9 @@ func TestProvisionOrganizationIssuer_SharedOnServerURLWithoutAuthenticationHost(
 	})
 	require.NoError(t, err)
 	require.NoError(t, productfeatures.SeedNewOrganizationDefaultsTx(ctx, tx, "org-no-auth-host"))
-	require.NoError(t, tx.Commit(ctx))
-
 	localHosts := authserver.Hosts{ServerURL: testServerURL, AuthenticationHostBaseURL: "", PlatformHosts: nil}
-	created, err := usersessions.ProvisionOrganizationIssuer(ctx, conn, audit.NewLogger(), localHosts, "org-no-auth-host", newOrgIssuerActor, nil)
-	require.NoError(t, err)
-	require.True(t, created)
+	require.NoError(t, usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, audit.NewLogger(), localHosts, "org-no-auth-host", newOrgIssuerActor, nil))
+	require.NoError(t, tx.Commit(ctx))
 
 	issuers := newOrgIssuers(t, conn, "org-no-auth-host")
 	require.Len(t, issuers, 1)
@@ -156,34 +153,6 @@ func TestProvisionOrganizationIssuer_SharedOnServerURLWithoutAuthenticationHost(
 	shared, err := localHosts.SharedAuthorizationServer(issuer)
 	require.NoError(t, err)
 	require.Equal(t, testServerURL+authserver.SharedPath(issuer.ID), shared.IssuerURL)
-}
-
-func TestProvisionOrganizationIssuer_CreatesOnceForExistingOrganization(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	conn, err := infra.CloneTestDatabase(t, "existing_org_issuer")
-	require.NoError(t, err)
-	tx := testenv.BeginTx(t, ctx, conn)
-	_, _, err = orgrepo.New(tx).UpsertOrganizationMetadataWithCreation(ctx, orgrepo.UpsertOrganizationMetadataParams{
-		ID: "org-existing-issuer", Name: "Issuer Fixture", Slug: "org-existing-issuer",
-		WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{}, CreationSource: pgtype.Text{}, DefaultHost: pgtype.Text{},
-	})
-	require.NoError(t, err)
-	require.NoError(t, productfeatures.SeedNewOrganizationDefaultsTx(ctx, tx, "org-existing-issuer"))
-	require.NoError(t, tx.Commit(ctx))
-
-	created, err := usersessions.ProvisionOrganizationIssuer(ctx, conn, audit.NewLogger(), testHosts, "org-existing-issuer", newOrgIssuerActor, nil)
-	require.NoError(t, err)
-	require.True(t, created)
-
-	created, err = usersessions.ProvisionOrganizationIssuer(ctx, conn, audit.NewLogger(), testHosts, "org-existing-issuer", newOrgIssuerActor, nil)
-	require.NoError(t, err)
-	require.False(t, created)
-
-	issuers := newOrgIssuers(t, conn, "org-existing-issuer")
-	require.Len(t, issuers, 1)
-	require.True(t, authserver.IssuerInSharedMode(issuers[0].UserSessionIssuer))
 }
 
 func TestProvisionNewOrganizationIssuerTx_SecondCallCreatesNothing(t *testing.T) {
