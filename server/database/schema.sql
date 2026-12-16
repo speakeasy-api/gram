@@ -6978,6 +6978,13 @@ CREATE TABLE IF NOT EXISTS remote_sessions (
   ended_reason TEXT,
   ended_at timestamptz,
 
+  -- When to send the RFC 7009 revocation of a removed grant to its
+  -- authorization server again, because the attempt made when the grant was
+  -- removed failed in a way a later attempt could fix. NULL means no retry is
+  -- pending. The retry sweep also moves it forward as a lease while it holds
+  -- the row.
+  revocation_retry_at timestamptz,
+
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
@@ -7022,6 +7029,8 @@ COMMENT ON COLUMN remote_sessions.validation_status IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.validation_reason IS '@access: opaque-restricted';
 COMMENT ON COLUMN remote_sessions.ended_reason IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.ended_at IS '@access: confidential';
+COMMENT ON COLUMN remote_sessions.revocation_retry_at IS 'When to retry revoking a removed grant at its authorization server after an attempt failed in a way a later attempt could fix. NULL means no retry is pending.
+@access: confidential';
 COMMENT ON COLUMN remote_sessions.created_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.updated_at IS '@access: confidential';
 COMMENT ON COLUMN remote_sessions.deleted_at IS '@access: confidential';
@@ -7090,6 +7099,12 @@ ON remote_sessions (organization_id);
 CREATE INDEX IF NOT EXISTS remote_sessions_subject_client_deleted_at_idx
 ON remote_sessions (subject_urn, remote_session_client_id, deleted_at DESC)
 WHERE deleted IS TRUE;
+
+-- Removed grants waiting for a revocation retry, in due order. Few
+-- rows ever match, so the retry sweep never scans the table.
+CREATE INDEX IF NOT EXISTS remote_sessions_revocation_retry_at_idx
+ON remote_sessions (revocation_retry_at)
+WHERE revocation_retry_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS tool_variations_groups (
   id uuid NOT NULL DEFAULT generate_uuidv7(),

@@ -18,3 +18,8 @@ ALTER TABLE openrouter_api_keys DROP COLUMN key;
 -- name the column would then fail every API key lookup. Remove this statement in
 -- the change that first reads the column.
 ALTER TABLE api_keys DROP COLUMN grants_enforced;
+
+-- Pending, not retired: revocation_retry_at is added by a migration that must
+-- reach every environment before any code names it (AIM-1129). Remove this
+-- statement in the change that first reads the column.
+ALTER TABLE remote_sessions DROP COLUMN revocation_retry_at;
