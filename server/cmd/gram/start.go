@@ -2217,9 +2217,6 @@ func newStartCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			if platformMCPAssistant.ConsentSignIn != nil {
-				mcpService.SetPendingSignInConnector(platformMCPAssistant.ConsentSignIn)
-			}
 			mcp.Attach(mux, mcpRuntime.MCP, mcpRuntime.Metadata)
 			if err := setNotFoundHandler(mux, mcp.NotFoundHandler(logger)); err != nil {
 				return err

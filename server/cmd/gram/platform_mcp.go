@@ -286,9 +286,6 @@ func recallRiskFindingReader(reader platformmcp.RiskFindingListReader) platformm
 type AssistantSurface struct {
 	Tools      []platformmcp.Descriptor
 	Authorizer platformmcp.Authorizer
-	// ConsentSignIn lets a server card's Connect connect the server's sign-in
-	// provider on its consent page. Nil when Platform MCP is not configured.
-	ConsentSignIn *platformmcp.ConsentSignInConnector
 }
 
 // withPlatformMCPSkills serves the embedded Platform MCP skills over the
@@ -926,7 +923,6 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		WithClientAdmission(platformmcp.NewClientAdmissionService(config.DB, config.AuditLogger).WithDashboardInspectClientRedirects(config.DashboardInspectClientID, config.DashboardInspectRedirectURIs)).
 		WithCardLogos(config.Logger, config.DB, config.AssetStorage).
 		WithCatalogLogos(config.Logger, config.GuardianPolicy.PooledClient()).
-		WithSignInConnectLinks(config.DB, config.ServerURL).
 		WithTelemetry(telemetry)
 	feedback := platformmcp.NewFeedbackService(config.DB, config.ContentKeys)
 	workflowRun := platformmcp.NewWorkflowRunService(config.Logger, config.WorkflowRun)
@@ -1105,7 +1101,7 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 	oauth.Attach(config.Mux)
 	platformmcp.AttachManagement(config.Mux, platformmcp.NewManagementService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, gate, authorizer, config.ServerURL.JoinPath("platform-mcp").String(), registrations, readiness, distributions, config.JWTSigningKey, catalog).WithPluginPublication(pluginInventory))
 	o11y.AttachHandler(config.Mux, http.MethodPost, platformmcp.Path, runtime.Handler().ServeHTTP)
-	return AssistantSurface{Tools: runtime.AssistantTools(), Authorizer: authorizer, ConsentSignIn: platformmcp.NewConsentSignInConnector(config.DB, registrations, authorizer)}, nil
+	return AssistantSurface{Tools: runtime.AssistantTools(), Authorizer: authorizer}, nil
 }
 
 func newPlatformMCPDeploymentRedeploy(config platformMCPConfig, projects *platformmcp.PostgresReader, limitStore ratelimit.Store) *platformmcp.DeploymentRedeployService {

@@ -139,7 +139,6 @@ func (s *Service) serveWorkloadReconnect(w http.ResponseWriter, r *http.Request,
 	}
 	now := time.Now()
 	ticket := AuthnChallengeState{
-		ConnectPendingSignIn:     false,
 		FederatedBinding:         nil,
 		DelegationRetryUsed:      false,
 		Browser:                  nil,

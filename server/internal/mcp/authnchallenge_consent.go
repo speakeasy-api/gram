@@ -755,11 +755,6 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 
 	subjectDisplay := resolveSubjectDisplay(ctx, s.db, *challengeState.Subject)
 
-	if err := s.connectPendingSignIn(ctx, logger, endpoint, challengeState); err != nil {
-		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return err
-	}
-
 	cards, err := s.buildRemoteSessionCards(ctx, endpoint, challengeState, true, nil)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)

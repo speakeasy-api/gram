@@ -110,7 +110,6 @@ type RegistrationService struct {
 	telemetry                  LifecycleTelemetry
 	logos                      *cardLogos
 	catalogLogos               *catalogLogos
-	signInLinks                *signInConnectLinks
 }
 
 func NewRegistrationService(catalog Catalog, gate CatalogRegistrationGateChecker, store RegistrationPersistence) *RegistrationService {
