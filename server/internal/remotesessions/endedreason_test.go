@@ -58,7 +58,7 @@ func TestEndedReason_InvalidGrantRecordsRenewalRefused(t *testing.T) {
 
 	active, failure, _ := refreshNowAgainstUpstreamError(t, "ended-invalid-grant", http.StatusBadRequest, `{"error":"invalid_grant"}`)
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeInvalidGrant, failure.Outcome)
-	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid)
 	requireEndedReason(t, active, remotesessions.EndedReasonRenewalRefused)
 }
 
@@ -78,7 +78,7 @@ func TestEndedReason_TransientRefreshFailureRecordsNothing(t *testing.T) {
 			t.Parallel()
 
 			active, _, _ := refreshNowAgainstUpstreamError(t, "ended-transient-"+uuid.NewString()[:6], tc.status, tc.body)
-			require.True(t, active.RefreshTokenEncrypted.Valid, "the grant survives")
+			require.True(t, active.RefreshTokenOrgEncrypted.Valid, "the grant survives")
 			requireNotEnded(t, active)
 		})
 	}
@@ -138,7 +138,7 @@ func TestEndedReason_ClearThatLosesTheCompareAndSwapRecordsNothing(t *testing.T)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 
 	after := storedSession(t, ctx, env.db, env.session.ID)
-	require.True(t, after.RefreshTokenEncrypted.Valid)
+	require.True(t, after.RefreshTokenOrgEncrypted.Valid)
 	requireNotEnded(t, after)
 }
 
@@ -452,25 +452,6 @@ func TestEndedReason_SessionLimitWithOnlyAMaximum(t *testing.T) {
 	require.True(t, row.DeletedAt.Valid)
 	require.Equal(t, pgtype.Text{String: string(remotesessions.EndedReasonSessionLimitReached), Valid: true}, row.EndedReason)
 	require.True(t, authorizedAt.Add(8*time.Hour).Equal(row.EndedAt.Time), "want %s, got %s", authorizedAt.Add(8*time.Hour), row.EndedAt.Time)
-}
-
-// Destroying platform-key copies after a move to customer-managed keys is not an end of the connection.
-func TestEndedReason_ClearingPlatformKeyCopiesRecordsNothing(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	fx := seedRevocableSession(t, ctx, ti, "ended-platform-copy", "", "", true)
-
-	_, err := repo.New(ti.conn).ClearRemoteSessionRefreshTokenPlatformCopies(ctx, repo.ClearRemoteSessionRefreshTokenPlatformCopiesParams{
-		OrganizationID:    fx.organizationID,
-		DecidedGeneration: 0,
-		LimitValue:        10,
-	})
-	require.NoError(t, err)
-
-	row := storedSession(t, ctx, ti.conn, fx.sessionID)
-	require.False(t, row.RefreshTokenEncrypted.Valid, "the platform-key copy was cleared")
-	requireNotEnded(t, row)
 }
 
 // An agent revoke retry returns the original tombstones' credentials without touching their end fields.

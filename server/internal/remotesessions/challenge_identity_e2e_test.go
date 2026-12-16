@@ -378,7 +378,7 @@ func TestRemoteLoginCapturesIDTokenIdentity(t *testing.T) {
 	require.False(t, tombstone.UpstreamDisplayName.Valid)
 	require.False(t, tombstone.IdentitySource.Valid)
 	require.Nil(t, tombstone.Enrichment)
-	require.NotEmpty(t, tombstone.AccessTokenEncrypted.String, "credentials stay for outbound revocation")
+	require.NotEmpty(t, tombstone.AccessTokenOrgEncrypted.String, "credentials stay for outbound revocation")
 }
 
 func TestRemoteLoginStoresSessionWithoutIdentityWhenIDTokenIsRejected(t *testing.T) {
@@ -615,7 +615,7 @@ func TestRevocationPathsClearIdentity(t *testing.T) {
 			require.False(t, tombstone.UpstreamDisplayName.Valid)
 			require.False(t, tombstone.IdentitySource.Valid)
 			require.Nil(t, tombstone.Enrichment)
-			require.NotEmpty(t, tombstone.AccessTokenEncrypted.String, "credentials stay for outbound revocation")
+			require.NotEmpty(t, tombstone.AccessTokenOrgEncrypted.String, "credentials stay for outbound revocation")
 		})
 	}
 }
@@ -826,22 +826,22 @@ func reconnectDuringRestatement(t *testing.T, slugSuffix string, beforeRecheck b
 				return identity, nil
 			}
 			_, reconnectErr = env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-				SubjectUrn:             env.subject,
-				UserSessionIssuerID:    current.UserSessionIssuerID,
-				RemoteSessionClientID:  env.clientID,
-				AccessTokenEncrypted:   current.AccessTokenEncrypted.String,
-				AccessExpiresAt:        current.AccessExpiresAt,
-				RefreshTokenEncrypted:  current.RefreshTokenEncrypted,
-				AuthorizationExpiresAt: current.AuthorizationExpiresAt,
-				RefreshExpiresAt:       current.RefreshExpiresAt,
-				Scopes:                 current.Scopes,
-				Resource:               current.Resource,
-				AutoRefresh:            current.AutoRefresh,
-				UpstreamSubject:        conv.ToPGText("user-123"),
-				UpstreamEmail:          conv.ToPGText("reconnect@example.com"),
-				UpstreamDisplayName:    conv.ToPGText("Reconnected Owner"),
-				IdentitySource:         conv.ToPGText(remotesessions.IdentitySourceIDToken),
-				Enrichment:             []byte(`{"id_token":{"sub":"user-123","email":"reconnect@example.com"}}`),
+				SubjectUrn:               env.subject,
+				UserSessionIssuerID:      current.UserSessionIssuerID,
+				RemoteSessionClientID:    env.clientID,
+				AccessTokenOrgEncrypted:  current.AccessTokenOrgEncrypted.String,
+				AccessExpiresAt:          current.AccessExpiresAt,
+				RefreshTokenOrgEncrypted: current.RefreshTokenOrgEncrypted,
+				AuthorizationExpiresAt:   current.AuthorizationExpiresAt,
+				RefreshExpiresAt:         current.RefreshExpiresAt,
+				Scopes:                   current.Scopes,
+				Resource:                 current.Resource,
+				AutoRefresh:              current.AutoRefresh,
+				UpstreamSubject:          conv.ToPGText("user-123"),
+				UpstreamEmail:            conv.ToPGText("reconnect@example.com"),
+				UpstreamDisplayName:      conv.ToPGText("Reconnected Owner"),
+				IdentitySource:           conv.ToPGText(remotesessions.IdentitySourceIDToken),
+				Enrichment:               []byte(`{"id_token":{"sub":"user-123","email":"reconnect@example.com"}}`),
 			})
 			return identity, nil
 		})

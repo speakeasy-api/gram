@@ -83,7 +83,7 @@ func TestRemoteLogin_OfflineAccessRequestedOnlyWhenAdvertised(t *testing.T) {
 		withIssuerScopes("read", "offline_access"),
 	)
 	require.Equal(t, "read offline_access", scopeOf(t, advertised.authURL))
-	require.True(t, advertised.session.RefreshTokenEncrypted.Valid, "the refresh token the offline grant returns is stored")
+	require.True(t, advertised.session.RefreshTokenOrgEncrypted.Valid, "the refresh token the offline grant returns is stored")
 
 	_, silent := newSyntheticExpiryEnv(t, "offline-silent", scopelessToken,
 		withIssuerScopes("read"),

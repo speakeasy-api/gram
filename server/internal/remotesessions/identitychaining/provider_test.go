@@ -633,5 +633,5 @@ func TestProviders_CredentialIsRetiredWhenItsAuthorityFailsAfterPublish(t *testi
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.True(t, rows[0].Deleted, "the credential published under revoked authority is retired")
-	require.False(t, rows[0].AccessTokenEncrypted.Valid, "its ciphertext is erased")
+	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid, "its ciphertext is erased")
 }

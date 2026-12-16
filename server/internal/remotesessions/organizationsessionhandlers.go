@@ -174,7 +174,7 @@ func (s *Service) ListClientSessions(ctx context.Context, payload *orgsessionsge
 			case "expiry":
 				at = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 				grantExpiry := last.AccessExpiresAt
-				if upstreamtokens.Has(upstreamtokens.Stored(last.RefreshTokenEncrypted, last.RefreshTokenOrgEncrypted)) {
+				if upstreamtokens.Has(upstreamtokens.Stored(last.RefreshTokenOrgEncrypted)) {
 					grantExpiry = last.RefreshExpiresAt
 				}
 				for _, deadline := range []pgtype.Timestamptz{last.AuthorizationExpiresAt, grantExpiry} {
@@ -266,8 +266,8 @@ func (s *Service) RevokeSession(ctx context.Context, payload *orgsessionsgen.Rev
 		RemoteSessionID:       revoked.ID,
 		RemoteSessionClientID: revoked.RemoteSessionClientID,
 		OrganizationID:        revoked.OrganizationID,
-		AccessToken:           upstreamtokens.Stored(revoked.AccessTokenEncrypted, revoked.AccessTokenOrgEncrypted),
-		RefreshToken:          upstreamtokens.Stored(revoked.RefreshTokenEncrypted, revoked.RefreshTokenOrgEncrypted),
+		AccessToken:           upstreamtokens.Stored(revoked.AccessTokenOrgEncrypted),
+		RefreshToken:          upstreamtokens.Stored(revoked.RefreshTokenOrgEncrypted),
 	})
 
 	return nil

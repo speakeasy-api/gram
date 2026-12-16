@@ -15,8 +15,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/catalogseed"
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -53,8 +56,9 @@ func testFixtureServersPointAtHostedFixture(t *testing.T, spec Spec) {
 	require.NoError(t, catalogseed.EnsureCatalog(ctx, db))
 	s := &seeder{spec: spec, catalog: aivendors.CompiledSnapshot()}
 	q := testrepo.New(db)
+	tokens := upstreamtokenstest.New(t, db, enc)
 	for range 2 {
-		_, err := seedPostgres(ctx, testenv.NewLogger(t), db, assetstest.NewTestBlobStore(t), platformKeyEncryption(t, db, enc), testAssistantIssuerURL, testServerURL, spec, aivendors.CompiledSnapshot(), time.Time{})
+		_, err := seedPostgres(ctx, testenv.NewLogger(t), db, assetstest.NewTestBlobStore(t), testEncryption(t, db, enc), testAssistantIssuerURL, testServerURL, spec, aivendors.CompiledSnapshot(), time.Time{})
 		require.NoError(t, err)
 
 		oauth, err := q.GetRemoteMCPServerURLFixture(ctx, s.det("remotemcp-linear"))
@@ -93,14 +97,14 @@ func testFixtureServersPointAtHostedFixture(t *testing.T, spec Spec) {
 		require.NotEmpty(t, sessions, "the seed must leave live sign-ins on the OAuth server")
 		for _, sess := range sessions {
 			require.True(t, sess.AutoRefresh)
-			require.True(t, sess.AccessTokenEncrypted.Valid, "session %s must hold an access token", sess.ID)
-			access, err := enc.Decrypt(sess.AccessTokenEncrypted.String)
+			require.True(t, sess.AccessTokenOrgEncrypted.Valid, "session %s must hold an access token", sess.ID)
+			access, err := tokens.Open(ctx, db, conv.ToPGText(spec.OrgID), upstreamtokens.RemoteSessionAccessToken, upstreamtokens.Stored(sess.AccessTokenOrgEncrypted))
 			require.NoError(t, err)
 			claims, err := fixtureauth.Parse(access, fixtureauth.KindAccess)
 			require.NoError(t, err, "session %s must hold a fixture access token", sess.ID)
 			require.Equal(t, base, claims.Issuer)
 			require.Contains(t, []string(claims.Audience), fixtureauth.OAuthResource(base))
-			refresh, err := enc.Decrypt(sess.RefreshTokenEncrypted)
+			refresh, err := tokens.Open(ctx, db, conv.ToPGText(spec.OrgID), upstreamtokens.RemoteSessionRefreshToken, upstreamtokens.Stored(conv.ToPGText(sess.RefreshTokenOrgEncrypted)))
 			require.NoError(t, err)
 			_, err = fixtureauth.Parse(refresh, fixtureauth.KindRefresh)
 			require.NoError(t, err)

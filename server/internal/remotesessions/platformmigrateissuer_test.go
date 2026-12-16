@@ -30,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -119,16 +120,15 @@ func TestMigrateToGlobalIssuer_PreservesRemoteSessionWithoutReauth(t *testing.T)
 	require.NoError(t, err)
 
 	subject := urn.NewUserSubject("plat-mig-subject")
-	accessEnc, err := enc.Encrypt([]byte("upstream-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientUUID, upstreamtokens.RemoteSessionAccessToken, "upstream-access-token")
 
 	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientUUID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 

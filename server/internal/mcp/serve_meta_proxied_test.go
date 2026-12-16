@@ -38,6 +38,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/remotemcptest"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testmcp"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
@@ -312,18 +313,17 @@ func insertQualifiedRemoteSessionToken(
 ) {
 	t.Helper()
 
-	accessTokenEncrypted, err := ti.enc.Encrypt([]byte(accessToken))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userSessionIssuerID,
-		RemoteSessionClientID: remoteSessionClientID,
-		AccessTokenEncrypted:  accessTokenEncrypted,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-		RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-		RefreshExpiresAt:      pgtype.Timestamptz{Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: resource, Valid: resource != ""},
+	accessTokenEncrypted := sealSessionToken(t, ctx, ti.conn, remoteSessionClientID, upstreamtokens.RemoteSessionAccessToken, accessToken)
+	_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userSessionIssuerID,
+		RemoteSessionClientID:    remoteSessionClientID,
+		AccessTokenOrgEncrypted:  accessTokenEncrypted,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: resource, Valid: resource != ""},
 	})
 	require.NoError(t, err)
 }

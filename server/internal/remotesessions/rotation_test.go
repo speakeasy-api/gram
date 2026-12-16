@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/oauth/registration"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -186,7 +187,7 @@ func TestRefreshNow_InvalidClient_MarksClientAndClearsGrant(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.False(t, active.RefreshTokenEncrypted.Valid, "a grant issued to a forgotten client can never be redeemed")
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid, "a grant issued to a forgotten client can never be redeemed")
 	requireEndedReason(t, active, remotesessions.EndedReasonRegistrationRejected)
 
 	client := loadClient(t, env)
@@ -208,6 +209,7 @@ func TestBuildAuthorizationUrl_RotatesRejectedRegistration(t *testing.T) {
 	ctx, env := newSyntheticExpiryEnv(t, "rotate-rejected", upstream.handler(), withMaxDBConns(2))
 	rejectedAt := time.Now().Add(-time.Hour)
 	stageRegistration(t, env, issuerTokenEndpoint(t, env)+"/register", &rejectedAt, nil)
+	require.NoError(t, env.secrets.RequireUsable(ctx, nil, clientsecrets.OwnerOf(conv.ToPGText(env.organizationID), conv.ToNullUUID(env.projectID))), "the organization's key is ready before the connection budget is spent")
 
 	// Admission reserves ordinary-work capacity; occupy it to retain the
 	// regression proving rotation needs only one available connection.

@@ -2,78 +2,108 @@ package upstreamtokens_test
 
 import (
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
-// startingTokens returns Tokens over a cipher that starts organizations
-// without a transition row in org_kms on their first write.
-func (ti *testInstance) startingTokens(t *testing.T) *upstreamtokens.Tokens {
+// requireOrganizationKeyAndOrgKMS asserts the test organization has a
+// data key for session tokens, and an org_kms transition row for them.
+func (ti *testInstance) requireOrganizationKeyAndOrgKMS(t *testing.T) {
 	t.Helper()
 
-	starter, err := orgencryption.NewFirstWriteStarter(testenv.NewLogger(t), ti.transitions, []orgencryption.UseCaseStores{
-		{UseCase: orgencryption.UseCaseOAuthClientSecrets, Stores: []orgencryption.CopyStore{clientsecrets.NewCopyStore(ti.conn)}},
-		{UseCase: orgencryption.UseCaseOAuthSessionTokens, Stores: upstreamtokens.CopyStores(ti.conn)},
-	}, testenv.NewMeterProvider(t))
-	require.NoError(t, err)
+	q := orgencryptionrepo.New(ti.conn)
 
-	return upstreamtokens.New(testenv.NewLogger(t), ti.cipher.WithFirstWriteStarter(starter), ti.platform)
+	_, err := q.GetActiveDataEncryptionKey(t.Context(), orgencryptionrepo.GetActiveDataEncryptionKeyParams{OrganizationID: ti.orgID, UseCase: string(orgencryption.UseCaseOAuthSessionTokens)})
+	require.NoError(t, err, "the organization's key and data key exist")
+
+	row, err := q.GetEncryptionTransition(t.Context(), orgencryptionrepo.GetEncryptionTransitionParams{OrganizationID: ti.orgID, UseCase: string(orgencryption.UseCaseOAuthSessionTokens)})
+	require.NoError(t, err)
+	require.Equal(t, string(orgencryption.TransitionStateOrgKMS), row.State)
 }
 
-func TestSetRemoteSessionStartsAnOrganizationWithoutATransitionInOrgKMS(t *testing.T) {
+// requireNoOrganizationKey asserts the test organization has no data key for
+// session tokens.
+func (ti *testInstance) requireNoOrganizationKey(t *testing.T) {
+	t.Helper()
+
+	_, err := orgencryptionrepo.New(ti.conn).GetActiveDataEncryptionKey(t.Context(), orgencryptionrepo.GetActiveDataEncryptionKeyParams{OrganizationID: ti.orgID, UseCase: string(orgencryption.UseCaseOAuthSessionTokens)})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+}
+
+// tokensWithoutProvisioner returns Tokens over organization encryption whose
+// cipher has no FirstWriteProvisioner, so it creates no organization key.
+func (ti *testInstance) tokensWithoutProvisioner(t *testing.T) *upstreamtokens.Tokens {
+	t.Helper()
+
+	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), ti.fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
+
+	return upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), ti.platform, ti.fixture.Service, transitions))
+}
+
+func TestRequireUsableCreatesTheOrganizationKeyAndRecordsOrgKMS(t *testing.T) {
 	t.Parallel()
 
 	ti := newTestInstance(t)
-	tokens := ti.startingTokens(t)
+	ti.requireNoOrganizationKey(t)
+
+	require.NoError(t, ti.tokens.RequireUsable(t.Context(), nil, ti.org()))
+
+	ti.requireOrganizationKeyAndOrgKMS(t)
+}
+
+func TestSetRemoteSessionFirstWriteCreatesTheOrganizationKeyAndRecordsOrgKMS(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
 	session := ti.createSession(t)
+	ti.requireNoOrganizationKey(t)
 
-	row, err := tokens.SetRemoteSession(t.Context(), ti.conn, session.ID, session.OrganizationID, upstreamtokens.RemoteSessionTokens{AccessToken: "access", RefreshToken: "refresh", KeepRefreshToken: false})
+	row, err := ti.tokens.SetRemoteSession(t.Context(), ti.conn, session.ID, session.OrganizationID, upstreamtokens.RemoteSessionTokens{AccessToken: "access", RefreshToken: "refresh", KeepRefreshToken: false})
 	require.NoError(t, err)
-	require.False(t, row.AccessTokenEncrypted.Valid, "the first write stores no platform-key copy")
-	require.True(t, row.AccessTokenOrgEncrypted.Valid)
-	require.False(t, row.RefreshTokenEncrypted.Valid)
-	require.True(t, row.RefreshTokenOrgEncrypted.Valid)
 
-	transition, err := ti.transitions.GetFresh(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens)
-	require.NoError(t, err)
-	require.Equal(t, orgencryption.TransitionStateOrgKMS, transition.State)
+	ti.requireOrganizationKeyAndOrgKMS(t)
 
 	access, refresh := ti.open(t, row)
 	require.Equal(t, "access", access)
 	require.Equal(t, "refresh", refresh)
 }
 
-func TestTokensRequireUsableStartsAnOrganizationWithoutATransitionInOrgKMS(t *testing.T) {
+func TestTokensWithoutAFirstWriteProvisionerFailClosed(t *testing.T) {
 	t.Parallel()
 
 	ti := newTestInstance(t)
-	tokens := ti.startingTokens(t)
+	tokens := ti.tokensWithoutProvisioner(t)
+	session := ti.createSession(t)
 
-	require.NoError(t, tokens.RequireUsable(t.Context(), nil, ti.org()))
+	require.ErrorIs(t, tokens.RequireUsable(t.Context(), ti.conn, session.OrganizationID), orgencryption.ErrNotProvisioned)
 
-	transition, err := ti.transitions.GetFresh(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens)
-	require.NoError(t, err)
-	require.Equal(t, orgencryption.TransitionStateOrgKMS, transition.State, "the key exists before any provider call")
+	_, err := tokens.SetRemoteSession(t.Context(), ti.conn, session.ID, session.OrganizationID, upstreamtokens.RemoteSessionTokens{AccessToken: "access", RefreshToken: "refresh", KeepRefreshToken: false})
+	require.ErrorIs(t, err, orgencryption.ErrNotProvisioned, "nothing falls back to the platform key")
+
+	stored := ti.stored(t, session.ID)
+	require.False(t, stored.AccessTokenOrgEncrypted.Valid)
+	require.False(t, stored.RefreshTokenOrgEncrypted.Valid)
+	ti.requireNoOrganizationKey(t)
 }
 
-func TestSetRemoteSessionWithoutAnOrganizationStaysOnThePlatformKey(t *testing.T) {
+func TestTokensWithoutOrganizationEncryptionFailClosed(t *testing.T) {
 	t.Parallel()
 
 	ti := newTestInstance(t)
-	tokens := ti.startingTokens(t)
-	session := ti.createUnattributedSession(t)
+	tokens := upstreamtokens.WithoutOrganizationEncryption(testenv.NewLogger(t), ti.conn, ti.platform)
+	session := ti.createSession(t)
 
-	row, err := tokens.SetRemoteSession(t.Context(), ti.conn, session.ID, session.OrganizationID, upstreamtokens.RemoteSessionTokens{AccessToken: "access", RefreshToken: "", KeepRefreshToken: false})
-	require.NoError(t, err)
-	require.True(t, row.AccessTokenEncrypted.Valid)
-	require.False(t, row.AccessTokenOrgEncrypted.Valid)
+	require.ErrorIs(t, tokens.RequireUsable(t.Context(), ti.conn, session.OrganizationID), orgencryption.ErrOrganizationEncryptionUnavailable)
 
-	transition, err := ti.transitions.GetFresh(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens)
-	require.NoError(t, err)
-	require.Equal(t, orgencryption.TransitionStatePlatformKey, transition.State, "a row without an organization starts nothing")
+	_, err := tokens.SetRemoteSession(t.Context(), ti.conn, session.ID, session.OrganizationID, upstreamtokens.RemoteSessionTokens{AccessToken: "access", RefreshToken: "", KeepRefreshToken: false})
+	require.ErrorIs(t, err, orgencryption.ErrOrganizationEncryptionUnavailable)
+	require.False(t, ti.stored(t, session.ID).AccessTokenOrgEncrypted.Valid)
 }

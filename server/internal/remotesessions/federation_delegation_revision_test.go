@@ -41,9 +41,9 @@ func TestDelegationLoginExplicitExpiredRefreshIsNotDurable(t *testing.T) {
 	require.NoError(t, s.RetainVerifiedLogin(t.Context(), p, b.HumanID, identity, true))
 	credential, err := store.load(t.Context(), b)
 	require.NoError(t, err)
-	require.Empty(t, credential.RefreshTokenEncrypted.String)
+	require.Empty(t, credential.RefreshTokenOrgEncrypted.String)
 	require.Equal(t, "refused", credential.ObservationStatus.String)
-	require.NotEmpty(t, credential.IdentityAssertionEncrypted.String)
+	require.NotEmpty(t, credential.IdentityAssertionOrgEncrypted.String)
 }
 
 func TestFederatedSigningRevisionDependencyErrors(t *testing.T) {

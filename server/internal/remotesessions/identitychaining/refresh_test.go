@@ -1,17 +1,14 @@
 package identitychaining
 
 import (
-	"bytes"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -182,10 +179,8 @@ func TestGovernor_RefreshDecisionStoredCredentialMustDecrypt(t *testing.T) {
 	healthy := NewGovernor(testenv.NewLogger(t), f.db, f.chainer.tokens, f.chainer.delegation)
 	require.Equal(t, RefreshServed, healthy.RefreshDecision(t.Context(), f.req).Decision, "a usable stored credential serves after the assertion expires")
 
-	rotated, err := encryption.NewWithBytes(bytes.Repeat([]byte{0x24}, 32))
-	require.NoError(t, err)
-	g := NewGovernor(testenv.NewLogger(t), f.db, upstreamtokens.WithoutOrganizationEncryption(testenv.NewLogger(t), f.db, rotated), f.chainer.delegation)
-	verdict := g.RefreshDecision(t.Context(), f.req)
+	f.corruptCredential(t)
+	verdict := healthy.RefreshDecision(t.Context(), f.req)
 	require.Equal(t, RefreshReauthenticate, verdict.Decision, "a stored credential the runtime cannot decrypt does not stand in for the expired assertion")
 	require.Equal(t, ReasonReauthenticationRequired, verdict.Reason)
 }

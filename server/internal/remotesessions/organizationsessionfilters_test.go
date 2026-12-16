@@ -31,7 +31,7 @@ func TestListClientSessionsFiltersAndStableOrdering(t *testing.T) {
 		if i < 2 {
 			params.AccessExpiresAt = pgtype.Timestamptz{Time: now.Add(-time.Hour), Valid: true}
 			params.RefreshExpiresAt = pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true}
-			params.RefreshTokenEncrypted = conv.ToPGText("inert-refresh-token")
+			params.RefreshTokenOrgEncrypted = conv.ToPGText("inert-refresh-token")
 		}
 		if i == 1 {
 			params.AuthorizationExpiresAt = pgtype.Timestamptz{Time: now.Add(-time.Minute), Valid: true}

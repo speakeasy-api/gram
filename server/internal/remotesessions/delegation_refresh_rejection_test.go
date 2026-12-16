@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -123,7 +124,7 @@ func TestDelegationUnexpectedRejectionKeepsTokenUntilProviderRecovers(t *testing
 			row, err := store.load(t.Context(), b)
 			require.NoError(t, err)
 			require.Equal(t, "configuration_failure", row.ObservationStatus.String)
-			require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+			require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 			require.False(t, row.RefreshClaimID.Valid)
 
 			_, err = s.Resolve(t.Context(), b, allow)
@@ -138,7 +139,7 @@ func TestDelegationUnexpectedRejectionKeepsTokenUntilProviderRecovers(t *testing
 			require.Equal(t, []string{"secret-refresh", "secret-refresh"}, endpoint.received())
 			row, err = store.load(t.Context(), b)
 			require.NoError(t, err)
-			require.Equal(t, "secret-rotated", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+			require.Equal(t, "secret-rotated", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 			require.NotEqual(t, "configuration_failure", row.ObservationStatus.String)
 
 			require.Contains(t, logs.String(), "federated refresh rejected")
@@ -181,7 +182,7 @@ func TestDelegationClientRejectionPausesEveryRefreshForThatClient(t *testing.T) 
 	after, err := store.load(t.Context(), b)
 	require.NoError(t, err)
 	require.Equal(t, before, after)
-	require.Equal(t, "secret-refresh", delegationPlain(t, s, after.RefreshTokenEncrypted.String))
+	require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, after.RefreshTokenOrgEncrypted.String))
 }
 
 func TestDelegationClientPauseLeavesHealthyRowUnchanged(t *testing.T) {
@@ -216,7 +217,7 @@ func TestDelegationClientPauseLeavesHealthyRowUnchanged(t *testing.T) {
 	require.Equal(t, []string{"secret-refresh"}, endpoint.received())
 	after, err = store.load(t.Context(), b)
 	require.NoError(t, err)
-	require.Equal(t, "secret-rotated", delegationPlain(t, s, after.RefreshTokenEncrypted.String))
+	require.Equal(t, "secret-rotated", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, after.RefreshTokenOrgEncrypted.String))
 }
 
 func TestFederatedClientPauseIsNotExtendedByLateRejections(t *testing.T) {
@@ -277,7 +278,7 @@ func TestDelegationRetainedTokenSurvivesRateLimitedRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, row.RefreshClaimID.Valid, "a rate limit must not hold the claim")
 	require.Equal(t, "configuration_failure", row.ObservationStatus.String)
-	require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+	require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 }
 
 func TestDelegationRateLimitOnHealthyTokenReleasesClaim(t *testing.T) {
@@ -290,7 +291,7 @@ func TestDelegationRateLimitOnHealthyTokenReleasesClaim(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, row.RefreshClaimID.Valid, "a rate limit must not hold the claim")
 	require.Equal(t, "temporary_failure", row.ObservationStatus.String)
-	require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+	require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 
 	moveDelegationClock(s)
 	_, err = s.Resolve(t.Context(), b, allow)
@@ -327,7 +328,7 @@ func TestDelegationRateLimitWaitsForRetryAfter(t *testing.T) {
 			row, err := store.load(t.Context(), b)
 			require.NoError(t, err)
 			require.Equal(t, "temporary_failure", row.ObservationStatus.String)
-			require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+			require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 			require.WithinDuration(t, s.now().Add(tc.want), row.RetryAfter.Time, 2*time.Second)
 		})
 	}
@@ -355,7 +356,7 @@ func TestDelegationInvalidGrantClearsSavedToken(t *testing.T) {
 			require.ErrorIs(t, err, ErrDelegationReauthentication)
 			row, err := store.load(t.Context(), b)
 			require.NoError(t, err)
-			require.Empty(t, row.RefreshTokenEncrypted.String)
+			require.Empty(t, row.RefreshTokenOrgEncrypted.String)
 			require.Equal(t, "reauthentication_required", row.ObservationStatus.String)
 
 			later := s.now().Add(refusalRetryWait)

@@ -11,7 +11,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -28,22 +28,20 @@ func TestTouchRemoteSessionLastUsed(t *testing.T) {
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
 
-	enc := testenv.NewEncryptionClient(t)
 	q := repo.New(ti.conn)
 
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "usi-touch-last-used")
 	clientID, _ := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-touch-last-used")
 
 	subject := urn.NewUserSubject("touch-last-used-subject")
-	accessEnc, err := enc.Encrypt([]byte("upstream-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "upstream-access-token")
 	session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 	require.False(t, session.LastUsedAt.Valid, "a freshly upserted session has never been used")
@@ -115,7 +113,6 @@ func TestTouchRemoteSessionLastUsedDoesNotReviveExpiredGrant(t *testing.T) {
 	require.NotNil(t, authCtx.ProjectID)
 	projectID := uuid.NullUUID{UUID: *authCtx.ProjectID, Valid: true}
 
-	enc := testenv.NewEncryptionClient(t)
 	q := repo.New(ti.conn)
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "usi-touch-expired")
 	clientID, _ := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-touch-expired")
@@ -126,15 +123,14 @@ func TestTouchRemoteSessionLastUsedDoesNotReviveExpiredGrant(t *testing.T) {
 		ProjectID:                       projectID,
 	}))
 	subject := urn.NewUserSubject("touch-expired-subject")
-	accessEnc, err := enc.Encrypt([]byte("upstream-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "upstream-access-token")
 	session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 

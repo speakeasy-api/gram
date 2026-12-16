@@ -224,22 +224,22 @@ func (f healthFixture) seedRemoteSession(t *testing.T, userIssuerID, clientID uu
 	for range grants {
 		var err error
 		session, err = remotesessionsrepo.New(f.conn).UpsertRemoteSessionFixture(t.Context(), remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:             urn.NewUserSubject(subject),
-			UserSessionIssuerID:    userIssuerID,
-			RemoteSessionClientID:  clientID,
-			AccessTokenEncrypted:   "token-ciphertext",
-			AccessExpiresAt:        pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-			RefreshTokenEncrypted:  pgtype.Text{String: "", Valid: false},
-			AuthorizationExpiresAt: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-			RefreshExpiresAt:       pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-			Scopes:                 []string{"read"},
-			Resource:               pgtype.Text{String: "", Valid: false},
-			AutoRefresh:            false,
-			UpstreamSubject:        pgtype.Text{String: "", Valid: false},
-			UpstreamEmail:          pgtype.Text{String: "", Valid: false},
-			UpstreamDisplayName:    pgtype.Text{String: "", Valid: false},
-			IdentitySource:         pgtype.Text{String: "", Valid: false},
-			Enrichment:             nil,
+			SubjectUrn:               urn.NewUserSubject(subject),
+			UserSessionIssuerID:      userIssuerID,
+			RemoteSessionClientID:    clientID,
+			AccessTokenOrgEncrypted:  "token-ciphertext",
+			AccessExpiresAt:          pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+			RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+			AuthorizationExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+			RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+			Scopes:                   []string{"read"},
+			Resource:                 pgtype.Text{String: "", Valid: false},
+			AutoRefresh:              false,
+			UpstreamSubject:          pgtype.Text{String: "", Valid: false},
+			UpstreamEmail:            pgtype.Text{String: "", Valid: false},
+			UpstreamDisplayName:      pgtype.Text{String: "", Valid: false},
+			IdentitySource:           pgtype.Text{String: "", Valid: false},
+			Enrichment:               nil,
 		})
 		require.NoError(t, err)
 	}

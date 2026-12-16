@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
-	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/stretchr/testify/assert"
@@ -50,7 +48,7 @@ func restartPreparationService(t *testing.T, ti *testInstance) *remotesessions.S
 	origin, err := url.Parse(testServerURL)
 	require.NoError(t, err)
 	enc := testenv.NewEncryptionClient(t)
-	return remotesessions.NewService(logger, tracer, meter, ti.conn, ti.sessionManager, authz.NewEngine(logger, ti.conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()), enc, clientsecretstest.New(t, ti.conn, enc), ti.envEntries, policy, nil, audit.NewLogger(), origin, remotesessions.NewIdentityCommitter(logger, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), audit.NewLogger(), origin, policy, nil, nil), remotesessions.NewRefreshService(logger, meter, ti.conn, enc, policy, nil, ti.redisCache), ti.features, nil)
+	return remotesessions.NewService(logger, tracer, meter, ti.conn, ti.sessionManager, authz.NewEngine(logger, ti.conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()), enc, clientsecretstest.New(t, ti.conn, enc), ti.envEntries, policy, nil, audit.NewLogger(), origin, remotesessions.NewIdentityCommitter(logger, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), audit.NewLogger(), origin, policy, nil, nil), newRefreshService(t, logger, meter, ti.conn, enc, policy, nil, ti.redisCache), ti.features, nil)
 }
 func preparationDCRFixture(t *testing.T, endpoint string) (context.Context, *testInstance, remotesessions.PreparationInput, uuid.UUID) {
 	t.Helper()
@@ -227,7 +225,7 @@ func TestPreparationDCRIntegration_EffectiveGrantsAndNarrowedScopePersist(t *tes
 			selected := record.RemoteSessionClientID.UUID
 			scopes := record.RequestedScopes
 			grants := record.GrantTypes
-			ciphertext := record.ClientSecretEncrypted.String
+			ciphertext := clientRow(t, ti.conn, selected).ClientSecretOrgEncrypted.String
 			require.Equal(t, result.ClientID, selected)
 			require.Equal(t, result.Scopes, scopes)
 			require.Equal(t, result.GrantTypes, grants)
@@ -617,18 +615,11 @@ func TestPreparationDCRIntegration_KeyOutageClaimsNothing(t *testing.T) {
 	t.Cleanup(server.Close)
 	ctx, ti, in, interactive := preparationDCRFixture(t, server.URL)
 
-	// The organization's client secrets are past platform_key and this
-	// process has no organization encryption to seal a returned secret with.
-	_, err := orgencryptionrepo.New(ti.conn).CreateEncryptionTransition(ctx, orgencryptionrepo.CreateEncryptionTransitionParams{
-		OrganizationID:          activeOrganizationID(t, ctx),
-		UseCase:                 string(orgencryption.UseCaseOAuthClientSecrets),
-		State:                   string(orgencryption.TransitionStateDualWrite),
-		PlatformCopiesClearedAt: pgtype.Timestamptz{},
-	})
-	require.NoError(t, err)
+	// The organization's key cannot seal a returned secret right now.
+	suspendOrganizationKey(t, ctx, ti.conn, activeOrganizationID(t, ctx), orgencryption.UseCaseOAuthClientSecrets)
 	service := restartPreparationService(t, ti)
 
-	_, err = service.PrepareIdentityChaining(ctx, in)
+	_, err := service.PrepareIdentityChaining(ctx, in)
 	var shareable *oops.ShareableError
 	require.ErrorAs(t, err, &shareable)
 	require.Equal(t, oops.CodeUnavailable, shareable.Code)

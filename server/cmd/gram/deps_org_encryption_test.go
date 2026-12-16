@@ -37,9 +37,9 @@ func TestNewOrgEncryptionOffWithoutBuilding(t *testing.T) {
 			require.Nil(t, deps.Service)
 			require.Nil(t, deps.Provisioner)
 			require.NotNil(t, deps.Transitions, "a process without organization encryption still reads transition state, to serve platform_key and fail closed otherwise")
-			require.Nil(t, deps.FirstWriteStarter, "a process without organization encryption keeps writing organizations without a transition under the platform key")
+			require.Nil(t, deps.FirstWriteProvisioner, "a process without organization encryption cannot create organization keys")
 
-			_, err = deps.Transitions.Enroll(t.Context(), "org_test", orgencryption.UseCaseOAuthClientSecrets, orgencryption.SystemActor())
+			_, err = deps.Transitions.Enroll(t.Context(), "org_test", orgencryption.UseCaseSlackWorkspaceTokens, orgencryption.SystemActor())
 			require.Error(t, err, "a process without organization encryption cannot change transition state")
 		})
 	}
@@ -220,9 +220,9 @@ func TestNewDemoSeedOrgEncryption(t *testing.T) {
 			require.NotNil(t, deps.Transitions)
 			require.Equal(t, tc.wantService, deps.Service != nil, "service")
 			require.Equal(t, tc.wantProvisioner, deps.Provisioner != nil, "provisioner")
-			require.Equal(t, tc.wantProvisioner, deps.FirstWriteStarter != nil, "first write starter")
+			require.Equal(t, tc.wantProvisioner, deps.FirstWriteProvisioner != nil, "first write provisioner")
 			if !tc.wantProvisioner {
-				_, err = deps.Transitions.Enroll(t.Context(), "org_test", orgencryption.UseCaseOAuthClientSecrets, orgencryption.SystemActor())
+				_, err = deps.Transitions.Enroll(t.Context(), "org_test", orgencryption.UseCaseSlackWorkspaceTokens, orgencryption.SystemActor())
 				require.Error(t, err, "the seed cannot change transition state")
 			}
 		})

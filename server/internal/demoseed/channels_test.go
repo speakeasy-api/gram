@@ -22,7 +22,7 @@ func TestSeedWritesNoChannelsDataForADisabledOrganization(t *testing.T) {
 	db, err := infra.CloneTestDatabase(t, "testdb")
 	require.NoError(t, err)
 	spec := DefaultSpec()
-	seedPostgresWith(ctx, t, db, spec, platformKeyEncryption(t, db, testenv.NewEncryptionClient(t)))
+	seedPostgresWith(ctx, t, db, spec, testEncryption(t, db, testenv.NewEncryptionClient(t)))
 
 	q := repo.New(db)
 	messages, err := q.PostflightCountChannelsMessages(ctx, spec.OrgID)
@@ -30,14 +30,14 @@ func TestSeedWritesNoChannelsDataForADisabledOrganization(t *testing.T) {
 	require.Equal(t, int64(len(channelsMessages)), messages)
 
 	require.NoError(t, q.ChannelsTestSetOrgDisabled(ctx, repo.ChannelsTestSetOrgDisabledParams{Disabled: true, OrgID: spec.OrgID}))
-	seedPostgresWith(ctx, t, db, spec, platformKeyEncryption(t, db, testenv.NewEncryptionClient(t)))
+	seedPostgresWith(ctx, t, db, spec, testEncryption(t, db, testenv.NewEncryptionClient(t)))
 
 	rows, err := q.PostflightCountChannelsTenantRows(ctx, spec.OrgID)
 	require.NoError(t, err)
 	require.Zero(t, rows)
 
 	require.NoError(t, q.ChannelsTestSetOrgDisabled(ctx, repo.ChannelsTestSetOrgDisabledParams{Disabled: false, OrgID: spec.OrgID}))
-	seedPostgresWith(ctx, t, db, spec, platformKeyEncryption(t, db, testenv.NewEncryptionClient(t)))
+	seedPostgresWith(ctx, t, db, spec, testEncryption(t, db, testenv.NewEncryptionClient(t)))
 
 	messages, err = q.PostflightCountChannelsMessages(ctx, spec.OrgID)
 	require.NoError(t, err)

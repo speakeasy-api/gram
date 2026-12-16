@@ -34,6 +34,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	tunneledmcprepo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
@@ -119,21 +120,19 @@ func newMemberRefreshOutageFixture(t *testing.T, ctx context.Context, ti *testIn
 	associateServerRegistration(t, ctx, ti.conn, orgID, projectID, seededMember.mcpServerID, clientID)
 	subject := createTestUser(t, ctx, ti, "meta-outage-user-"+uuid.NewString())
 
-	access, err := ti.enc.Encrypt([]byte("expired-token"))
-	require.NoError(t, err)
-	refresh, err := ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
+	access := sealSessionToken(t, ctx, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "expired-token")
+	refresh := sealSessionToken(t, ctx, ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
 	stored := resource(member.URL)
-	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   issuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  access,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refresh),
-		RefreshExpiresAt:      pgtype.Timestamptz{Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: stored, Valid: stored != ""},
+	_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      issuerID,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  access,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh),
+		RefreshExpiresAt:         pgtype.Timestamptz{Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: stored, Valid: stored != ""},
 	})
 	require.NoError(t, err)
 
@@ -203,7 +202,7 @@ func TestServePublic_MetaEndpoint_RefreshOutageIsRetryableThenRecovers(t *testin
 		RemoteSessionClientID: f.clientID,
 	})
 	require.NoError(t, err)
-	require.True(t, stored.RefreshTokenEncrypted.Valid, "the outage must not delete the refresh token")
+	require.True(t, stored.RefreshTokenOrgEncrypted.Valid, "the outage must not delete the refresh token")
 
 	f.down.Store(false)
 	f.endCooldown(t, ctx)

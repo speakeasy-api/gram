@@ -12,16 +12,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
-	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -56,8 +54,6 @@ type testInstance struct {
 	userSessionIssuer uuid.UUID
 	fixture           *orgencryptiontest.Fixture
 	platform          *encryption.Client
-	transitions       *orgencryption.Transitions
-	cipher            *orgencryption.Cipher
 	tokens            *upstreamtokens.Tokens
 }
 
@@ -109,10 +105,7 @@ func newTestInstance(t *testing.T) *testInstance {
 	})
 	require.NoError(t, err)
 
-	fixture := orgencryptiontest.New(t, conn)
 	platform := testenv.NewEncryptionClient(t)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	cipher := orgencryption.NewCipher(testenv.NewLogger(t), platform, fixture.Service, transitions)
 
 	return &testInstance{
 		conn:              conn,
@@ -120,11 +113,9 @@ func newTestInstance(t *testing.T) *testInstance {
 		projectID:         project.ID,
 		remoteIssuerID:    remoteIssuer.ID,
 		userSessionIssuer: userSessionIssuer.ID,
-		fixture:           fixture,
+		fixture:           orgencryptiontest.Shared(t, conn),
 		platform:          platform,
-		transitions:       transitions,
-		cipher:            cipher,
-		tokens:            upstreamtokens.New(testenv.NewLogger(t), cipher, platform),
+		tokens:            upstreamtokenstest.New(t, conn, platform),
 	}
 }
 
@@ -170,62 +161,86 @@ func (ti *testInstance) createSession(t *testing.T) repo.RemoteSession {
 	return session
 }
 
-// createUnattributedSession creates a session whose organization_id was never
-// backfilled, under a client of the test organization.
+// createUnattributedSession creates a session with no tokens under a global
+// client, which belongs to no organization, so the session has none either.
 func (ti *testInstance) createUnattributedSession(t *testing.T) repo.RemoteSession {
 	t.Helper()
 
-	session, err := repo.New(ti.conn).ClearRemoteSessionOrganizationFixture(t.Context(), ti.createSession(t).ID)
+	client, err := repo.New(ti.conn).CreateRemoteSessionClient(t.Context(), repo.CreateRemoteSessionClientParams{
+		ProjectID:               uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		OrganizationID:          nullText(),
+		RemoteSessionIssuerID:   ti.remoteIssuerID,
+		ClientID:                "client-" + uuid.NewString(),
+		TokenEndpointAuthMethod: conv.ToPGText("none"),
+	})
+	require.NoError(t, err)
+
+	session, err := repo.New(ti.conn).CreateRemoteSessionFixture(t.Context(), repo.CreateRemoteSessionFixtureParams{
+		SubjectUrn:            urn.NewUserSubject("user_" + uuid.NewString()),
+		UserSessionIssuerID:   ti.userSessionIssuer,
+		RemoteSessionClientID: client.ID,
+	})
+	require.NoError(t, err)
+	require.False(t, session.OrganizationID.Valid)
+
+	return session
+}
+
+// createTrustedIssuerSession creates a trusted issuer session of the test
+// organization with no values.
+func (ti *testInstance) createTrustedIssuerSession(t *testing.T) repo.TrustedIssuerSession {
+	t.Helper()
+
+	session, err := repo.New(ti.conn).CreateTrustedIssuerSessionFixture(t.Context(), repo.CreateTrustedIssuerSessionFixtureParams{
+		OrganizationID:        ti.orgID,
+		RemoteSessionClientID: ti.createClient(t).ID,
+		SubjectUrn:            "user:" + uuid.NewString(),
+	})
 	require.NoError(t, err)
 
 	return session
 }
 
-// enroll moves the test organization's session tokens to dual_write.
-func (ti *testInstance) enroll(t *testing.T) {
+// plantEMACredential plants an EMA credential slot with no access token,
+// written at updatedAt. A slot without organization_id has no project either.
+func (ti *testInstance) plantEMACredential(t *testing.T, organizationID pgtype.Text, retired bool, updatedAt time.Time) uuid.UUID {
 	t.Helper()
 
-	_, err := ti.transitions.Enroll(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
-}
-
-// runner backfills and verifies the test organization's session tokens.
-func (ti *testInstance) runner(t *testing.T) *orgencryption.Runner {
-	t.Helper()
-
-	return orgencryption.NewRunner(testenv.NewLogger(t), ti.conn, ti.cipher, testenv.NewMeterProvider(t))
-}
-
-// finalize moves the test organization's session tokens from dual_write to
-// org_kms and clears their platform-key copies.
-func (ti *testInstance) finalize(t *testing.T) {
-	t.Helper()
-
-	stores := upstreamtokens.CopyStores(ti.conn)
-
-	_, err := ti.runner(t).Run(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens, stores)
-	require.NoError(t, err)
-
-	err = orgencryptionrepo.New(ti.conn).SetEncryptionTransitionStateChangedAt(t.Context(), orgencryptionrepo.SetEncryptionTransitionStateChangedAtParams{
-		StateChangedAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		OrganizationID: ti.orgID,
-		UseCase:        string(orgencryption.UseCaseOAuthSessionTokens),
+	id, err := repo.New(ti.conn).PlantEMACredentialFixture(t.Context(), repo.PlantEMACredentialFixtureParams{
+		OrganizationID:          organizationID,
+		ProjectID:               uuid.NullUUID{UUID: ti.projectID, Valid: organizationID.Valid},
+		UserSessionIssuerID:     uuid.NullUUID{UUID: ti.userSessionIssuer, Valid: true},
+		RemoteSessionIssuerID:   uuid.NullUUID{UUID: ti.remoteIssuerID, Valid: true},
+		RemoteSessionClientID:   uuid.NullUUID{UUID: ti.createClient(t).ID, Valid: true},
+		Resource:                "https://resource.example.test",
+		SubjectUrn:              urn.NewUserSubject("user_" + uuid.NewString()).String(),
+		BindingGeneration:       pgtype.Int8{Int64: 0, Valid: false},
+		EmaProvider:             "external",
+		InternalSessionIssuerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		TrustedIssuerSessionID:  uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		Retired:                 retired,
+		UpdatedAt:               pgtype.Timestamptz{Time: updatedAt, InfinityModifier: pgtype.Finite, Valid: true},
 	})
 	require.NoError(t, err)
 
-	_, err = ti.transitions.Finalize(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.FinalizeRequest{MinimumDualWrite: time.Minute, Stores: stores, ExpectedUnreadable: nil}, orgencryption.SystemActor())
-	require.NoError(t, err)
-
-	_, err = ti.transitions.ClearPlatformCopies(t.Context(), ti.orgID, orgencryption.UseCaseOAuthSessionTokens, stores, orgencryption.SystemActor())
-	require.NoError(t, err)
+	return id
 }
 
-// otherProcessTransitions is transition state in another process: same
-// database and keys, its own cache.
-func (ti *testInstance) otherProcessTransitions(t *testing.T) *orgencryption.Transitions {
+// createOrganization creates another organization and returns its id.
+func (ti *testInstance) createOrganization(t *testing.T) string {
 	t.Helper()
 
-	return orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), ti.fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
+	orgID := "org_" + uuid.NewString()
+	_, err := orgrepo.New(ti.conn).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{
+		ID:          orgID,
+		Name:        "Session Tokens Other Org",
+		Slug:        "session-tokens-" + uuid.NewString(),
+		WorkosID:    conv.ToPGText(orgID),
+		Whitelisted: pgtype.Bool{Bool: false, Valid: false},
+	})
+	require.NoError(t, err)
+
+	return orgID
 }
 
 // stored reads the session row back from the database.
@@ -242,11 +257,21 @@ func (ti *testInstance) stored(t *testing.T, sessionID uuid.UUID) repo.RemoteSes
 func (ti *testInstance) open(t *testing.T, session repo.RemoteSession) (string, string) {
 	t.Helper()
 
-	access, err := ti.tokens.Open(t.Context(), ti.conn, session.OrganizationID, upstreamtokens.RemoteSessionAccessToken, upstreamtokens.Stored(session.AccessTokenEncrypted, session.AccessTokenOrgEncrypted))
+	access, err := ti.tokens.Open(t.Context(), ti.conn, session.OrganizationID, upstreamtokens.RemoteSessionAccessToken, upstreamtokens.Stored(session.AccessTokenOrgEncrypted))
 	require.NoError(t, err)
 
-	refresh, err := ti.tokens.Open(t.Context(), ti.conn, session.OrganizationID, upstreamtokens.RemoteSessionRefreshToken, upstreamtokens.Stored(session.RefreshTokenEncrypted, session.RefreshTokenOrgEncrypted))
+	refresh, err := ti.tokens.Open(t.Context(), ti.conn, session.OrganizationID, upstreamtokens.RemoteSessionRefreshToken, upstreamtokens.Stored(session.RefreshTokenOrgEncrypted))
 	require.NoError(t, err)
 
 	return access, refresh
+}
+
+// requireSealedUnderTheOrganizationKey asserts a stored value is an
+// organization-key ciphertext, which the platform key cannot open.
+func (ti *testInstance) requireSealedUnderTheOrganizationKey(t *testing.T, stored pgtype.Text) {
+	t.Helper()
+
+	require.True(t, stored.Valid)
+	_, err := ti.platform.Decrypt(stored.String)
+	require.Error(t, err, "the value is not sealed under the platform key")
 }

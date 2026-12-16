@@ -53,11 +53,14 @@
 // copies, and once a use case reaches org_kms nothing reads a platform-key
 // copy.
 //
-// A use case can instead be in org_kms for every organization from the start
-// (UseCase.AlwaysOrgKMS, today ai-integration-keys). It has no transitions and
-// no copy stores: its values are only ever written and read under
-// organization keys, and the platform-key copies its columns held before stay
-// there, unread and never cleared.
+// A use case can instead be in org_kms for every organization, whatever its
+// transition row says (UseCase.AlwaysOrgKMS): ai-integration-keys from the
+// start, and the OAuth use cases once every organization had moved through
+// the transitions above. It has no transitions and no copy stores: its values
+// are only ever written and read under organization keys, and any
+// platform-key copies its columns held before stay there, unread and never
+// cleared. A cipher with a FirstWriteProvisioner makes an organization's key
+// ready before its first OAuth write.
 //
 // # Fencing
 //

@@ -1132,21 +1132,6 @@ func (q *Queries) OrgInsertSigintSensorSignal(ctx context.Context, arg OrgInsert
 	return err
 }
 
-const orgPinMissingOAuthTransitionsToPlatformKey = `-- name: OrgPinMissingOAuthTransitionsToPlatformKey :exec
-INSERT INTO organization_encryption_transitions (organization_id, use_case, state)
-SELECT $1::text, use_case, 'platform_key'
-FROM unnest(ARRAY['oauth-client-secrets', 'oauth-session-tokens']::text[]) AS use_case
-ON CONFLICT (organization_id, use_case) DO NOTHING
-`
-
-// Records platform_key for each OAuth use case the tenant has no transition
-// for, so the product does not start one on the tenant's first OAuth write.
-// Existing transitions, whatever their state, are left alone.
-func (q *Queries) OrgPinMissingOAuthTransitionsToPlatformKey(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgPinMissingOAuthTransitionsToPlatformKey, orgID)
-	return err
-}
-
 const orgPlantCustomDomainDependents = `-- name: OrgPlantCustomDomainDependents :one
 WITH target AS MATERIALIZED (
   SELECT d.id AS domain_id, m.id AS meta_id, m.project_id, d.organization_id

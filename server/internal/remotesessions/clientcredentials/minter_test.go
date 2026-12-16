@@ -124,17 +124,15 @@ func TestCredential_SendsClientAudience(t *testing.T) {
 
 	f := newFixture(t, func(int) tokenResponse { return bearerToken("token") })
 
-	encrypted, err := f.enc.Encrypt([]byte("client-secret"))
-	require.NoError(t, err)
-
 	client, err := repo.New(f.db).CreateRemoteSessionClientFixture(t.Context(), repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: pgtype.Text{String: f.org, Valid: true}, RemoteSessionIssuerID: f.issuerID, ClientID: "gram-client",
-		ClientSecretEncrypted:   pgtype.Text{String: encrypted, Valid: true},
 		TokenEndpointAuthMethod: pgtype.Text{String: oauthwire.AuthMethodClientSecretPost, Valid: true},
 		Audience:                pgtype.Text{String: "https://api.upstream.example.test", Valid: true},
 		Scope:                   []string{},
 	})
 	require.NoError(t, err)
+
+	f.setSecret(t, client.ID, "client-secret", pgtype.Timestamptz{})
 
 	_, err = f.newMinter(t).Credential(t.Context(), f.request(client.ID, ""))
 	require.NoError(t, err)
@@ -493,17 +491,14 @@ func TestCredential_RejectsExpiredClientSecret(t *testing.T) {
 
 	f := newFixture(t, func(int) tokenResponse { return bearerToken("token") })
 
-	encrypted, err := f.enc.Encrypt([]byte("client-secret"))
-	require.NoError(t, err)
-
 	client, err := repo.New(f.db).CreateRemoteSessionClientFixture(t.Context(), repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: pgtype.Text{String: f.org, Valid: true}, RemoteSessionIssuerID: f.issuerID, ClientID: "gram-client",
-		ClientSecretEncrypted:   pgtype.Text{String: encrypted, Valid: true},
-		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true, InfinityModifier: pgtype.Finite},
 		TokenEndpointAuthMethod: pgtype.Text{String: oauthwire.AuthMethodClientSecretBasic, Valid: true},
 		Scope:                   []string{},
 	})
 	require.NoError(t, err)
+
+	f.setSecret(t, client.ID, "client-secret", pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true, InfinityModifier: pgtype.Finite})
 
 	_, err = f.newMinter(t).Credential(t.Context(), f.request(client.ID, ""))
 	require.ErrorIs(t, err, remotesessions.ErrTokenEndpointConfiguration)
@@ -937,11 +932,10 @@ func TestServedUntil(t *testing.T) {
 func TestNewCacheKeys_FollowSecretGeneration(t *testing.T) {
 	t.Parallel()
 
-	client := repo.GetClientCredentialsGrantClientRow{ClientID: uuid.New(), ClientSecretEncrypted: pgtype.Text{String: "platform-copy", Valid: true}, ClientSecretGeneration: 3}
+	client := repo.GetClientCredentialsGrantClientRow{ClientID: uuid.New(), ClientSecretOrgEncrypted: pgtype.Text{String: "organization-copy", Valid: true}, ClientSecretGeneration: 3}
 
 	resealed := client
-	resealed.ClientSecretEncrypted = pgtype.Text{}
-	resealed.ClientSecretOrgEncrypted = pgtype.Text{String: "organization-copy", Valid: true}
+	resealed.ClientSecretOrgEncrypted = pgtype.Text{String: "resealed-organization-copy", Valid: true}
 	require.Equal(t, newCacheKeys(client, ""), newCacheKeys(resealed, ""), "sealing the same secret again keeps cached credentials")
 
 	replaced := client

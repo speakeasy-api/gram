@@ -20,10 +20,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
-	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"sync/atomic"
@@ -64,25 +64,22 @@ func seedRefreshableOrgSession(t *testing.T, ctx context.Context, ti *testInstan
 	clientUUID, err := uuid.Parse(clientID)
 	require.NoError(t, err)
 
-	accessEnc, err := enc.Encrypt([]byte("stale-access"))
-	require.NoError(t, err)
-	refreshEnc, err := enc.Encrypt([]byte("upstream-refresh"))
-	require.NoError(t, err)
-	refreshEncStr := refreshEnc
+	accessEnc := sealSessionToken(t, ti.conn, clientUUID, upstreamtokens.RemoteSessionAccessToken, "stale-access")
+	refreshEncStr := sealSessionToken(t, ti.conn, clientUUID, upstreamtokens.RemoteSessionRefreshToken, "upstream-refresh")
 	authorizationExpiresAt := time.Now().Add(24 * time.Hour)
 	refreshExpiresAt := time.Now().Add(2 * time.Hour)
 
 	row, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             urn.NewUserSubject("subject-" + slug),
-		UserSessionIssuerID:    userIssuerID,
-		RemoteSessionClientID:  clientUUID,
-		AccessTokenEncrypted:   accessEnc,
-		AccessExpiresAt:        conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted:  conv.PtrToPGText(&refreshEncStr),
-		AuthorizationExpiresAt: conv.ToPGTimestamptz(authorizationExpiresAt),
-		RefreshExpiresAt:       conv.ToPGTimestamptz(refreshExpiresAt),
-		Scopes:                 []string{},
-		Resource:               pgtype.Text{String: "", Valid: false},
+		SubjectUrn:               urn.NewUserSubject("subject-" + slug),
+		UserSessionIssuerID:      userIssuerID,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  accessEnc,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.PtrToPGText(&refreshEncStr),
+		AuthorizationExpiresAt:   conv.ToPGTimestamptz(authorizationExpiresAt),
+		RefreshExpiresAt:         conv.ToPGTimestamptz(refreshExpiresAt),
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
 	return row
@@ -141,9 +138,7 @@ func TestRefreshSession(t *testing.T) {
 		RemoteSessionClientID: uuid.MustParse(result.RemoteSessionClientID),
 	})
 	require.NoError(t, err)
-	plain, err := enc.Decrypt(stored.AccessTokenEncrypted.String)
-	require.NoError(t, err)
-	require.Equal(t, "refreshed-access", plain)
+	require.Equal(t, "refreshed-access", openStoredToken(t, ti.conn, stored.OrganizationID, upstreamtokens.RemoteSessionAccessToken, stored.AccessTokenOrgEncrypted))
 	require.Equal(t, []string{"read:only"}, stored.Scopes)
 	require.Equal(t, "old-jwt-subject", stored.UpstreamSubject.String, "the subject binding outlives the token it came from")
 	require.False(t, stored.UpstreamEmail.Valid, "an opaque replacement retires JWT-derived display identity atomically")
@@ -213,15 +208,15 @@ func TestRefreshSession_UnreadableRefreshToken(t *testing.T) {
 	// gate but fails to decrypt.
 	bogus := "not-valid-ciphertext"
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewUserSubject("admin-refresh-corrupt-subject"),
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "ciphertext",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.PtrToPGText(&bogus),
-		RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: "", Valid: false},
+		SubjectUrn:               urn.NewUserSubject("admin-refresh-corrupt-subject"),
+		UserSessionIssuerID:      userIssuerID,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  "ciphertext",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.PtrToPGText(&bogus),
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
 
@@ -399,16 +394,12 @@ func TestRefreshSession_OrganizationKeyUnusable(t *testing.T) {
 		_, _ = w.Write([]byte(`{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`))
 	})
 
-	// The service runs without organization encryption, so once the
-	// organization is enrolled its tokens cannot be sealed here.
+	// The organization's key cannot seal the refreshed tokens right now.
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
-	keys := orgencryptiontest.New(t, ti.conn)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), keys.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	_, err := transitions.Enroll(ctx, authCtx.ActiveOrganizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
+	suspendOrganizationKey(t, ctx, ti.conn, authCtx.ActiveOrganizationID, orgencryption.UseCaseOAuthSessionTokens)
 
-	_, err = ti.service.RefreshSession(ctx, &orgsessionsgen.RefreshSessionPayload{
+	_, err := ti.service.RefreshSession(ctx, &orgsessionsgen.RefreshSessionPayload{
 		ID:           session.ID.String(),
 		SessionToken: nil,
 		ApikeyToken:  nil,

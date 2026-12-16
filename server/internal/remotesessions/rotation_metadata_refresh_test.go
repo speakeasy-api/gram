@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -83,7 +84,7 @@ func TestRotationSnapshot_AllowsMetadataRefreshDuringHTTP(t *testing.T) {
 			enc := testenv.NewEncryptionClient(t)
 			base, err := url.Parse(testServerURL)
 			require.NoError(t, err)
-			revoker := remotesessions.NewUpstreamRevoker(logger, tracer, meter, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), nil, policy, nil)
+			revoker := remotesessions.NewUpstreamRevoker(logger, tracer, meter, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), upstreamtokenstest.New(t, ti.conn, enc), policy, nil)
 			rotator := remotesessions.NewClientRotator(logger, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), policy, nil, ti.redisCache, base, revoker, audit.NewLogger(), nil)
 			done := make(chan error, 1)
 			go func() {
@@ -133,7 +134,7 @@ func TestRotationSnapshot_AllowsMetadataRefreshDuringHTTP(t *testing.T) {
 				require.Zero(t, registrations.Load())
 			} else {
 				require.Equal(t, "stale-replacement", after.RemoteSessionClient.ClientID)
-				require.NotEqual(t, before.RemoteSessionClient.ClientSecretEncrypted, after.RemoteSessionClient.ClientSecretEncrypted)
+				require.NotEqual(t, before.RemoteSessionClient.ClientSecretOrgEncrypted, after.RemoteSessionClient.ClientSecretOrgEncrypted)
 				require.EqualValues(t, 1, registrations.Load())
 			}
 			if stage == "registration" {

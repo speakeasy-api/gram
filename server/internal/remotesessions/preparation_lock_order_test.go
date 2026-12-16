@@ -137,8 +137,8 @@ func TestPreparationDCR_CompletionWaitsForHeaderWriterWithoutReplay(t *testing.T
 		saved, err := repo.New(ti.conn).GetRemoteSessionClientByID(ctx, repo.GetRemoteSessionClientByIDParams{ID: out.result.ClientID, ProjectID: *auth.ProjectID, OrganizationID: auth.ActiveOrganizationID})
 		require.NoError(t, err)
 		require.Equal(t, "lock-test-client", saved.RemoteSessionClient.ClientID)
-		require.True(t, saved.RemoteSessionClient.ClientSecretEncrypted.Valid)
-		require.NotEmpty(t, saved.RemoteSessionClient.ClientSecretEncrypted.String)
+		require.True(t, saved.RemoteSessionClient.ClientSecretOrgEncrypted.Valid)
+		require.NotEmpty(t, saved.RemoteSessionClient.ClientSecretOrgEncrypted.String)
 		assertPreparationTypedClient(t, ctx, ti, out.result.ClientID, in.Resource)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())

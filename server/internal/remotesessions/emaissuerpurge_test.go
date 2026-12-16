@@ -56,10 +56,10 @@ func TestEMAIssuerTokenPurger_OrganizationAndProviderScope(t *testing.T) {
 			purged := project.org == targetOrg && row.EmaProvider == "speakeasy"
 			if purged {
 				require.True(t, row.Deleted)
-				require.False(t, row.AccessTokenEncrypted.Valid)
+				require.False(t, row.AccessTokenOrgEncrypted.Valid)
 			} else {
-				require.True(t, row.AccessTokenEncrypted.Valid)
-				require.Equal(t, "encrypted-fixture", row.AccessTokenEncrypted.String, "other tenants and providers retain their credentials")
+				require.True(t, row.AccessTokenOrgEncrypted.Valid)
+				require.Equal(t, "encrypted-fixture", row.AccessTokenOrgEncrypted.String, "other tenants and providers retain their credentials")
 			}
 		}
 		require.Equal(t, 1, retiredCounts["external"])

@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	workloadrepo "github.com/speakeasy-api/gram/server/internal/workloadpolicy/repo"
@@ -57,9 +58,8 @@ func TestResolveAuthorization_WorkloadOwner(t *testing.T) {
 	require.NoError(t, err)
 	_, err = resolve(workloadCtx, caller)
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "owner has no session")
-	cipher, err := enc.Encrypt([]byte("owner-access-token"))
-	require.NoError(t, err)
-	source, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(auth.UserID), UserSessionIssuerID: userIssuer, RemoteSessionClientID: clientID, AccessTokenEncrypted: cipher, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{}})
+	cipher := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "owner-access-token")
+	source, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(auth.UserID), UserSessionIssuerID: userIssuer, RemoteSessionClientID: clientID, AccessTokenOrgEncrypted: cipher, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{}})
 	require.NoError(t, err)
 	resolved, err := resolve(workloadCtx, caller)
 	require.NoError(t, err)

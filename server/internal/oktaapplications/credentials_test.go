@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	idprepo "github.com/speakeasy-api/gram/server/internal/identityproviderconnections/repo"
@@ -21,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
+	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/okta"
@@ -158,7 +158,7 @@ func TestTokenCredentialVerificationUsesUncommittedReplacement(t *testing.T) {
 	require.NoError(t, err)
 	replaced, err := clientsecretstest.New(t, bc.conn, bc.enc).Set(t.Context(), tx, cfg.RemoteSessionClientID, clientsecrets.OwnerOf(conv.ToPGText(bc.orgID), uuid.NullUUID{UUID: uuid.Nil, Valid: false}), []byte("replacement-secret"), pgtype.Timestamptz{})
 	require.NoError(t, err)
-	require.True(t, replaced.ClientSecretEncrypted.Valid)
+	require.True(t, replaced.ClientSecretOrgEncrypted.Valid)
 	cfg.Credentials = oktacredentials.Provider{Tx: tx, Secrets: clientsecretstest.New(t, bc.conn, bc.enc), ConnectionID: bc.connectionID}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -236,13 +236,18 @@ func TestTokenCredentialOpensTheOrganizationKeyCopy(t *testing.T) {
 	bc := newBasicConnection(t, ctx)
 	cfg := tokenConfig(t, bc)
 
-	// The organization starts in org_kms, so the platform-key copy stored
-	// before cannot be opened any more.
-	fixture := orgencryptiontest.New(t, bc.conn)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), bc.conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	_, err := transitions.StartInOrgKMS(ctx, bc.orgID, orgencryption.UseCaseOAuthClientSecrets, orgencryption.SystemActor())
+	// Client secrets are always in org_kms, so a platform-key copy cannot be
+	// opened.
+	platformCopy, err := bc.enc.Encrypt([]byte("platform-secret"))
 	require.NoError(t, err)
-	secrets := clientsecrets.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), bc.enc, fixture.Service, transitions), bc.enc)
+	require.NoError(t, remotesessionsrepo.New(bc.conn).SetOrganizationRemoteSessionClientCredentialsFixture(ctx, remotesessionsrepo.SetOrganizationRemoteSessionClientCredentialsFixtureParams{
+		ClientID:              pgtype.Text{},
+		ClientSecretEncrypted: conv.ToPGText(platformCopy),
+		ID:                    cfg.RemoteSessionClientID,
+		OrganizationID:        conv.ToPGText(bc.orgID),
+	}))
+	fixture := orgencryptiontest.Shared(t, bc.conn)
+	secrets := clientsecretstest.New(t, bc.conn, bc.enc)
 	provider := oktacredentials.Provider{DB: bc.conn, Secrets: secrets, ConnectionID: bc.connectionID}
 
 	openSecret := func(t *testing.T) (string, error) {

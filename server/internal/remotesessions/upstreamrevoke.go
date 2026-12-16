@@ -193,9 +193,8 @@ type RevokedCredentials struct {
 	// supply the revocation endpoint and the client authentication to use.
 	RemoteSessionClientID uuid.UUID
 
-	// OrganizationID is the session's organization, whose transition state
-	// decides which copy of each token is opened. NULL for a session under a
-	// global client, whose tokens stay on the platform key.
+	// OrganizationID is the session's organization, whose key opens each
+	// token. A session without one has no token that can be opened.
 	OrganizationID pgtype.Text
 
 	// AccessToken is the session's stored access token copies, sent only when
@@ -239,8 +238,8 @@ func revokedCredentials(rows []repo.SoftDeleteRemoteSessionsByClientIDRow) []Rev
 			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
-			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
-			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+			AccessToken:           upstreamtokens.Stored(row.AccessTokenOrgEncrypted),
+			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenOrgEncrypted),
 		})
 	}
 	return creds
@@ -290,8 +289,8 @@ func (r *UpstreamRevoker) softDeleteSubjectSessions(ctx context.Context, tx repo
 			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
-			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
-			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+			AccessToken:           upstreamtokens.Stored(row.AccessTokenOrgEncrypted),
+			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenOrgEncrypted),
 		})
 	}
 	return creds, nil
@@ -321,8 +320,8 @@ func (r *UpstreamRevoker) RetireDeletedUserSessionIssuer(ctx context.Context, tx
 			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
-			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
-			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+			AccessToken:           upstreamtokens.Stored(row.AccessTokenOrgEncrypted),
+			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenOrgEncrypted),
 		})
 	}
 	return creds, nil
@@ -642,13 +641,13 @@ func (r *UpstreamRevoker) RetryFailedRevocations(ctx context.Context) (int, erro
 				RemoteSessionID:       row.ID,
 				RemoteSessionClientID: row.RemoteSessionClientID,
 				OrganizationID:        row.OrganizationID,
-				AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
-				RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+				AccessToken:           upstreamtokens.Stored(row.AccessTokenOrgEncrypted),
+				RefreshToken:          upstreamtokens.Stored(row.RefreshTokenOrgEncrypted),
 			}
 			if row.RefreshExpiresAt.Valid && !row.RefreshExpiresAt.Time.After(time.Now()) {
 				// The refresh token is dead, but the access token still works.
 				none := pgtype.Text{String: "", Valid: false}
-				cred.RefreshToken = upstreamtokens.Stored(none, none)
+				cred.RefreshToken = upstreamtokens.Stored(none)
 			}
 
 			var retry bool

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 
 	"github.com/google/uuid"
@@ -246,20 +247,18 @@ func configureAutoRefreshGrant(t *testing.T, ctx context.Context, fx validationF
 	require.NoError(t, err)
 	require.EqualValues(t, 1, rows)
 
-	accessEncrypted, err := fx.ti.enc.Encrypt([]byte("stale-auto-token"))
-	require.NoError(t, err)
-	refreshEncrypted, err := fx.ti.enc.Encrypt([]byte("auto-refresh-token"))
-	require.NoError(t, err)
+	accessEncrypted := sealSessionToken(t, ctx, fx.ti.conn, fx.clientID, upstreamtokens.RemoteSessionAccessToken, "stale-auto-token")
+	refreshEncrypted := sealSessionToken(t, ctx, fx.ti.conn, fx.clientID, upstreamtokens.RemoteSessionRefreshToken, "auto-refresh-token")
 	grant, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            fx.subject,
-		UserSessionIssuerID:   fx.endpoint.UserSessionIssuerID,
-		RemoteSessionClientID: fx.clientID,
-		AccessTokenEncrypted:  accessEncrypted,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(5 * time.Second), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refreshEncrypted),
-		RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		Scopes:                []string{},
-		Resource:              conv.ToPGText(fx.member.url),
+		SubjectUrn:               fx.subject,
+		UserSessionIssuerID:      fx.endpoint.UserSessionIssuerID,
+		RemoteSessionClientID:    fx.clientID,
+		AccessTokenOrgEncrypted:  accessEncrypted,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(5 * time.Second), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refreshEncrypted),
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		Scopes:                   []string{},
+		Resource:                 conv.ToPGText(fx.member.url),
 	})
 	require.NoError(t, err)
 	return grant

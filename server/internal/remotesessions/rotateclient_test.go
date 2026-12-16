@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	orgclientsgen "github.com/speakeasy-api/gram/server/gen/organization_remote_session_clients"
@@ -20,7 +19,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
-	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -403,15 +401,8 @@ func TestRotateClientKeyOutageRegistersNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 
-	// The organization's client secrets are past platform_key and this
-	// process has no organization encryption to seal the replacement with.
-	_, err = orgencryptionrepo.New(ti.conn).CreateEncryptionTransition(ctx, orgencryptionrepo.CreateEncryptionTransitionParams{
-		OrganizationID:          fixtureAuth.ActiveOrganizationID,
-		UseCase:                 string(orgencryption.UseCaseOAuthClientSecrets),
-		State:                   string(orgencryption.TransitionStateDualWrite),
-		PlatformCopiesClearedAt: pgtype.Timestamptz{},
-	})
-	require.NoError(t, err)
+	// The organization's key cannot seal the replacement right now.
+	suspendOrganizationKey(t, ctx, ti.conn, fixtureAuth.ActiveOrganizationID, orgencryption.UseCaseOAuthClientSecrets)
 
 	_, err = ti.service.RotateClient(ctx, &orgclientsgen.RotateClientPayload{
 		ID:           clientID.String(),

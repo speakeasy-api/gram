@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -56,7 +57,7 @@ func TestDelegationAmbiguousResponseAfterRotationNeverResubmits(t *testing.T) {
 			credential, err := store.load(t.Context(), b)
 			require.NoError(t, err)
 			require.NotEqual(t, uuid.Nil, credential.RefreshClaimID.UUID)
-			require.Equal(t, "submitted-refresh", delegationPlain(t, s, credential.RefreshTokenEncrypted.String))
+			require.Equal(t, "submitted-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, credential.RefreshTokenOrgEncrypted.String))
 			require.True(t, credential.OfflineAccessRefusedAt.Time.IsZero())
 		})
 	}
@@ -101,7 +102,7 @@ func TestDelegationRefreshLifetimeWithoutRotation(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, credential.LastRefreshSucceededAt.Time.IsZero(), "successful renewal must record its timestamp")
 			if tc.reported && tc.seconds == 0 {
-				require.Empty(t, credential.RefreshTokenEncrypted.String)
+				require.Empty(t, credential.RefreshTokenOrgEncrypted.String)
 				require.True(t, credential.RefreshExpiresAt.Time.IsZero())
 				require.Equal(t, "assertion_only", credential.ObservationStatus.String)
 			} else {
@@ -109,7 +110,7 @@ func TestDelegationRefreshLifetimeWithoutRotation(t *testing.T) {
 				if tc.rotate {
 					token = "new-refresh"
 				}
-				require.Equal(t, token, delegationPlain(t, s, credential.RefreshTokenEncrypted.String))
+				require.Equal(t, token, delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, credential.RefreshTokenOrgEncrypted.String))
 				want := original
 				if tc.reported {
 					want = s.now().Add(time.Duration(tc.seconds) * time.Second)

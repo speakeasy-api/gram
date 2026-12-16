@@ -424,8 +424,8 @@ type ChallengeManagerOption func(*ChallengeManager)
 // WithClientSecrets installs the process's client secret seam, which knows
 // the organization encryption configured in the process. Without it the
 // manager seals and opens client secrets as a process without organization
-// encryption: platform_key works and every other transition state fails
-// closed. Production wiring always passes it.
+// encryption, which fails closed for organization clients. Production wiring
+// always passes it.
 func WithClientSecrets(secrets *clientsecrets.Secrets) ChallengeManagerOption {
 	return func(m *ChallengeManager) {
 		m.secrets = secrets
@@ -435,8 +435,7 @@ func WithClientSecrets(secrets *clientsecrets.Secrets) ChallengeManagerOption {
 // WithUpstreamTokens installs the process's outbound token seam, which knows the
 // organization encryption configured in the process. Without it the manager
 // seals and opens stored outbound tokens as a process without organization
-// encryption: platform_key works and every other transition state fails
-// closed. Production wiring always passes it.
+// encryption, which fails closed. Production wiring always passes it.
 func WithUpstreamTokens(tokens *upstreamtokens.Tokens) ChallengeManagerOption {
 	return func(m *ChallengeManager) {
 		m.tokens = tokens
@@ -1824,8 +1823,8 @@ func (m *ChallengeManager) DisconnectRemoteSession(ctx context.Context, subject 
 			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
-			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
-			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+			AccessToken:           upstreamtokens.Stored(row.AccessTokenOrgEncrypted),
+			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenOrgEncrypted),
 		})
 	}
 
@@ -3345,9 +3344,7 @@ func (e *tokenExchangeUnavailableError) Unwrap() error { return e.err }
 func storedTokenRow(row remotesessions_repo.ListRemoteSessionStatusesForSubjectRow) remotesessions_repo.RemoteSession {
 	var sess remotesessions_repo.RemoteSession
 	sess.OrganizationID = row.OrganizationID
-	sess.AccessTokenEncrypted = row.AccessTokenEncrypted
 	sess.AccessTokenOrgEncrypted = row.AccessTokenOrgEncrypted
-	sess.RefreshTokenEncrypted = row.RefreshTokenEncrypted
 	sess.RefreshTokenOrgEncrypted = row.RefreshTokenOrgEncrypted
 	sess.AccessExpiresAt = row.AccessExpiresAt
 	sess.RefreshExpiresAt = row.RefreshExpiresAt

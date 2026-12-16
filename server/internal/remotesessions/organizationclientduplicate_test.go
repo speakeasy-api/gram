@@ -128,8 +128,8 @@ func TestDuplicateClient_CopiesConfigurationAndSecret(t *testing.T) {
 	require.Equal(t, pinnedCallbackBaseURL+"/mcp/remote_login_callback", *duplicate.CallbackURL)
 
 	stored := storedOrganizationClient(t, ctx, ti, duplicate.ID)
-	require.True(t, stored.ClientSecretEncrypted.Valid)
-	require.Equal(t, decryptTestSecret(t, source.ClientSecretEncrypted.String), decryptTestSecret(t, stored.ClientSecretEncrypted.String), "the copy reuses the stored secret, sealed again for its own row")
+	require.True(t, stored.ClientSecretOrgEncrypted.Valid)
+	require.Equal(t, openClientSecret(t, ti.conn, source), openClientSecret(t, ti.conn, stored), "the copy reuses the stored secret, sealed again for its own row")
 	require.Equal(t, source.ClientIDIssuedAt, stored.ClientIDIssuedAt)
 	require.Equal(t, source.CallbackBaseUrl, stored.CallbackBaseUrl)
 	require.Equal(t, source.LegacyCallbackUrl, stored.LegacyCallbackUrl)
@@ -155,7 +155,7 @@ func TestDuplicateClient_CopiesConfigurationAndSecret(t *testing.T) {
 	require.Equal(t, duplicate.ID, snapshot["ID"])
 
 	unchanged := storedOrganizationClient(t, ctx, ti, sourceID)
-	require.Equal(t, source.ClientSecretEncrypted, unchanged.ClientSecretEncrypted)
+	require.Equal(t, source.ClientSecretOrgEncrypted, unchanged.ClientSecretOrgEncrypted)
 	require.Equal(t, source.UpdatedAt, unchanged.UpdatedAt)
 }
 
@@ -208,9 +208,9 @@ func TestDuplicateClient_WithRegistration(t *testing.T) {
 	require.NotNil(t, duplicate.ClientSecretExpiresAt)
 
 	stored := storedOrganizationClient(t, ctx, ti, duplicate.ID)
-	require.True(t, stored.ClientSecretEncrypted.Valid)
-	require.NotEqual(t, "registered-secret-value", stored.ClientSecretEncrypted.String)
-	require.NotEqual(t, source.ClientSecretEncrypted, stored.ClientSecretEncrypted)
+	require.True(t, stored.ClientSecretOrgEncrypted.Valid)
+	require.NotEqual(t, "registered-secret-value", stored.ClientSecretOrgEncrypted.String)
+	require.NotEqual(t, source.ClientSecretOrgEncrypted, stored.ClientSecretOrgEncrypted)
 
 	entry, err := audittest.LatestAuditLogByActionAndSubject(ctx, ti.conn, audit.ActionRemoteSessionClientDuplicate, duplicate.ID)
 	require.NoError(t, err)
@@ -358,7 +358,7 @@ func TestDuplicateClient_SelfClient(t *testing.T) {
 	require.NotNil(t, duplicate.TokenEndpointAuthMethod)
 	require.Equal(t, oauthwire.AuthMethodClientSecretPost, *duplicate.TokenEndpointAuthMethod)
 	require.Nil(t, duplicate.CallbackURL)
-	require.Equal(t, "tenant-secret", decryptTestSecret(t, storedOrganizationClient(t, ctx, ti, duplicate.ID).ClientSecretEncrypted.String))
+	require.Equal(t, "tenant-secret", openClientSecret(t, ti.conn, storedOrganizationClient(t, ctx, ti, duplicate.ID)))
 
 	payload := newDuplicateClientPayload(source.ID)
 	payload.ClientID = new("registered-self-client")

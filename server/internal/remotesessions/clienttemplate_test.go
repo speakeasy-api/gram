@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/remote_session_clients"
@@ -18,7 +19,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -30,7 +30,8 @@ const (
 
 // createTemplateClient stores a confidential personal sign-in client the way
 // an administrator registered it some time ago: with a secret, a callback
-// origin of its own, scopes and an audience.
+// origin of its own, scopes and an audience. The params' ClientSecretEncrypted
+// carries the plaintext secret, stored through the product's seam.
 func createTemplateClient(t *testing.T, ctx context.Context, ti *testInstance, providerID uuid.UUID, mutate func(*repo.CreateRemoteSessionClientFixtureParams)) repo.RemoteSessionClient {
 	t.Helper()
 	params := repo.CreateRemoteSessionClientFixtureParams{
@@ -38,7 +39,7 @@ func createTemplateClient(t *testing.T, ctx context.Context, ti *testInstance, p
 		OrganizationID:          conv.ToPGText(activeOrganizationID(t, ctx)),
 		RemoteSessionIssuerID:   providerID,
 		ClientID:                templateClientID,
-		ClientSecretEncrypted:   conv.ToPGText(encryptTestSecret(t, templateSecret)),
+		ClientSecretEncrypted:   conv.ToPGText(templateSecret),
 		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now().UTC().Add(-48 * time.Hour)),
 		ClientSecretExpiresAt:   conv.ToPGTimestamptz(time.Now().UTC().Add(72 * time.Hour)),
 		TokenEndpointAuthMethod: conv.ToPGText(string(remotesessions.TokenEndpointAuthMethodBasic)),
@@ -49,26 +50,14 @@ func createTemplateClient(t *testing.T, ctx context.Context, ti *testInstance, p
 	if mutate != nil {
 		mutate(&params)
 	}
+	secret := params.ClientSecretEncrypted
+	params.ClientSecretEncrypted = pgtype.Text{String: "", Valid: false}
 	client, err := repo.New(ti.conn).CreateRemoteSessionClientFixture(ctx, params)
 	require.NoError(t, err)
+	if secret.Valid {
+		client = storeClientSecret(t, ti.conn, client, secret.String)
+	}
 	return client
-}
-
-// encryptTestSecret seals plaintext with the platform test key, as a secret
-// stored before organization encryption.
-func encryptTestSecret(t *testing.T, plaintext string) string {
-	t.Helper()
-	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt([]byte(plaintext))
-	require.NoError(t, err)
-	return ciphertext
-}
-
-// decryptTestSecret opens a platform-key secret copy.
-func decryptTestSecret(t *testing.T, ciphertext string) string {
-	t.Helper()
-	plaintext, err := testenv.NewEncryptionClient(t).Decrypt(ciphertext)
-	require.NoError(t, err)
-	return plaintext
 }
 
 func getStoredClient(t *testing.T, ctx context.Context, ti *testInstance, id uuid.UUID) repo.GetRemoteSessionClientByIDRow {
@@ -112,13 +101,13 @@ func TestCommitServerIdentityConfigurationFromTemplateCreatesIndependentClient(t
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewUserSubject(authCtx.UserID),
-		UserSessionIssuerID:   sourceIssuerID,
-		RemoteSessionClientID: template.ID,
-		AccessTokenEncrypted:  "ciphertext-of-a-user-access-token",
-		RefreshTokenEncrypted: conv.ToPGText("ciphertext-of-a-user-refresh-token"),
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		Scopes:                []string{"repo"},
+		SubjectUrn:               urn.NewUserSubject(authCtx.UserID),
+		UserSessionIssuerID:      sourceIssuerID,
+		RemoteSessionClientID:    template.ID,
+		AccessTokenOrgEncrypted:  "ciphertext-of-a-user-access-token",
+		RefreshTokenOrgEncrypted: conv.ToPGText("ciphertext-of-a-user-refresh-token"),
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		Scopes:                   []string{"repo"},
 	})
 	require.NoError(t, err)
 	before := getStoredClient(t, ctx, ti, template.ID)
@@ -145,8 +134,8 @@ func TestCommitServerIdentityConfigurationFromTemplateCreatesIndependentClient(t
 	require.Equal(t, providerID, copied.RemoteSessionIssuerID)
 	// The secret was opened and sealed again for the new row, with the
 	// registration's callback and lifecycle stamps.
-	require.Equal(t, templateSecret, decryptTestSecret(t, copied.ClientSecretEncrypted.String))
-	require.NotEqual(t, before.RemoteSessionClient.ClientSecretEncrypted, copied.ClientSecretEncrypted, "a ciphertext is never copied as stored")
+	require.Equal(t, templateSecret, openClientSecret(t, ti.conn, copied))
+	require.NotEqual(t, before.RemoteSessionClient.ClientSecretOrgEncrypted, copied.ClientSecretOrgEncrypted, "a ciphertext is never copied as stored")
 	require.Equal(t, templateCallbackBase, copied.CallbackBaseUrl.String)
 	require.Equal(t, before.RemoteSessionClient.ClientIDIssuedAt, copied.ClientIDIssuedAt)
 	require.Equal(t, before.RemoteSessionClient.ClientSecretExpiresAt, copied.ClientSecretExpiresAt)
@@ -198,13 +187,13 @@ func TestCommitServerIdentityConfigurationFromTemplateKeepsSuppliedSecret(t *tes
 	copyID, err := uuid.Parse(result.Client.ID)
 	require.NoError(t, err)
 	copied := getStoredClient(t, ctx, ti, copyID).RemoteSessionClient
-	require.True(t, copied.ClientSecretEncrypted.Valid)
-	require.Equal(t, "a-freshly-entered-secret", decryptTestSecret(t, copied.ClientSecretEncrypted.String))
+	require.True(t, copied.ClientSecretOrgEncrypted.Valid)
+	require.Equal(t, "a-freshly-entered-secret", openClientSecret(t, ti.conn, copied))
 	// The expiry described the template's secret, not the one entered now.
 	require.False(t, copied.ClientSecretExpiresAt.Valid)
 	// The registration is still the template's, so its callback is kept.
 	require.Equal(t, templateCallbackBase, copied.CallbackBaseUrl.String)
-	require.Equal(t, templateSecret, decryptTestSecret(t, getStoredClient(t, ctx, ti, template.ID).RemoteSessionClient.ClientSecretEncrypted.String))
+	require.Equal(t, templateSecret, openClientSecret(t, ti.conn, getStoredClient(t, ctx, ti, template.ID).RemoteSessionClient))
 }
 
 func TestCommitServerIdentityConfigurationRefusesUnusableTemplates(t *testing.T) {
@@ -380,7 +369,7 @@ func TestCommitServerIdentityConfigurationFromPublicTemplateCopiesNoSecret(t *te
 
 	copyID, err := uuid.Parse(result.Client.ID)
 	require.NoError(t, err)
-	require.False(t, getStoredClient(t, ctx, ti, copyID).RemoteSessionClient.ClientSecretEncrypted.Valid)
+	require.False(t, getStoredClient(t, ctx, ti, copyID).RemoteSessionClient.ClientSecretOrgEncrypted.Valid)
 }
 
 func TestCreateRemoteSessionClientFromTemplateCreatesStandaloneCopy(t *testing.T) {
@@ -408,7 +397,7 @@ func TestCreateRemoteSessionClientFromTemplateCreatesStandaloneCopy(t *testing.T
 	copyID, err := uuid.Parse(created.ID)
 	require.NoError(t, err)
 	copied := getStoredClient(t, ctx, ti, copyID).RemoteSessionClient
-	require.Equal(t, templateSecret, decryptTestSecret(t, copied.ClientSecretEncrypted.String))
+	require.Equal(t, templateSecret, openClientSecret(t, ti.conn, copied))
 	require.Equal(t, templateCallbackBase, copied.CallbackBaseUrl.String)
 	require.Equal(t, []string{"repo"}, copied.Scope)
 	require.False(t, copied.Audience.Valid)

@@ -55,15 +55,6 @@ INSERT INTO organization_metadata (id, name, slug, gram_account_type, whiteliste
 VALUES (@org_id::text, @org_name::text, @org_slug::text, 'enterprise', TRUE, TRUE)
 ON CONFLICT (id) DO NOTHING;
 
--- Records platform_key for each OAuth use case the tenant has no transition
--- for, so the product does not start one on the tenant's first OAuth write.
--- Existing transitions, whatever their state, are left alone.
--- name: OrgPinMissingOAuthTransitionsToPlatformKey :exec
-INSERT INTO organization_encryption_transitions (organization_id, use_case, state)
-SELECT @org_id::text, use_case, 'platform_key'
-FROM unnest(ARRAY['oauth-client-secrets', 'oauth-session-tokens']::text[]) AS use_case
-ON CONFLICT (organization_id, use_case) DO NOTHING;
-
 -- The purge deletes and the seed recreates every OAuth value the tenant
 -- holds, under ids it derives the same way each run, so a record of a value
 -- the backfill could not read would outlive the value and name its

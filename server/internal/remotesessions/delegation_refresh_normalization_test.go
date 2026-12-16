@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"io"
 	"net/http"
@@ -105,9 +106,9 @@ func TestDelegationRefreshNormalizesProviderLifetime(t *testing.T) {
 						require.WithinDuration(t, want, credential.RefreshExpiresAt.Time, time.Microsecond)
 					}
 					if wantToken == "" {
-						require.Empty(t, credential.RefreshTokenEncrypted.String)
+						require.Empty(t, credential.RefreshTokenOrgEncrypted.String)
 					} else {
-						require.Equal(t, wantToken, delegationPlain(t, s, credential.RefreshTokenEncrypted.String))
+						require.Equal(t, wantToken, delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, credential.RefreshTokenOrgEncrypted.String))
 					}
 				})
 			}

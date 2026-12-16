@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -118,7 +119,7 @@ func TestDelegationResetKeepsInvalidatedDownstreamTokenClosed(t *testing.T) {
 			require.NoError(t, s.RetainVerifiedLogin(ctx, p, b.HumanID, login, tc.offlineRequested))
 			row, err := store.load(ctx, b)
 			require.NoError(t, err)
-			require.Equal(t, wantSubject, delegationPlain(t, s, row.UpstreamSubjectEncrypted.String))
+			require.Equal(t, wantSubject, delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionUpstreamSubject, row.UpstreamSubjectOrgEncrypted.String))
 			require.False(t, downstreamUsable(), "a token invalidated before the reset must stay closed")
 			require.WithinDuration(t, resetAt, row.CredentialObtainedAt.Time, time.Microsecond)
 

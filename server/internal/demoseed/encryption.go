@@ -18,13 +18,12 @@ import (
 
 // demoInertClientSecret is the client secret the seeded clients of reserved
 // example hosts hold. It is sealed like any stored secret, so it reads as
-// present in every transition state, and the example hosts keep it from ever
-// reaching a provider.
+// present, and the example hosts keep it from ever reaching a provider.
 const demoInertClientSecret = "DEMO-CLIENT-SECRET-NOT-A-SECRET" //nolint:gosec // G101: a fixture placeholder, not a credential
 
 // Encryption stores the seed's OAuth values through the same code the product
-// stores them with, so the seeded organization's values follow its
-// organization encryption transition state like any other organization's.
+// stores them with, so the seeded organization's values are sealed under its
+// organization key like any other organization's.
 type Encryption struct {
 	// ClientSecrets stores the client secrets of the seeded outbound session
 	// clients.
@@ -32,15 +31,6 @@ type Encryption struct {
 
 	// Tokens stores the tokens of the seeded outbound sessions.
 	Tokens *upstreamtokens.Tokens
-
-	// PinMissingTransitionsToPlatformKey records platform_key for each OAuth
-	// use case the tenant has no transition for, before the seed writes. Set
-	// it when the stores cannot start transitions. Without a transition, the
-	// product would start one on the tenant's first OAuth write, creating a
-	// key this process may have no access to; the tenant then stays in
-	// platform_key until someone enrolls it. Existing transitions are never
-	// changed.
-	PinMissingTransitionsToPlatformKey bool
 }
 
 // validate reports whether every value store is set.
@@ -56,15 +46,14 @@ func (e Encryption) validate() error {
 // transaction opens. It commits the organization row in a short transaction,
 // after the same preflight the seed runs, and only inserts it: an existing
 // row's metadata is repaired in the seed's transaction, so a run that fails
-// here changes nothing about it. With PinMissingTransitionsToPlatformKey the
-// same transaction records platform_key for each OAuth use case without a
-// transition. It then asks each value store whether it can write for the
-// organization now. An organization without a transition
-// row for a use case starts it then, on the stores' own connections, which
-// lock the organization row: inside the seed's transaction, which holds that
-// row from its upsert, the start would wait on the seed and fail. Asking also
-// loads the organization's data keys, so sealing in the transaction does not
-// wait on KMS.
+// here changes nothing about it. It then asks each value store whether it can
+// write for the organization now. A store that can create keys creates the
+// organization's key and data keys then, on its own connections, which lock
+// the organization row: inside the seed's transaction, which holds that row
+// from its upsert, that would wait on the seed and fail. A store that cannot
+// create keys fails here when the organization has none, before anything is
+// deleted. Asking also loads the organization's data keys, so sealing in the
+// transaction does not wait on KMS.
 func prepareEncryption(ctx context.Context, db txBeginner, enc Encryption, spec Spec) error {
 	if err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		s := &seeder{spec: spec, catalog: nil, enc: enc, assistantIssuer: "", serverURL: nil, tx: tx, q: repo.New(tx), logger: nil, now: time.Time{}, signalSequences: nil}
@@ -73,11 +62,6 @@ func prepareEncryption(ctx context.Context, db txBeginner, enc Encryption, spec 
 		}
 		if err := s.q.OrgInsertMetadataIfMissing(ctx, repo.OrgInsertMetadataIfMissingParams{OrgID: spec.OrgID, OrgName: spec.OrgName, OrgSlug: spec.OrgSlug}); err != nil {
 			return fmt.Errorf("insert org metadata: %w", err)
-		}
-		if enc.PinMissingTransitionsToPlatformKey {
-			if err := s.q.OrgPinMissingOAuthTransitionsToPlatformKey(ctx, spec.OrgID); err != nil {
-				return fmt.Errorf("pin missing oauth transitions to platform_key: %w", err)
-			}
 		}
 		return nil
 	}); err != nil {
@@ -121,5 +105,5 @@ func (s *seeder) setSessionTokens(ctx context.Context, sessionID uuid.UUID, orga
 // localEncryption is the value stores the local fixtures write through. They
 // only store client secrets.
 func localEncryption(opts LocalUpstreamOptions) Encryption {
-	return Encryption{ClientSecrets: opts.ClientSecrets, Tokens: nil, PinMissingTransitionsToPlatformKey: false}
+	return Encryption{ClientSecrets: opts.ClientSecrets, Tokens: nil}
 }

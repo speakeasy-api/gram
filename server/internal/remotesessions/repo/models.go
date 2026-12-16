@@ -55,13 +55,9 @@ type RemoteSession struct {
 	// @access: confidential
 	OrganizationID pgtype.Text
 	// @access: secret-restricted
-	AccessTokenEncrypted pgtype.Text
-	// @access: secret-restricted
 	AccessTokenOrgEncrypted pgtype.Text
 	// @access: confidential
 	AccessExpiresAt pgtype.Timestamptz
-	// @access: secret-restricted
-	RefreshTokenEncrypted pgtype.Text
 	// @access: secret-restricted
 	RefreshTokenOrgEncrypted pgtype.Text
 	// @access: confidential
@@ -348,13 +344,9 @@ type TrustedIssuerSession struct {
 	// @access: confidential
 	SubjectUrn string
 	// @access: secret-restricted
-	IdentityAssertionEncrypted pgtype.Text
-	// @access: secret-restricted
 	IdentityAssertionOrgEncrypted pgtype.Text
 	// @access: confidential
 	IdentityAssertionExpiresAt pgtype.Timestamptz
-	// @access: secret-restricted
-	RefreshTokenEncrypted pgtype.Text
 	// @access: secret-restricted
 	RefreshTokenOrgEncrypted pgtype.Text
 	// @access: confidential
@@ -370,11 +362,7 @@ type TrustedIssuerSession struct {
 	// @access: confidential
 	RefreshClaimID uuid.NullUUID
 	// @access: secret-restricted
-	UpstreamSubjectEncrypted pgtype.Text
-	// @access: secret-restricted
 	UpstreamSubjectOrgEncrypted pgtype.Text
-	// @access: secret-restricted
-	NonceEncrypted pgtype.Text
 	// @access: secret-restricted
 	NonceOrgEncrypted pgtype.Text
 	// @access: secret-restricted

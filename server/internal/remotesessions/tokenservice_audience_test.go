@@ -83,7 +83,7 @@ func setupRefreshFixtureWithHandler(t *testing.T, slugSuffix string, audience pg
 	tracerProvider := testenv.NewTracerProvider(t)
 	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
-	mgr := remotesessions.NewChallengeManager(
+	mgr := newChallengeManager(t,
 		logger,
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
@@ -115,14 +115,11 @@ func setupRefreshFixtureWithHandler(t *testing.T, slugSuffix string, audience pg
 
 	userIssuer := createUserSessionIssuer(t, ctx, ti.conn, "usi-refresh-"+slugSuffix)
 
-	secretCiphertext, err := enc.Encrypt([]byte("aud-secret"))
-	require.NoError(t, err)
 	client, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
 		ProjectID:               conv.ToNullUUID(*authCtx.ProjectID),
 		OrganizationID:          conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:   issuer.ID,
 		ClientID:                "aud-cid",
-		ClientSecretEncrypted:   conv.ToPGText(secretCiphertext),
 		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now()),
 		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		TokenEndpointAuthMethod: conv.ToPGText("client_secret_post"),
@@ -130,6 +127,7 @@ func setupRefreshFixtureWithHandler(t *testing.T, slugSuffix string, audience pg
 		Audience:                audience,
 	})
 	require.NoError(t, err)
+	client = storeClientSecret(t, ti.conn, client, "aud-secret")
 
 	placeClientForSignIn(t, ctx, ti.conn, client.ID, userIssuer)
 

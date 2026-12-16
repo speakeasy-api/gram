@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -23,7 +22,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -31,8 +29,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
-	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -400,16 +398,8 @@ func TestClientTokenEndpoint_KeyOutageIsNotMisconfiguration(t *testing.T) {
 	require.NoError(t, err)
 	organizationID := "org_" + uuid.NewString()
 	require.NoError(t, testrepo.New(db).SeedDelegationLoaderOrganizationFixture(ctx, testrepo.SeedDelegationLoaderOrganizationFixtureParams{OrganizationID: organizationID, Name: "Key outage organization", Slug: "key-outage-" + uuid.NewString()[:8]}))
-	// The organization's client secrets are past platform_key, and this
-	// process has no organization encryption to open them with.
-	_, err = orgencryptionrepo.New(db).CreateEncryptionTransition(ctx, orgencryptionrepo.CreateEncryptionTransitionParams{
-		OrganizationID:          organizationID,
-		UseCase:                 string(orgencryption.UseCaseOAuthClientSecrets),
-		State:                   string(orgencryption.TransitionStateDualWrite),
-		PlatformCopiesClearedAt: pgtype.Timestamptz{},
-	})
-	require.NoError(t, err)
-
+	// This process has no organization encryption to open the organization
+	// client's secret with.
 	m, enc := newClientEndpointManager(t)
 	m.secrets = clientsecrets.WithoutOrganizationEncryption(testenv.NewLogger(t), db, enc)
 	row := resourceClientRow(t, enc, "https://as.resource.example.test/token")
@@ -420,9 +410,8 @@ func TestClientTokenEndpoint_KeyOutageIsNotMisconfiguration(t *testing.T) {
 	require.NotErrorIs(t, err, ErrTokenEndpointConfiguration, "a key the process cannot use is retryable, not a broken client configuration")
 }
 
-// orgKeyClient is a client whose organization is in org_kms, so its secret is
-// stored only as the organization-key copy, read back with the row a reader
-// loads.
+// orgKeyClient is an organization client, so its secret is stored only as
+// the organization-key copy, read back with the row a reader loads.
 type orgKeyClient struct {
 	fixture        *orgencryptiontest.Fixture
 	secrets        *clientsecrets.Secrets
@@ -439,13 +428,10 @@ func newOrgKeyClient(t *testing.T, tokenEndpoint string) orgKeyClient {
 	organizationID := "org_" + uuid.NewString()
 	require.NoError(t, testrepo.New(db).SeedDelegationLoaderOrganizationFixture(ctx, testrepo.SeedDelegationLoaderOrganizationFixtureParams{OrganizationID: organizationID, Name: "Organization key reader", Slug: "org-key-reader-" + uuid.NewString()[:8]}))
 
-	fixture := orgencryptiontest.New(t, db)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), db, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	_, err = transitions.StartInOrgKMS(ctx, organizationID, orgencryption.UseCaseOAuthClientSecrets, orgencryption.SystemActor())
-	require.NoError(t, err)
+	fixture := orgencryptiontest.Shared(t, db)
 	enc, err := encryption.NewWithBytes(bytes.Repeat([]byte{0x24}, 32))
 	require.NoError(t, err)
-	secrets := clientsecrets.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), enc, fixture.Service, transitions), enc)
+	secrets := clientsecretstest.New(t, db, enc)
 
 	q := repo.New(db)
 	issuer, err := q.CreateRemoteSessionIssuer(ctx, repo.CreateRemoteSessionIssuerParams{
@@ -473,7 +459,7 @@ func newOrgKeyClient(t *testing.T, tokenEndpoint string) orgKeyClient {
 	require.NoError(t, err)
 	stored, err := secrets.Set(ctx, db, client.ID, clientOwner(client), []byte("resource-secret"), pgtype.Timestamptz{})
 	require.NoError(t, err)
-	require.False(t, stored.ClientSecretEncrypted.Valid, "org_kms stores only the organization-key copy")
+	require.False(t, stored.ClientSecretEncrypted.Valid, "an organization client stores only the organization-key copy")
 
 	row, err := q.GetRemoteSessionClientWithIssuerByID(ctx, client.ID)
 	require.NoError(t, err)

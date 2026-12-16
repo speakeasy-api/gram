@@ -970,7 +970,7 @@ type RunTailscaleOAuthMigrationStepRequestBody struct {
 type EnrollOrganizationEncryptionRequestBody struct {
 	// The organization ID.
 	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase *string `form:"use_case,omitempty" json:"use_case,omitempty" xml:"use_case,omitempty"`
 }
 
@@ -979,7 +979,7 @@ type EnrollOrganizationEncryptionRequestBody struct {
 type RollbackOrganizationEncryptionRequestBody struct {
 	// The organization ID.
 	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase *string `form:"use_case,omitempty" json:"use_case,omitempty" xml:"use_case,omitempty"`
 }
 
@@ -988,7 +988,7 @@ type RollbackOrganizationEncryptionRequestBody struct {
 type RunOrganizationEncryptionRequestBody struct {
 	// The organization ID.
 	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase *string `form:"use_case,omitempty" json:"use_case,omitempty" xml:"use_case,omitempty"`
 }
 
@@ -997,7 +997,7 @@ type RunOrganizationEncryptionRequestBody struct {
 type FinalizeOrganizationEncryptionRequestBody struct {
 	// The organization ID.
 	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase *string `form:"use_case,omitempty" json:"use_case,omitempty" xml:"use_case,omitempty"`
 	// The finalize_confirmation phrase, typed by the administrator.
 	Confirmation *string `form:"confirmation,omitempty" json:"confirmation,omitempty" xml:"confirmation,omitempty"`
@@ -4564,7 +4564,7 @@ type ListOrganizationEncryptionTransitionsResponseBody struct {
 // EnrollOrganizationEncryptionResponseBody is the type of the "admin" service
 // "enrollOrganizationEncryption" endpoint HTTP response body.
 type EnrollOrganizationEncryptionResponseBody struct {
-	// The registered use case, such as oauth-client-secrets.
+	// The registered use case, such as slack-workspace-tokens.
 	UseCase string `form:"use_case" json:"use_case" xml:"use_case"`
 	// The transition state.
 	State string `form:"state" json:"state" xml:"state"`
@@ -4609,7 +4609,7 @@ type EnrollOrganizationEncryptionResponseBody struct {
 // RollbackOrganizationEncryptionResponseBody is the type of the "admin"
 // service "rollbackOrganizationEncryption" endpoint HTTP response body.
 type RollbackOrganizationEncryptionResponseBody struct {
-	// The registered use case, such as oauth-client-secrets.
+	// The registered use case, such as slack-workspace-tokens.
 	UseCase string `form:"use_case" json:"use_case" xml:"use_case"`
 	// The transition state.
 	State string `form:"state" json:"state" xml:"state"`
@@ -4654,7 +4654,7 @@ type RollbackOrganizationEncryptionResponseBody struct {
 // RunOrganizationEncryptionResponseBody is the type of the "admin" service
 // "runOrganizationEncryption" endpoint HTTP response body.
 type RunOrganizationEncryptionResponseBody struct {
-	// The registered use case, such as oauth-client-secrets.
+	// The registered use case, such as slack-workspace-tokens.
 	UseCase string `form:"use_case" json:"use_case" xml:"use_case"`
 	// The transition state.
 	State string `form:"state" json:"state" xml:"state"`
@@ -39244,7 +39244,7 @@ type AdminOrganizationEncryptionConfigResponseBody struct {
 // AdminOrganizationEncryptionUseCaseResponseBody is used to define fields on
 // response body types.
 type AdminOrganizationEncryptionUseCaseResponseBody struct {
-	// The registered use case, such as oauth-client-secrets.
+	// The registered use case, such as slack-workspace-tokens.
 	UseCase string `form:"use_case" json:"use_case" xml:"use_case"`
 	// The transition state.
 	State string `form:"state" json:"state" xml:"state"`

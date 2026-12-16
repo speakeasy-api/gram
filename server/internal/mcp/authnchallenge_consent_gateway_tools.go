@@ -398,7 +398,7 @@ func (s *Service) signInsCleared(ctx context.Context, subject urn.SessionSubject
 		case err != nil:
 			s.logger.WarnContext(ctx, "read a gateway member's grant", attr.SlogError(err))
 			return false
-		case upstreamtokens.Has(upstreamtokens.Stored(sess.RefreshTokenEncrypted, sess.RefreshTokenOrgEncrypted)):
+		case upstreamtokens.Has(upstreamtokens.Stored(sess.RefreshTokenOrgEncrypted)):
 			return false
 		}
 	}

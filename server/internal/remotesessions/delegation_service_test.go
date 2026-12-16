@@ -9,9 +9,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/delegation"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -30,6 +32,7 @@ type delegationAdapterFixture struct {
 	db              *pgxpool.Pool
 	enc             *encryption.Client
 	tokens          *upstreamtokens.Tokens
+	organizationID  string
 	now             func() time.Time
 	loadBinding     func(context.Context, string, uuid.UUID, uuid.UUID) (*FederatedProvider, error)
 	loadProvider    func(context.Context, string, uuid.UUID, uuid.UUID) (*FederatedProvider, error)
@@ -46,10 +49,10 @@ func (s *delegationAdapterFixture) RetainVerifiedLogin(ctx context.Context, p *F
 func (s *delegationAdapterFixture) Resolve(ctx context.Context, b DelegationBinding, a DelegationAuthorizer) (DelegationAssertion, error) {
 	return s.service().Resolve(ctx, b, a)
 }
-func (s *delegationAdapterFixture) decrypt(v string) (string, error) {
-	value, err := s.enc.Decrypt(v)
+func (s *delegationAdapterFixture) open(ctx context.Context, columns orgencryption.CopyColumns, v string) (string, error) {
+	value, err := s.tokens.Open(ctx, nil, pgtype.Text{String: s.organizationID, Valid: true}, columns, upstreamtokens.Stored(pgtype.Text{String: v, Valid: true}))
 	if err != nil {
-		return "", fmt.Errorf("decrypt delegation test credential: %w", err)
+		return "", fmt.Errorf("open delegation test credential: %w", err)
 	}
 	return value, nil
 }
@@ -98,7 +101,7 @@ func newDelegationUnitFixture(t *testing.T) (*delegationAdapterFixture, *delegat
 	enc, err := encryption.NewWithBytes(bytes.Repeat([]byte{0x42}, 32))
 	require.NoError(t, err)
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	s := &delegationAdapterFixture{db: db, enc: enc, tokens: upstreamtokens.WithoutOrganizationEncryption(testenv.NewLogger(t), db, enc), now: func() time.Time { return now }}
+	s := &delegationAdapterFixture{db: db, enc: enc, tokens: upstreamtokenstest.New(t, db, enc), organizationID: b.OrganizationID, now: func() time.Time { return now }}
 	s.loadProvider = func(_ context.Context, org string, issuer, client uuid.UUID) (*FederatedProvider, error) {
 		if org != p.organizationID || issuer != p.issuer.ID || client != p.client.ID {
 			return nil, ErrFederatedConfiguration
@@ -129,9 +132,9 @@ func delegationRenewal(p *FederatedProvider, now time.Time, id, refresh string) 
 	}
 	return r
 }
-func delegationPlain(t *testing.T, s *delegationAdapterFixture, ciphertext string) string {
+func delegationPlain(t *testing.T, s *delegationAdapterFixture, columns orgencryption.CopyColumns, ciphertext string) string {
 	t.Helper()
-	plain, err := s.decrypt(ciphertext)
+	plain, err := s.open(t.Context(), columns, ciphertext)
 	require.NoError(t, err)
 	return plain
 }
@@ -144,20 +147,18 @@ func TestDelegationRetentionStoresSealedSecrets(t *testing.T) {
 	row, err := repo.New(s.db).GetTrustedDelegationCredential(t.Context(), repo.GetTrustedDelegationCredentialParams{OrganizationID: b.OrganizationID, ClientID: b.ClientID, IssuerID: b.IssuerID, SubjectUrn: urn.NewUserSubject(b.HumanID).String()})
 	require.NoError(t, err)
 	for _, value := range []struct {
-		name          string
-		platform, org pgtype.Text
-		plain         string
+		name    string
+		columns orgencryption.CopyColumns
+		stored  pgtype.Text
+		plain   string
 	}{
-		{name: "identity assertion", platform: row.IdentityAssertionEncrypted, org: row.IdentityAssertionOrgEncrypted, plain: "secret-id"},
-		{name: "refresh token", platform: row.RefreshTokenEncrypted, org: row.RefreshTokenOrgEncrypted, plain: "secret-refresh"},
-		{name: "upstream subject", platform: row.UpstreamSubjectEncrypted, org: row.UpstreamSubjectOrgEncrypted, plain: "secret-subject"},
-		{name: "nonce", platform: row.NonceEncrypted, org: row.NonceOrgEncrypted, plain: "secret-nonce"},
+		{name: "identity assertion", columns: upstreamtokens.TrustedIssuerSessionIdentityAssertion, stored: row.IdentityAssertionOrgEncrypted, plain: "secret-id"},
+		{name: "refresh token", columns: upstreamtokens.TrustedIssuerSessionRefreshToken, stored: row.RefreshTokenOrgEncrypted, plain: "secret-refresh"},
+		{name: "upstream subject", columns: upstreamtokens.TrustedIssuerSessionUpstreamSubject, stored: row.UpstreamSubjectOrgEncrypted, plain: "secret-subject"},
+		{name: "nonce", columns: upstreamtokens.TrustedIssuerSessionNonce, stored: row.NonceOrgEncrypted, plain: "secret-nonce"},
 	} {
-		require.True(t, value.platform.Valid, value.name)
-		require.NotContains(t, value.platform.String, value.plain, "%s is stored sealed", value.name)
-		opened, err := s.enc.Decrypt(value.platform.String)
-		require.NoError(t, err, value.name)
-		require.Equal(t, value.plain, opened, value.name)
-		require.False(t, value.org.Valid, "%s: an organization in platform_key stores no organization-key copy", value.name)
+		require.True(t, value.stored.Valid, value.name)
+		require.NotContains(t, value.stored.String, value.plain, "%s is stored sealed", value.name)
+		require.Equal(t, value.plain, delegationPlain(t, s, value.columns, value.stored.String), value.name)
 	}
 }

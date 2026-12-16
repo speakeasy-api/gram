@@ -22,6 +22,7 @@ import (
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -309,11 +310,10 @@ func TestResolveServerAccessTokensRequiresOnlyTheServersOwnClients(t *testing.T)
 
 	// The caller connected the server's own client and never the sibling's.
 	subject := urn.NewUserSubject(auth.UserID)
-	cipher, err := enc.Encrypt([]byte("own-token"))
-	require.NoError(t, err)
-	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
+	cipher := sealSessionToken(t, ti.conn, ownClient, upstreamtokens.RemoteSessionAccessToken, "own-token")
+	_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: subject, UserSessionIssuerID: issuer,
-		RemoteSessionClientID: ownClient, AccessTokenEncrypted: cipher,
+		RemoteSessionClientID: ownClient, AccessTokenOrgEncrypted: cipher,
 		AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
 		Resource:        conv.ToPGText("https://upstream.example.com/mcp"), Scopes: []string{},
 	})

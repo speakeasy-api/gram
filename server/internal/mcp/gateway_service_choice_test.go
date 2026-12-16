@@ -25,6 +25,7 @@ import (
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -194,14 +195,12 @@ func TestGatewayConsentOffersAServiceInAnOutage(t *testing.T) {
 	t.Parallel()
 	ctx, fx := seedServiceChoiceGateway(t, 2)
 	outage := fx.services[1]
-	access, err := fx.ti.enc.Encrypt([]byte("expired"))
-	require.NoError(t, err)
-	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
-	_, err = remotesessionsrepo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
+	access := sealSessionToken(t, ctx, fx.ti.conn, outage, upstreamtokens.RemoteSessionAccessToken, "expired")
+	refresh := sealSessionToken(t, ctx, fx.ti.conn, outage, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
+	_, err := remotesessionsrepo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: urn.NewUserSubject(mockidp.MockUserID), UserSessionIssuerID: fx.issuerID, RemoteSessionClientID: outage,
-		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: pgtype.Text{String: fx.upstream, Valid: true},
+		AccessTokenOrgEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: pgtype.Text{String: fx.upstream, Valid: true},
 	})
 	require.NoError(t, err)
 	session, err := remotesessionsrepo.New(fx.ti.conn).GetActiveRemoteSession(ctx, remotesessionsrepo.GetActiveRemoteSessionParams{SubjectUrn: urn.NewUserSubject(mockidp.MockUserID), RemoteSessionClientID: outage})

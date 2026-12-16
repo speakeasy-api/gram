@@ -72,7 +72,7 @@ func TestResolveAccessTokens_UpstreamServerErrorIsUnavailable(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.True(t, active.RefreshTokenEncrypted.Valid)
+	require.True(t, active.RefreshTokenOrgEncrypted.Valid)
 
 	_, err = env.mgr.ResolveAccessTokens(ctx, remotesessions.RefreshAttribution{}, env.projectID, env.organizationID, env.session.UserSessionIssuerID, env.subject)
 	require.ErrorIs(t, err, remotesessions.ErrRemoteSessionUnavailable)
@@ -131,13 +131,13 @@ func TestResolveAccessTokens_ReconnectEscapesTheOldGrantsCooldown(t *testing.T) 
 	old, err := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
 	reconnected, err := env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            env.subject,
-		UserSessionIssuerID:   old.UserSessionIssuerID,
-		RemoteSessionClientID: env.clientID,
-		AccessTokenEncrypted:  old.AccessTokenEncrypted.String,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(-time.Second)),
-		RefreshTokenEncrypted: old.RefreshTokenEncrypted,
-		Scopes:                []string{},
+		SubjectUrn:               env.subject,
+		UserSessionIssuerID:      old.UserSessionIssuerID,
+		RemoteSessionClientID:    env.clientID,
+		AccessTokenOrgEncrypted:  old.AccessTokenOrgEncrypted.String,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(-time.Second)),
+		RefreshTokenOrgEncrypted: old.RefreshTokenOrgEncrypted,
+		Scopes:                   []string{},
 	})
 	require.NoError(t, err)
 	require.Greater(t, reconnected.GrantGeneration, old.GrantGeneration)
@@ -203,8 +203,8 @@ func TestConnectionOutage_RecordedOnFailureClearedBySuccessAndReconnect(t *testi
 	old := active()
 	_, err = env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: env.subject, UserSessionIssuerID: old.UserSessionIssuerID, RemoteSessionClientID: env.clientID,
-		AccessTokenEncrypted: old.AccessTokenEncrypted.String, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: old.RefreshTokenEncrypted, Scopes: []string{},
+		AccessTokenOrgEncrypted: old.AccessTokenOrgEncrypted.String, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: old.RefreshTokenOrgEncrypted, Scopes: []string{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, remotesessions.RefreshOutageNone, outage(), "a reconnect replaces the grant the record was for")

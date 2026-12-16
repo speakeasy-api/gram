@@ -192,9 +192,8 @@ func newDemoSeedCommand() *cli.Command {
 				return fmt.Errorf("demo seed organization encryption: %w", err)
 			}
 			seedEncryption := demoseed.Encryption{
-				ClientSecrets:                      orgEncryption.ClientSecrets(logger, enc),
-				Tokens:                             orgEncryption.UpstreamTokens(logger, enc),
-				PinMissingTransitionsToPlatformKey: orgEncryption.FirstWriteStarter == nil,
+				ClientSecrets: orgEncryption.ClientSecrets(logger, enc),
+				Tokens:        orgEncryption.UpstreamTokens(logger, enc),
 			}
 
 			if !c.Bool("local") {
@@ -301,11 +300,9 @@ func newDemoSeedCommand() *cli.Command {
 }
 
 // newDemoSeedOrgEncryption builds the organization encryption the seed stores
-// OAuth values with. Without a platform credential it serves organizations in
-// platform_key only, in any environment, so the seed keeps running in a
-// deployment that has not configured organization encryption for it. A seeded
-// organization in any other state then fails the run closed: nothing is
-// stored under the platform key for it.
+// OAuth values with. Without a platform credential it cannot open or seal
+// organization keys, so seeding OAuth values fails the run closed: nothing is
+// stored under the platform key for an organization.
 //
 // With a platform credential the environment must be set explicitly. Local
 // and test seeds get the server's organization encryption, so a fresh
@@ -314,10 +311,10 @@ func newDemoSeedCommand() *cli.Command {
 // creates a key or a data key, never starts or changes a transition, and
 // never impersonates the platform service account, which reaches every
 // organization's key. Its service account then needs nothing beyond decrypt
-// on the seeded organization's managed key. An organization without
-// transition rows is written under the platform key, as in platform_key.
+// on the seeded organization's managed key, and the seeded organization must
+// already have its OAuth data keys.
 func newDemoSeedOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, db *pgxpool.Pool) (orgEncryptionDeps, error) {
-	readOnly := orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, newAuditLogger(), nil), FirstWriteStarter: nil}
+	readOnly := orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, newAuditLogger(), nil), FirstWriteProvisioner: nil}
 	configured := strings.TrimSpace(c.String(orgEncryptionCredentialIDFlag)) != ""
 	if configured && !c.IsSet("environment") {
 		// The environment defaults to local, which provisions keys with the

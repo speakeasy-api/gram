@@ -23,6 +23,7 @@ import (
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -78,8 +79,8 @@ func TestCommitServerIdentityConfigurationManualCreatesConfigurationAtomically(t
 		ID:             clientUUID,
 	})
 	require.NoError(t, err)
-	require.True(t, storedClient.RemoteSessionClient.ClientSecretEncrypted.Valid)
-	require.NotEqual(t, "manual-secret", storedClient.RemoteSessionClient.ClientSecretEncrypted.String)
+	require.True(t, storedClient.RemoteSessionClient.ClientSecretOrgEncrypted.Valid)
+	require.NotEqual(t, "manual-secret", storedClient.RemoteSessionClient.ClientSecretOrgEncrypted.String)
 
 	storedTarget, err := mcpserversrepo.New(ti.conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
 		ID:        targetID,
@@ -166,8 +167,8 @@ func TestCommitServerIdentityConfigurationAutoRegistersOnceWithDCR(t *testing.T)
 		ID:             clientID,
 	})
 	require.NoError(t, err)
-	require.True(t, stored.RemoteSessionClient.ClientSecretEncrypted.Valid)
-	require.NotEqual(t, "registered-secret", stored.RemoteSessionClient.ClientSecretEncrypted.String)
+	require.True(t, stored.RemoteSessionClient.ClientSecretOrgEncrypted.Valid)
+	require.NotEqual(t, "registered-secret", stored.RemoteSessionClient.ClientSecretOrgEncrypted.String)
 }
 
 // An automatically registered client stores no scope, but its registration
@@ -380,6 +381,7 @@ func TestCommitServerIdentityConfigurationDCRAuditFailureRollsBackWithoutRetry(t
 	}))
 	t.Cleanup(registrationServer.Close)
 	providerID := createServerIdentityProvider(t, ctx, ti, "dcr-rollback-provider", registrationServer.URL, false, []string{"client_secret_basic"})
+	provisionOrganizationKey(t, ctx, ti.conn, activeOrganizationID(t, ctx), orgencryption.UseCaseOAuthClientSecrets)
 	testenv.RejectWritesTo(t, ctx, ti.conn, "audit_logs")
 
 	_, err := ti.service.CommitServerIdentityConfiguration(ctx, autoServerIdentityPayload(targetID, providerID))

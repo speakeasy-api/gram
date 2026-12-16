@@ -39,6 +39,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -175,7 +176,6 @@ func seedRevocableSession(
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
 
-	enc := testenv.NewEncryptionClient(t)
 	q := repo.New(ti.conn)
 
 	issuer, err := q.CreateRemoteSessionIssuer(ctx, repo.CreateRemoteSessionIssuerParams{
@@ -201,12 +201,8 @@ func seedRevocableSession(
 
 	externalCID := slug + "-cid"
 	authMethod := "none"
-	secretPG := pgtype.Text{String: "", Valid: false}
 	if clientSecret != "" {
 		authMethod = "client_secret_post"
-		ciphertext, encErr := enc.Encrypt([]byte(clientSecret))
-		require.NoError(t, encErr)
-		secretPG = conv.ToPGText(ciphertext)
 	}
 
 	client, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
@@ -214,37 +210,37 @@ func seedRevocableSession(
 		OrganizationID:          conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:   issuer.ID,
 		ClientID:                externalCID,
-		ClientSecretEncrypted:   secretPG,
+		ClientSecretEncrypted:   pgtype.Text{String: "", Valid: false},
 		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now()),
 		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		TokenEndpointAuthMethod: conv.ToPGTextEmpty(authMethod),
 	})
 	require.NoError(t, err)
+	if clientSecret != "" {
+		client = storeClientSecret(t, ti.conn, client, clientSecret)
+	}
 
 	accessToken := slug + "-access"
-	accessEnc, err := enc.Encrypt([]byte(accessToken))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, client.ID, upstreamtokens.RemoteSessionAccessToken, accessToken)
 
 	refreshToken := ""
 	refreshPG := pgtype.Text{String: "", Valid: false}
 	if withRefreshToken {
 		refreshToken = slug + "-refresh"
-		refreshEnc, encErr := enc.Encrypt([]byte(refreshToken))
-		require.NoError(t, encErr)
-		refreshPG = conv.ToPGText(refreshEnc)
+		refreshPG = conv.ToPGText(sealSessionToken(t, ti.conn, client.ID, upstreamtokens.RemoteSessionRefreshToken, refreshToken))
 	}
 
 	subject := urn.NewUserSubject("revoke-subject-" + slug)
 	session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuer,
-		RemoteSessionClientID: client.ID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: refreshPG,
-		RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: "", Valid: false},
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userIssuer,
+		RemoteSessionClientID:    client.ID,
+		AccessTokenOrgEncrypted:  accessEnc,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: refreshPG,
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
 
@@ -280,7 +276,6 @@ func seedRevocableClient(
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
 
-	enc := testenv.NewEncryptionClient(t)
 	q := repo.New(ti.conn)
 
 	issuer, err := q.CreateRemoteSessionIssuer(ctx, repo.CreateRemoteSessionIssuerParams{
@@ -305,42 +300,38 @@ func seedRevocableClient(
 	userIssuer := createUserSessionIssuer(t, ctx, ti.conn, "usi-"+slug)
 
 	externalCID := slug + "-cid"
-	secretCiphertext, err := enc.Encrypt([]byte("s3cret"))
-	require.NoError(t, err)
-
 	client, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
 		ProjectID:               conv.ToNullUUID(*authCtx.ProjectID),
 		OrganizationID:          conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:   issuer.ID,
 		ClientID:                externalCID,
-		ClientSecretEncrypted:   conv.ToPGText(secretCiphertext),
+		ClientSecretEncrypted:   pgtype.Text{String: "", Valid: false},
 		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now()),
 		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		TokenEndpointAuthMethod: conv.ToPGTextEmpty("client_secret_post"),
 	})
 	require.NoError(t, err)
+	client = storeClientSecret(t, ti.conn, client, "s3cret")
 
 	fixtures = make([]revokeFixture, 0, sessionCount)
 	for i := range sessionCount {
 		suffix := fmt.Sprintf("%s-%d", slug, i)
 
-		accessEnc, encErr := enc.Encrypt([]byte(suffix + "-access"))
-		require.NoError(t, encErr)
+		accessEnc := sealSessionToken(t, ti.conn, client.ID, upstreamtokens.RemoteSessionAccessToken, suffix+"-access")
 		refreshToken := suffix + "-refresh"
-		refreshEnc, encErr := enc.Encrypt([]byte(refreshToken))
-		require.NoError(t, encErr)
+		refreshEnc := sealSessionToken(t, ti.conn, client.ID, upstreamtokens.RemoteSessionRefreshToken, refreshToken)
 
 		subject := urn.NewUserSubject("revoke-subject-" + suffix)
 		session, sessErr := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:            subject,
-			UserSessionIssuerID:   userIssuer,
-			RemoteSessionClientID: client.ID,
-			AccessTokenEncrypted:  accessEnc,
-			AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-			RefreshTokenEncrypted: conv.ToPGText(refreshEnc),
-			RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-			Scopes:                []string{},
-			Resource:              pgtype.Text{String: "", Valid: false},
+			SubjectUrn:               subject,
+			UserSessionIssuerID:      userIssuer,
+			RemoteSessionClientID:    client.ID,
+			AccessTokenOrgEncrypted:  accessEnc,
+			AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+			RefreshTokenOrgEncrypted: conv.ToPGText(refreshEnc),
+			RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+			Scopes:                   []string{},
+			Resource:                 pgtype.Text{String: "", Valid: false},
 		})
 		require.NoError(t, sessErr)
 
@@ -759,7 +750,7 @@ func newDisconnectChallengeManager(t *testing.T, ti *testInstance) *remotesessio
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 
-	return remotesessions.NewChallengeManager(
+	return newChallengeManager(t,
 		testenv.NewLogger(t),
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),

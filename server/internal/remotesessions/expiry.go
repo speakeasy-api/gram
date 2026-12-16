@@ -34,7 +34,7 @@ func expiryCauseOf(row remotesessions_repo.ListRemoteSessionStatusesForSubjectRo
 		return ExpiryMaximumDuration
 	case row.InactivityLimitReached:
 		return ExpiryInactivityLimit
-	case upstreamtokens.Has(upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted)) && lapsed(row.RefreshExpiresAt.Time, row.RefreshExpiresAt.Valid):
+	case upstreamtokens.Has(upstreamtokens.Stored(row.RefreshTokenOrgEncrypted)) && lapsed(row.RefreshExpiresAt.Time, row.RefreshExpiresAt.Valid):
 		return ExpiryRefreshExpired
 	case row.UpstreamRejectedAt.Valid:
 		return ExpiryRegistrationRejected

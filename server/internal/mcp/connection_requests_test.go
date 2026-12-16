@@ -42,9 +42,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -1555,15 +1557,15 @@ func upsertUnreadableRemoteSession(t *testing.T, ctx context.Context, ti *testIn
 	t.Helper()
 
 	_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userSessionIssuerID,
-		RemoteSessionClientID: remoteSessionClientID,
-		AccessTokenEncrypted:  "not-ciphertext",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-		RefreshExpiresAt:      pgtype.Timestamptz{Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: resource, Valid: resource != ""},
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userSessionIssuerID,
+		RemoteSessionClientID:    remoteSessionClientID,
+		AccessTokenOrgEncrypted:  "not-ciphertext",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: resource, Valid: resource != ""},
 	})
 	require.NoError(t, err)
 }
@@ -1671,20 +1673,18 @@ func TestUnreadableUpstreamTokenGatewayMemberAsksToReconnect(t *testing.T) {
 // overwriteMemberTokens replaces the fixture's stored pair; an empty plaintext stores ciphertext the key can't read.
 func overwriteMemberTokens(t *testing.T, ctx context.Context, f memberRefreshOutageFixture, access, refresh string, accessExpiresIn time.Duration) {
 	t.Helper()
-	encrypt := func(plain string) string {
+	encrypt := func(columns orgencryption.CopyColumns, plain string) string {
 		if plain == "" {
 			return "not-ciphertext"
 		}
-		ciphertext, err := f.ti.enc.Encrypt([]byte(plain))
-		require.NoError(t, err)
-		return ciphertext
+		return sealSessionToken(t, ctx, f.ti.conn, f.clientID, columns, plain)
 	}
 	current, err := remotesessions_repo.New(f.ti.conn).GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: f.subject, RemoteSessionClientID: f.clientID})
 	require.NoError(t, err)
 	_, err = remotesessions_repo.New(f.ti.conn).UpdateRemoteSessionTokensIfUnchangedFixture(ctx, remotesessions_repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: f.subject, RemoteSessionClientID: f.clientID, ExpectedUpdatedAt: current.UpdatedAt,
-		AccessTokenEncrypted: encrypt(access), AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(accessExpiresIn)),
-		RefreshTokenEncrypted: conv.ToPGText(encrypt(refresh)), Scopes: current.Scopes,
+		AccessTokenOrgEncrypted: encrypt(upstreamtokens.RemoteSessionAccessToken, access), AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(accessExpiresIn)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(encrypt(upstreamtokens.RemoteSessionRefreshToken, refresh)), Scopes: current.Scopes,
 	})
 	require.NoError(t, err)
 }
@@ -1704,10 +1704,10 @@ func TestUnreadableUpstreamTokenGatewayMemberHeals(t *testing.T) {
 
 	stored, err := remotesessions_repo.New(ti.conn).GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: f.subject, RemoteSessionClientID: f.clientID})
 	require.NoError(t, err)
-	access, err := ti.enc.Decrypt(stored.AccessTokenEncrypted.String)
+	access, err := openSessionToken(t, ctx, ti, stored.OrganizationID, upstreamtokens.RemoteSessionAccessToken, stored.AccessTokenOrgEncrypted)
 	require.NoError(t, err, "the renewed access token is stored under the current key")
 	require.Equal(t, "refreshed-token", access)
-	refresh, err := ti.enc.Decrypt(stored.RefreshTokenEncrypted.String)
+	refresh, err := openSessionToken(t, ctx, ti, stored.OrganizationID, upstreamtokens.RemoteSessionRefreshToken, stored.RefreshTokenOrgEncrypted)
 	require.NoError(t, err)
 	require.Equal(t, "rotated-refresh", refresh)
 }
@@ -1763,12 +1763,11 @@ func TestUnreadableUpstreamTokenGatewayMemberMisconfiguredNamesAdministrator(t *
 	subject := createTestUser(t, ctx, ti, "meta-unreadable-admin-user-"+uuid.NewString())
 	typed := seedTypedSessionClient(t, ctx, ti, orgID, projectID, member.mcpServerID, clientID, "remote_session", subject)
 	bearer := mintMetaIssuerBearer(t, ti, metaSlug, issuerID, subject, metaServingChoice{organizationID: orgID, serverID: member.mcpServerID, clientID: typed})
-	refresh, err := ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+	refresh := sealSessionToken(t, ctx, ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
+	_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: subject, UserSessionIssuerID: issuerID, RemoteSessionClientID: clientID,
-		AccessTokenEncrypted: "not-ciphertext", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText(refresh), RefreshExpiresAt: pgtype.Timestamptz{Valid: false},
+		AccessTokenOrgEncrypted: "not-ciphertext", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), RefreshExpiresAt: pgtype.Timestamptz{Valid: false},
 		Scopes: []string{}, Resource: pgtype.Text{String: upstream.URL, Valid: true},
 	})
 	require.NoError(t, err)

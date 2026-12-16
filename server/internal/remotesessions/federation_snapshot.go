@@ -15,9 +15,8 @@ type federatedClientSnapshot struct {
 	AttachmentScope       pgtype.Text   `json:"AttachmentScope"`
 	RemoteSessionIssuerID uuid.UUID     `json:"RemoteSessionIssuerID"`
 	ClientID              string        `json:"ClientID"`
-	// The secret's copies change when the same secret is sealed again and
-	// when finalize clears the platform-key copy, so they stay out of the
-	// fingerprint. ClientSecretGeneration changes whenever the secret is set,
+	// The secret's ciphertext changes when the same secret is sealed again,
+	// so it stays out of the fingerprint. ClientSecretGeneration changes whenever the secret is set,
 	// replaced or cleared.
 	ClientSecretEncrypted    pgtype.Text        `json:"-"`
 	ClientSecretOrgEncrypted pgtype.Text        `json:"-"`

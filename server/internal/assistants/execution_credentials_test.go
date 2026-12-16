@@ -25,7 +25,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remoterepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
@@ -62,7 +65,10 @@ func TestPrincipalCredentialsUseActingUserOrWorkloadOwnerUpstreamSessions(t *tes
 	require.NoError(t, err)
 	base, err := url.Parse("http://localhost")
 	require.NoError(t, err)
-	sessions := remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), db, enc, policy, nil, cache.NoopCache, base)
+	sessions := remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), db, enc, policy, nil, cache.NoopCache, base,
+		remotesessions.WithClientSecrets(clientsecretstest.New(t, db, enc)),
+		remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, db, enc)),
+	)
 	q := remoterepo.New(db)
 	issuer, err := usersessionsrepo.New(db).CreateUserSessionIssuer(ctx, usersessionsrepo.CreateUserSessionIssuerParams{ProjectID: project, OrganizationID: conv.ToPGText("org-test"), Slug: "turn-user-sessions", AuthnChallengeMode: "interactive", SessionDuration: pgtype.Interval{Microseconds: time.Hour.Microseconds(), Valid: true}})
 	require.NoError(t, err)
@@ -102,9 +108,8 @@ func TestPrincipalCredentialsUseActingUserOrWorkloadOwnerUpstreamSessions(t *tes
 	callers := map[string]context.Context{}
 	for _, user := range []string{"user-1", "user-2"} {
 		callers[user] = authenticate(sourceKindDashboard, `{"text":"hi","user_id":"`+user+`"}`)
-		encrypted, err := enc.Encrypt([]byte("private-" + user))
-		require.NoError(t, err)
-		_, err = q.UpsertRemoteSessionFixture(ctx, remoterepo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(user), UserSessionIssuerID: issuer.ID, RemoteSessionClientID: client.ID, AccessTokenEncrypted: encrypted, Scopes: []string{}, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Resource: conv.ToPGText(turnUserResource)})
+		encrypted := upstreamtokenstest.Seal(t, db, "org-test", upstreamtokens.RemoteSessionAccessToken, "private-"+user)
+		_, err := q.UpsertRemoteSessionFixture(ctx, remoterepo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(user), UserSessionIssuerID: issuer.ID, RemoteSessionClientID: client.ID, AccessTokenOrgEncrypted: encrypted, Scopes: []string{}, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Resource: conv.ToPGText(turnUserResource)})
 		require.NoError(t, err)
 	}
 	for _, user := range []string{"user-1", "user-2"} {

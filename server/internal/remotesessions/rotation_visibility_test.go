@@ -86,6 +86,14 @@ func TestRotationIssuerVisibility(t *testing.T) {
 					require.Zero(t, registrations.Load())
 					return
 				}
+				// A legacy project client has no organization to seal its
+				// replacement secret under, so rotation refuses before registering.
+				if clientScope == "legacy-project" {
+					_, err = ti.service.RotateClient(ctx, &orgclientsgen.RotateClientPayload{ID: client.ID.String()})
+					require.ErrorContains(t, err, "stored without its organization")
+					require.Zero(t, registrations.Load())
+					return
+				}
 				rotated, err := ti.service.RotateClient(ctx, &orgclientsgen.RotateClientPayload{ID: client.ID.String()})
 				require.NoError(t, err)
 				require.Equal(t, "rotated-cid", rotated.ClientID)

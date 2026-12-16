@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -42,10 +43,8 @@ func requireStoredRotation(t *testing.T, ctx context.Context, env syntheticExpir
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.True(t, active.RefreshTokenEncrypted.Valid)
-	stored, err := env.enc.Decrypt(active.RefreshTokenEncrypted.String)
-	require.NoError(t, err)
-	require.Equal(t, "refresh-rotated", stored)
+	require.True(t, active.RefreshTokenOrgEncrypted.Valid)
+	require.Equal(t, "refresh-rotated", openStoredToken(t, env.db, active.OrganizationID, upstreamtokens.RemoteSessionRefreshToken, active.RefreshTokenOrgEncrypted))
 
 	token, err := env.mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, env.clientID, env.subject, "")
 	require.NoError(t, err)
@@ -145,9 +144,7 @@ func TestDrainRefreshes_WaitsForARefreshThatOutlivedItsCaller(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	stored, err := env.enc.Decrypt(active.RefreshTokenEncrypted.String)
-	require.NoError(t, err)
-	require.Equal(t, "refresh-rotated", stored, "a completed drain means the rotated token is stored")
+	require.Equal(t, "refresh-rotated", openStoredToken(t, env.db, active.OrganizationID, upstreamtokens.RemoteSessionRefreshToken, active.RefreshTokenOrgEncrypted), "a completed drain means the rotated token is stored")
 }
 
 // leaseSpyCache records the lease a refresh holds and can report it lost.
@@ -227,7 +224,7 @@ func TestRefreshNow_HoldsTheLeaseUntilTheOutcomeIsStored(t *testing.T) {
 		if err != nil {
 			return
 		}
-		storedAtRelease, _ = env.enc.Decrypt(active.RefreshTokenEncrypted.String)
+		storedAtRelease, _ = tryOpenStoredToken(t, env.db, active.OrganizationID, upstreamtokens.RemoteSessionRefreshToken, active.RefreshTokenOrgEncrypted)
 	}
 	refresher := env.newRefresher(testenv.NewMeterProvider(t), spy)
 	active, err := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{
@@ -268,7 +265,7 @@ func TestRefreshNow_LostLeaseDoesNotPresentTheToken(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.True(t, after.RefreshTokenEncrypted.Valid, "the grant survives")
+	require.True(t, after.RefreshTokenOrgEncrypted.Valid, "the grant survives")
 }
 
 func TestRefreshNow_ManualTriggerWaitsForTheResult(t *testing.T) {
@@ -340,5 +337,5 @@ func TestResolveAccessToken_CallerCancelStillClearsARefusedGrant(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.False(t, active.RefreshTokenEncrypted.Valid, "the provider's refusal is stored even after the caller left")
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid, "the provider's refusal is stored even after the caller left")
 }

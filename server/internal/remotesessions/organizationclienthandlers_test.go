@@ -458,7 +458,7 @@ func TestUpdateClient_RotatesSecret(t *testing.T) {
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
 	})
 	require.NoError(t, err)
-	require.False(t, before.RemoteSessionClient.ClientSecretEncrypted.Valid)
+	require.False(t, before.RemoteSessionClient.ClientSecretOrgEncrypted.Valid)
 
 	secret := "rotated-secret-value"
 	_, err = ti.service.UpdateClient(ctx, &orgclientsgen.UpdateClientPayload{
@@ -477,9 +477,9 @@ func TestUpdateClient_RotatesSecret(t *testing.T) {
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
 	})
 	require.NoError(t, err)
-	require.True(t, after.RemoteSessionClient.ClientSecretEncrypted.Valid)
-	require.NotEmpty(t, after.RemoteSessionClient.ClientSecretEncrypted.String)
-	require.NotEqual(t, secret, after.RemoteSessionClient.ClientSecretEncrypted.String)
+	require.True(t, after.RemoteSessionClient.ClientSecretOrgEncrypted.Valid)
+	require.NotEmpty(t, after.RemoteSessionClient.ClientSecretOrgEncrypted.String)
+	require.NotEqual(t, secret, after.RemoteSessionClient.ClientSecretOrgEncrypted.String)
 }
 
 // TestRemoveClientFromMcpServer_NotAttached returns NotFound when the
@@ -740,9 +740,9 @@ func TestCreateClient_EncryptsSecret(t *testing.T) {
 		OrganizationID: conv.ToPGText(authCtx.ActiveOrganizationID),
 	})
 	require.NoError(t, err)
-	require.True(t, stored.RemoteSessionClient.ClientSecretEncrypted.Valid)
-	require.NotEmpty(t, stored.RemoteSessionClient.ClientSecretEncrypted.String)
-	require.NotEqual(t, secret, stored.RemoteSessionClient.ClientSecretEncrypted.String)
+	require.True(t, stored.RemoteSessionClient.ClientSecretOrgEncrypted.Valid)
+	require.NotEmpty(t, stored.RemoteSessionClient.ClientSecretOrgEncrypted.String)
+	require.NotEqual(t, secret, stored.RemoteSessionClient.ClientSecretOrgEncrypted.String)
 }
 
 // TestCreateClient_OrgAdminAttachesToPlatformIssuer proves an org-admin

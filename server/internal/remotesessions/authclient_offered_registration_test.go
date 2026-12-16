@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -335,9 +336,7 @@ func TestRefreshAuthClientRemoteSession_RefreshesWithoutASignInLink(t *testing.T
 
 	stored, err := repo.New(ti.conn).GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: registration})
 	require.NoError(t, err)
-	plain, err := testenv.NewEncryptionClient(t).Decrypt(stored.AccessTokenEncrypted.String)
-	require.NoError(t, err)
-	require.Equal(t, "offered-refreshed-access", plain, "the rotated token is persisted on the grant")
+	require.Equal(t, "offered-refreshed-access", openStoredToken(t, ti.conn, stored.OrganizationID, upstreamtokens.RemoteSessionAccessToken, stored.AccessTokenOrgEncrypted), "the rotated token is persisted on the grant")
 }
 
 // A registration whose provider has been retired is out of the tenant's reach,

@@ -17,7 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -65,27 +65,26 @@ func TestListRemoteSessions_DemoOrganizationOmitsOtherVisitorIdentity(t *testing
 	remoteIssuerID := createRemoteIssuerInProject(t, visitorBCtx, ti.conn, projectID, "acme-demo-upstream")
 	clientID := seedRemoteClientAtTier(t, visitorBCtx, ti.conn, conv.ToNullUUID(projectID), conv.ToPGText(constants.DemoOrganizationID), remoteIssuerID, "acme-demo-client", userIssuerID)
 
-	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt([]byte("fixture-access"))
-	require.NoError(t, err)
+	ciphertext := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "fixture-access")
 	sessionBySubject := make(map[string]string, 3)
 	for _, userID := range []string{memberID, visitorAID, visitorBID} {
 		row, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:             urn.NewUserSubject(userID),
-			UserSessionIssuerID:    userIssuerID,
-			RemoteSessionClientID:  clientID,
-			AccessTokenEncrypted:   ciphertext,
-			AccessExpiresAt:        pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-			RefreshTokenEncrypted:  pgtype.Text{String: "", Valid: false},
-			AuthorizationExpiresAt: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-			RefreshExpiresAt:       pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-			Scopes:                 []string{},
-			Resource:               pgtype.Text{String: "", Valid: false},
-			AutoRefresh:            false,
-			UpstreamSubject:        conv.ToPGText("upstream-" + userID),
-			UpstreamEmail:          conv.ToPGText(userID + "@upstream.example.com"),
-			UpstreamDisplayName:    conv.ToPGText("Upstream " + userID),
-			IdentitySource:         pgtype.Text{String: "", Valid: false},
-			Enrichment:             nil,
+			SubjectUrn:               urn.NewUserSubject(userID),
+			UserSessionIssuerID:      userIssuerID,
+			RemoteSessionClientID:    clientID,
+			AccessTokenOrgEncrypted:  ciphertext,
+			AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+			RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+			AuthorizationExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+			RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+			Scopes:                   []string{},
+			Resource:                 pgtype.Text{String: "", Valid: false},
+			AutoRefresh:              false,
+			UpstreamSubject:          conv.ToPGText("upstream-" + userID),
+			UpstreamEmail:            conv.ToPGText(userID + "@upstream.example.com"),
+			UpstreamDisplayName:      conv.ToPGText("Upstream " + userID),
+			IdentitySource:           pgtype.Text{String: "", Valid: false},
+			Enrichment:               nil,
 		})
 		require.NoError(t, err)
 		sessionBySubject[userID] = row.ID.String()

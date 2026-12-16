@@ -22,7 +22,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -187,9 +188,7 @@ func TestFederatedLoginCredentialRotation(t *testing.T) {
 	t.Parallel()
 	runFederatedLogin(t, "success", func(ctx context.Context, ti *testInstance, provider *federationProvider, clientID uuid.UUID, organizationID string, authorize, oldCallback *http.Request) (*http.Request, string, string) {
 		// Rotate only after the first browser flow has bound the old configuration.
-		rotated, err := ti.enc.Encrypt([]byte("rotated-secret"))
-		require.NoError(t, err)
-		err = remotesessionsrepo.New(ti.conn).SetOrganizationRemoteSessionClientCredentialsFixture(ctx, remotesessionsrepo.SetOrganizationRemoteSessionClientCredentialsFixtureParams{ID: clientID, OrganizationID: conv.ToPGText(organizationID), ClientID: pgtype.Text{String: "", Valid: false}, ClientSecretEncrypted: conv.ToPGText(rotated)})
+		_, err := clientsecretstest.New(t, ti.conn, ti.enc).Set(ctx, ti.conn, clientID, clientsecrets.OwnerOf(conv.ToPGText(organizationID), uuid.NullUUID{UUID: uuid.Nil, Valid: false}), []byte("rotated-secret"), pgtype.Timestamptz{})
 		require.NoError(t, err)
 		rejected := httptest.NewRecorder()
 		require.NoError(t, ti.service.HandleIDPCallback(rejected, routeIDPCallback(oldCallback)))

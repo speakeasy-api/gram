@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/remote_sessions"
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
@@ -22,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -50,11 +50,8 @@ func newKeyOutageRevocation(t *testing.T, slug string) (context.Context, keyOuta
 	fx := seedRevocableSession(t, ctx, ti, slug, upstream.URL+"/revoke", "s3cret", true)
 
 	enc := testenv.NewEncryptionClient(t)
-	fixture := orgencryptiontest.New(t, ti.conn)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	tokens := upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), enc, fixture.Service, transitions), enc)
-	_, err := transitions.Enroll(ctx, fx.organizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
+	fixture := orgencryptiontest.Shared(t, ti.conn)
+	tokens := upstreamtokenstest.New(t, ti.conn, enc)
 
 	sealed, err := tokens.SetRemoteSession(ctx, ti.conn, fx.sessionID, conv.ToPGText(fx.organizationID), upstreamtokens.RemoteSessionTokens{AccessToken: "org-access", RefreshToken: "org-refresh", KeepRefreshToken: false})
 	require.NoError(t, err)
@@ -66,13 +63,12 @@ func newKeyOutageRevocation(t *testing.T, slug string) (context.Context, keyOuta
 	require.NoError(t, err)
 	revoker := remotesessions.NewUpstreamRevoker(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), tokens, policy, nil)
 
-	// Only the organization-key copies, as a finalized organization stores them.
 	creds := remotesessions.RevokedCredentials{
 		RemoteSessionID:       fx.sessionID,
 		RemoteSessionClientID: fx.clientID,
 		OrganizationID:        sealed.OrganizationID,
-		AccessToken:           upstreamtokens.Stored(pgtype.Text{String: "", Valid: false}, sealed.AccessTokenOrgEncrypted),
-		RefreshToken:          upstreamtokens.Stored(pgtype.Text{String: "", Valid: false}, sealed.RefreshTokenOrgEncrypted),
+		AccessToken:           upstreamtokens.Stored(sealed.AccessTokenOrgEncrypted),
+		RefreshToken:          upstreamtokens.Stored(sealed.RefreshTokenOrgEncrypted),
 	}
 
 	require.NoError(t, fixture.Provisioner.Suspend(ctx, fx.organizationID, "customer disabled the key", orgencryption.SystemActor()))
@@ -184,15 +180,15 @@ func TestRetryFailedRevocationsAbandonsGrantWhoseSubjectReconnected(t *testing.T
 	ctx, k := newKeyOutageRevocation(t, "retry-reconnected")
 	require.NoError(t, k.encryption.Provisioner.Resume(ctx, k.organizationID, orgencryption.SystemActor()))
 	_, err := k.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            k.subject,
-		UserSessionIssuerID:   k.userIssuerID,
-		RemoteSessionClientID: k.clientID,
-		AccessTokenEncrypted:  "reconnected-access",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-		RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: "", Valid: false},
+		SubjectUrn:               k.subject,
+		UserSessionIssuerID:      k.userIssuerID,
+		RemoteSessionClientID:    k.clientID,
+		AccessTokenOrgEncrypted:  "reconnected-access",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
 	require.NoError(t, k.q.DueRemoteSessionRevocationRetryFixture(ctx, k.sessionID))
@@ -255,15 +251,15 @@ func TestRetryFailedRevocationsRechecksForReconnectBeforeSending(t *testing.T) {
 	// Everyone connects again, including the person whose grant still waits.
 	for _, fx := range fixtures {
 		_, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:            fx.subject,
-			UserSessionIssuerID:   fx.userIssuerID,
-			RemoteSessionClientID: fx.clientID,
-			AccessTokenEncrypted:  "reconnected-access",
-			AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-			RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-			RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-			Scopes:                []string{},
-			Resource:              pgtype.Text{String: "", Valid: false},
+			SubjectUrn:               fx.subject,
+			UserSessionIssuerID:      fx.userIssuerID,
+			RemoteSessionClientID:    fx.clientID,
+			AccessTokenOrgEncrypted:  "reconnected-access",
+			AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+			RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+			RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+			Scopes:                   []string{},
+			Resource:                 pgtype.Text{String: "", Valid: false},
 		})
 		require.NoError(t, err)
 	}
@@ -463,9 +459,7 @@ func newRetryingRevoker(t *testing.T, ti *testInstance) *remotesessions.Upstream
 	t.Helper()
 
 	enc := testenv.NewEncryptionClient(t)
-	fixture := orgencryptiontest.New(t, ti.conn)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	tokens := upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), enc, fixture.Service, transitions), enc)
+	tokens := upstreamtokenstest.New(t, ti.conn, enc)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 

@@ -126,7 +126,7 @@ func TestGetClientDelegationStatusCurrentObservationsOnly(t *testing.T) {
 			OrganizationID: org, ClientID: clientID, IssuerID: issuerID, SubjectUrn: "user:" + userID,
 			CredentialConfigHash: conv.ToPGText(config), ObservationStatus: conv.ToPGText(status),
 			ObservedAt: delegationTestTimestamp(observed), CredentialObtainedAt: delegationTestTimestamp(obtained),
-			LastRefreshSucceededAt: delegationTestTimestamp(refreshed), RefreshTokenEncrypted: conv.ToPGText("must-not-decrypt"), RefreshExpiresAt: expiry,
+			LastRefreshSucceededAt: delegationTestTimestamp(refreshed), RefreshTokenOrgEncrypted: conv.ToPGText("must-not-decrypt"), RefreshExpiresAt: expiry,
 		})
 		require.NoError(t, err)
 	}

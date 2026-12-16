@@ -17,7 +17,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/demoseedtest"
-	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	platformtoolscore "github.com/speakeasy-api/gram/server/internal/platformtools/core"
@@ -72,11 +71,11 @@ func TestDemoSeedSafety(t *testing.T) {
 
 	require.NoError(t, otherTenantSpec.Validate())
 
-	// Organization encryption as the server runs it, so the seed starts each
-	// tenant's OAuth use cases in org_kms. Its platform credential is shared
-	// by every tenant, so it belongs to the baseline.
-	keys := orgencryptiontest.New(t, db)
-	enc, _ := orgKeyEncryption(t, db, keys)
+	// Organization encryption as the server runs it, so the seed's first write
+	// creates each tenant's key. Its platform credential is shared by every
+	// tenant, so it belongs to the baseline.
+	keys := orgencryptiontest.Shared(t, db)
+	enc := testEncryption(t, db, testenv.NewEncryptionClient(t))
 
 	// Baseline BEFORE the fixture: everything the fixture adds on top of it is
 	// "another tenant's data", and its ids feed the leak check below.
@@ -174,11 +173,7 @@ func TestDemoSeedSafety(t *testing.T) {
 	require.NoError(t, err, "the first run provisions the demo organization's key")
 	wrapsAfter1 := listDataKeyWraps(ctx, t, db, constants.DemoOrganizationID, demoConfig.KekExternalKeyID)
 	require.NotEmpty(t, wrapsAfter1)
-	for _, useCase := range oauthUseCases {
-		transition, err := demoKeys.GetEncryptionTransition(ctx, orgrepo.GetEncryptionTransitionParams{OrganizationID: constants.DemoOrganizationID, UseCase: string(useCase)})
-		require.NoError(t, err, useCase)
-		require.Equal(t, string(orgencryption.TransitionStateOrgKMS), transition.State, useCase)
-	}
+	requireSeededValuesOpen(ctx, t, db, testEncryption(t, db, testenv.NewEncryptionClient(t)))
 
 	pgAfter1, err := demoseedtest.SnapshotPostgres(ctx, db)
 	require.NoError(t, err)

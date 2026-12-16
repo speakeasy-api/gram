@@ -106,16 +106,16 @@ func seedSweepSession(
 	}
 	subject := urn.NewUserSubject("subject-" + slug)
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "access-ciphertext",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: refreshToken,
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{},
-		AutoRefresh:           autoRefresh,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userIssuerID,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  "access-ciphertext",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: refreshToken,
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{},
+		AutoRefresh:              autoRefresh,
 	})
 	require.NoError(t, err)
 
@@ -334,16 +334,16 @@ func seedSweepSharedGrant(
 	seedSweepOffer(t, ctx, ti, authCtx.ActiveOrganizationID, *authCtx.ProjectID, issuerB, clientUUID, slug)
 	subject := urn.NewUserSubject("subject-" + slug)
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   issuerA,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "access-ciphertext",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText("refresh-ciphertext"),
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{},
-		AutoRefresh:           true,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      issuerA,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  "access-ciphertext",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("refresh-ciphertext"),
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{},
+		AutoRefresh:              true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.New(ti.conn).SetRemoteSessionUpdatedAt(ctx, repo.SetRemoteSessionUpdatedAtParams{

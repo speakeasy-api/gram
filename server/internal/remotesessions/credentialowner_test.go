@@ -511,7 +511,7 @@ func newTestMinter(t *testing.T, ti *testInstance) *clientcredentials.Minter {
 	serverURL, err := url.Parse(testServerURL)
 	require.NoError(t, err)
 
-	challenges := remotesessions.NewChallengeManager(logger, tracerProvider, testenv.NewMeterProvider(t), ti.conn, enc, policy, nil, ti.redisCache, serverURL)
+	challenges := newChallengeManager(t, logger, tracerProvider, testenv.NewMeterProvider(t), ti.conn, enc, policy, nil, ti.redisCache, serverURL)
 
 	return clientcredentials.New(logger, ti.conn, enc, challenges, ti.redisCache)
 }

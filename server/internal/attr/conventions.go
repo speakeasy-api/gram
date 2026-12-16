@@ -776,7 +776,7 @@ const (
 
 	// OrgEncryptionSourceColumnKey is the "table.column" of the platform-key
 	// copy a count or event is about, such as
-	// remote_sessions.access_token_encrypted.
+	// slack_directory_connections.credentials_encrypted.
 	OrgEncryptionSourceColumnKey = attribute.Key("gram.orgencryption.source_column")
 
 	// OrgEncryptionStragglerKindKey says whether a platform-key copy found

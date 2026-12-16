@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -178,14 +179,12 @@ func requireOneRefreshRow(t *testing.T, answer http.HandlerFunc) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, rows)
 	sess := storedSession(t, ctx, fx)
-	refresh, err := ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
-	access, err := ti.enc.Encrypt([]byte("expired"))
-	require.NoError(t, err)
+	refresh := sealSessionToken(t, ctx, ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
+	access := sealSessionToken(t, ctx, ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionAccessToken, "expired")
 	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: sess.SubjectUrn, UserSessionIssuerID: sess.UserSessionIssuerID, RemoteSessionClientID: sess.RemoteSessionClientID,
-		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
+		AccessTokenOrgEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
 	})
 	require.NoError(t, err)
 

@@ -196,11 +196,11 @@ func seedSessionWithoutOrganization(t *testing.T, ctx context.Context, pool *pgx
 	t.Helper()
 
 	session, err := remotesessionsrepo.New(pool).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewUserSubject("user-" + uuid.NewString()),
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  "fixture-not-a-token",
-		Scopes:                []string{},
+		SubjectUrn:              urn.NewUserSubject("user-" + uuid.NewString()),
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: "fixture-not-a-token",
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 	require.NoError(t, testrepo.New(pool).SetRemoteSessionOrganizationFixture(ctx, testrepo.SetRemoteSessionOrganizationFixtureParams{OrganizationID: pgtype.Text{}, ID: session.ID}))

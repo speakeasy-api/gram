@@ -21,6 +21,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	tunneledmcprepo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
 )
@@ -133,12 +134,11 @@ func refreshableConnection(t *testing.T, ctx context.Context, fx consentActionFi
 	repo := remotesessions_repo.New(fx.ti.conn)
 	session, err := repo.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: clientID})
 	require.NoError(t, err)
-	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
+	refresh := sealSessionToken(t, ctx, fx.ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
 	_, err = repo.UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: fx.subject, UserSessionIssuerID: session.UserSessionIssuerID, RemoteSessionClientID: clientID,
-		AccessTokenEncrypted: session.AccessTokenEncrypted.String, AccessExpiresAt: pgtype.Timestamptz{Time: expires, Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: session.Scopes, Resource: session.Resource,
+		AccessTokenOrgEncrypted: session.AccessTokenOrgEncrypted.String, AccessExpiresAt: pgtype.Timestamptz{Time: expires, Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: session.Scopes, Resource: session.Resource,
 	})
 	require.NoError(t, err)
 	markVerified(t, ctx, fx, clientID)
@@ -359,8 +359,8 @@ func TestServeConsent_RefusedRefreshKeepsLiveAccessToken(t *testing.T) {
 	after, err := repo.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: fx.subject, RemoteSessionClientID: clientID})
 	require.NoError(t, err)
 	require.Equal(t, before.ID, after.ID)
-	require.Equal(t, before.AccessTokenEncrypted, after.AccessTokenEncrypted)
-	require.False(t, after.RefreshTokenEncrypted.Valid)
+	require.Equal(t, before.AccessTokenOrgEncrypted, after.AccessTokenOrgEncrypted)
+	require.False(t, after.RefreshTokenOrgEncrypted.Valid)
 
 	page := strings.ReplaceAll(visitConsent(t, fx, location), "&#39;", "'")
 	require.Contains(t, page, "Your saved sign-in can't be renewed. It keeps working until it expires. Then reconnect this service.")

@@ -27,6 +27,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -91,12 +92,12 @@ func newChainedRefreshFixture(t *testing.T) (context.Context, chainedRefreshFixt
 		IntrospectionEndpointAuthMethodsSupported: []string{}, IDTokenSigningAlgValuesSupported: []string{}, ClaimsSupported: []string{},
 	})
 	require.NoError(t, err)
-	secret, err := ti.enc.Encrypt([]byte("resource-secret"))
-	require.NoError(t, err)
 	resourceClient, err := rs.CreateRemoteSessionClientFixture(ctx, remotesessions_repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: conv.ToPGText(org), RemoteSessionIssuerID: resourceIssuer.ID, ClientID: "chained-resource-client",
-		ClientSecretEncrypted: conv.ToPGText(secret), TokenEndpointAuthMethod: conv.ToPGText(oauthwire.AuthMethodClientSecretPost), Scope: []string{},
+		TokenEndpointAuthMethod: conv.ToPGText(oauthwire.AuthMethodClientSecretPost), Scope: []string{},
 	})
+	require.NoError(t, err)
+	_, err = clientsecretstest.New(t, ti.conn, ti.enc).Set(ctx, ti.conn, resourceClient.ID, clientsecrets.OwnerOf(conv.ToPGText(org), uuid.NullUUID{UUID: uuid.Nil, Valid: false}), []byte("resource-secret"), pgtype.Timestamptz{})
 	require.NoError(t, err)
 	_, err = rs.SetEMAClientGrants(ctx, remotesessions_repo.SetEMAClientGrantsParams{GrantTypes: []string{oauthwire.GrantTypeJWTBearer}, ID: resourceClient.ID, ProjectID: uuid.NullUUID{}, OrganizationID: conv.ToPGText(org)})
 	require.NoError(t, err)
@@ -175,7 +176,7 @@ func (f chainedRefreshFixture) installNonProbingChainer(t *testing.T, cached fun
 	logger := testenv.NewLogger(t)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	challenges := remotesessions.NewChallengeManager(logger, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), f.ti.conn, f.ti.enc, policy, nil, f.ti.cacheAdapter, f.ti.serverURL)
+	challenges := remotesessions.NewChallengeManager(logger, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), f.ti.conn, f.ti.enc, policy, nil, f.ti.cacheAdapter, f.ti.serverURL, remotesessions.WithClientSecrets(clientsecretstest.New(t, f.ti.conn, f.ti.enc)), remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, f.ti.conn, f.ti.enc)))
 	chainer := identitychaining.New(logger, f.ti.conn, challenges.UpstreamTokens(), challenges, remotesessions.NewDelegationService(f.ti.conn, challenges), nil, f.ti.cacheAdapter)
 	chainer.SetResourceResolver(func(context.Context, string, uuid.UUID, string) (protectedresource.EndpointResource, error) {
 		t.Error("the token endpoint must never probe the upstream")
@@ -195,11 +196,11 @@ func (f chainedRefreshFixture) retainDelegation(t *testing.T, ctx context.Contex
 	}
 	_, err := remotesessions_repo.New(f.ti.conn).UpsertTrustedDelegationCredentialFixture(ctx, remotesessions_repo.UpsertTrustedDelegationCredentialFixtureParams{
 		OrganizationID: f.org, ClientID: f.idpClient, IssuerID: f.idpIssuer, SubjectUrn: urn.NewUserSubject(f.human).String(), ExpectedGeneration: 0,
-		CredentialConfigHash:       conv.ToPGText(f.configHash),
-		ObservationStatus:          conv.ToPGText(status),
-		IdentityAssertionEncrypted: conv.ToPGText("encrypted-assertion"),
-		IdentityAssertionExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Minute)),
-		RefreshTokenEncrypted:      refresh,
+		CredentialConfigHash:          conv.ToPGText(f.configHash),
+		ObservationStatus:             conv.ToPGText(status),
+		IdentityAssertionOrgEncrypted: conv.ToPGText("encrypted-assertion"),
+		IdentityAssertionExpiresAt:    conv.ToPGTimestamptz(time.Now().Add(-time.Minute)),
+		RefreshTokenOrgEncrypted:      refresh,
 	})
 	require.NoError(t, err)
 }

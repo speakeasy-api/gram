@@ -16,6 +16,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/encryption"
 	extcredrepo "github.com/speakeasy-api/gram/server/internal/externalcredentials/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
@@ -99,6 +100,58 @@ func New(t *testing.T, conn *pgxpool.Pool) *Fixture {
 		SwitchGracePeriod:   0,
 		ManagedKeyRetention: 0,
 	})
+}
+
+// shared holds the fixture each test database's helpers share, so values one
+// helper seals another can open.
+var shared = struct {
+	mu       sync.Mutex
+	fixtures map[*pgxpool.Pool]*sharedFixture
+}{mu: sync.Mutex{}, fixtures: make(map[*pgxpool.Pool]*sharedFixture)}
+
+// sharedFixture is one database's shared fixture.
+type sharedFixture struct {
+	// once creates the fixture outside shared.mu, so parallel tests do not
+	// wait on each other's database setup.
+	once sync.Once
+
+	fixture *Fixture
+}
+
+// Shared returns the fixture for conn, creating it on first use. Every
+// helper that seals or opens organization-key values over conn in a test
+// shares it: fixtures do not share their KMS stand-in, so a value one
+// fixture sealed does not open under another. The fixture lives as long as the
+// test process, because parallel subtests share conn and the one that created
+// the fixture can finish first.
+func Shared(t *testing.T, conn *pgxpool.Pool) *Fixture {
+	t.Helper()
+
+	shared.mu.Lock()
+	entry, ok := shared.fixtures[conn]
+	if !ok {
+		entry = &sharedFixture{once: sync.Once{}, fixture: nil}
+		shared.fixtures[conn] = entry
+	}
+	shared.mu.Unlock()
+
+	entry.once.Do(func() { entry.fixture = New(t, conn) })
+	require.NotNil(t, entry.fixture, "the shared fixture failed to build")
+
+	return entry.fixture
+}
+
+// Cipher builds a cipher over conn's shared fixture that creates an
+// organization's key on its first write of a use case that provisions on
+// first write, as a process with organization encryption does.
+func Cipher(t *testing.T, conn *pgxpool.Pool, platform *encryption.Client) *orgencryption.Cipher {
+	t.Helper()
+
+	fixture := Shared(t, conn)
+	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: 0})
+
+	return orgencryption.NewCipher(testenv.NewLogger(t), platform, fixture.Service, transitions).
+		WithFirstWriteProvisioner(orgencryption.NewFirstWriteProvisioner(testenv.NewLogger(t), fixture.Provisioner, transitions, testenv.NewMeterProvider(t)))
 }
 
 // NewWithConfig is New with provisioner settings; Keys is filled in.

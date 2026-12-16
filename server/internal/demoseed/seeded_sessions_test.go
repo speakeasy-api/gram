@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -37,14 +38,14 @@ func TestSeededSessionsHoldFixtureTokens(t *testing.T) {
 	for n := 3; n <= 6; n++ {
 		keys = append(keys, "validated-session-"+strconv.Itoa(n))
 	}
-	enc := testenv.NewEncryptionClient(t)
+	tokens := upstreamtokenstest.New(t, db, testenv.NewEncryptionClient(t))
 	now := time.Now()
 	for _, key := range keys {
 		sess, err := remotesessionsrepo.New(db).GetRemoteSessionByIDIncludingDeleted(ctx, remotesessionsrepo.GetRemoteSessionByIDIncludingDeletedParams{ID: s.det(key), ProjectID: uuid.NullUUID{UUID: s.projectID(), Valid: true}})
 		require.NoError(t, err, key)
-		require.True(t, remotesessions.StoredSignInUsable(ctx, upstreamtokenstest.New(t, db, enc), sess, now), "%s reads as connected", key)
-		require.True(t, sess.RefreshTokenEncrypted.Valid, "%s holds a refresh token", key)
-		access, err := enc.Decrypt(sess.AccessTokenEncrypted.String)
+		require.True(t, remotesessions.StoredSignInUsable(ctx, tokens, sess, now), "%s reads as connected", key)
+		require.True(t, sess.RefreshTokenOrgEncrypted.Valid, "%s holds a refresh token", key)
+		access, err := tokens.Open(ctx, db, sess.OrganizationID, upstreamtokens.RemoteSessionAccessToken, upstreamtokens.Stored(sess.AccessTokenOrgEncrypted))
 		require.NoError(t, err, key)
 		_, err = fixtureauth.Parse(access, fixtureauth.KindAccess)
 		require.NoError(t, err, "%s holds a fixture access token", key)

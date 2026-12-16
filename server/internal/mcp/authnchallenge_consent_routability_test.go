@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	tunneledmcp_repo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -38,20 +39,19 @@ const consentReconnectCopy = ">Needs reconnecting</span>"
 // resource is the pre-resource legacy shape.
 func grant(t *testing.T, ctx context.Context, fx consentActionFixture, clientID uuid.UUID, resource string) {
 	t.Helper()
-	encrypted, err := fx.ti.enc.Encrypt([]byte("token-" + clientID.String()))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             fx.subject,
-		UserSessionIssuerID:    fx.shared,
-		RemoteSessionClientID:  clientID,
-		AccessTokenEncrypted:   encrypted,
-		AccessExpiresAt:        pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-		RefreshTokenEncrypted:  pgtype.Text{String: "", Valid: false},
-		AuthorizationExpiresAt: pgtype.Timestamptz{Valid: false},
-		RefreshExpiresAt:       pgtype.Timestamptz{Valid: false},
-		Scopes:                 []string{},
-		Resource:               conv.ToPGTextEmpty(resource),
-		AutoRefresh:            true,
+	encrypted := sealSessionToken(t, ctx, fx.ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "token-"+clientID.String())
+	_, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               fx.subject,
+		UserSessionIssuerID:      fx.shared,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  encrypted,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		AuthorizationExpiresAt:   pgtype.Timestamptz{Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Valid: false},
+		Scopes:                   []string{},
+		Resource:                 conv.ToPGTextEmpty(resource),
+		AutoRefresh:              true,
 	})
 	require.NoError(t, err)
 }

@@ -9,7 +9,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
+	"log/slog"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -17,9 +20,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 
 	clientsgen "github.com/speakeasy-api/gram/server/gen/remote_session_clients"
 	issuersgen "github.com/speakeasy-api/gram/server/gen/remote_session_issuers"
@@ -34,6 +40,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/environments"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	jsonwebkeysetsrepo "github.com/speakeasy-api/gram/server/internal/jsonwebkeysets/repo"
@@ -43,13 +50,18 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauth/protectedresource"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures/productfeaturestest"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -184,7 +196,7 @@ func newTestServiceWithConfig(t *testing.T, cfg testServiceConfig) (context.Cont
 		audit.NewLogger(),
 		serverURL,
 		remotesessions.NewIdentityCommitter(logger, conn, enc, clientsecretstest.New(t, conn, enc), audit.NewLogger(), serverURL, guardianPolicy, tunnels, nil),
-		remotesessions.NewRefreshService(logger, testenv.NewMeterProvider(t), conn, enc, guardianPolicy, tunnels, redisCache),
+		newRefreshService(t, logger, testenv.NewMeterProvider(t), conn, enc, guardianPolicy, tunnels, redisCache),
 		features,
 		prober,
 	)
@@ -198,6 +210,120 @@ func newTestServiceWithConfig(t *testing.T, cfg testServiceConfig) (context.Cont
 		tunnelRoutes:   tunnelRoutes,
 		features:       features,
 	}
+}
+
+// newChallengeManager is remotesessions.NewChallengeManager with the
+// organization encryption seams a process with organization encryption
+// passes; opts are applied after them, so a test can replace either.
+func newChallengeManager(t *testing.T, logger *slog.Logger, tracerProvider trace.TracerProvider, meterProvider metric.MeterProvider, conn *pgxpool.Pool, enc *encryption.Client, policy *guardian.Policy, tunnels *tunnelrouting.HTTPClient, locks cache.Cache, serverURL *url.URL, opts ...remotesessions.ChallengeManagerOption) *remotesessions.ChallengeManager {
+	t.Helper()
+
+	seams := []remotesessions.ChallengeManagerOption{
+		remotesessions.WithClientSecrets(clientsecretstest.New(t, conn, enc)),
+		remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, conn, enc)),
+	}
+
+	return remotesessions.NewChallengeManager(logger, tracerProvider, meterProvider, conn, enc, policy, tunnels, locks, serverURL, append(seams, opts...)...)
+}
+
+// newRefreshService is remotesessions.NewRefreshService with the
+// organization encryption seams; opts are applied after them.
+func newRefreshService(t *testing.T, logger *slog.Logger, meterProvider metric.MeterProvider, conn *pgxpool.Pool, enc *encryption.Client, policy *guardian.Policy, tunnels *tunnelrouting.HTTPClient, locks cache.Cache, opts ...remotesessions.RefreshOption) *remotesessions.RefreshService {
+	t.Helper()
+
+	seams := []remotesessions.RefreshOption{
+		remotesessions.WithRefreshClientSecrets(clientsecretstest.New(t, conn, enc)),
+		remotesessions.WithRefreshUpstreamTokens(upstreamtokenstest.New(t, conn, enc)),
+	}
+
+	return remotesessions.NewRefreshService(logger, meterProvider, conn, enc, policy, tunnels, locks, append(seams, opts...)...)
+}
+
+// sealSessionToken seals plaintext for the organization that owns clientID's
+// sessions, the way the product stores a session token, so a fixture can
+// plant it.
+func sealSessionToken(t *testing.T, conn *pgxpool.Pool, clientID uuid.UUID, columns orgencryption.CopyColumns, plaintext string) string {
+	t.Helper()
+
+	organizationID, err := repo.New(conn).GetRemoteSessionClientTenantOrganizationID(t.Context(), clientID)
+	require.NoError(t, err)
+	require.NotEmpty(t, organizationID, "a session's tokens are sealed under its client's organization")
+
+	return upstreamtokenstest.Seal(t, conn, organizationID, columns, plaintext)
+}
+
+// storeClientSecret stores plaintext as client's secret through the product's
+// seam, so it lands in the column the client's owner opens.
+func storeClientSecret(t *testing.T, conn *pgxpool.Pool, client repo.RemoteSessionClient, plaintext string) repo.RemoteSessionClient {
+	t.Helper()
+
+	stored, err := clientsecretstest.New(t, conn, testenv.NewEncryptionClient(t)).Set(t.Context(), conn, client.ID, clientsecrets.OwnerOf(client.OrganizationID, client.ProjectID), []byte(plaintext), client.ClientSecretExpiresAt)
+	require.NoError(t, err)
+
+	return stored
+}
+
+// openClientSecret opens client's stored secret the way the product does.
+func openClientSecret(t *testing.T, conn *pgxpool.Pool, client repo.RemoteSessionClient) string {
+	t.Helper()
+
+	plaintext, err := clientsecretstest.New(t, conn, testenv.NewEncryptionClient(t)).Open(t.Context(), nil, clientsecrets.OwnerOf(client.OrganizationID, client.ProjectID), clientsecrets.Stored(client.ClientSecretEncrypted, client.ClientSecretOrgEncrypted))
+	require.NoError(t, err)
+
+	return plaintext
+}
+
+// clientRow reads the client row as stored, secret columns included.
+func clientRow(t *testing.T, conn *pgxpool.Pool, id uuid.UUID) repo.RemoteSessionClient {
+	t.Helper()
+
+	row, err := repo.New(conn).GetRemoteSessionClientRowFixture(t.Context(), id)
+	require.NoError(t, err)
+
+	return row
+}
+
+// suspendOrganizationKey suspends the organization's key for useCase,
+// creating it first, so nothing can be sealed or opened under it.
+func suspendOrganizationKey(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string, useCase orgencryption.UseCase) {
+	t.Helper()
+
+	provisionOrganizationKey(t, ctx, conn, organizationID, useCase)
+	require.NoError(t, orgencryptiontest.Shared(t, conn).Provisioner.Suspend(ctx, organizationID, "customer disabled the key", orgencryption.SystemActor()))
+}
+
+// provisionOrganizationKey does what the organization's first write for
+// useCase does, creating its key and recording org_kms, ahead of it, for tests whose connection budget leaves no room for
+// the first write to create it.
+func provisionOrganizationKey(t *testing.T, ctx context.Context, conn *pgxpool.Pool, organizationID string, useCase orgencryption.UseCase) {
+	t.Helper()
+
+	_, err := orgencryptiontest.Cipher(t, conn, testenv.NewEncryptionClient(t)).DecideToWrite(ctx, organizationID, useCase)
+	require.NoError(t, err)
+}
+
+// openStoredToken opens a token stored in an organization column through the
+// same organization encryption the product uses.
+func openStoredToken(t *testing.T, conn *pgxpool.Pool, organizationID pgtype.Text, columns orgencryption.CopyColumns, stored pgtype.Text) string {
+	t.Helper()
+
+	plaintext, err := tryOpenStoredToken(t, conn, organizationID, columns, stored)
+	require.NoError(t, err)
+
+	return plaintext
+}
+
+// tryOpenStoredToken is openStoredToken for callers that cannot fail the test,
+// such as a callback running off the test goroutine.
+func tryOpenStoredToken(t *testing.T, conn *pgxpool.Pool, organizationID pgtype.Text, columns orgencryption.CopyColumns, stored pgtype.Text) (string, error) {
+	t.Helper()
+
+	plaintext, err := upstreamtokenstest.New(t, conn, testenv.NewEncryptionClient(t)).Open(t.Context(), nil, organizationID, columns, upstreamtokens.Stored(stored))
+	if err != nil {
+		return "", fmt.Errorf("open stored token: %w", err)
+	}
+
+	return plaintext, nil
 }
 
 // withExactAccessGrants installs exactly the supplied grant set on a fresh
@@ -272,15 +398,23 @@ func insertRemoteSession(t *testing.T, ctx context.Context, conn *pgxpool.Pool, 
 	clientUUID, err := uuid.Parse(clientID)
 	require.NoError(t, err)
 
-	ciphertext, err := testenv.NewEncryptionClient(t).Encrypt([]byte("fixture-access"))
+	// A session takes its client's organization only when that organization
+	// exists; a session without one cannot hold a sealed token.
+	ciphertext := ""
+	organizationID, err := repo.New(conn).GetRemoteSessionClientTenantOrganizationID(ctx, clientUUID)
 	require.NoError(t, err)
+	_, err = orgrepo.New(conn).GetOrganizationMetadata(ctx, organizationID)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		require.NoError(t, err)
+		ciphertext = upstreamtokenstest.Seal(t, conn, organizationID, upstreamtokens.RemoteSessionAccessToken, "fixture-access")
+	}
 	row, err := repo.New(conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            principal,
-		UserSessionIssuerID:   userIssuerUUID,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  ciphertext,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              principal,
+		UserSessionIssuerID:     userIssuerUUID,
+		RemoteSessionClientID:   clientUUID,
+		AccessTokenOrgEncrypted: ciphertext,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 	return row

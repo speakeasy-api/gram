@@ -5,10 +5,8 @@ package remotesessions
 // grant's latest authorization wins over a later one; only a fresh
 // authorization of a live row clears it.
 //
-// Two removals deliberately record nothing: a re-consent through another
-// organization (a new grant replaces the old one in the same transaction),
-// and clearing platform-key token copies after a move to customer-managed
-// keys. A grant that passes a session limit with no admin edit of the limits
+// A re-consent through another organization deliberately records nothing: a
+// new grant replaces the old one in the same transaction. A grant that passes a session limit with no admin edit of the limits
 // also stays live with NULL columns; its state comes from the deadline columns.
 type EndedReason string
 

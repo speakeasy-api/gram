@@ -92,6 +92,22 @@ func TestCleanupTrustedDelegationBatches(t *testing.T) {
 	})
 }
 
+func TestTrustedDelegationCleanupRunsEveryStageAfterAFailure(t *testing.T) {
+	t.Parallel()
+
+	failure := errors.New("budget exhausted")
+	orphansCleaned := false
+	err := cleanupTrustedDelegationStages(
+		func() error { return failure },
+		func() error {
+			orphansCleaned = true
+			return nil
+		},
+	)
+	require.ErrorIs(t, err, failure, "the activity still retries")
+	require.True(t, orphansCleaned)
+}
+
 func TestTrustedDelegationCleanupRunTimeout(t *testing.T) {
 	t.Parallel()
 	// Three ten-minute attempts, one- and two-minute backoffs, seven minutes

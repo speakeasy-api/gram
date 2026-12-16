@@ -55,8 +55,9 @@ func TestPreparationDCRIntegration_OmittedAuthMethodRetainsRegistration(t *testi
 				require.Equal(t, "provider_returned", result.GrantSource)
 				record, err := testrepo.New(ti.conn).GetPreparationFixtureRegistration(ctx, testrepo.GetPreparationFixtureRegistrationParams{ID: result.BindingID, ProjectID: *auth.ProjectID, OrganizationID: auth.ActiveOrganizationID})
 				require.NoError(t, err)
-				require.NotEmpty(t, record.ClientSecretEncrypted.String)
-				require.NotEqual(t, "default-auth-secret", record.ClientSecretEncrypted.String)
+				stored := clientRow(t, ti.conn, record.RemoteSessionClientID.UUID)
+				require.NotEmpty(t, stored.ClientSecretOrgEncrypted.String)
+				require.NotEqual(t, "default-auth-secret", stored.ClientSecretOrgEncrypted.String)
 				require.Equal(t, result.GrantTypes, record.GrantTypes)
 				switch tc.name {
 				case "omitted grants":

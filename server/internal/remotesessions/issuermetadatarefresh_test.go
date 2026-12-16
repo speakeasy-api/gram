@@ -1024,7 +1024,7 @@ func TestIssuerMetadataRefresh_NoteUse_ListClientsRefreshesTheIssuerItRenders(t 
 
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	mgr := remotesessions.NewChallengeManager(
+	mgr := newChallengeManager(t,
 		testenv.NewLogger(t),
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),

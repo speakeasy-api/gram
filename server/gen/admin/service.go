@@ -2805,7 +2805,7 @@ type AdminOrganizationEncryptionTransitionRow struct {
 // AdminOrganizationEncryptionUseCase is the result type of the admin service
 // enrollOrganizationEncryption method.
 type AdminOrganizationEncryptionUseCase struct {
-	// The registered use case, such as oauth-client-secrets.
+	// The registered use case, such as slack-workspace-tokens.
 	UseCase string
 	// The transition state.
 	State string
@@ -4101,7 +4101,7 @@ type EnrollOrganizationEncryptionPayload struct {
 	AdminSessionToken *string
 	// The organization ID.
 	OrganizationID string
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase string
 }
 
@@ -4145,7 +4145,7 @@ type FinalizeOrganizationEncryptionPayload struct {
 	AdminSessionToken *string
 	// The organization ID.
 	OrganizationID string
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase string
 	// The finalize_confirmation phrase, typed by the administrator.
 	Confirmation string
@@ -4771,8 +4771,8 @@ type ListOrganizationAssistantsPayload struct {
 // admin service listOrganizationEncryptionTransitions method.
 type ListOrganizationEncryptionTransitionsPayload struct {
 	AdminSessionToken *string
-	// The use case, such as oauth-client-secrets. Absent lists the first use case
-	// that moves to organization keys.
+	// The use case, such as slack-workspace-tokens. Absent lists the first use
+	// case that moves to organization keys.
 	UseCase *string
 	// Only organizations in this state.
 	State *string
@@ -5359,7 +5359,7 @@ type RollbackOrganizationEncryptionPayload struct {
 	AdminSessionToken *string
 	// The organization ID.
 	OrganizationID string
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase string
 }
 
@@ -5388,7 +5388,7 @@ type RunOrganizationEncryptionPayload struct {
 	AdminSessionToken *string
 	// The organization ID.
 	OrganizationID string
-	// The use case, such as oauth-client-secrets.
+	// The use case, such as slack-workspace-tokens.
 	UseCase string
 }
 

@@ -136,12 +136,12 @@ func seedManagedUpstreamWith(t *testing.T, db *pgxpool.Pool, orgID string, issue
 	sessionSubject, err := urn.ParseSessionSubject(subject)
 	require.NoError(t, err)
 	params := remoterepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            sessionSubject,
-		UserSessionIssuerID:   issuerID,
-		RemoteSessionClientID: client.ID,
-		AccessTokenEncrypted:  "fixture-not-a-token",
-		RefreshTokenEncrypted: conv.ToPGText("fixture-refresh"),
-		Scopes:                []string{},
+		SubjectUrn:               sessionSubject,
+		UserSessionIssuerID:      issuerID,
+		RemoteSessionClientID:    client.ID,
+		AccessTokenOrgEncrypted:  "fixture-not-a-token",
+		RefreshTokenOrgEncrypted: conv.ToPGText("fixture-refresh"),
+		Scopes:                   []string{},
 	}
 	if customize != nil {
 		customize(&params)
@@ -292,13 +292,13 @@ func TestAgentSessionRevocationFailureOrderingAndRetry(t *testing.T) {
 	// Same subject and client, but fresh live credentials. The original row is
 	// a committed tombstone, so this inserts a new live row beside it.
 	fresh, err := remoterepo.New(db).UpsertRemoteSessionFixture(ctx, remoterepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            seededUpstream.SubjectUrn,
-		UserSessionIssuerID:   seededUpstream.UserSessionIssuerID,
-		RemoteSessionClientID: seededUpstream.RemoteSessionClientID,
-		AccessTokenEncrypted:  "fresh-access",
-		RefreshTokenEncrypted: conv.ToPGText("fresh-refresh"),
-		Scopes:                []string{},
-		UpstreamSubject:       conv.ToPGText("fresh-identity"),
+		SubjectUrn:               seededUpstream.SubjectUrn,
+		UserSessionIssuerID:      seededUpstream.UserSessionIssuerID,
+		RemoteSessionClientID:    seededUpstream.RemoteSessionClientID,
+		AccessTokenOrgEncrypted:  "fresh-access",
+		RefreshTokenOrgEncrypted: conv.ToPGText("fresh-refresh"),
+		Scopes:                   []string{},
+		UpstreamSubject:          conv.ToPGText("fresh-identity"),
 	})
 	require.NoError(t, err)
 	require.NotEqual(t, upstream, fresh.ID)
@@ -313,11 +313,11 @@ func TestAgentSessionRevocationFailureOrderingAndRetry(t *testing.T) {
 	revoker.events = nil
 	require.NoError(t, service.RevokeSession(ctx, payload))
 	require.Len(t, revoker.lastCredentials, 1)
-	require.Equal(t, "fixture-not-a-token", revoker.lastCredentials[0].AccessToken.Platform.String)
-	require.Equal(t, "fixture-refresh", revoker.lastCredentials[0].RefreshToken.Platform.String)
+	require.Equal(t, "fixture-not-a-token", revoker.lastCredentials[0].AccessToken.Org.String)
+	require.Equal(t, "fixture-refresh", revoker.lastCredentials[0].RefreshToken.Org.String)
 	require.Equal(t, []string{seededSession.Jti, seededSession.Jti}, revoker.revokedJTIs)
 	freshPreserved, err := testrepo.New(db).RemoteSessionHasLiveCredentialsFixture(ctx, testrepo.RemoteSessionHasLiveCredentialsFixtureParams{
-		AccessTokenEncrypted: "fresh-access", RefreshTokenEncrypted: "fresh-refresh", UpstreamSubject: "fresh-identity", ID: freshUpstream,
+		AccessTokenOrgEncrypted: "fresh-access", RefreshTokenOrgEncrypted: "fresh-refresh", UpstreamSubject: "fresh-identity", ID: freshUpstream,
 	})
 	require.NoError(t, err)
 	require.True(t, freshPreserved, "retry cannot alter the reconnect's credentials or identity")
@@ -336,8 +336,8 @@ func TestAgentSessionRevocationFailureOrderingAndRetry(t *testing.T) {
 	require.NoError(t, err)
 	// Runtime tombstones retain linkage and encrypted credentials for retries.
 	require.Equal(t, "agent:"+agent.ID.String(), tombstone.SubjectUrn.String())
-	require.Equal(t, conv.ToPGText("fixture-not-a-token"), tombstone.AccessTokenEncrypted)
-	require.Equal(t, conv.ToPGText("fixture-refresh"), tombstone.RefreshTokenEncrypted)
+	require.Equal(t, conv.ToPGText("fixture-not-a-token"), tombstone.AccessTokenOrgEncrypted)
+	require.Equal(t, conv.ToPGText("fixture-refresh"), tombstone.RefreshTokenOrgEncrypted)
 }
 
 func TestAgentSessionRevocationDetachedCachePush(t *testing.T) {

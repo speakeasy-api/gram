@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -38,7 +39,7 @@ func newResolveManager(t *testing.T, conn *pgxpool.Pool, enc *encryption.Client)
 	tracerProvider := testenv.NewTracerProvider(t)
 	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
-	return remotesessions.NewChallengeManager(
+	return newChallengeManager(t,
 		testenv.NewLogger(t),
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
@@ -130,15 +131,14 @@ func TestResolveAccessTokens_SingleClientHappyPath(t *testing.T) {
 	clientID, remoteIssuerID := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-resolve-happy")
 
 	subject := urn.NewUserSubject("resolve-happy-subject")
-	accessEnc, err := enc.Encrypt([]byte("upstream-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "upstream-access-token")
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 
@@ -181,15 +181,14 @@ func TestResolveAccessTokens_LoginMadeThroughAnotherIssuerBoundToTheClient(t *te
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			subject := urn.NewUserSubject(tc.subject)
-			accessEnc, err := enc.Encrypt([]byte(tc.want))
-			require.NoError(t, err)
+			accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, tc.want)
 			session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-				SubjectUrn:            subject,
-				UserSessionIssuerID:   tc.loginThrough,
-				RemoteSessionClientID: clientID,
-				AccessTokenEncrypted:  accessEnc,
-				AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-				Scopes:                []string{},
+				SubjectUrn:              subject,
+				UserSessionIssuerID:     tc.loginThrough,
+				RemoteSessionClientID:   clientID,
+				AccessTokenOrgEncrypted: accessEnc,
+				AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+				Scopes:                  []string{},
 			})
 			require.NoError(t, err)
 
@@ -234,15 +233,14 @@ func TestResolveOrganizationGatewayTokens_LoginMadeThroughAnotherIssuerBoundToTh
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			subject := urn.NewUserSubject(tc.subject)
-			accessEnc, err := enc.Encrypt([]byte(tc.want))
-			require.NoError(t, err)
+			accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, tc.want)
 			session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-				SubjectUrn:            subject,
-				UserSessionIssuerID:   tc.loginThrough,
-				RemoteSessionClientID: clientID,
-				AccessTokenEncrypted:  accessEnc,
-				AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-				Scopes:                []string{},
+				SubjectUrn:              subject,
+				UserSessionIssuerID:     tc.loginThrough,
+				RemoteSessionClientID:   clientID,
+				AccessTokenOrgEncrypted: accessEnc,
+				AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+				Scopes:                  []string{},
 			})
 			require.NoError(t, err)
 			want := map[uuid.UUID]remotesessions.UpstreamToken{remoteIssuerID: {Token: tc.want, Resource: "", CredentialOwner: remotesessions.CredentialOwnerSubject, RemoteSessionClientID: clientID}}
@@ -289,15 +287,14 @@ func TestResolveAuthorization_ResolvesReviewedIssuerBinding(t *testing.T) {
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "usi-resolve-authorization")
 	clientID, remoteIssuerID := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-resolve-authorization")
 	subject := urn.NewUserSubject("resolve-authorization-subject")
-	accessEnc, err := enc.Encrypt([]byte("authorization-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "authorization-access-token")
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 
@@ -380,17 +377,16 @@ func TestResolveAccessTokens_ExpiredAuthorizationRejectsUnexpiredAccessToken(t *
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "usi-resolve-expired-authorization")
 	clientID, _ := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-resolve-expired-authorization")
 	subject := urn.NewUserSubject("resolve-expired-authorization-subject")
-	accessEnc, err := enc.Encrypt([]byte("still-unexpired-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "still-unexpired-access-token")
 
-	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             subject,
-		UserSessionIssuerID:    userIssuerID,
-		RemoteSessionClientID:  clientID,
-		AccessTokenEncrypted:   accessEnc,
-		AccessExpiresAt:        conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		AuthorizationExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Minute)),
-		Scopes:                 []string{},
+	_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		AuthorizationExpiresAt:  conv.ToPGTimestamptz(time.Now().Add(-time.Minute)),
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 
@@ -419,15 +415,14 @@ func TestResolveAccessTokens_TenantClientOnPlatformIssuer(t *testing.T) {
 	placeClientForSignIn(t, ctx, ti.conn, uuid.MustParse(clientID), userIssuerID)
 
 	subject := urn.NewUserSubject("resolve-platform-subject")
-	accessEnc, err := enc.Encrypt([]byte("platform-upstream-token"))
-	require.NoError(t, err)
-	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: uuid.MustParse(clientID),
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+	accessEnc := sealSessionToken(t, ti.conn, uuid.MustParse(clientID), upstreamtokens.RemoteSessionAccessToken, "platform-upstream-token")
+	_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   uuid.MustParse(clientID),
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 
@@ -464,16 +459,15 @@ func TestResolveAccessTokens_MultipleUpstreamsCarryQualifiedResources(t *testing
 		{clientID: clientA, token: "token-a", resource: "https://a.example.com/mcp"},
 		{clientID: clientB, token: "token-b", resource: "https://b.example.com/mcp"},
 	} {
-		accessEnc, err := enc.Encrypt([]byte(seed.token))
-		require.NoError(t, err)
-		_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:            subject,
-			UserSessionIssuerID:   userIssuerID,
-			RemoteSessionClientID: seed.clientID,
-			AccessTokenEncrypted:  accessEnc,
-			AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-			Scopes:                []string{},
-			Resource:              conv.ToPGText(seed.resource),
+		accessEnc := sealSessionToken(t, ti.conn, seed.clientID, upstreamtokens.RemoteSessionAccessToken, seed.token)
+		_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
+			SubjectUrn:              subject,
+			UserSessionIssuerID:     userIssuerID,
+			RemoteSessionClientID:   seed.clientID,
+			AccessTokenOrgEncrypted: accessEnc,
+			AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+			Scopes:                  []string{},
+			Resource:                conv.ToPGText(seed.resource),
 		})
 		require.NoError(t, err)
 	}
@@ -505,16 +499,15 @@ func TestResolveAvailableAccessTokens_SkipsUnlinkedClients(t *testing.T) {
 	clientB, remoteIssuerB := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-resolve-partial-b")
 
 	subject := urn.NewUserSubject("resolve-partial-subject")
-	accessEnc, err := enc.Encrypt([]byte("token-a"))
-	require.NoError(t, err)
-	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientA,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
-		Resource:              conv.ToPGText("https://a.example.com/mcp"),
+	accessEnc := sealSessionToken(t, ti.conn, clientA, upstreamtokens.RemoteSessionAccessToken, "token-a")
+	_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientA,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
+		Resource:                conv.ToPGText("https://a.example.com/mcp"),
 	})
 	require.NoError(t, err)
 

@@ -434,7 +434,7 @@ func TestCompleteRemoteLogin_LocalSetupAndProviderRefusals(t *testing.T) {
 	t.Run("client secret missing is our setup, not the provider's refusal", func(t *testing.T) {
 		t.Parallel()
 		ctx, fx, rec, login := begin(t, "attempt-no-secret", nil)
-		exec(t, ctx, fx, "UPDATE remote_session_clients SET token_endpoint_auth_method = 'client_secret_post', client_secret_encrypted = NULL WHERE id = $1", fx.clients[0].ID)
+		exec(t, ctx, fx, "UPDATE remote_session_clients SET token_endpoint_auth_method = 'client_secret_post', client_secret_org_encrypted = NULL WHERE id = $1", fx.clients[0].ID)
 		require.Error(t, callback(ctx, fx, "code=c&state="+url.QueryEscape(login)))
 		rowFor(t, rec, mcpconnectionattempts.CodeCredentialMisconfigured)
 	})

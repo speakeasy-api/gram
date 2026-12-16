@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 )
 
 // reconnectSyntheticLogin runs a second sign-in for the subject and client of env.
@@ -72,22 +73,22 @@ func storeGrantDeadlines(t *testing.T, ctx context.Context, env syntheticExpiryE
 	t.Helper()
 	row := activeSession(t, ctx, env)
 	_, err := env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             row.SubjectUrn,
-		UserSessionIssuerID:    row.UserSessionIssuerID,
-		RemoteSessionClientID:  row.RemoteSessionClientID,
-		AccessTokenEncrypted:   row.AccessTokenEncrypted.String,
-		AccessExpiresAt:        access,
-		RefreshTokenEncrypted:  row.RefreshTokenEncrypted,
-		AuthorizationExpiresAt: authorization,
-		RefreshExpiresAt:       refresh,
-		Scopes:                 row.Scopes,
-		Resource:               row.Resource,
-		AutoRefresh:            row.AutoRefresh,
-		UpstreamSubject:        row.UpstreamSubject,
-		UpstreamEmail:          row.UpstreamEmail,
-		UpstreamDisplayName:    row.UpstreamDisplayName,
-		IdentitySource:         row.IdentitySource,
-		Enrichment:             row.Enrichment,
+		SubjectUrn:               row.SubjectUrn,
+		UserSessionIssuerID:      row.UserSessionIssuerID,
+		RemoteSessionClientID:    row.RemoteSessionClientID,
+		AccessTokenOrgEncrypted:  row.AccessTokenOrgEncrypted.String,
+		AccessExpiresAt:          access,
+		RefreshTokenOrgEncrypted: row.RefreshTokenOrgEncrypted,
+		AuthorizationExpiresAt:   authorization,
+		RefreshExpiresAt:         refresh,
+		Scopes:                   row.Scopes,
+		Resource:                 row.Resource,
+		AutoRefresh:              row.AutoRefresh,
+		UpstreamSubject:          row.UpstreamSubject,
+		UpstreamEmail:            row.UpstreamEmail,
+		UpstreamDisplayName:      row.UpstreamDisplayName,
+		IdentitySource:           row.IdentitySource,
+		Enrichment:               row.Enrichment,
 	})
 	require.NoError(t, err)
 }
@@ -229,9 +230,7 @@ func TestRefreshHandlesUnusableLifetimes(t *testing.T) {
 			require.NoError(t, err)
 
 			row := activeSession(t, ctx, env)
-			plain, err := env.enc.Decrypt(row.AccessTokenEncrypted.String)
-			require.NoError(t, err)
-			require.Equal(t, "refreshed", plain)
+			require.Equal(t, "refreshed", openStoredToken(t, env.db, row.OrganizationID, upstreamtokens.RemoteSessionAccessToken, row.AccessTokenOrgEncrypted))
 			if tc.keepAuthorization {
 				require.WithinDuration(t, known, row.AuthorizationExpiresAt.Time, time.Second)
 			} else {

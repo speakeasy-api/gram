@@ -34,7 +34,7 @@ WHERE b.organization_id = @org_id::text AND b.project_id = @project_id::uuid
   AND b.user_session_issuer_id = us.user_session_issuer_id
   AND rs.subject_urn = b.attached_by_subject_id
   AND b.attached_by_subject_id = rs.subject_urn
-  AND (rs.access_token_encrypted <> '' OR rs.access_token_org_encrypted <> '');
+  AND rs.access_token_org_encrypted <> '';
 
 -- name: PostflightIDSessionBindings :one
 SELECT count(*) FROM principal_remote_session_bindings
@@ -51,7 +51,7 @@ WHERE user_session_issuer_id IN
 SELECT count(*) FROM remote_sessions
 WHERE remote_session_client_id = @remote_session_client_id::uuid
   AND deleted IS FALSE
-  AND (access_token_encrypted <> '' OR access_token_org_encrypted <> '')
+  AND access_token_org_encrypted <> ''
   AND (validation_status IS NULL
        OR validation_status IN ('valid', 'rejected_by_member', 'inactive', 'unknown'));
 

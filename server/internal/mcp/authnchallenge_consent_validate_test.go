@@ -18,6 +18,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 
 	"github.com/google/uuid"
@@ -1148,20 +1149,18 @@ func TestServeConsentAction_ValidatePersistsVerdictAfterRefresh(t *testing.T) {
 			require.NoError(t, err)
 			require.EqualValues(t, 1, rows)
 
-			accessEncrypted, err := fx.ti.enc.Encrypt([]byte("stale-validation-token"))
-			require.NoError(t, err)
-			refreshEncrypted, err := fx.ti.enc.Encrypt([]byte("refresh-validation-token"))
-			require.NoError(t, err)
+			accessEncrypted := sealSessionToken(t, ctx, fx.ti.conn, fx.clientID, upstreamtokens.RemoteSessionAccessToken, "stale-validation-token")
+			refreshEncrypted := sealSessionToken(t, ctx, fx.ti.conn, fx.clientID, upstreamtokens.RemoteSessionRefreshToken, "refresh-validation-token")
 			configured, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-				SubjectUrn:            fx.subject,
-				UserSessionIssuerID:   fx.endpoint.UserSessionIssuerID,
-				RemoteSessionClientID: fx.clientID,
-				AccessTokenEncrypted:  accessEncrypted,
-				AccessExpiresAt:       pgtype.Timestamptz{Time: expiresAt, Valid: true, InfinityModifier: pgtype.Finite},
-				RefreshTokenEncrypted: conv.ToPGText(refreshEncrypted),
-				RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-				Scopes:                []string{},
-				Resource:              conv.ToPGText(fx.member.url),
+				SubjectUrn:               fx.subject,
+				UserSessionIssuerID:      fx.endpoint.UserSessionIssuerID,
+				RemoteSessionClientID:    fx.clientID,
+				AccessTokenOrgEncrypted:  accessEncrypted,
+				AccessExpiresAt:          pgtype.Timestamptz{Time: expiresAt, Valid: true, InfinityModifier: pgtype.Finite},
+				RefreshTokenOrgEncrypted: conv.ToPGText(refreshEncrypted),
+				RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+				Scopes:                   []string{},
+				Resource:                 conv.ToPGText(fx.member.url),
 			})
 			require.NoError(t, err)
 			if tc.priorValid {
@@ -1248,20 +1247,17 @@ func TestServeConsentAction_ValidateReconnectMidProbeLeavesNewGrantUnvalidated(t
 	before := storedSession(t, ctx, fx)
 	fx.member.mu.Lock()
 	fx.member.onInitialize = func() error {
-		encrypted, err := fx.ti.enc.Encrypt([]byte("token-aim204-cas-new"))
-		if err != nil {
-			return fmt.Errorf("encrypt: %w", err)
-		}
-		_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:            fx.subject,
-			UserSessionIssuerID:   fx.endpoint.UserSessionIssuerID,
-			RemoteSessionClientID: fx.clientID,
-			AccessTokenEncrypted:  encrypted,
-			AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-			RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-			RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-			Scopes:                []string{},
-			Resource:              conv.ToPGText(fx.member.url),
+		encrypted := sealSessionToken(t, ctx, fx.ti.conn, fx.clientID, upstreamtokens.RemoteSessionAccessToken, "token-aim204-cas-new")
+		_, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+			SubjectUrn:               fx.subject,
+			UserSessionIssuerID:      fx.endpoint.UserSessionIssuerID,
+			RemoteSessionClientID:    fx.clientID,
+			AccessTokenOrgEncrypted:  encrypted,
+			AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+			RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+			RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+			Scopes:                   []string{},
+			Resource:                 conv.ToPGText(fx.member.url),
 		})
 		if err != nil {
 			return fmt.Errorf("reconnect mid-probe: %w", err)
@@ -1458,14 +1454,12 @@ func TestServeConsentAction_ValidateWithNoRecordedOutageShowsNotice(t *testing.T
 
 	ctx, fx := seedMetaValidationFixture(t, "aim866-unfinished")
 	sess := storedSession(t, ctx, fx)
-	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
-	access, err := fx.ti.enc.Encrypt([]byte("expired"))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+	refresh := sealSessionToken(t, ctx, fx.ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
+	access := sealSessionToken(t, ctx, fx.ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionAccessToken, "expired")
+	_, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: sess.SubjectUrn, UserSessionIssuerID: sess.UserSessionIssuerID, RemoteSessionClientID: sess.RemoteSessionClientID,
-		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
+		AccessTokenOrgEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
 	})
 	require.NoError(t, err)
 	projectID, orgID := consentTestTenant(t, ctx)
@@ -1508,14 +1502,12 @@ func TestServeConsentAction_ValidateWhileRefreshIsBusySaysWait(t *testing.T) {
 
 	ctx, fx := seedMetaValidationFixture(t, "aim866-busy")
 	sess := storedSession(t, ctx, fx)
-	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
-	access, err := fx.ti.enc.Encrypt([]byte("expired"))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+	refresh := sealSessionToken(t, ctx, fx.ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
+	access := sealSessionToken(t, ctx, fx.ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionAccessToken, "expired")
+	_, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: sess.SubjectUrn, UserSessionIssuerID: sess.UserSessionIssuerID, RemoteSessionClientID: sess.RemoteSessionClientID,
-		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
+		AccessTokenOrgEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
 	})
 	require.NoError(t, err)
 	held, err := fx.ti.cacheAdapter.Add(ctx, "remotesession:refresh:"+sess.SubjectUrn.String()+":"+sess.RemoteSessionClientID.String(), time.Minute)
@@ -1546,14 +1538,12 @@ func TestServeConsentAction_ValidateDuringProviderOutageSaysRetry(t *testing.T) 
 	require.EqualValues(t, 1, rows)
 
 	sess := storedSession(t, ctx, fx)
-	refresh, err := fx.ti.enc.Encrypt([]byte("live-refresh"))
-	require.NoError(t, err)
-	access, err := fx.ti.enc.Encrypt([]byte("expired"))
-	require.NoError(t, err)
+	refresh := sealSessionToken(t, ctx, fx.ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionRefreshToken, "live-refresh")
+	access := sealSessionToken(t, ctx, fx.ti.conn, sess.RemoteSessionClientID, upstreamtokens.RemoteSessionAccessToken, "expired")
 	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: sess.SubjectUrn, UserSessionIssuerID: sess.UserSessionIssuerID, RemoteSessionClientID: sess.RemoteSessionClientID,
-		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
+		AccessTokenOrgEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: sess.Resource,
 	})
 	require.NoError(t, err)
 
@@ -1565,6 +1555,6 @@ func TestServeConsentAction_ValidateDuringProviderOutageSaysRetry(t *testing.T) 
 	require.Contains(t, page, "Unavailable · try again shortly", "the card says so, from stored state")
 	require.NotContains(t, page, "data-validate-link", "nothing to verify during the outage")
 	require.NotContains(t, page, "data-validation-notice", "the card already says it")
-	require.True(t, storedSession(t, ctx, fx).RefreshTokenEncrypted.Valid, "the outage keeps the grant")
+	require.True(t, storedSession(t, ctx, fx).RefreshTokenOrgEncrypted.Valid, "the outage keeps the grant")
 	require.Empty(t, fx.member.drain(), "no probe reached the member")
 }

@@ -77,16 +77,16 @@ func (o offeredRegistration) grant(t *testing.T, ctx context.Context, mintedBy u
 		refreshToken = conv.ToPGText("refresh-ciphertext")
 	}
 	session, err := repo.New(o.ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            o.subject,
-		UserSessionIssuerID:   mintedBy,
-		RemoteSessionClientID: o.registration,
-		AccessTokenEncrypted:  "access-ciphertext",
-		AccessExpiresAt:       pgtype.Timestamptz{},
-		RefreshTokenEncrypted: refreshToken,
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{},
-		AutoRefresh:           autoRefresh,
+		SubjectUrn:               o.subject,
+		UserSessionIssuerID:      mintedBy,
+		RemoteSessionClientID:    o.registration,
+		AccessTokenOrgEncrypted:  "access-ciphertext",
+		AccessExpiresAt:          pgtype.Timestamptz{},
+		RefreshTokenOrgEncrypted: refreshToken,
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{},
+		AutoRefresh:              autoRefresh,
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.New(o.ti.conn).SetRemoteSessionUpdatedAt(ctx, repo.SetRemoteSessionUpdatedAtParams{
@@ -496,7 +496,7 @@ func TestRemoteSessionRefreshActivity_RefreshesAnOfferedRegistration(t *testing.
 
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
+	refresher := newRefreshService(t, testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
 	res, err := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), o.ti.conn, refresher, remotesessions.BackgroundRefreshPolicy{}).Do(ctx, activities.RefreshRemoteSessionInput{SessionID: session.ID, OrganizationID: o.organization})
 	require.NoError(t, err)
 	require.False(t, res.RateLimited)
@@ -543,7 +543,7 @@ func TestRefreshNow_FallbackResourceFromTheOffer(t *testing.T) {
 
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
+	refresher := newRefreshService(t, testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
 	result, err := refresher.RefreshNow(ctx, session, "", remotesessionmetrics.RefreshTriggerScheduled, remotesessions.RefreshAttribution{})
 	require.NoError(t, err)
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeRefreshed, result.Outcome)
@@ -650,7 +650,7 @@ func TestRemoteSessionRefreshActivity_RechecksLifetimeAfterSetup(t *testing.T) {
 	// Renewing the lease is blocking setup after the first eligibility check;
 	// the grant crosses its inactivity deadline meanwhile.
 	leases := &leaseSpyCache{Cache: cache.NoopCache, onRenew: crossDeadline}
-	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, leases)
+	refresher := newRefreshService(t, testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, leases)
 	res, err := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), o.ti.conn, refresher, remotesessions.BackgroundRefreshPolicy{}).Do(ctx, activities.RefreshRemoteSessionInput{SessionID: session.ID, OrganizationID: o.organization})
 	require.NoError(t, err)
 	require.False(t, res.RateLimited)
@@ -665,7 +665,7 @@ func TestScheduledRefreshDoesNotSendPastLifetimeDeadline(t *testing.T) {
 
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
+	refresher := newRefreshService(t, testenv.NewLogger(t), testenv.NewMeterProvider(t), o.ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache)
 	attribution := remotesessions.RefreshIn(mcpconnectionattempts.ProviderSessionScope(o.organization, o.projectID, mcpconnectionattempts.AppBackground)).
 		WithScheduledEligibility(func(context.Context, repo.RemoteSession) (remotesessions.ScheduledEligibility, error) {
 			// The deadline passes while credentials are prepared for the POST.

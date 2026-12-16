@@ -87,7 +87,7 @@ export type AdminOrganizationEncryptionUseCase = {
    */
   unreadableValues: number;
   /**
-   * The registered use case, such as oauth-client-secrets.
+   * The registered use case, such as slack-workspace-tokens.
    */
   useCase: string;
   /**

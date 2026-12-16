@@ -38,7 +38,7 @@ var AdminOrganizationEncryptionUseCase = Type("AdminOrganizationEncryptionUseCas
 	Description("Where one organization stands in moving one use case's values from the platform key to its own key. Counts are read live.")
 	Required("use_case", "state", "generation", "waiting_values", "unreadable_values", "unattributed_values", "platform_copies", "finalize_blockers")
 
-	Attribute("use_case", String, "The registered use case, such as oauth-client-secrets.")
+	Attribute("use_case", String, "The registered use case, such as slack-workspace-tokens.")
 	Attribute("state", String, "The transition state.", func() { Enum(transitionStates...) })
 	Attribute("generation", Int64, "Increases on every state change; 0 while the organization has never been enrolled.")
 	Attribute("state_changed_at", String, "When the state was entered. Absent while the organization has never been enrolled.", func() { Format(FormatDateTime) })
@@ -121,7 +121,7 @@ func organizationEncryptionUseCasePayload(typename string) {
 	Required("organization_id", "use_case")
 
 	Attribute("organization_id", String, "The organization ID.")
-	Attribute("use_case", String, "The use case, such as oauth-client-secrets.")
+	Attribute("use_case", String, "The use case, such as slack-workspace-tokens.")
 
 	// Goa's OpenAPI emitter deduplicates request bodies by shape, so without
 	// an explicit typename these bodies take one another's names in the
@@ -160,7 +160,7 @@ func organizationEncryptionMethods() {
 		Payload(func() {
 			security.AdminAuthPayload()
 
-			Attribute("use_case", String, "The use case, such as oauth-client-secrets. Absent lists the first use case that moves to organization keys.")
+			Attribute("use_case", String, "The use case, such as slack-workspace-tokens. Absent lists the first use case that moves to organization keys.")
 			Attribute("state", String, "Only organizations in this state.", func() { Enum(transitionStates...) })
 			Attribute("values", String, "present lists only organizations with at least one value for the use case under either key, soft-deleted rows included. all lists every organization.", func() {
 				Enum(transitionListValues...)

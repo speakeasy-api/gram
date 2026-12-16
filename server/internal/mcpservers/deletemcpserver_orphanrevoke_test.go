@@ -22,7 +22,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -72,7 +73,6 @@ func TestDeleteMcpServer_RevokesOrphanedClientSessions(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	enc := testenv.NewEncryptionClient(t)
 	q := remotesessionsrepo.New(ti.conn)
 
 	remoteIssuer, err := q.CreateRemoteSessionIssuer(ctx, remotesessionsrepo.CreateRemoteSessionIssuerParams{
@@ -118,23 +118,21 @@ func TestDeleteMcpServer_RevokesOrphanedClientSessions(t *testing.T) {
 
 	// The grant records its inbound issuer directly; no issuer-client pair is needed.
 
-	accessEnc, err := enc.Encrypt([]byte("orphan-revoke-access"))
-	require.NoError(t, err)
-	refreshEnc, err := enc.Encrypt([]byte("orphan-revoke-refresh"))
-	require.NoError(t, err)
+	accessEnc := upstreamtokenstest.Seal(t, ti.conn, authCtx.ActiveOrganizationID, upstreamtokens.RemoteSessionAccessToken, "orphan-revoke-access")
+	refreshEnc := upstreamtokenstest.Seal(t, ti.conn, authCtx.ActiveOrganizationID, upstreamtokens.RemoteSessionRefreshToken, "orphan-revoke-refresh")
 
 	_, err = q.UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             urn.NewUserSubject("orphan-revoke-subject"),
-		UserSessionIssuerID:    issuerID,
-		RemoteSessionClientID:  client.ID,
-		AccessTokenEncrypted:   accessEnc,
-		AccessExpiresAt:        conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted:  conv.ToPGText(refreshEnc),
-		AuthorizationExpiresAt: pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		RefreshExpiresAt:       pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		Scopes:                 []string{},
-		Resource:               pgtype.Text{String: "", Valid: false},
-		AutoRefresh:            false,
+		SubjectUrn:               urn.NewUserSubject("orphan-revoke-subject"),
+		UserSessionIssuerID:      issuerID,
+		RemoteSessionClientID:    client.ID,
+		AccessTokenOrgEncrypted:  accessEnc,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(refreshEnc),
+		AuthorizationExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
+		AutoRefresh:              false,
 	})
 	require.NoError(t, err)
 

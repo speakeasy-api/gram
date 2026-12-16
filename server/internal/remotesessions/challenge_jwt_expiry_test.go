@@ -35,7 +35,7 @@ func TestRemoteLoginCallback_NoExpiresIn_JWTAccessToken_StoresExp(t *testing.T) 
 
 	require.True(t, env.session.AccessExpiresAt.Valid, "JWT exp must populate access_expires_at when expires_in is absent")
 	require.WithinDuration(t, exp, env.session.AccessExpiresAt.Time, time.Second)
-	require.True(t, env.session.RefreshTokenEncrypted.Valid, "refresh token must be persisted")
+	require.True(t, env.session.RefreshTokenOrgEncrypted.Valid, "refresh token must be persisted")
 
 	resolved, err := env.mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, env.clientID, env.subject, "")
 	require.NoError(t, err)

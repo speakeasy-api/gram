@@ -19,6 +19,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	toolsets_repo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -134,8 +136,6 @@ func CreateIssuerGatedToolset(
 		redirectURIs = []string{strings.TrimRight(opts.RemoteSessionCallbackBaseURL, "/") + "/mcp/remote_login_callback"}
 	}
 	clientID, clientSecret := dcrRegister(t, ctx, meta.RegistrationEndpoint, "test-issuer-gated-"+suffix, redirectURIs)
-	encSecret, err := enc.Encrypt([]byte(clientSecret))
-	require.NoError(t, err)
 
 	rsc, err := remoteRepo.CreateRemoteSessionClientFixture(ctx, remotesessions_repo.CreateRemoteSessionClientFixtureParams{
 		ForwardClientName:     false,
@@ -143,10 +143,13 @@ func CreateIssuerGatedToolset(
 		OrganizationID:        conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID: rsi.ID,
 		ClientID:              clientID,
-		ClientSecretEncrypted: conv.ToPGText(encSecret),
+		ClientSecretEncrypted: pgtype.Text{String: "", Valid: false},
 		ClientIDIssuedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
 		ClientSecretExpiresAt: pgtype.Timestamptz{Valid: false},
 	})
+	require.NoError(t, err)
+
+	rsc, err = clientsecretstest.New(t, conn, enc).Set(ctx, conn, rsc.ID, clientsecrets.OwnerOf(rsc.OrganizationID, rsc.ProjectID), []byte(clientSecret), rsc.ClientSecretExpiresAt)
 	require.NoError(t, err)
 
 	toolset := createHostedToolset(t, ctx, conn, authCtx, hostedToolset{

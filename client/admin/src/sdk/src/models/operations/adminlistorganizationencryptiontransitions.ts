@@ -45,7 +45,7 @@ export type Sort = ClosedEnum<typeof Sort>;
 
 export type AdminListOrganizationEncryptionTransitionsRequest = {
   /**
-   * The use case, such as oauth-client-secrets. Absent lists the first use case that moves to organization keys.
+   * The use case, such as slack-workspace-tokens. Absent lists the first use case that moves to organization keys.
    */
   useCase?: string | undefined;
   /**

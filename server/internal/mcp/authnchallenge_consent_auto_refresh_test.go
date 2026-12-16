@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	featurerepo "github.com/speakeasy-api/gram/server/internal/productfeatures/repo"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 )
 
 // An organization with no feature rows still sees auto refresh on for a grant
@@ -44,26 +45,23 @@ func renderAutoRefreshConsent(t *testing.T, tag string, withRefreshToken bool) s
 		require.False(t, enabled, name)
 	}
 
-	encrypted, err := fx.ti.enc.Encrypt([]byte("token-" + clientID.String()))
-	require.NoError(t, err)
+	encrypted := sealSessionToken(t, ctx, fx.ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "token-"+clientID.String())
 	refreshToken := pgtype.Text{String: "", Valid: false}
 	if withRefreshToken {
-		refreshEncrypted, err := fx.ti.enc.Encrypt([]byte("refresh-" + clientID.String()))
-		require.NoError(t, err)
-		refreshToken = pgtype.Text{String: refreshEncrypted, Valid: true}
+		refreshToken = conv.ToPGText(sealSessionToken(t, ctx, fx.ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, "refresh-"+clientID.String()))
 	}
-	_, err = remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             fx.subject,
-		UserSessionIssuerID:    fx.shared,
-		RemoteSessionClientID:  clientID,
-		AccessTokenEncrypted:   encrypted,
-		AccessExpiresAt:        pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-		RefreshTokenEncrypted:  refreshToken,
-		AuthorizationExpiresAt: pgtype.Timestamptz{Valid: false},
-		RefreshExpiresAt:       pgtype.Timestamptz{Valid: false},
-		Scopes:                 []string{"read"},
-		Resource:               conv.ToPGTextEmpty(""),
-		AutoRefresh:            false,
+	_, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               fx.subject,
+		UserSessionIssuerID:      fx.shared,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  encrypted,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		RefreshTokenOrgEncrypted: refreshToken,
+		AuthorizationExpiresAt:   pgtype.Timestamptz{Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Valid: false},
+		Scopes:                   []string{"read"},
+		Resource:                 conv.ToPGTextEmpty(""),
+		AutoRefresh:              false,
 	})
 	require.NoError(t, err)
 	markVerified(t, ctx, fx, clientID)

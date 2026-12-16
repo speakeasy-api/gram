@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -61,7 +62,7 @@ func setupRefreshFixture(t *testing.T, authMethod string, clientSecret string, s
 	tracerProvider := testenv.NewTracerProvider(t)
 	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
-	mgr := remotesessions.NewChallengeManager(
+	mgr := newChallengeManager(t,
 		logger,
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
@@ -96,23 +97,20 @@ func setupRefreshFixture(t *testing.T, authMethod string, clientSecret string, s
 
 	userIssuer := createUserSessionIssuer(t, ctx, ti.conn, "usi-"+methodSlug)
 
-	secretPG := pgtype.Text{String: "", Valid: false}
-	if clientSecret != "" {
-		secretCiphertext, encErr := enc.Encrypt([]byte(clientSecret))
-		require.NoError(t, encErr)
-		secretPG = conv.ToPGText(secretCiphertext)
-	}
 	client, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
 		ProjectID:               conv.ToNullUUID(*authCtx.ProjectID),
 		OrganizationID:          conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:   issuer.ID,
 		ClientID:                externalCID,
-		ClientSecretEncrypted:   secretPG,
+		ClientSecretEncrypted:   pgtype.Text{String: "", Valid: false},
 		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now()),
 		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		TokenEndpointAuthMethod: conv.ToPGTextEmpty(authMethod),
 	})
 	require.NoError(t, err)
+	if clientSecret != "" {
+		client = storeClientSecret(t, ti.conn, client, clientSecret)
+	}
 
 	placeClientForSignIn(t, ctx, ti.conn, client.ID, userIssuer)
 
@@ -128,22 +126,19 @@ func setupRefreshFixture(t *testing.T, authMethod string, clientSecret string, s
 func seedExpiredRemoteSession(t *testing.T, ctx context.Context, ti *testInstance, enc *encryption.Client, subject urn.SessionSubject, userIssuerID, clientID uuid.UUID) {
 	t.Helper()
 
-	accessEnc, err := enc.Encrypt([]byte("stale-access"))
-	require.NoError(t, err)
-	refreshEnc, err := enc.Encrypt([]byte("upstream-refresh"))
-	require.NoError(t, err)
-	refreshEncStr := refreshEnc
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "stale-access")
+	refreshEncStr := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, "upstream-refresh")
 
-	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(-time.Minute)),
-		RefreshTokenEncrypted: conv.PtrToPGText(&refreshEncStr),
-		RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: "", Valid: false},
+	_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userIssuerID,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  accessEnc,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(-time.Minute)),
+		RefreshTokenOrgEncrypted: conv.PtrToPGText(&refreshEncStr),
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
 }

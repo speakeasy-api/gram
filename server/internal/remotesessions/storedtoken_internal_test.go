@@ -5,13 +5,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -35,13 +36,17 @@ func TestRefresh_UnreadableSnapshotRereadStoreFailure(t *testing.T) {
 	pool, err := pgxpool.New(t.Context(), "postgres://speakeasy@127.0.0.1:1/unreachable?connect_timeout=1")
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
+	require.NotNil(t, DelegationTestDatabase, "TestMain must provide the shared database clone factory")
+	keys, err := DelegationTestDatabase(t, "unreadable_snapshot_reread")
+	require.NoError(t, err)
 	enc := testenv.NewEncryptionClient(t)
-	s := &RefreshService{enc: enc, tokens: upstreamtokens.WithoutOrganizationEncryption(testenv.NewLogger(t), pool, enc)}
+	s := &RefreshService{enc: enc, tokens: upstreamtokenstest.New(t, keys, enc)}
 	sess := remotesessions_repo.RemoteSession{
 		ID: uuid.New(), SubjectUrn: urn.NewUserSubject("store-down"), RemoteSessionClientID: uuid.New(),
+		OrganizationID: pgtype.Text{String: "org_" + uuid.NewString(), Valid: true},
 	}
-	sess.AccessTokenEncrypted.String, sess.AccessTokenEncrypted.Valid = "not-ciphertext", true
-	sess.RefreshTokenEncrypted.String, sess.RefreshTokenEncrypted.Valid = "not-ciphertext", true
+	sess.AccessTokenOrgEncrypted.String, sess.AccessTokenOrgEncrypted.Valid = "not-ciphertext", true
+	sess.RefreshTokenOrgEncrypted.String, sess.RefreshTokenOrgEncrypted.Valid = "not-ciphertext", true
 	sess.UpdatedAt.Time, sess.UpdatedAt.Valid = time.Now(), true
 	attempted := sess
 

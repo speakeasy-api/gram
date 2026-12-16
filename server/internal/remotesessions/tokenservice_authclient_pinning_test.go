@@ -28,6 +28,7 @@ import (
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -236,13 +237,13 @@ func TestResolveAuthClientAccessTokens_PrincipalAPIKeyServesTheAuthorizersConsen
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "the agent's own subject keeps the attachment path, which has none")
 }
 
-func TestResolveAuthClientAccessTokens_GlobalRegistrationStaysInItsOrganization(t *testing.T) {
+func TestResolveAuthClientAccessTokens_RegistrationOnAGlobalIssuerStaysInItsOrganization(t *testing.T) {
 	t.Parallel()
 	ctx, f := newAuthClientTokenFixture(t, "ac-global")
 	auth, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	issuerID := seedGlobalRemoteIssuer(t, ctx, f.ti.conn, "ac-global-rsi")
-	clientID := seedRemoteClientAtTier(t, ctx, f.ti.conn, uuid.NullUUID{}, pgtype.Text{}, issuerID, "ac-global-client")
+	clientID := seedRemoteClientAtTier(t, ctx, f.ti.conn, uuid.NullUUID{}, conv.ToPGText(f.organizationID), issuerID, "ac-global-client")
 	member := f.member(t, ctx)
 
 	otherOrg := createOrganization(t, ctx, f.ti.conn, "ac-global-other-org")
@@ -253,7 +254,7 @@ func TestResolveAuthClientAccessTokens_GlobalRegistrationStaysInItsOrganization(
 	inOtherOrg := func(subject urn.SessionSubject) remotesessions.AuthClientTokenRequest {
 		return remotesessions.AuthClientTokenRequest{ProjectID: otherProject.ID, OrganizationID: otherOrg, UserSessionIssuerID: otherSignIn, Subject: subject, RegistrationID: clientID, SkipUnusable: false}
 	}
-	otherClientID := seedRemoteClientAtTier(t, ctx, f.ti.conn, uuid.NullUUID{}, pgtype.Text{}, issuerID, "ac-global-client-b")
+	otherClientID := seedRemoteClientAtTier(t, ctx, f.ti.conn, uuid.NullUUID{}, conv.ToPGText(otherOrg), issuerID, "ac-global-client-b")
 	otherAuth := *auth
 	otherAuth.ActiveOrganizationID = otherOrg
 	otherAuth.ProjectID = &otherProject.ID
@@ -346,11 +347,9 @@ func TestResolveAuthClientAccessTokens_RefreshesAConsentFromAnotherSignIn(t *tes
 	auth, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	workloadCtx, caller := workloadCaller(t, ctx, env.db, auth, "ac-refresh-workload")
-	accessEnc, err := env.enc.Encrypt([]byte("owner-expired"))
-	require.NoError(t, err)
-	refreshEnc, err := env.enc.Encrypt([]byte("owner-refresh"))
-	require.NoError(t, err)
-	expired, err := repo.New(env.db).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(auth.UserID), UserSessionIssuerID: env.session.UserSessionIssuerID, RemoteSessionClientID: env.clientID, AccessTokenEncrypted: accessEnc, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)), RefreshTokenEncrypted: conv.ToPGText(refreshEnc), Scopes: []string{}})
+	accessEnc := sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionAccessToken, "owner-expired")
+	refreshEnc := sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionRefreshToken, "owner-refresh")
+	expired, err := repo.New(env.db).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(auth.UserID), UserSessionIssuerID: env.session.UserSessionIssuerID, RemoteSessionClientID: env.clientID, AccessTokenOrgEncrypted: accessEnc, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)), RefreshTokenOrgEncrypted: conv.ToPGText(refreshEnc), Scopes: []string{}})
 	require.NoError(t, err)
 
 	tokens, err = env.mgr.ResolveAuthClientAccessTokens(workloadCtx, request(caller))
@@ -364,12 +363,10 @@ func TestAuthClientNeedsReconnect_ExpiredTokenWithoutARefreshGrant(t *testing.T)
 	t.Parallel()
 	ctx, f := newAuthClientTokenFixture(t, "ac-expired")
 	subject := urn.NewUserSubject("ac-expired-user")
-	accessEnc, err := f.enc.Encrypt([]byte("expired-token"))
-	require.NoError(t, err)
-	refreshEnc, err := f.enc.Encrypt([]byte("refresh-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, f.ti.conn, f.clientID, upstreamtokens.RemoteSessionAccessToken, "expired-token")
+	refreshEnc := sealSessionToken(t, f.ti.conn, f.clientID, upstreamtokens.RemoteSessionRefreshToken, "refresh-token")
 	upsert := func(refresh pgtype.Text) {
-		_, err := repo.New(f.ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{SubjectUrn: subject, UserSessionIssuerID: f.signInA, RemoteSessionClientID: f.clientID, AccessTokenEncrypted: accessEnc, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)), RefreshTokenEncrypted: refresh, Scopes: []string{}})
+		_, err := repo.New(f.ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{SubjectUrn: subject, UserSessionIssuerID: f.signInA, RemoteSessionClientID: f.clientID, AccessTokenOrgEncrypted: accessEnc, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)), RefreshTokenOrgEncrypted: refresh, Scopes: []string{}})
 		require.NoError(t, err)
 	}
 

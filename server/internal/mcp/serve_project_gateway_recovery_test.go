@@ -32,6 +32,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orggateway"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -234,18 +235,17 @@ func TestServeProjectGateway_PersonalConnectionRecovery(t *testing.T) {
 	require.NotContains(t, statusResp.Body.String(), "/mcp/connection_recovery/")
 
 	// 4. Expired stored session (no refresh token) yields "Reconnect required".
-	expiredEnc, err := ti.enc.Encrypt([]byte("expired-personal-token"))
-	require.NoError(t, err)
+	expiredEnc := sealSessionToken(t, ctx, ti.conn, registration, upstreamtokens.RemoteSessionAccessToken, "expired-personal-token")
 	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewUserSubject(humanUser),
-		UserSessionIssuerID:   fixture.issuerID,
-		RemoteSessionClientID: registration,
-		AccessTokenEncrypted:  expiredEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-		RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		Scopes:                []string{},
-		Resource:              conv.ToPGText(upstream.URL),
+		SubjectUrn:               urn.NewUserSubject(humanUser),
+		UserSessionIssuerID:      fixture.issuerID,
+		RemoteSessionClientID:    registration,
+		AccessTokenOrgEncrypted:  expiredEnc,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		Scopes:                   []string{},
+		Resource:                 conv.ToPGText(upstream.URL),
 	})
 	require.NoError(t, err)
 
@@ -260,18 +260,17 @@ func TestServeProjectGateway_PersonalConnectionRecovery(t *testing.T) {
 	_ = extractRecoveryPath(t, ti.siteURL, expiredText)
 
 	// 5. Valid stored session rejected with upstream 401 yields "Reconnect required".
-	liveEnc, err := ti.enc.Encrypt([]byte("revoked-upstream-token"))
-	require.NoError(t, err)
+	liveEnc := sealSessionToken(t, ctx, ti.conn, registration, upstreamtokens.RemoteSessionAccessToken, "revoked-upstream-token")
 	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewUserSubject(humanUser),
-		UserSessionIssuerID:   fixture.issuerID,
-		RemoteSessionClientID: registration,
-		AccessTokenEncrypted:  liveEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-		RefreshExpiresAt:      pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		Scopes:                []string{},
-		Resource:              conv.ToPGText(upstream.URL),
+		SubjectUrn:               urn.NewUserSubject(humanUser),
+		UserSessionIssuerID:      fixture.issuerID,
+		RemoteSessionClientID:    registration,
+		AccessTokenOrgEncrypted:  liveEnc,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		Scopes:                   []string{},
+		Resource:                 conv.ToPGText(upstream.URL),
 	})
 	require.NoError(t, err)
 

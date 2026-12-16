@@ -225,13 +225,13 @@ INSERT INTO remote_session_ema_credentials (
   remote_session_client_id, resource, subject_urn, client_selection,
   remote_session_ema_binding_id, ema_binding_generation, ema_provider,
   internal_session_issuer_id, internal_session_issuer_updated_at, internal_session_issuer_key_id, sign_in_id,
-  access_token_encrypted, access_expires_at
+  access_token_org_encrypted, access_expires_at
 )
 SELECT c.organization_id, p.id, c.user_session_issuer_id, c.remote_session_issuer_id,
        c.remote_session_client_id, c.resource, c.subject_urn, c.client_selection,
        c.remote_session_ema_binding_id, c.ema_binding_generation, c.ema_provider,
        c.internal_session_issuer_id, c.internal_session_issuer_updated_at, c.internal_session_issuer_key_id, c.sign_in_id,
-       c.access_token_encrypted, c.access_expires_at
+       c.access_token_org_encrypted, c.access_expires_at
 FROM remote_session_ema_credentials AS c
 JOIN projects AS p ON p.id = $1 AND p.organization_id = c.organization_id
 WHERE c.id = $2 AND c.organization_id = $3 AND c.user_session_id IS NULL
@@ -1649,7 +1649,7 @@ func (q *Queries) EditProductFixture(ctx context.Context, arg EditProductFixture
 }
 
 const enableAttachmentSourceRefreshFixture = `-- name: EnableAttachmentSourceRefreshFixture :execrows
-UPDATE remote_sessions SET refresh_token_encrypted = 'refresh-ciphertext', auto_refresh = true, updated_at = $2 WHERE id = $1
+UPDATE remote_sessions SET refresh_token_org_encrypted = 'refresh-ciphertext', auto_refresh = true, updated_at = $2 WHERE id = $1
 `
 
 type EnableAttachmentSourceRefreshFixtureParams struct {
@@ -1766,7 +1766,7 @@ func (q *Queries) ExpireDelegationCredentialFixture(ctx context.Context, id uuid
 
 const expireDelegationRefreshFixture = `-- name: ExpireDelegationRefreshFixture :exec
 UPDATE trusted_issuer_sessions
-SET refresh_token_encrypted = NULL,
+SET refresh_token_org_encrypted = NULL,
     refresh_expires_at = clock_timestamp() - interval '1 day',
     identity_assertion_expires_at = NULL
 WHERE id = $1
@@ -2356,7 +2356,7 @@ func (q *Queries) GetChatSessionLinkByParentFixture(ctx context.Context, parentC
 }
 
 const getDelegationAssertionOrSubjectPresentFixture = `-- name: GetDelegationAssertionOrSubjectPresentFixture :one
-SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL))::boolean AS present
+SELECT (identity_assertion_org_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL)::boolean AS present
 FROM trusted_issuer_sessions WHERE id = $1
 `
 
@@ -2394,7 +2394,7 @@ func (q *Queries) GetDelegationRefreshClaimFixture(ctx context.Context, arg GetD
 }
 
 const getDelegationSecretsAndGenerationFixture = `-- name: GetDelegationSecretsAndGenerationFixture :one
-SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL) OR (nonce_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL))::boolean AS present,
+SELECT (identity_assertion_org_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL)::boolean AS present,
        credential_generation
 FROM trusted_issuer_sessions WHERE id = $1
 `
@@ -2412,7 +2412,7 @@ func (q *Queries) GetDelegationSecretsAndGenerationFixture(ctx context.Context, 
 }
 
 const getDelegationSecretsPresentFixture = `-- name: GetDelegationSecretsPresentFixture :one
-SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL) OR (nonce_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL))::boolean AS present
+SELECT (identity_assertion_org_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL)::boolean AS present
 FROM trusted_issuer_sessions WHERE id = $1
 `
 
@@ -2424,19 +2424,19 @@ func (q *Queries) GetDelegationSecretsPresentFixture(ctx context.Context, id uui
 }
 
 const getDeletedRemoteSessionCredentialsFixture = `-- name: GetDeletedRemoteSessionCredentialsFixture :one
-SELECT subject_urn, access_token_encrypted, refresh_token_encrypted FROM remote_sessions WHERE id = $1 AND deleted
+SELECT subject_urn, access_token_org_encrypted, refresh_token_org_encrypted FROM remote_sessions WHERE id = $1 AND deleted
 `
 
 type GetDeletedRemoteSessionCredentialsFixtureRow struct {
-	SubjectUrn            urn.SessionSubject
-	AccessTokenEncrypted  pgtype.Text
-	RefreshTokenEncrypted pgtype.Text
+	SubjectUrn               urn.SessionSubject
+	AccessTokenOrgEncrypted  pgtype.Text
+	RefreshTokenOrgEncrypted pgtype.Text
 }
 
 func (q *Queries) GetDeletedRemoteSessionCredentialsFixture(ctx context.Context, id uuid.UUID) (GetDeletedRemoteSessionCredentialsFixtureRow, error) {
 	row := q.db.QueryRow(ctx, getDeletedRemoteSessionCredentialsFixture, id)
 	var i GetDeletedRemoteSessionCredentialsFixtureRow
-	err := row.Scan(&i.SubjectUrn, &i.AccessTokenEncrypted, &i.RefreshTokenEncrypted)
+	err := row.Scan(&i.SubjectUrn, &i.AccessTokenOrgEncrypted, &i.RefreshTokenOrgEncrypted)
 	return i, err
 }
 
@@ -3926,7 +3926,7 @@ func (q *Queries) InsertNetworkIngressFixture(ctx context.Context, arg InsertNet
 }
 
 const insertOlderRemoteSessionTombstoneFixture = `-- name: InsertOlderRemoteSessionTombstoneFixture :exec
-INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, deleted_at)
+INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_org_encrypted, deleted_at)
 SELECT src.subject_urn, src.user_session_issuer_id, src.remote_session_client_id,
   (SELECT org.id FROM remote_session_clients AS client
    LEFT JOIN projects AS project ON project.id = client.project_id
@@ -4308,7 +4308,6 @@ BEGIN
     CREATE TRIGGER mark_remote_session_identity_write
         BEFORE UPDATE ON remote_sessions FOR EACH ROW
         WHEN (OLD.updated_at = NEW.updated_at AND OLD.last_used_at IS NOT DISTINCT FROM NEW.last_used_at
-            AND OLD.access_token_encrypted IS NOT DISTINCT FROM NEW.access_token_encrypted
             AND OLD.access_token_org_encrypted IS NOT DISTINCT FROM NEW.access_token_org_encrypted)
         EXECUTE FUNCTION mark_remote_session_identity_write();
 END
@@ -5216,7 +5215,7 @@ func (q *Queries) ListPublishOutboxRows(ctx context.Context) ([]ListPublishOutbo
 }
 
 const listRemoteSessionTokensFixture = `-- name: ListRemoteSessionTokensFixture :many
-SELECT id, access_token_encrypted, refresh_token_encrypted::text AS refresh_token_encrypted, auto_refresh
+SELECT id, access_token_org_encrypted, refresh_token_org_encrypted::text AS refresh_token_org_encrypted, auto_refresh
 FROM remote_sessions
 WHERE remote_session_client_id = $1
   AND deleted IS FALSE
@@ -5225,10 +5224,10 @@ ORDER BY id
 `
 
 type ListRemoteSessionTokensFixtureRow struct {
-	ID                    uuid.UUID
-	AccessTokenEncrypted  pgtype.Text
-	RefreshTokenEncrypted string
-	AutoRefresh           bool
+	ID                       uuid.UUID
+	AccessTokenOrgEncrypted  pgtype.Text
+	RefreshTokenOrgEncrypted string
+	AutoRefresh              bool
 }
 
 // Reads the stored, encrypted tokens of a client's live remote sessions.
@@ -5243,8 +5242,8 @@ func (q *Queries) ListRemoteSessionTokensFixture(ctx context.Context, remoteSess
 		var i ListRemoteSessionTokensFixtureRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.AccessTokenEncrypted,
-			&i.RefreshTokenEncrypted,
+			&i.AccessTokenOrgEncrypted,
+			&i.RefreshTokenOrgEncrypted,
 			&i.AutoRefresh,
 		); err != nil {
 			return nil, err
@@ -6230,21 +6229,21 @@ func (q *Queries) RejectPublishOutboxWritesFixture(ctx context.Context) error {
 }
 
 const remoteSessionHasLiveCredentialsFixture = `-- name: RemoteSessionHasLiveCredentialsFixture :one
-SELECT (NOT deleted AND access_token_encrypted = $1::text AND refresh_token_encrypted = $2::text AND upstream_subject = $3::text)::boolean AS preserved
+SELECT (NOT deleted AND access_token_org_encrypted = $1::text AND refresh_token_org_encrypted = $2::text AND upstream_subject = $3::text)::boolean AS preserved
 FROM remote_sessions WHERE id = $4
 `
 
 type RemoteSessionHasLiveCredentialsFixtureParams struct {
-	AccessTokenEncrypted  string
-	RefreshTokenEncrypted string
-	UpstreamSubject       string
-	ID                    uuid.UUID
+	AccessTokenOrgEncrypted  string
+	RefreshTokenOrgEncrypted string
+	UpstreamSubject          string
+	ID                       uuid.UUID
 }
 
 func (q *Queries) RemoteSessionHasLiveCredentialsFixture(ctx context.Context, arg RemoteSessionHasLiveCredentialsFixtureParams) (bool, error) {
 	row := q.db.QueryRow(ctx, remoteSessionHasLiveCredentialsFixture,
-		arg.AccessTokenEncrypted,
-		arg.RefreshTokenEncrypted,
+		arg.AccessTokenOrgEncrypted,
+		arg.RefreshTokenOrgEncrypted,
 		arg.UpstreamSubject,
 		arg.ID,
 	)
@@ -6626,7 +6625,7 @@ func (q *Queries) SeedChatMessageParticipantFixture(ctx context.Context, arg See
 }
 
 const seedDelegationLifecycleSessionFixture = `-- name: SeedDelegationLifecycleSessionFixture :exec
-INSERT INTO trusted_issuer_sessions (id, organization_id, remote_session_client_id, subject_urn, identity_assertion_encrypted, refresh_token_encrypted, upstream_subject_encrypted, nonce_encrypted, deleted_at)
+INSERT INTO trusted_issuer_sessions (id, organization_id, remote_session_client_id, subject_urn, identity_assertion_org_encrypted, refresh_token_org_encrypted, upstream_subject_org_encrypted, nonce_org_encrypted, deleted_at)
 VALUES ($1, $2, $3, 'user:cleanup-test', 'assertion', 'refresh', 'subject', 'nonce',
         CASE WHEN $4::text = 'deleted' THEN clock_timestamp() ELSE NULL END)
 `
@@ -8669,20 +8668,20 @@ const setRemoteSessionListFixture = `-- name: SetRemoteSessionListFixture :exec
 UPDATE remote_sessions s
 SET created_at = $1, last_used_at = $2,
     access_expires_at = $3, refresh_expires_at = $4,
-    authorization_expires_at = $5, refresh_token_encrypted = $6
+    authorization_expires_at = $5, refresh_token_org_encrypted = $6
 FROM remote_session_clients c
 WHERE s.id = $7 AND c.id = s.remote_session_client_id AND c.organization_id = $8
 `
 
 type SetRemoteSessionListFixtureParams struct {
-	CreatedAt              pgtype.Timestamptz
-	LastUsedAt             pgtype.Timestamptz
-	AccessExpiresAt        pgtype.Timestamptz
-	RefreshExpiresAt       pgtype.Timestamptz
-	AuthorizationExpiresAt pgtype.Timestamptz
-	RefreshTokenEncrypted  pgtype.Text
-	ID                     uuid.UUID
-	OrganizationID         pgtype.Text
+	CreatedAt                pgtype.Timestamptz
+	LastUsedAt               pgtype.Timestamptz
+	AccessExpiresAt          pgtype.Timestamptz
+	RefreshExpiresAt         pgtype.Timestamptz
+	AuthorizationExpiresAt   pgtype.Timestamptz
+	RefreshTokenOrgEncrypted pgtype.Text
+	ID                       uuid.UUID
+	OrganizationID           pgtype.Text
 }
 
 // Test fixture for effective expiry and timestamp pagination.
@@ -8693,7 +8692,7 @@ func (q *Queries) SetRemoteSessionListFixture(ctx context.Context, arg SetRemote
 		arg.AccessExpiresAt,
 		arg.RefreshExpiresAt,
 		arg.AuthorizationExpiresAt,
-		arg.RefreshTokenEncrypted,
+		arg.RefreshTokenOrgEncrypted,
 		arg.ID,
 		arg.OrganizationID,
 	)
@@ -8770,9 +8769,9 @@ func (q *Queries) SetRemoteSessionValidationTrackingFixture(ctx context.Context,
 
 const setStaleDelegationRefreshExpiryFixture = `-- name: SetStaleDelegationRefreshExpiryFixture :exec
 UPDATE trusted_issuer_sessions
-SET identity_assertion_encrypted = 'valid-assertion',
+SET identity_assertion_org_encrypted = 'valid-assertion',
     identity_assertion_expires_at = clock_timestamp() + interval '1 day',
-    upstream_subject_encrypted = 'subject',
+    upstream_subject_org_encrypted = 'subject',
     refresh_expires_at = clock_timestamp() - interval '1 day'
 WHERE id = $1
 `
@@ -9637,7 +9636,7 @@ func (q *Queries) StampMCPServerUpstreamClientFixture(ctx context.Context, arg S
 
 const stripDelegationLifecycleSecretsFixture = `-- name: StripDelegationLifecycleSecretsFixture :exec
 UPDATE trusted_issuer_sessions
-SET identity_assertion_encrypted = NULL, refresh_token_encrypted = NULL, upstream_subject_encrypted = NULL, nonce_encrypted = NULL,
+SET identity_assertion_org_encrypted = NULL, refresh_token_org_encrypted = NULL, upstream_subject_org_encrypted = NULL, nonce_org_encrypted = NULL,
     deleted_at = CASE WHEN $1::text = 'secret-free-deleted' THEN clock_timestamp() ELSE NULL END,
     organization_id = CASE WHEN $1::text = 'secret-free-org-orphan' THEN NULL ELSE organization_id END
 WHERE id = $2
@@ -9655,8 +9654,8 @@ func (q *Queries) StripDelegationLifecycleSecretsFixture(ctx context.Context, ar
 
 const stripDelegationOrphanSecretsFixture = `-- name: StripDelegationOrphanSecretsFixture :exec
 UPDATE trusted_issuer_sessions
-SET remote_session_client_id = NULL, identity_assertion_encrypted = NULL, refresh_token_encrypted = NULL,
-    upstream_subject_encrypted = NULL, nonce_encrypted = NULL
+SET remote_session_client_id = NULL, identity_assertion_org_encrypted = NULL, refresh_token_org_encrypted = NULL,
+    upstream_subject_org_encrypted = NULL, nonce_org_encrypted = NULL
 WHERE id = $1
 `
 

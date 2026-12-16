@@ -16,6 +16,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 	"github.com/stretchr/testify/require"
@@ -131,11 +132,11 @@ func TestFederatedRefreshVerificationDependencies(t *testing.T) {
 			require.NoError(t, loadErr)
 			if tc.want == FederatedRefreshAmbiguous {
 				require.ErrorIs(t, err, ErrDelegationTemporary)
-				require.NotEqual(t, before.RefreshTokenEncrypted.String, after.RefreshTokenEncrypted.String)
-				require.Equal(t, "secret-rotated", delegationPlain(t, s, after.RefreshTokenEncrypted.String))
-				require.Empty(t, after.IdentityAssertionEncrypted.String)
-				require.Equal(t, before.UpstreamSubjectEncrypted.String, after.UpstreamSubjectEncrypted.String)
-				require.Equal(t, before.NonceEncrypted.String, after.NonceEncrypted.String)
+				require.NotEqual(t, before.RefreshTokenOrgEncrypted.String, after.RefreshTokenOrgEncrypted.String)
+				require.Equal(t, "secret-rotated", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, after.RefreshTokenOrgEncrypted.String))
+				require.Empty(t, after.IdentityAssertionOrgEncrypted.String)
+				require.Equal(t, before.UpstreamSubjectOrgEncrypted.String, after.UpstreamSubjectOrgEncrypted.String)
+				require.Equal(t, before.NonceOrgEncrypted.String, after.NonceOrgEncrypted.String)
 				require.NotEqual(t, uuid.Nil, after.RefreshClaimID.UUID)
 				// Even well after retryAfter, never resubmit the potentially spent token.
 				later := s.now().Add(24 * time.Hour)
@@ -144,9 +145,9 @@ func TestFederatedRefreshVerificationDependencies(t *testing.T) {
 				require.ErrorIs(t, err, ErrDelegationReauthentication)
 			} else {
 				require.ErrorIs(t, err, ErrDelegationReauthentication)
-				require.Empty(t, after.RefreshTokenEncrypted.String)
-				require.Empty(t, after.IdentityAssertionEncrypted.String)
-				require.Empty(t, after.UpstreamSubjectEncrypted.String)
+				require.Empty(t, after.RefreshTokenOrgEncrypted.String)
+				require.Empty(t, after.IdentityAssertionOrgEncrypted.String)
+				require.Empty(t, after.UpstreamSubjectOrgEncrypted.String)
 				_, err = s.Resolve(t.Context(), b, allow)
 				require.ErrorIs(t, err, ErrDelegationReauthentication)
 			}

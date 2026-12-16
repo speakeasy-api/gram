@@ -45,10 +45,10 @@ func TestTrustedDelegationCredentialCASAndCleanup(t *testing.T) {
 	text := func(s string) pgtype.Text { return pgtype.Text{String: s, Valid: true} }
 	params := repo.UpsertTrustedDelegationCredentialFixtureParams{
 		OrganizationID: org, ClientID: client, IssuerID: issuer, SubjectUrn: subject,
-		IdentityAssertionEncrypted: text("encrypted-assertion"),
-		IdentityAssertionExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-		RefreshTokenEncrypted:      text("encrypted-refresh"), UpstreamSubjectEncrypted: text("encrypted-subject"),
-		NonceEncrypted: text("encrypted-nonce"), CredentialConfigHash: text("config"),
+		IdentityAssertionOrgEncrypted: text("encrypted-assertion"),
+		IdentityAssertionExpiresAt:    pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		RefreshTokenOrgEncrypted:      text("encrypted-refresh"), UpstreamSubjectOrgEncrypted: text("encrypted-subject"),
+		NonceOrgEncrypted: text("encrypted-nonce"), CredentialConfigHash: text("config"),
 	}
 	row, err := q.UpsertTrustedDelegationCredentialFixture(ctx, params)
 	require.NoError(t, err)
@@ -93,7 +93,7 @@ func TestTrustedDelegationCredentialCASAndCleanup(t *testing.T) {
 	require.ErrorIs(t, err, pgx.ErrNoRows) // A timeout never releases the claim.
 	// Fresh login supersedes the in-flight generation; its late result cannot win.
 	params.ExpectedGeneration = claimed.CredentialGeneration.Int64
-	params.RefreshTokenEncrypted = text("new-login-refresh")
+	params.RefreshTokenOrgEncrypted = text("new-login-refresh")
 	replacement, err := q.UpsertTrustedDelegationCredentialFixture(ctx, params)
 	require.NoError(t, err)
 	require.False(t, replacement.RefreshClaimID.Valid)
@@ -104,7 +104,7 @@ func TestTrustedDelegationCredentialCASAndCleanup(t *testing.T) {
 	get := repo.GetTrustedDelegationCredentialParams{OrganizationID: org, ClientID: client, IssuerID: issuer, SubjectUrn: subject}
 	read, err := q.GetTrustedDelegationCredential(ctx, get)
 	require.NoError(t, err)
-	require.Equal(t, "new-login-refresh", read.RefreshTokenEncrypted.String)
+	require.Equal(t, "new-login-refresh", read.RefreshTokenOrgEncrypted.String)
 	get.IssuerID = uuid.New()
 	_, err = q.GetTrustedDelegationCredential(ctx, get)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
@@ -116,7 +116,7 @@ func TestTrustedDelegationCredentialCASAndCleanup(t *testing.T) {
 	completed, err := q.CompleteTrustedDelegationRefresh(ctx, repo.CompleteTrustedDelegationRefreshParams{OrganizationID: org, ClientID: client, IssuerID: issuer, SubjectUrn: subject, ExpectedGeneration: claimed.CredentialGeneration.Int64, RefreshClaimID: claimID})
 	require.NoError(t, err)
 	require.Greater(t, completed.CredentialGeneration.Int64, claimed.CredentialGeneration.Int64)
-	require.Equal(t, "new-login-refresh", completed.RefreshTokenEncrypted.String, "the completion leaves the tokens to SetTrustedIssuerSessionTokens in the same transaction")
+	require.Equal(t, "new-login-refresh", completed.RefreshTokenOrgEncrypted.String, "the completion leaves the tokens to SetTrustedIssuerSessionTokens in the same transaction")
 	require.False(t, completed.RefreshClaimID.Valid)
 
 	// Release remains possible after live trust removal and changes only its own claim.
@@ -154,7 +154,7 @@ func TestTrustedDelegationCredentialCASAndCleanup(t *testing.T) {
 	require.NoError(t, fixtures.RestoreDelegationUserIssuersFixture(ctx, org))
 	completed, err = q.GetTrustedDelegationCredential(ctx, get)
 	require.NoError(t, err)
-	require.Equal(t, "new-login-refresh", completed.RefreshTokenEncrypted.String)
+	require.Equal(t, "new-login-refresh", completed.RefreshTokenOrgEncrypted.String)
 	require.False(t, completed.RefreshClaimID.Valid)
 	get.OrganizationID = "org_another_test"
 	_, err = q.GetTrustedDelegationCredential(ctx, get)
@@ -171,10 +171,10 @@ func TestTrustedDelegationCredentialCASAndCleanup(t *testing.T) {
 	require.Equal(t, int64(1), count)
 	read, err = q.GetTrustedDelegationCredential(ctx, get)
 	require.NoError(t, err)
-	require.False(t, read.IdentityAssertionEncrypted.Valid)
-	require.False(t, read.RefreshTokenEncrypted.Valid)
-	require.False(t, read.UpstreamSubjectEncrypted.Valid)
-	require.False(t, read.NonceEncrypted.Valid)
+	require.False(t, read.IdentityAssertionOrgEncrypted.Valid)
+	require.False(t, read.RefreshTokenOrgEncrypted.Valid)
+	require.False(t, read.UpstreamSubjectOrgEncrypted.Valid)
+	require.False(t, read.NonceOrgEncrypted.Valid)
 	count, err = q.CleanupTrustedDelegationCredentialsBatch(ctx, repo.CleanupTrustedDelegationCredentialsBatchParams{OrganizationID: text(org), BatchSize: 1})
 	require.NoError(t, err)
 	require.Zero(t, count)
@@ -205,8 +205,8 @@ func TestTrustedDelegationCredentialCASAndCleanup(t *testing.T) {
 	require.Equal(t, int64(1), count)
 	read, err = q.GetTrustedDelegationCredential(ctx, get)
 	require.NoError(t, err)
-	require.False(t, read.IdentityAssertionEncrypted.Valid)
-	require.False(t, read.UpstreamSubjectEncrypted.Valid)
+	require.False(t, read.IdentityAssertionOrgEncrypted.Valid)
+	require.False(t, read.UpstreamSubjectOrgEncrypted.Valid)
 	require.Equal(t, observed, read.ObservedAt)
 	// Stale expiry metadata without its secret must not starve later batches.
 	require.NoError(t, fixtures.SetStaleDelegationRefreshExpiryFixture(ctx, row.ID))

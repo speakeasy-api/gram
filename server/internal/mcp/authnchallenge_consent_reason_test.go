@@ -16,25 +16,25 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
 // lapsedConsentGrant stores a grant for client whose access token lapsed with nothing to renew it.
 func lapsedConsentGrant(t *testing.T, ctx context.Context, fx consentActionFixture, client uuid.UUID, accessExpiredAt time.Time) uuid.UUID {
 	t.Helper()
-	accessEncrypted, err := fx.ti.enc.Encrypt([]byte("lapsed-token"))
-	require.NoError(t, err)
+	accessEncrypted := sealSessionToken(t, ctx, fx.ti.conn, client, upstreamtokens.RemoteSessionAccessToken, "lapsed-token")
 	row, err := remotesessions_repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             fx.subject,
-		UserSessionIssuerID:    fx.shared,
-		RemoteSessionClientID:  client,
-		AccessTokenEncrypted:   accessEncrypted,
-		AuthorizationExpiresAt: pgtype.Timestamptz{},
-		RefreshTokenEncrypted:  pgtype.Text{},
-		RefreshExpiresAt:       pgtype.Timestamptz{},
-		AccessExpiresAt:        conv.ToPGTimestamptz(accessExpiredAt),
-		Scopes:                 []string{},
-		Resource:               conv.ToPGTextEmpty(consentChainedUpstream),
+		SubjectUrn:               fx.subject,
+		UserSessionIssuerID:      fx.shared,
+		RemoteSessionClientID:    client,
+		AccessTokenOrgEncrypted:  accessEncrypted,
+		AuthorizationExpiresAt:   pgtype.Timestamptz{},
+		RefreshTokenOrgEncrypted: pgtype.Text{},
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		AccessExpiresAt:          conv.ToPGTimestamptz(accessExpiredAt),
+		Scopes:                   []string{},
+		Resource:                 conv.ToPGTextEmpty(consentChainedUpstream),
 	})
 	require.NoError(t, err)
 	authorizeConsentGrantAt(t, ctx, fx, row.ID, accessExpiredAt.Add(-time.Hour))

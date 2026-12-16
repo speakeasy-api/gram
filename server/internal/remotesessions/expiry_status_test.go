@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 )
 
 // The consent statuses name, from stored rows alone, which fact keeps an expired grant from being used.
@@ -75,21 +76,16 @@ func TestRemoteSessionStatuses_NameWhyAGrantExpired(t *testing.T) {
 // setGrant stores a readable access token that has expired, with refresh as the refresh token (none when empty).
 func setGrant(t *testing.T, env syntheticExpiryEnv, refresh string, refreshExpiresAt, authorizationExpiresAt pgtype.Timestamptz) {
 	t.Helper()
-	encrypt := func(plain string) string {
-		ciphertext, err := env.enc.Encrypt([]byte(plain))
-		require.NoError(t, err)
-		return ciphertext
-	}
 	refreshToken := pgtype.Text{}
 	if refresh != "" {
-		refreshToken = conv.ToPGText(encrypt(refresh))
+		refreshToken = conv.ToPGText(sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionRefreshToken, refresh))
 	}
 	current, err := env.q.GetActiveRemoteSession(t.Context(), repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
 	_, err = env.q.UpdateRemoteSessionTokensIfUnchangedFixture(t.Context(), repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: env.subject, RemoteSessionClientID: env.clientID, ExpectedUpdatedAt: current.UpdatedAt,
-		AccessTokenEncrypted: encrypt("access"), AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
-		RefreshTokenEncrypted: refreshToken, RefreshTokenRotated: true, RefreshExpiresAt: refreshExpiresAt,
+		AccessTokenOrgEncrypted: sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionAccessToken, "access"), AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
+		RefreshTokenOrgEncrypted: refreshToken, RefreshTokenRotated: true, RefreshExpiresAt: refreshExpiresAt,
 		AuthorizationExpiresAt: authorizationExpiresAt, Scopes: current.Scopes,
 	})
 	require.NoError(t, err)

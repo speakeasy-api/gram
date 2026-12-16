@@ -14,7 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/stretchr/testify/require"
 )
@@ -281,12 +281,17 @@ func TestPreparationIntegration_CIMDExactGrantsStableIdentity(t *testing.T) {
 // Use actual encrypted credentials: a bare seeded client must not pass auth readiness.
 func preparationManualClient(t *testing.T, ctx context.Context, ti *testInstance, project, issuer uuid.UUID, external string) uuid.UUID {
 	t.Helper()
-	client := seedProjectRemoteClientNoOrg(t, ctx, ti.conn, project, issuer, external)
-	encrypted, err := testenv.NewEncryptionClient(t).Encrypt([]byte("preparation-test-secret"))
+	created, err := repo.New(ti.conn).CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
+		ProjectID:               conv.ToNullUUID(project),
+		OrganizationID:          conv.ToPGText(activeOrganizationID(t, ctx)),
+		RemoteSessionIssuerID:   issuer,
+		ClientID:                external,
+		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now().UTC()),
+		TokenEndpointAuthMethod: conv.ToPGText("client_secret_basic"),
+	})
 	require.NoError(t, err)
-	err = testrepo.New(ti.conn).SetPreparationFixtureClientSecret(ctx, testrepo.SetPreparationFixtureClientSecretParams{ID: client, ProjectID: conv.ToNullUUID(project), Secret: conv.ToPGText(encrypted)})
-	require.NoError(t, err)
-	return client
+	storeClientSecret(t, ti.conn, created, "preparation-test-secret")
+	return created.ID
 }
 
 func TestPreparationIntegration_StaleSelectionNeverMixesClientIdentities(t *testing.T) {

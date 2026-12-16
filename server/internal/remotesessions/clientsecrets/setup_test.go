@@ -5,20 +5,16 @@ import (
 	"log"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
-	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
-	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -47,15 +43,13 @@ func TestMain(m *testing.M) {
 }
 
 type testInstance struct {
-	conn        *pgxpool.Pool
-	orgID       string
-	projectID   uuid.UUID
-	issuerID    uuid.UUID
-	fixture     *orgencryptiontest.Fixture
-	platform    *encryption.Client
-	transitions *orgencryption.Transitions
-	cipher      *orgencryption.Cipher
-	secrets     *clientsecrets.Secrets
+	conn      *pgxpool.Pool
+	orgID     string
+	projectID uuid.UUID
+	issuerID  uuid.UUID
+	fixture   *orgencryptiontest.Fixture
+	platform  *encryption.Client
+	secrets   *clientsecrets.Secrets
 }
 
 func newTestInstance(t *testing.T) *testInstance {
@@ -98,21 +92,16 @@ func newTestInstance(t *testing.T) *testInstance {
 	})
 	require.NoError(t, err)
 
-	fixture := orgencryptiontest.New(t, conn)
 	platform := testenv.NewEncryptionClient(t)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	cipher := orgencryption.NewCipher(testenv.NewLogger(t), platform, fixture.Service, transitions)
 
 	return &testInstance{
-		conn:        conn,
-		orgID:       orgID,
-		projectID:   project.ID,
-		issuerID:    issuer.ID,
-		fixture:     fixture,
-		platform:    platform,
-		transitions: transitions,
-		cipher:      cipher,
-		secrets:     clientsecrets.New(testenv.NewLogger(t), cipher, platform),
+		conn:      conn,
+		orgID:     orgID,
+		projectID: project.ID,
+		issuerID:  issuer.ID,
+		fixture:   orgencryptiontest.Shared(t, conn),
+		platform:  platform,
+		secrets:   clientsecrets.New(testenv.NewLogger(t), orgencryptiontest.Cipher(t, conn, platform), platform),
 	}
 }
 
@@ -142,36 +131,41 @@ func (ti *testInstance) organizationOwner() clientsecrets.Owner {
 	return clientsecrets.OwnerOf(conv.ToPGText(ti.orgID), uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 }
 
-// enroll moves the test organization's client secrets to dual_write.
-func (ti *testInstance) enroll(t *testing.T) {
-	t.Helper()
-
-	_, err := ti.transitions.Enroll(t.Context(), ti.orgID, orgencryption.UseCaseOAuthClientSecrets, orgencryption.SystemActor())
-	require.NoError(t, err)
+// globalOwner owns a client through neither an organization nor a project.
+func globalOwner() clientsecrets.Owner {
+	return clientsecrets.OwnerOf(pgtype.Text{String: "", Valid: false}, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 }
 
-// finalize moves the test organization's client secrets from dual_write to
-// org_kms and clears their platform-key copies.
-func (ti *testInstance) finalize(t *testing.T) {
+// unattributedOwner owns a client through the test project without its
+// organization.
+func (ti *testInstance) unattributedOwner() clientsecrets.Owner {
+	return clientsecrets.OwnerOf(pgtype.Text{String: "", Valid: false}, uuid.NullUUID{UUID: ti.projectID, Valid: true})
+}
+
+// createOrganization creates another organization and returns its id.
+func (ti *testInstance) createOrganization(t *testing.T) string {
 	t.Helper()
 
-	stores := []orgencryption.CopyStore{clientsecrets.NewCopyStore(ti.conn)}
-
-	_, err := orgencryption.NewRunner(testenv.NewLogger(t), ti.conn, ti.cipher, testenv.NewMeterProvider(t)).Run(t.Context(), ti.orgID, orgencryption.UseCaseOAuthClientSecrets, stores)
-	require.NoError(t, err)
-
-	err = orgencryptionrepo.New(ti.conn).SetEncryptionTransitionStateChangedAt(t.Context(), orgencryptionrepo.SetEncryptionTransitionStateChangedAtParams{
-		StateChangedAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		OrganizationID: ti.orgID,
-		UseCase:        string(orgencryption.UseCaseOAuthClientSecrets),
+	orgID := "org_" + uuid.NewString()
+	_, err := orgrepo.New(ti.conn).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{
+		ID:          orgID,
+		Name:        "Client Secrets Other Org",
+		Slug:        "client-secrets-" + uuid.NewString(),
+		WorkosID:    conv.ToPGText(orgID),
+		Whitelisted: pgtype.Bool{Bool: false, Valid: false},
 	})
 	require.NoError(t, err)
 
-	_, err = ti.transitions.Finalize(t.Context(), ti.orgID, orgencryption.UseCaseOAuthClientSecrets, orgencryption.FinalizeRequest{MinimumDualWrite: time.Minute, Stores: stores, ExpectedUnreadable: nil}, orgencryption.SystemActor())
-	require.NoError(t, err)
+	return orgID
+}
 
-	_, err = ti.transitions.ClearPlatformCopies(t.Context(), ti.orgID, orgencryption.UseCaseOAuthClientSecrets, stores, orgencryption.SystemActor())
-	require.NoError(t, err)
+// requireNoSecret asserts the client stores no secret in either column.
+func (ti *testInstance) requireNoSecret(t *testing.T, clientID uuid.UUID) {
+	t.Helper()
+
+	stored := ti.stored(t, clientID)
+	require.False(t, stored.ClientSecretEncrypted.Valid, "no platform-key copy is stored")
+	require.False(t, stored.ClientSecretOrgEncrypted.Valid, "no organization-key copy is stored")
 }
 
 // stored reads the client's copies and revision back from the database.

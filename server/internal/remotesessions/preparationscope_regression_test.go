@@ -20,6 +20,7 @@ func TestPreparationScope_ProjectLocksRequireOwningOrganization(t *testing.T) {
 	t.Parallel()
 	ctx, ti, in := preparationFixture(t)
 	auth, _ := contextvalues.GetAuthContext(ctx)
+	in.ClientID = seedProjectRemoteClientNoOrg(t, ctx, ti.conn, *auth.ProjectID, in.RemoteSessionIssuerID, "legacy-project-client")
 	q := repo.New(ti.conn)
 	for _, org := range []string{"foreign-organization", auth.ActiveOrganizationID} {
 		_, clientErr := q.LockEMAClient(ctx, repo.LockEMAClientParams{ID: in.ClientID, ProjectID: conv.ToNullUUID(*auth.ProjectID), OrganizationID: conv.ToPGText(org)})

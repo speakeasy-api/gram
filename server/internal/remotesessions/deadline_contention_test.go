@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/sessiondeadlines"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -88,7 +89,7 @@ func TestDeadlineMaintenanceDoesNotDeadlockWithARevocationCascade(t *testing.T) 
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 	enc := testenv.NewEncryptionClient(t)
-	revoker := remotesessions.NewUpstreamRevoker(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), nil, policy, nil)
+	revoker := remotesessions.NewUpstreamRevoker(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), upstreamtokenstest.New(t, ti.conn, enc), policy, nil)
 
 	// The cascade retires the higher grant first.
 	cascade := testenv.BeginTx(t, ctx, ti.conn)

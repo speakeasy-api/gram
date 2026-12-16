@@ -5,13 +5,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/gen/types"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -95,29 +99,31 @@ func TestPassesCallerCredentialThrough(t *testing.T) {
 func TestAssignedConnectionExpired(t *testing.T) {
 	t.Parallel()
 
-	enc := testenv.NewEncryptionClient(t)
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_assigned_connection_expired")
+	require.NoError(t, err)
+	organizationID := "org_" + uuid.NewString()
+	_, err = organizationsrepo.New(conn).UpsertOrganizationMetadata(t.Context(), organizationsrepo.UpsertOrganizationMetadataParams{ID: organizationID, Name: "Assigned connection organization", Slug: "org-" + uuid.NewString()[:8], WorkosID: pgtype.Text{}, Whitelisted: pgtype.Bool{}})
+	require.NoError(t, err)
+	tokens := upstreamtokenstest.New(t, conn, testenv.NewEncryptionClient(t))
 	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) pgtype.Timestamptz { return pgtype.Timestamptz{Time: now.Add(d), Valid: true} }
-	sealed := func(plain string) string {
-		ciphertext, err := enc.Encrypt([]byte(plain))
-		require.NoError(t, err)
-		return ciphertext
-	}
-	access, refresh := pgtype.Text{String: sealed("access"), Valid: true}, pgtype.Text{String: sealed("refresh"), Valid: true}
+	access := upstreamtokenstest.SealText(t, conn, organizationID, upstreamtokens.RemoteSessionAccessToken, "access")
+	refresh := upstreamtokenstest.SealText(t, conn, organizationID, upstreamtokens.RemoteSessionRefreshToken, "refresh")
 	unreadable := pgtype.Text{String: "not-ciphertext", Valid: true}
 	for name, tc := range map[string]struct {
 		session remotesessionsrepo.RemoteSession
 		want    bool
 	}{
-		"no expiry recorded":                {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: access}, want: false},
-		"access token expired, no refresh":  {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: access, AccessExpiresAt: at(-time.Minute)}, want: true},
-		"access token expired, refreshes":   {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: access, AccessExpiresAt: at(-time.Minute), RefreshTokenEncrypted: refresh}, want: false},
-		"refresh token expired":             {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: access, AccessExpiresAt: at(-time.Minute), RefreshTokenEncrypted: refresh, RefreshExpiresAt: at(-time.Second)}, want: true},
-		"refresh lapsed, access still good": {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: access, AccessExpiresAt: at(time.Minute), RefreshTokenEncrypted: refresh, RefreshExpiresAt: at(-time.Second)}, want: false},
-		"authorization deadline passed":     {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: access, AccessExpiresAt: at(time.Hour), RefreshTokenEncrypted: refresh, AuthorizationExpiresAt: at(-time.Second)}, want: true},
-		"nothing stored can be read":        {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: unreadable, AccessExpiresAt: at(time.Hour), RefreshTokenEncrypted: unreadable}, want: true},
-		"unreadable access, refresh renews": {session: remotesessionsrepo.RemoteSession{AccessTokenEncrypted: unreadable, AccessExpiresAt: at(time.Hour), RefreshTokenEncrypted: refresh}, want: false},
+		"no expiry recorded":                {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: access}, want: false},
+		"access token expired, no refresh":  {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: access, AccessExpiresAt: at(-time.Minute)}, want: true},
+		"access token expired, refreshes":   {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: access, AccessExpiresAt: at(-time.Minute), RefreshTokenOrgEncrypted: refresh}, want: false},
+		"refresh token expired":             {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: access, AccessExpiresAt: at(-time.Minute), RefreshTokenOrgEncrypted: refresh, RefreshExpiresAt: at(-time.Second)}, want: true},
+		"refresh lapsed, access still good": {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: access, AccessExpiresAt: at(time.Minute), RefreshTokenOrgEncrypted: refresh, RefreshExpiresAt: at(-time.Second)}, want: false},
+		"authorization deadline passed":     {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: access, AccessExpiresAt: at(time.Hour), RefreshTokenOrgEncrypted: refresh, AuthorizationExpiresAt: at(-time.Second)}, want: true},
+		"nothing stored can be read":        {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: unreadable, AccessExpiresAt: at(time.Hour), RefreshTokenOrgEncrypted: unreadable}, want: true},
+		"unreadable access, refresh renews": {session: remotesessionsrepo.RemoteSession{AccessTokenOrgEncrypted: unreadable, AccessExpiresAt: at(time.Hour), RefreshTokenOrgEncrypted: refresh}, want: false},
 	} {
-		require.Equal(t, tc.want, !remotesessions.StoredSignInUsable(t.Context(), upstreamtokenstest.New(t, nil, enc), tc.session, now), name)
+		tc.session.OrganizationID = conv.ToPGText(organizationID)
+		require.Equal(t, tc.want, !remotesessions.StoredSignInUsable(t.Context(), tokens, tc.session, now), name)
 	}
 }

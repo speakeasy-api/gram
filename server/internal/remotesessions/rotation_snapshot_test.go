@@ -3,6 +3,7 @@ package remotesessions_test
 import (
 	"context"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"net/http"
 	"net/http/httptest"
@@ -87,7 +88,7 @@ func TestRotationSnapshot_RejectsChangesDuringHTTP(t *testing.T) {
 				enc := testenv.NewEncryptionClient(t)
 				base, err := url.Parse(testServerURL)
 				require.NoError(t, err)
-				revoker := remotesessions.NewUpstreamRevoker(logger, tracer, meter, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), nil, policy, nil)
+				revoker := remotesessions.NewUpstreamRevoker(logger, tracer, meter, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), upstreamtokenstest.New(t, ti.conn, enc), policy, nil)
 				rotator := remotesessions.NewClientRotator(logger, ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), policy, nil, ti.redisCache, base, revoker, audit.NewLogger(), nil)
 				done := make(chan error, 1)
 				go func() {
@@ -128,7 +129,7 @@ func TestRotationSnapshot_RejectsChangesDuringHTTP(t *testing.T) {
 				after, err := q.GetRemoteSessionClientForRotation(ctx, in.ClientID)
 				require.NoError(t, err)
 				require.Equal(t, before.RemoteSessionClient.ClientID, after.RemoteSessionClient.ClientID)
-				require.Equal(t, before.RemoteSessionClient.ClientSecretEncrypted, after.RemoteSessionClient.ClientSecretEncrypted)
+				require.Equal(t, before.RemoteSessionClient.ClientSecretOrgEncrypted, after.RemoteSessionClient.ClientSecretOrgEncrypted)
 				require.Equal(t, before.RemoteSessionClient.UpstreamRejectedAt, after.RemoteSessionClient.UpstreamRejectedAt, "a stale recognized probe cannot clear rejection")
 				if stage == "registration" {
 					require.EqualValues(t, 1, registrations.Load())

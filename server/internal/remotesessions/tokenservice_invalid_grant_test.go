@@ -13,7 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 )
 
 func TestResolveAccessToken_InvalidGrantClearsRefreshGrant(t *testing.T) {
@@ -52,7 +52,7 @@ func TestResolveAccessToken_InvalidGrantClearsRefreshGrant(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid)
 	require.False(t, active.RefreshExpiresAt.Valid)
 
 	// A second MCP request no longer retries the dead outbound token.
@@ -63,18 +63,17 @@ func TestResolveAccessToken_InvalidGrantClearsRefreshGrant(t *testing.T) {
 
 	// The next outbound OAuth callback repairs the existing row in place and
 	// preserves its per-session preferences.
-	freshAccess, err := testenv.NewEncryptionClient(t).Encrypt([]byte("fresh-access"))
-	require.NoError(t, err)
+	freshAccess := sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionAccessToken, "fresh-access")
 	fresh, err := env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            env.subject,
-		UserSessionIssuerID:   env.session.UserSessionIssuerID,
-		RemoteSessionClientID: env.clientID,
-		AccessTokenEncrypted:  freshAccess,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: pgtype.Text{},
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                env.session.Scopes,
-		Resource:              pgtype.Text{},
+		SubjectUrn:               env.subject,
+		UserSessionIssuerID:      env.session.UserSessionIssuerID,
+		RemoteSessionClientID:    env.clientID,
+		AccessTokenOrgEncrypted:  freshAccess,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: pgtype.Text{},
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   env.session.Scopes,
+		Resource:                 pgtype.Text{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, env.session.ID, fresh.ID)
@@ -140,21 +139,18 @@ func TestResolveAccessToken_InvalidGrantAdoptsConcurrentRelink(t *testing.T) {
 
 	// The winner rotates the row's tokens and updated_at in place, invalidating
 	// the owner's compare-and-swap snapshot.
-	enc := testenv.NewEncryptionClient(t)
-	relinkedAccess, err := enc.Encrypt([]byte("access-relinked"))
-	require.NoError(t, err)
-	relinkedRefresh, err := enc.Encrypt([]byte("refresh-relinked"))
-	require.NoError(t, err)
+	relinkedAccess := sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionAccessToken, "access-relinked")
+	relinkedRefresh := sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionRefreshToken, "refresh-relinked")
 	winner, err := env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            env.subject,
-		UserSessionIssuerID:   env.session.UserSessionIssuerID,
-		RemoteSessionClientID: env.clientID,
-		AccessTokenEncrypted:  relinkedAccess,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText(relinkedRefresh),
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                env.session.Scopes,
-		Resource:              pgtype.Text{},
+		SubjectUrn:               env.subject,
+		UserSessionIssuerID:      env.session.UserSessionIssuerID,
+		RemoteSessionClientID:    env.clientID,
+		AccessTokenOrgEncrypted:  relinkedAccess,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(relinkedRefresh),
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   env.session.Scopes,
+		Resource:                 pgtype.Text{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, env.session.ID, winner.ID, "re-link updates the row in place")

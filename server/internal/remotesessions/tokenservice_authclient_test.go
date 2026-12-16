@@ -18,6 +18,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -67,15 +68,14 @@ func (f authClientTokenFixture) consent(t *testing.T, subject urn.SessionSubject
 
 func upsertLiveSession(t *testing.T, ctx context.Context, conn *pgxpool.Pool, enc *encryption.Client, subject urn.SessionSubject, signIn, clientID uuid.UUID, token string) repo.RemoteSession {
 	t.Helper()
-	accessEnc, err := enc.Encrypt([]byte(token))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, conn, clientID, upstreamtokens.RemoteSessionAccessToken, token)
 	session, err := repo.New(conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   signIn,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     signIn,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 	return session
@@ -398,18 +398,20 @@ func TestAuthClientRemoteSessionStatuses_ReportWhatTheResolverServes(t *testing.
 
 func TestAuthClientRemoteSessionStatuses_SkipAGrantConsentedInAnotherOrganization(t *testing.T) {
 	t.Parallel()
-	ctx, r := newReconsentFixture(t, "ac-status-org")
-	r.store(t, ctx, r.otherOrg, r.otherSignIn, "org-b-token")
+	ctx, r := newTwoOrganizationFixture(t, "ac-status-org")
+	r.store(t, ctx, r.otherOrg, r.otherSignIn, r.otherClientID, "org-b-token")
 
-	statuses, err := r.mgr.AuthClientRemoteSessionStatuses(ctx, r.member, r.projectID, r.organizationID, []uuid.UUID{r.clientID})
+	clients := []uuid.UUID{r.clientID, r.otherClientID}
+	statuses, err := r.mgr.AuthClientRemoteSessionStatuses(ctx, r.member, r.projectID, r.organizationID, clients)
 	require.NoError(t, err)
-	require.Empty(t, statuses, "the resolver does not serve the first organization a grant consented in another")
+	require.Empty(t, statuses, "the first organization never sees a grant consented in another")
 	_, err = r.mgr.ResolveAuthClientAccessTokens(ctx, r.request(r.member, r.clientID))
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken)
 
-	inOrgB, err := r.mgr.AuthClientRemoteSessionStatuses(ctx, r.member, r.otherProject, r.otherOrg, []uuid.UUID{r.clientID})
+	inOrgB, err := r.mgr.AuthClientRemoteSessionStatuses(ctx, r.member, r.otherProject, r.otherOrg, clients)
 	require.NoError(t, err)
-	require.Equal(t, remotesessions.RemoteSessionActive, inOrgB[r.clientID].Status)
+	require.Len(t, inOrgB, 1)
+	require.Equal(t, remotesessions.RemoteSessionActive, inOrgB[r.otherClientID].Status)
 }
 
 // A server's associated client resolves alone, even when the sign-in also

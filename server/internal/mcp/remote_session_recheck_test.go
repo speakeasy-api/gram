@@ -31,6 +31,7 @@ import (
 	remotemcp_repo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	tunneledmcprepo "github.com/speakeasy-api/gram/server/internal/tunneledmcp/repo"
@@ -46,7 +47,7 @@ func shapeGrantForKeepalive(t *testing.T, ctx context.Context, ti *testInstance,
 	q := remotesessions_repo.New(ti.conn)
 	sess, err := q.GetActiveRemoteSession(ctx, remotesessions_repo.GetActiveRemoteSessionParams{SubjectUrn: subject, RemoteSessionClientID: clientID})
 	require.NoError(t, err)
-	require.False(t, sess.RefreshTokenEncrypted.Valid)
+	require.False(t, sess.RefreshTokenOrgEncrypted.Valid)
 	require.NoError(t, q.SetRemoteSessionAccessExpiresAt(ctx, remotesessions_repo.SetRemoteSessionAccessExpiresAtParams{
 		AccessExpiresAt: pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
 		ID:              sess.ID,
@@ -282,20 +283,19 @@ func TestRemoteSessionRecheck_LeavesRenewableGrantsToTheRefreshSweep(t *testing.
 	ctx, fx := seedStandaloneLegacyRecheckFixture(t, "aim261-renewable")
 	makeKeepaliveShaped(t, ctx, fx, "aim261-renewable")
 	sess := storedSession(t, ctx, fx)
-	refreshCiphertext, err := fx.ti.enc.Encrypt([]byte("refresh-aim261"))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(fx.ti.conn).UpdateRemoteSessionTokensIfUnchangedFixture(ctx, remotesessions_repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
-		AccessTokenEncrypted:   sess.AccessTokenEncrypted.String,
-		AccessExpiresAt:        sess.AccessExpiresAt,
-		RefreshTokenEncrypted:  conv.ToPGText(refreshCiphertext),
-		AuthorizationExpiresAt: sess.AuthorizationExpiresAt,
-		RefreshTokenRotated:    true,
-		RefreshExpiresAt:       sess.RefreshExpiresAt,
-		Scopes:                 sess.Scopes,
-		BackfillResource:       pgtype.Text{String: "", Valid: false},
-		SubjectUrn:             fx.subject,
-		RemoteSessionClientID:  fx.clientID,
-		ExpectedUpdatedAt:      sess.UpdatedAt,
+	refreshCiphertext := sealSessionToken(t, ctx, fx.ti.conn, fx.clientID, upstreamtokens.RemoteSessionRefreshToken, "refresh-aim261")
+	_, err := remotesessions_repo.New(fx.ti.conn).UpdateRemoteSessionTokensIfUnchangedFixture(ctx, remotesessions_repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
+		AccessTokenOrgEncrypted:  sess.AccessTokenOrgEncrypted.String,
+		AccessExpiresAt:          sess.AccessExpiresAt,
+		RefreshTokenOrgEncrypted: conv.ToPGText(refreshCiphertext),
+		AuthorizationExpiresAt:   sess.AuthorizationExpiresAt,
+		RefreshTokenRotated:      true,
+		RefreshExpiresAt:         sess.RefreshExpiresAt,
+		Scopes:                   sess.Scopes,
+		BackfillResource:         pgtype.Text{String: "", Valid: false},
+		SubjectUrn:               fx.subject,
+		RemoteSessionClientID:    fx.clientID,
+		ExpectedUpdatedAt:        sess.UpdatedAt,
 	})
 	require.NoError(t, err)
 

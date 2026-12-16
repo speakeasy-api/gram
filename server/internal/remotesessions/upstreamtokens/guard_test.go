@@ -13,12 +13,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// upstreamTokenQueriesPath is the only queries file allowed to store a token
+// value, relative to this package.
+const upstreamTokenQueriesPath = "../upstreamtoken_queries.sql"
+
 // guardExemptFiles are queries files that write a column named like a stored
-// token copy but are not covered by this guard, relative to this package.
+// token value but are not covered by this guard, relative to this package.
 var guardExemptFiles = map[string]string{}
 
 // tokenValues are the bare names of the values the use case holds. Each is
-// stored as <value>_encrypted and <value>_org_encrypted.
+// stored as <value>_org_encrypted.
 var tokenValues = []string{"access_token", "refresh_token", "identity_assertion", "upstream_subject", "nonce"}
 
 var (
@@ -97,8 +101,8 @@ func isWordByte(c byte) bool {
 }
 
 var (
-	// assignmentPattern splits one SET assignment of a token copy.
-	assignmentPattern = regexp.MustCompile(`(?is)^(?:\w+\.)?(\w+?)_(org_)?encrypted\s*=\s*(.*)$`)
+	// assignmentPattern splits one SET assignment of a stored value.
+	assignmentPattern = regexp.MustCompile(`(?is)^(?:\w+\.)?(\w+?)_org_encrypted\s*=\s*(.*)$`)
 
 	// caseResultPattern matches each result of a CASE expression.
 	caseResultPattern = regexp.MustCompile(`(?is)\b(?:THEN|ELSE)\s+(\S+)`)
@@ -108,45 +112,29 @@ var (
 	targetTablePattern = regexp.MustCompile(`(?is)\b(?:UPDATE|INSERT\s+INTO)\s+(\w+)`)
 )
 
-// tokenTables are the tables whose token copies the use case holds. Other
-// tables reuse the column names for values that move separately.
+// tokenTables are the tables whose token values the use case holds. Other
+// tables reuse the column names for values of other use cases.
 var tokenTables = []string{"remote_sessions", "trusted_issuer_sessions", "remote_session_ema_credentials"}
 
 // tokenWriteProblems reports how a write statement outside
-// upstreamtoken_queries.sql writes a token copy other than by erasing it:
-// every assigned copy must be set to NULL, or to a CASE whose results are NULL
-// or the column itself, and its twin must be erased in the same statement. An
-// INSERT never names a copy.
+// upstreamtoken_queries.sql writes a token value other than by erasing it:
+// every assigned value must be set to NULL, or to a CASE whose results are
+// NULL or the column itself. An INSERT never names a value.
 func tokenWriteProblems(statement string) []string {
 	var problems []string
-	assigned := map[string]map[bool]bool{}
 	for _, assignment := range setClauses(statement) {
 		match := assignmentPattern.FindStringSubmatch(assignment)
 		if match == nil || !slices.Contains(tokenValues, strings.ToLower(match[1])) {
 			continue
 		}
-		value, org, expression := strings.ToLower(match[1]), match[2] != "", strings.TrimSpace(match[3])
-		if assigned[value] == nil {
-			assigned[value] = map[bool]bool{}
-		}
-		assigned[value][org] = true
-
-		column := value + "_encrypted"
-		if org {
-			column = value + "_org_encrypted"
-		}
-		if !erases(expression, column) {
+		column := strings.ToLower(match[1]) + "_org_encrypted"
+		if !erases(strings.TrimSpace(match[2]), column) {
 			problems = append(problems, column+" is set to something other than NULL")
-		}
-	}
-	for value, copies := range assigned {
-		if !copies[false] || !copies[true] {
-			problems = append(problems, value+": only one of its two copies is erased")
 		}
 	}
 	for _, columns := range insertColumnsPattern.FindAllStringSubmatch(statement, -1) {
 		for _, value := range tokenValues {
-			if regexp.MustCompile(`(?i)\b` + value + `_(org_)?encrypted\b`).MatchString(columns[1]) {
+			if regexp.MustCompile(`(?i)\b` + value + `_org_encrypted\b`).MatchString(columns[1]) {
 				problems = append(problems, value+" is inserted")
 			}
 		}
@@ -187,14 +175,13 @@ func erases(expression, column string) bool {
 	return true
 }
 
-// TestOnlyUpstreamTokenQueriesStoreATokenCopy keeps every write that stores a
-// token copy in upstreamtoken_queries.sql, behind Tokens and the CopyStores,
-// and every statement elsewhere to erasing both copies of a value together.
-// A statement that stored one copy could write it under the wrong key, and
-// one that erased one copy would let a removed token come back from the
-// other. Test fixtures, whose names contain Fixture, may plant copies
-// directly; production code never calls them.
-func TestOnlyUpstreamTokenQueriesStoreATokenCopy(t *testing.T) {
+// TestOnlyUpstreamTokenQueriesStoreATokenValue keeps every write that stores a
+// token value in upstreamtoken_queries.sql, behind Tokens, and every statement
+// elsewhere to erasing values. A statement elsewhere could store a value that
+// Tokens did not seal under the organization's key. Test fixtures, whose names
+// contain Fixture, may plant values directly; production code never calls
+// them.
+func TestOnlyUpstreamTokenQueriesStoreATokenValue(t *testing.T) {
 	t.Parallel()
 
 	allowed, err := filepath.Abs(upstreamTokenQueriesPath)
@@ -248,11 +235,11 @@ func TestOnlyUpstreamTokenQueriesStoreATokenCopy(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	require.Contains(t, fixtures, "UpsertRemoteSessionFixture", "the scan reaches the queries that plant token copies")
-	require.Empty(t, offenders, "these queries store a token copy outside upstreamtoken_queries.sql, or erase only one copy of a value; store tokens through upstreamtokens.Tokens and erase both copies together")
+	require.Contains(t, fixtures, "UpsertRemoteSessionFixture", "the scan reaches the queries that plant token values")
+	require.Empty(t, offenders, "these queries store a token value outside upstreamtoken_queries.sql; store tokens through upstreamtokens.Tokens")
 
 	callers := fixtureCallers(t, fixtures)
-	require.Empty(t, callers, "production code calls a fixture that plants token copies directly; store tokens through upstreamtokens.Tokens instead")
+	require.Empty(t, callers, "production code calls a fixture that plants token values directly; store tokens through upstreamtokens.Tokens instead")
 }
 
 // serverRoot is the server module, relative to this package. The scans cover
@@ -269,7 +256,7 @@ func skipUnscannedDir(entry fs.DirEntry) error {
 }
 
 // fixtureCallersOutsideTests are non-test Go packages that exist to support
-// tests and may call the fixture queries that plant token copies, relative to
+// tests and may call the fixture queries that plant token values, relative to
 // this package.
 var fixtureCallersOutsideTests = []string{
 	"../../oauthtest",
@@ -333,38 +320,43 @@ func TestTokenWriteProblems(t *testing.T) {
 		want      []string
 	}{
 		{
-			name:      "erases both copies",
-			statement: "UPDATE remote_sessions SET refresh_token_encrypted = NULL, refresh_token_org_encrypted = NULL, updated_at = now() WHERE id = $1",
+			name:      "erases a value",
+			statement: "UPDATE remote_sessions SET refresh_token_org_encrypted = NULL, updated_at = now() WHERE id = $1",
 			want:      nil,
 		},
 		{
-			name:      "erases both copies conditionally",
-			statement: "UPDATE trusted_issuer_sessions AS s SET nonce_encrypted = CASE WHEN x THEN NULL ELSE s.nonce_encrypted END, nonce_org_encrypted = CASE WHEN x THEN NULL ELSE s.nonce_org_encrypted END WHERE s.id = $1",
+			name:      "erases a value conditionally",
+			statement: "UPDATE trusted_issuer_sessions AS s SET nonce_org_encrypted = CASE WHEN x THEN NULL ELSE s.nonce_org_encrypted END WHERE s.id = $1",
 			want:      nil,
 		},
 		{
-			name:      "erases one copy",
-			statement: "UPDATE remote_session_ema_credentials SET access_token_encrypted = NULL, deleted_at = now() WHERE id = $1",
-			want:      []string{"access_token: only one of its two copies is erased"},
+			name:      "stores a value",
+			statement: "UPDATE remote_sessions SET access_token_org_encrypted = @access WHERE id = $1",
+			want:      []string{"access_token_org_encrypted is set to something other than NULL"},
 		},
 		{
-			name:      "stores a copy",
-			statement: "UPDATE remote_sessions SET access_token_encrypted = @access, access_token_org_encrypted = NULL WHERE id = $1",
-			want:      []string{"access_token_encrypted is set to something other than NULL"},
+			name:      "conditionally stores a value",
+			statement: "UPDATE remote_sessions AS s SET refresh_token_org_encrypted = CASE WHEN x THEN @refresh ELSE s.refresh_token_org_encrypted END WHERE s.id = $1",
+			want:      []string{"refresh_token_org_encrypted is set to something other than NULL"},
 		},
 		{
-			name:      "conditionally stores a copy",
-			statement: "UPDATE remote_sessions AS s SET refresh_token_encrypted = CASE WHEN x THEN @refresh ELSE s.refresh_token_encrypted END, refresh_token_org_encrypted = NULL WHERE s.id = $1",
-			want:      []string{"refresh_token_encrypted is set to something other than NULL"},
+			name:      "copies another column into a value",
+			statement: "UPDATE remote_sessions AS s SET access_token_org_encrypted = s.refresh_token_org_encrypted WHERE s.id = $1",
+			want:      []string{"access_token_org_encrypted is set to something other than NULL"},
 		},
 		{
-			name:      "inserts a copy",
-			statement: "INSERT INTO remote_session_ema_credentials (subject_urn, access_token_encrypted) VALUES ($1, $2)",
+			name:      "inserts a value",
+			statement: "INSERT INTO remote_session_ema_credentials (subject_urn, access_token_org_encrypted) VALUES ($1, $2)",
 			want:      []string{"access_token is inserted"},
 		},
 		{
-			name:      "compares a copy without writing it",
-			statement: "UPDATE remote_sessions AS s SET refresh_expires_at = $1 WHERE s.id = $2 AND s.refresh_token_encrypted = $3",
+			name:      "compares a value without writing it",
+			statement: "UPDATE remote_sessions AS s SET refresh_expires_at = $1 WHERE s.id = $2 AND s.refresh_token_org_encrypted = $3",
+			want:      nil,
+		},
+		{
+			name:      "stores another use case's value",
+			statement: "UPDATE remote_session_clients SET client_secret_org_encrypted = @secret WHERE id = $1",
 			want:      nil,
 		},
 	}
@@ -378,130 +370,16 @@ func TestTokenWriteProblems(t *testing.T) {
 	}
 }
 
-var (
-	// pairedPresencePattern matches a presence check that considers both
-	// copies of a value, in the shape the AIM-1000 partial indexes use.
-	pairedPresencePattern = regexp.MustCompile(`(?is)\(\s*((?:\w+\.)?)(\w+?)_encrypted\s+IS\s+NOT\s+NULL\s+OR\s+((?:\w+\.)?)(\w+?)_org_encrypted\s+IS\s+NOT\s+NULL\s*\)|\(\s*((?:\w+\.)?)(\w+?)_encrypted\s+IS\s+NULL\s+AND\s+((?:\w+\.)?)(\w+?)_org_encrypted\s+IS\s+NULL\s*\)`)
+// storedReadPattern matches Go code reading the text or presence of a stored
+// token value directly.
+var storedReadPattern = regexp.MustCompile(`\b(?:AccessToken|RefreshToken|IdentityAssertion|UpstreamSubject|Nonce)OrgEncrypted\.(?:String|Valid)\b`)
 
-	// presencePattern matches any presence check of a platform-key copy.
-	presencePattern = regexp.MustCompile(`(?is)\b(?:\w+\.)?(\w+?)_encrypted\s+IS\s+(?:NOT\s+)?NULL`)
-)
-
-// unpairedPresenceChecks returns the presence checks in statement that test a
-// value's platform-key copy without its organization-key copy.
-func unpairedPresenceChecks(statement string) []string {
-	paired := removePairedPresenceChecks(statement)
-	var unpaired []string
-	for _, match := range presencePattern.FindAllStringSubmatch(paired, -1) {
-		if slices.Contains(tokenValues, strings.ToLower(match[1])) {
-			unpaired = append(unpaired, strings.Join(strings.Fields(match[0]), " "))
-		}
-	}
-	return unpaired
-}
-
-// removePairedPresenceChecks removes the presence checks that test both copies
-// of the same value of the same row. A check whose two halves name different
-// values or rows stays, so its unpaired half is reported.
-func removePairedPresenceChecks(statement string) string {
-	var kept strings.Builder
-	last := 0
-	for _, match := range pairedPresencePattern.FindAllStringSubmatchIndex(statement, -1) {
-		group := func(i int) string {
-			if match[2*i] < 0 {
-				return ""
-			}
-			return strings.ToLower(statement[match[2*i]:match[2*i+1]])
-		}
-		notNullPair := group(2) != "" && group(1) == group(3) && group(2) == group(4)
-		nullPair := group(6) != "" && group(5) == group(7) && group(6) == group(8)
-		if !notNullPair && !nullPair {
-			continue
-		}
-		kept.WriteString(statement[last:match[0]])
-		last = match[1]
-	}
-	kept.WriteString(statement[last:])
-	return kept.String()
-}
-
-// TestEveryTokenPresenceCheckConsidersBothCopies keeps queries that decide
-// whether a value is stored from looking at one copy. A finalized organization
-// holds only the organization-key copy, so a check of the platform-key copy
-// alone would stop its refreshes and cleanups. The CopyStore queries in
-// upstreamtoken_queries.sql test one copy on purpose.
-func TestEveryTokenPresenceCheckConsidersBothCopies(t *testing.T) {
-	t.Parallel()
-
-	allowed, err := filepath.Abs(upstreamTokenQueriesPath)
-	require.NoError(t, err)
-
-	offenders := map[string][]string{}
-	var checked int
-	err = filepath.WalkDir(serverRoot, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return skipUnscannedDir(entry)
-		}
-		if !strings.HasSuffix(path, ".sql") {
-			return nil
-		}
-		absolute, err := filepath.Abs(path)
-		if err != nil {
-			return fmt.Errorf("resolve %s: %w", path, err)
-		}
-		if _, skip := guardExemptFiles[filepath.ToSlash(path)]; skip || absolute == allowed {
-			return nil
-		}
-
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
-		}
-		queries := string(content)
-		locations := queryNamePattern.FindAllStringSubmatchIndex(queries, -1)
-		for i, location := range locations {
-			end := len(queries)
-			if i+1 < len(locations) {
-				end = locations[i+1][0]
-			}
-			name := queries[location[2]:location[3]]
-			statement := lineCommentPattern.ReplaceAllString(queries[location[1]:end], "")
-			checked += len(pairedPresencePattern.FindAllString(statement, -1))
-			if unpaired := unpairedPresenceChecks(statement); len(unpaired) > 0 {
-				offenders[path+": "+name] = unpaired
-			}
-		}
-		return nil
-	})
-	require.NoError(t, err)
-	require.Positive(t, checked, "the scan reaches the queries that check whether a token is stored")
-	require.Empty(t, offenders, "these queries check whether a value is stored by one copy; test both, as (x_encrypted IS NOT NULL OR x_org_encrypted IS NOT NULL) or (x_encrypted IS NULL AND x_org_encrypted IS NULL)")
-}
-
-func TestUnpairedPresenceChecks(t *testing.T) {
-	t.Parallel()
-
-	require.Empty(t, unpairedPresenceChecks("WHERE (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) AND (s.nonce_encrypted IS NULL AND s.nonce_org_encrypted IS NULL)"))
-	require.Equal(t, []string{"s.refresh_token_encrypted IS NOT NULL"}, unpairedPresenceChecks("WHERE s.refresh_token_encrypted IS NOT NULL AND s.deleted IS FALSE"))
-	require.Equal(t, []string{"c.access_token_encrypted IS NULL"}, unpairedPresenceChecks("WHERE c.access_token_encrypted IS NULL"))
-	require.Empty(t, unpairedPresenceChecks("WHERE c.client_secret_encrypted IS NULL"), "other values are not this use case's")
-	require.Equal(t, []string{"s.refresh_token_encrypted IS NOT NULL"}, unpairedPresenceChecks("WHERE (s.refresh_token_encrypted IS NOT NULL OR s.nonce_org_encrypted IS NOT NULL)"), "another value's copy does not pair")
-	require.Equal(t, []string{"s.refresh_token_encrypted IS NULL"}, unpairedPresenceChecks("WHERE (s.refresh_token_encrypted IS NULL AND t.refresh_token_org_encrypted IS NULL)"), "another row's copy does not pair")
-}
-
-// copyReadPattern matches Go code reading the text or presence of one stored
-// token copy directly.
-var copyReadPattern = regexp.MustCompile(`\b(?:AccessToken|RefreshToken|IdentityAssertion|UpstreamSubject|Nonce)(?:Org)?Encrypted\.(?:String|Valid)\b`)
-
-// TestProductionCodeNeverReadsOneTokenCopy keeps production code from
-// deciding anything from one copy of a stored token. Whether a value is set is
-// Has over both copies, and its plaintext is Open with the copy the
-// organization's transition state reads. Code passes the copies to Stored and
+// TestProductionCodeNeverReadsAStoredTokenValue keeps production code from
+// deciding anything from a stored token's column directly. Whether a value is
+// set is Has, which treats an empty ciphertext as no value, and its plaintext
+// is Open under the organization's key. Code passes the column to Stored and
 // leaves the rest to Tokens.
-func TestProductionCodeNeverReadsOneTokenCopy(t *testing.T) {
+func TestProductionCodeNeverReadsAStoredTokenValue(t *testing.T) {
 	t.Parallel()
 
 	self, err := filepath.Abs(".")
@@ -533,12 +411,12 @@ func TestProductionCodeNeverReadsOneTokenCopy(t *testing.T) {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
 		}
-		if matches := copyReadPattern.FindAllString(string(content), -1); len(matches) > 0 {
+		if matches := storedReadPattern.FindAllString(string(content), -1); len(matches) > 0 {
 			offenders[path] = matches
 		}
 		return nil
 	})
 	require.NoError(t, err)
-	require.True(t, copyReadPattern.MatchString("if sess.RefreshTokenEncrypted.Valid {"), "the pattern matches a direct read of one copy")
-	require.Empty(t, offenders, "this code reads one copy of a stored token; use upstreamtokens.Has or Tokens.Open over both copies")
+	require.True(t, storedReadPattern.MatchString("if sess.RefreshTokenOrgEncrypted.Valid {"), "the pattern matches a direct read of a stored value")
+	require.Empty(t, offenders, "this code reads a stored token directly; use upstreamtokens.Has or Tokens.Open")
 }

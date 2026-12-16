@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -40,20 +41,18 @@ func TestGetActiveRemoteSessionEnforcesClientLifetime(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	enc := testenv.NewEncryptionClient(t)
-	accessEnc, err := enc.Encrypt([]byte("upstream-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "upstream-access-token")
 	subject := urn.NewUserSubject("session-expiration-subject")
 	q := repo.New(ti.conn)
 	upsert := func() repo.RemoteSession {
 		t.Helper()
 		session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:            subject,
-			UserSessionIssuerID:   userIssuerID,
-			RemoteSessionClientID: clientID,
-			AccessTokenEncrypted:  accessEnc,
-			AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-			Scopes:                []string{},
+			SubjectUrn:              subject,
+			UserSessionIssuerID:     userIssuerID,
+			RemoteSessionClientID:   clientID,
+			AccessTokenOrgEncrypted: accessEnc,
+			AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+			Scopes:                  []string{},
 		})
 		require.NoError(t, err)
 		return session
@@ -151,12 +150,11 @@ func TestAttachedAgentGrantHonorsClientLifetime(t *testing.T) {
 			userIssuer := createUserSessionIssuer(t, ctx, ti.conn, "attached-lifetime")
 			clientID, remoteIssuerID := seedActiveClient(t, ctx, ti.conn, projectID, userIssuer, organizationID, "attached-lifetime-upstream")
 			subject := urn.NewUserSubject(auth.UserID)
-			cipher, err := enc.Encrypt([]byte("attached-token"))
-			require.NoError(t, err)
+			cipher := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "attached-token")
 			q := repo.New(ti.conn)
 			source, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 				SubjectUrn: subject, UserSessionIssuerID: userIssuer,
-				RemoteSessionClientID: clientID, AccessTokenEncrypted: cipher,
+				RemoteSessionClientID: clientID, AccessTokenOrgEncrypted: cipher,
 				AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{},
 			})
 			require.NoError(t, err)
@@ -283,18 +281,16 @@ func TestGetActiveRemoteSessionWithoutClientLimitsNeverExpires(t *testing.T) {
 
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "usi-session-unlimited")
 	clientID, _ := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, userIssuerID, authCtx.ActiveOrganizationID, "rsi-session-unlimited")
-	enc := testenv.NewEncryptionClient(t)
-	accessEnc, err := enc.Encrypt([]byte("upstream-access-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "upstream-access-token")
 	subject := urn.NewUserSubject("session-unlimited-subject")
 	q := repo.New(ti.conn)
 	session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     userIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 	require.NoError(t, q.SetRemoteSessionLifetimeFixture(ctx, repo.SetRemoteSessionLifetimeFixtureParams{

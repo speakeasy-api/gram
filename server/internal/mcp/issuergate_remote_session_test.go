@@ -30,6 +30,7 @@ import (
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -295,10 +296,8 @@ func TestHandleToken_RefreshChecksStoredUpstreamCredentials(t *testing.T) {
 			toolset, issuer, client, refreshToken, _ := seedRefreshReplaySessionDetails(t, ctx, ti, time.Now().Add(time.Hour))
 			remoteClient := attachHostedRemoteSessionClient(t, ctx, ti, authCtx, issuer.ID, toolset.ID)
 			subject := urn.NewUserSubject("refresh-replay-user")
-			accessCiphertext, err := ti.enc.Encrypt([]byte("upstream-access"))
-			require.NoError(t, err)
-			refreshCiphertext, err := ti.enc.Encrypt([]byte("upstream-refresh"))
-			require.NoError(t, err)
+			accessCiphertext := sealSessionToken(t, ctx, ti.conn, remoteClient.ID, upstreamtokens.RemoteSessionAccessToken, "upstream-access")
+			refreshCiphertext := sealSessionToken(t, ctx, ti.conn, remoteClient.ID, upstreamtokens.RemoteSessionRefreshToken, "upstream-refresh")
 			if tc.corruptAccess {
 				accessCiphertext = "invalid-ciphertext"
 			}
@@ -306,15 +305,15 @@ func TestHandleToken_RefreshChecksStoredUpstreamCredentials(t *testing.T) {
 				refreshCiphertext = "invalid-ciphertext"
 			}
 			now := time.Now()
-			_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-				SubjectUrn:            subject,
-				UserSessionIssuerID:   issuer.ID,
-				RemoteSessionClientID: remoteClient.ID,
-				AccessTokenEncrypted:  accessCiphertext,
-				AccessExpiresAt:       conv.ToPGTimestamptz(now.Add(tc.accessLifetime)),
-				RefreshTokenEncrypted: conv.ToPGText(refreshCiphertext),
-				RefreshExpiresAt:      conv.ToPGTimestamptz(now.Add(tc.refreshLifetime)),
-				Scopes:                []string{},
+			_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+				SubjectUrn:               subject,
+				UserSessionIssuerID:      issuer.ID,
+				RemoteSessionClientID:    remoteClient.ID,
+				AccessTokenOrgEncrypted:  accessCiphertext,
+				AccessExpiresAt:          conv.ToPGTimestamptz(now.Add(tc.accessLifetime)),
+				RefreshTokenOrgEncrypted: conv.ToPGText(refreshCiphertext),
+				RefreshExpiresAt:         conv.ToPGTimestamptz(now.Add(tc.refreshLifetime)),
+				Scopes:                   []string{},
 			})
 			require.NoError(t, err)
 			var upstreamRefreshes atomic.Int32
@@ -545,20 +544,18 @@ func attachTestRemoteSessionClient(t *testing.T, ctx context.Context, ti *testIn
 func upsertExpiredRefreshableRemoteSession(t *testing.T, ctx context.Context, ti *testInstance, userSessionIssuerID, remoteSessionClientID uuid.UUID, subject urn.SessionSubject) {
 	t.Helper()
 
-	accessToken, err := ti.enc.Encrypt([]byte("expired-upstream-access"))
-	require.NoError(t, err)
-	refreshToken, err := ti.enc.Encrypt([]byte("live-upstream-refresh"))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userSessionIssuerID,
-		RemoteSessionClientID: remoteSessionClientID,
-		AccessTokenEncrypted:  accessToken,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText(refreshToken),
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{},
+	accessToken := sealSessionToken(t, ctx, ti.conn, remoteSessionClientID, upstreamtokens.RemoteSessionAccessToken, "expired-upstream-access")
+	refreshToken := sealSessionToken(t, ctx, ti.conn, remoteSessionClientID, upstreamtokens.RemoteSessionRefreshToken, "live-upstream-refresh")
+	_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userSessionIssuerID,
+		RemoteSessionClientID:    remoteSessionClientID,
+		AccessTokenOrgEncrypted:  accessToken,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(refreshToken),
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{},
 	})
 	require.NoError(t, err)
 }

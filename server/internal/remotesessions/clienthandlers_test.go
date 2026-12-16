@@ -929,12 +929,12 @@ func TestDeleteRemoteSessionClient(t *testing.T) {
 	require.NoError(t, err)
 
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewUserSubject("test-principal"),
-		UserSessionIssuerID:   userIssuerUUID,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "ciphertext",
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              urn.NewUserSubject("test-principal"),
+		UserSessionIssuerID:     userIssuerUUID,
+		RemoteSessionClientID:   clientUUID,
+		AccessTokenOrgEncrypted: "ciphertext",
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 

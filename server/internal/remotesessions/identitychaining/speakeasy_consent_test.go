@@ -172,7 +172,7 @@ func TestSpeakeasyConsent_StaleFenceRetiresJudgedCredential(t *testing.T) {
 	rows = lf.f.credentials(t)
 	require.Len(t, rows, 1)
 	require.True(t, rows[0].Deleted, "a credential the fence no longer admits is retired before it is reported dropped")
-	require.False(t, rows[0].AccessTokenEncrypted.Valid, "retirement erases the ciphertext")
+	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid, "retirement erases the ciphertext")
 }
 
 func TestSpeakeasyConsent_OtherSignInKeepsPendingConsent(t *testing.T) {
@@ -364,13 +364,13 @@ func TestSpeakeasyConsent_DenyRetiresPendingCredential(t *testing.T) {
 	require.NoError(t, lf.chainer.RetireConsentCredentials(t.Context(), lf.f.req.OrganizationID, lf.f.req.UserSessionIssuerID, lf.f.req.UserID, lf.signIn.ID.UUID))
 	for _, row := range lf.f.credentials(t) {
 		require.True(t, row.Deleted, "denied consent leaves no live credential")
-		require.False(t, row.AccessTokenEncrypted.Valid, "denied consent erases the ciphertext")
+		require.False(t, row.AccessTokenOrgEncrypted.Valid, "denied consent erases the ciphertext")
 	}
 	other, err = q.ListEMACredentialsFixture(t.Context(), uuid.NullUUID{UUID: otherProject, Valid: true})
 	require.NoError(t, err)
 	require.Len(t, other, 1)
 	require.True(t, other[0].Deleted, "Deny retires every member project's pending consent")
-	require.False(t, other[0].AccessTokenEncrypted.Valid)
+	require.False(t, other[0].AccessTokenOrgEncrypted.Valid)
 	lf.acquire(t, lf.newGrant(t, lf.signIn.ID), true)
 	require.EqualValues(t, 2, lf.calls.Load(), "nothing is left to adopt")
 }

@@ -33,6 +33,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -146,22 +148,19 @@ func newRefreshTokenUpstream(t *testing.T, accessToken string) *httptest.Server 
 func seedRefreshableSharedSession(t *testing.T, ctx context.Context, ti *testInstance, usi uuid.UUID, clientID uuid.UUID, slug string) urn.SessionSubject {
 	t.Helper()
 
-	enc := testenv.NewEncryptionClient(t)
-	accessEnc, err := enc.Encrypt([]byte(slug + "-access"))
-	require.NoError(t, err)
-	refreshEnc, err := enc.Encrypt([]byte(slug + "-refresh"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, slug+"-access")
+	refreshEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, slug+"-refresh")
 
 	subject := urn.NewUserSubject("subject-" + slug)
-	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   usi,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText(refreshEnc),
-		Scopes:                []string{},
-		AutoRefresh:           false,
+	_, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      usi,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  accessEnc,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(refreshEnc),
+		Scopes:                   []string{},
+		AutoRefresh:              false,
 	})
 	require.NoError(t, err)
 	return subject
@@ -195,9 +194,7 @@ func TestRefreshRemoteSession_SiblingIssuerRefreshesSharedCredential(t *testing.
 		RemoteSessionClientID: clientID,
 	})
 	require.NoError(t, err)
-	plain, err := testenv.NewEncryptionClient(t).Decrypt(stored.AccessTokenEncrypted.String)
-	require.NoError(t, err)
-	require.Equal(t, "sibling-refreshed-access", plain, "the rotated token must be persisted on the shared row")
+	require.Equal(t, "sibling-refreshed-access", openStoredToken(t, ti.conn, stored.OrganizationID, upstreamtokens.RemoteSessionAccessToken, stored.AccessTokenOrgEncrypted), "the rotated token must be persisted on the shared row")
 }
 
 func TestRefreshRemoteSession_OrgLevelClientBindingAuthorizes(t *testing.T) {
@@ -291,7 +288,7 @@ func TestSoftDeleteSubjectSessions_RequiresPersistedTypedChoiceOnSiblingIssuer(t
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
 		ti.conn,
-		testenv.NewEncryptionClient(t), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), nil,
+		testenv.NewEncryptionClient(t), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), upstreamtokenstest.New(t, ti.conn, testenv.NewEncryptionClient(t)),
 		policy,
 		nil,
 	)
@@ -443,7 +440,7 @@ func TestSoftDeleteSubjectSessions_UnboundIssuerRevokesNothing(t *testing.T) {
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
 		ti.conn,
-		testenv.NewEncryptionClient(t), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), nil,
+		testenv.NewEncryptionClient(t), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), upstreamtokenstest.New(t, ti.conn, testenv.NewEncryptionClient(t)),
 		policy,
 		nil,
 	)
@@ -478,14 +475,14 @@ func TestRefreshSweep_SiblingIssuerKeepsCredentialEligible(t *testing.T) {
 
 	subject := urn.NewUserSubject("subject-shared-sweep")
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   provenance,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "access-ciphertext",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText("refresh-ciphertext"),
-		Scopes:                []string{},
-		AutoRefresh:           true,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      provenance,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  "access-ciphertext",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("refresh-ciphertext"),
+		Scopes:                   []string{},
+		AutoRefresh:              true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.New(ti.conn).SetRemoteSessionUpdatedAt(ctx, repo.SetRemoteSessionUpdatedAtParams{
@@ -530,14 +527,14 @@ func TestRefreshSweep_ForeignProjectSignInWithoutOfferNotEligible(t *testing.T) 
 
 	subject := urn.NewUserSubject("subject-shared-sweep-xten")
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   provenance,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "access-ciphertext",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText("refresh-ciphertext"),
-		Scopes:                []string{},
-		AutoRefresh:           true,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      provenance,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  "access-ciphertext",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("refresh-ciphertext"),
+		Scopes:                   []string{},
+		AutoRefresh:              true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.New(ti.conn).SetRemoteSessionUpdatedAt(ctx, repo.SetRemoteSessionUpdatedAtParams{
@@ -575,14 +572,14 @@ func TestRefreshSweep_NoLiveBoundIssuerSessionNotEligible(t *testing.T) {
 
 	subject := urn.NewUserSubject("subject-shared-sweep-none")
 	session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   provenance,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "access-ciphertext",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText("refresh-ciphertext"),
-		Scopes:                []string{},
-		AutoRefresh:           true,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      provenance,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  "access-ciphertext",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("refresh-ciphertext"),
+		Scopes:                   []string{},
+		AutoRefresh:              true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, repo.New(ti.conn).SetRemoteSessionUpdatedAt(ctx, repo.SetRemoteSessionUpdatedAtParams{

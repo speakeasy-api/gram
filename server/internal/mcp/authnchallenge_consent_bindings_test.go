@@ -30,6 +30,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -45,7 +47,7 @@ func TestConsentAgentBindingActionsUseRealAttachmentService(t *testing.T) {
 	policy, policyErr := guardian.NewUnsafePolicy(ti.tracerProvider, []string{})
 	require.NoError(t, policyErr)
 	meterProvider := testenv.NewMeterProvider(t)
-	refresher := remotesessions.NewRefreshService(ti.logger, meterProvider, ti.conn, ti.enc, policy, nil, ti.cacheAdapter)
+	refresher := remotesessions.NewRefreshService(ti.logger, meterProvider, ti.conn, ti.enc, policy, nil, ti.cacheAdapter, remotesessions.WithRefreshClientSecrets(clientsecretstest.New(t, ti.conn, ti.enc)), remotesessions.WithRefreshUpstreamTokens(upstreamtokenstest.New(t, ti.conn, ti.enc)))
 	bindings := remotesessions.NewService(ti.logger, ti.tracerProvider, meterProvider, ti.conn, ti.sessionManager, ti.authzEngine, ti.enc, clientsecretstest.New(t, ti.conn, ti.enc), nil, policy, nil, ti.audit, ti.serverURL, remotesessions.NewIdentityCommitter(ti.logger, ti.conn, ti.enc, clientsecretstest.New(t, ti.conn, ti.enc), ti.audit, ti.serverURL, policy, nil, nil), refresher, nil, nil)
 	bindings.SetBindingAuthorizer(func(ctx context.Context, tx pgx.Tx, id uuid.UUID, write bool) error {
 		require.False(t, contextvalues.HasValidatedGramSession(ctx))
@@ -72,12 +74,11 @@ func TestConsentAgentBindingActionsUseRealAttachmentService(t *testing.T) {
 	endpoint, err := ti.service.LoadResolvedMcpEndpointBySlug(ctx, ti.logger, fx.toolset.McpSlug.String, "mcp")
 	require.NoError(t, err)
 	clientID := createConsentRemoteClient(t, ctx, ti.conn, fx.target.ProjectID, fx.orgID, "consent-reuse", "")
-	cipher, err := ti.enc.Encrypt([]byte("upstream-placeholder"))
-	require.NoError(t, err)
+	cipher := sealSessionToken(t, ctx, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "upstream-placeholder")
 	createSession := func(subject urn.SessionSubject) uuid.UUID {
 		session, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 			SubjectUrn: subject, UserSessionIssuerID: fx.target.UserSessionIssuerID,
-			RemoteSessionClientID: clientID, AccessTokenEncrypted: cipher,
+			RemoteSessionClientID: clientID, AccessTokenOrgEncrypted: cipher,
 			AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{},
 		})
 		require.NoError(t, err)

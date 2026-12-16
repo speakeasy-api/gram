@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -29,12 +30,11 @@ func TestResolveAuthorization_AgentAttachment(t *testing.T) {
 	otherIssuer := createUserSessionIssuer(t, ctx, ti.conn, "attachment-other")
 	clientID, remoteIssuerID := seedActiveClient(t, ctx, ti.conn, projectID, requestingIssuer, organizationID, "attachment-upstream")
 	subject := urn.NewUserSubject(auth.UserID)
-	cipher, err := enc.Encrypt([]byte("attached-token"))
-	require.NoError(t, err)
+	cipher := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "attached-token")
 	q := repo.New(ti.conn)
 	source, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: subject, UserSessionIssuerID: requestingIssuer,
-		RemoteSessionClientID: clientID, AccessTokenEncrypted: cipher,
+		RemoteSessionClientID: clientID, AccessTokenOrgEncrypted: cipher,
 		AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
 		Resource:        conv.ToPGText("https://upstream.example.com/mcp"), Scopes: []string{},
 	})
@@ -136,7 +136,7 @@ func TestResolveAuthorization_AgentAttachment(t *testing.T) {
 	require.NoError(t, err)
 	replacement, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: subject, UserSessionIssuerID: requestingIssuer,
-		RemoteSessionClientID: clientID, AccessTokenEncrypted: cipher,
+		RemoteSessionClientID: clientID, AccessTokenOrgEncrypted: cipher,
 		AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{},
 	})
 	require.NoError(t, err)

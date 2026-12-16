@@ -22,7 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
-const testEncryptionUseCase = orgencryption.UseCaseOAuthClientSecrets
+const testEncryptionUseCase = orgencryption.UseCaseSlackWorkspaceTokens
 
 // countingCopyStore reports fixed counts and organizations with values and
 // stores no values, so tests can place an organization anywhere in its

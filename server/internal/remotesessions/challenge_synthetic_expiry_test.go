@@ -43,8 +43,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -67,7 +70,7 @@ func TestRemoteLoginCallback_NoExpiresIn_NoRefresh_NonExpiring(t *testing.T) {
 	// The core regression: no expires_in ⇒ NULL access_expires_at (not now+1h),
 	// and no refresh token was fabricated either.
 	require.False(t, env.session.AccessExpiresAt.Valid, "access_expires_at must be NULL when upstream omits expires_in")
-	require.False(t, env.session.RefreshTokenEncrypted.Valid, "no refresh token should be stored")
+	require.False(t, env.session.RefreshTokenOrgEncrypted.Valid, "no refresh token should be stored")
 
 	// The gate treats NULL-with-no-refresh as non-expiring and keeps returning
 	// the token, rather than rejecting it as ErrNoValidToken once a synthetic
@@ -102,7 +105,7 @@ func TestRemoteLoginCallback_NoExpiresIn_WithRefresh_DoesNotForceRefresh(t *test
 
 	// Stored as NULL expiry but WITH a refresh token.
 	require.False(t, env.session.AccessExpiresAt.Valid, "no expires_in ⇒ NULL access_expires_at")
-	require.True(t, env.session.RefreshTokenEncrypted.Valid, "refresh token must be persisted")
+	require.True(t, env.session.RefreshTokenOrgEncrypted.Valid, "refresh token must be persisted")
 
 	// The stored token is served and no refresh is attempted.
 	resolved, err := env.mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, env.clientID, env.subject, "")
@@ -178,7 +181,9 @@ type syntheticExpiryEnv struct {
 	// newRefresher builds a second RefreshService over the same database and
 	// encryption key, with the caller's meter provider and lock cache, so a
 	// test can observe recorded metrics or simulate a degraded lock cache.
-	newRefresher   func(metric.MeterProvider, cache.Cache) *remotesessions.RefreshService
+	newRefresher func(metric.MeterProvider, cache.Cache) *remotesessions.RefreshService
+	// secrets is the manager's client secret store.
+	secrets        *clientsecrets.Secrets
 	db             *pgxpool.Pool
 	enc            *encryption.Client
 	q              *repo.Queries
@@ -204,16 +209,15 @@ type syntheticExpiryEnv struct {
 	registrationTelemetryReader *sdkmetric.ManualReader
 
 	// orgEncryption is set by withOrganizationEncryption: the organization's
-	// keys and the transition state the manager and refresher seal under.
+	// keys the manager and refresher seal under.
 	orgEncryption *syntheticOrgEncryption
 }
 
 // syntheticOrgEncryption is the organization encryption a synthetic login
 // seals its tokens under.
 type syntheticOrgEncryption struct {
-	fixture     *orgencryptiontest.Fixture
-	transitions *orgencryption.Transitions
-	tokens      *upstreamtokens.Tokens
+	fixture *orgencryptiontest.Fixture
+	tokens  *upstreamtokens.Tokens
 }
 
 // callback drives HandleRemoteLoginCallback with the given query string, as
@@ -262,7 +266,7 @@ type syntheticLoginOptions struct {
 	// registrationTelemetry gives the manager a readable meter so a test can
 	// assert on recorded client-registration failures.
 	registrationTelemetry bool
-	// orgEncryption seals tokens under organization encryption in dual_write.
+	// orgEncryption exposes the organization encryption the tokens are sealed under.
 	orgEncryption bool
 	// suspendOrganizationKey suspends the organization's key before the callback.
 	suspendOrganizationKey bool
@@ -352,9 +356,8 @@ func withRegistrationTelemetry() syntheticLoginOption {
 	return func(o *syntheticLoginOptions) { o.registrationTelemetry = true }
 }
 
-// withOrganizationEncryption gives the manager and refresher organization
-// encryption, and moves the test organization's session tokens to dual_write
-// before the sign-in.
+// withOrganizationEncryption exposes the organization encryption the manager
+// and refresher seal under, so a test can act on the organization's key.
 func withOrganizationEncryption() syntheticLoginOption {
 	return func(o *syntheticLoginOptions) { o.orgEncryption = true }
 }
@@ -579,15 +582,13 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 	}
 	var orgEncryption *syntheticOrgEncryption
 	if options.orgEncryption {
-		fixture := orgencryptiontest.New(t, ti.conn)
-		transitions := orgencryption.NewTransitions(logger, ti.conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-		tokens := upstreamtokens.New(logger, orgencryption.NewCipher(logger, enc, fixture.Service, transitions), enc)
-		_, err := transitions.Enroll(ctx, authCtx.ActiveOrganizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-		require.NoError(t, err)
+		fixture := orgencryptiontest.Shared(t, ti.conn)
+		tokens := upstreamtokenstest.New(t, ti.conn, enc)
 		if options.suspendOrganizationKey {
+			require.NoError(t, fixture.Provisioner.EnsureUseCase(ctx, authCtx.ActiveOrganizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor()))
 			require.NoError(t, fixture.Provisioner.Suspend(ctx, authCtx.ActiveOrganizationID, "customer disabled the key", orgencryption.SystemActor()))
 		}
-		orgEncryption = &syntheticOrgEncryption{fixture: fixture, transitions: transitions, tokens: tokens}
+		orgEncryption = &syntheticOrgEncryption{fixture: fixture, tokens: tokens}
 		managerOptions = append(managerOptions, remotesessions.WithUpstreamTokens(tokens))
 		refreshOptions = append(refreshOptions, remotesessions.WithRefreshUpstreamTokens(tokens))
 	}
@@ -597,7 +598,9 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 		registrationTelemetryReader = sdkmetric.NewManualReader()
 		managerMeterProvider = sdkmetric.NewMeterProvider(sdkmetric.WithReader(registrationTelemetryReader))
 	}
-	mgr := remotesessions.NewChallengeManager(
+	secrets := clientsecretstest.New(t, ti.conn, enc)
+	managerOptions = append([]remotesessions.ChallengeManagerOption{remotesessions.WithClientSecrets(secrets)}, managerOptions...)
+	mgr := newChallengeManager(t,
 		logger,
 		testenv.NewTracerProvider(t),
 		managerMeterProvider,
@@ -609,7 +612,7 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 		mustURL(t, conv.Default(options.serverURL, "http://localhost")),
 		managerOptions...,
 	)
-	refresher := remotesessions.NewRefreshService(logger, testenv.NewMeterProvider(t), ti.conn, enc, policy, options.tunnels, cache.NewRedisCacheAdapter(redisClient), refreshOptions...)
+	refresher := newRefreshService(t, logger, testenv.NewMeterProvider(t), ti.conn, enc, policy, options.tunnels, cache.NewRedisCacheAdapter(redisClient), refreshOptions...)
 	// Detached restatements finish before the pool closes.
 	t.Cleanup(mgr.WaitIdentityRestatements)
 	t.Cleanup(refresher.WaitIdentityRestatements)
@@ -743,10 +746,11 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 		service:   ti.service,
 		refresher: refresher,
 		newRefresher: func(meterProvider metric.MeterProvider, locks cache.Cache) *remotesessions.RefreshService {
-			r := remotesessions.NewRefreshService(logger, meterProvider, ti.conn, enc, policy, options.tunnels, locks, refreshOptions...)
+			r := newRefreshService(t, logger, meterProvider, ti.conn, enc, policy, options.tunnels, locks, refreshOptions...)
 			t.Cleanup(r.WaitIdentityRestatements)
 			return r
 		},
+		secrets:        secrets,
 		db:             ti.conn,
 		enc:            enc,
 		q:              q,

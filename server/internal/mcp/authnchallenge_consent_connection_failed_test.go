@@ -21,6 +21,7 @@ import (
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -61,14 +62,12 @@ func seedConnectionFailedConsent(t *testing.T, upstream string, accessExpiresIn 
 	fx.offer = seedConsentAuthOffer(t, ctx, ti, orgID, projectID, serverID, fx.clientA, authz.AuthClientTypeRemoteSession)
 	seedPrincipalMCPConnectGrant(t, ctx, ti, orgID, urn.NewPrincipal(urn.PrincipalTypeUser, subject.ID), serverID)
 
-	access, err := ti.enc.Encrypt([]byte("access-token"))
-	require.NoError(t, err)
-	refresh, err := ti.enc.Encrypt([]byte("refresh-token"))
-	require.NoError(t, err)
-	_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+	access := sealSessionToken(t, ctx, ti.conn, fx.clientA, upstreamtokens.RemoteSessionAccessToken, "access-token")
+	refresh := sealSessionToken(t, ctx, ti.conn, fx.clientA, upstreamtokens.RemoteSessionRefreshToken, "refresh-token")
+	_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: subject, UserSessionIssuerID: issuerID, RemoteSessionClientID: fx.clientA,
-		AccessTokenEncrypted: access, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(accessExpiresIn)),
-		RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: conv.ToPGText(upstream),
+		AccessTokenOrgEncrypted: access, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(accessExpiresIn)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: conv.ToPGText(upstream),
 	})
 	require.NoError(t, err)
 	markVerified(t, ctx, fx.consentActionFixture, fx.clientA)

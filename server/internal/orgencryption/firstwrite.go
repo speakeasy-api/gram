@@ -5,170 +5,237 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 )
 
 const (
-	// meterFirstWriteStarts counts first transitions recorded on an
-	// organization's first write, by use case, outcome and the state
-	// recorded. A failure means the write that asked for it failed too.
+	// meterFirstWriteStarts counts organization keys made ready on an
+	// organization's first write in a process, by use case, outcome and the
+	// state the use case is in. A failure means the write that asked for it
+	// failed too.
 	meterFirstWriteStarts = "gram.orgencryption.first_write.starts"
 
 	// firstWriteStartTimeout bounds how long a first write waits for the
-	// shared start, and the start's own statements. Minting the
-	// organization's key takes a few seconds, and creating its configuration
-	// runs under its own longer bound (configCreateTimeout) so a write that
-	// gives up does not abandon a half-minted key. The wait stays well under
-	// the database's 60 second idle-in-transaction timeout, because a writer
-	// can hold its transaction open while it waits.
+	// shared provisioning. Minting the organization's key takes a few
+	// seconds, and creating its configuration runs under its own longer bound
+	// (configCreateTimeout) so a write that gives up does not abandon a
+	// half-minted key. The wait stays well under the database's 60 second
+	// idle-in-transaction timeout, because a writer can hold its transaction
+	// open while it waits.
 	firstWriteStartTimeout = 20 * time.Second
-
-	// firstWriteFlightSeparator joins the organization and use case of a
-	// shared start's key. NUL cannot appear in either.
-	firstWriteFlightSeparator = "\x00"
 )
 
-// ErrNotStarted means a write for an organization without a transition row
-// could not record the use case's first transition, or reached a cipher that
-// records it on first writes with a decision that was never started. The
-// write would have stored a platform-key copy, so it fails instead. It is a
-// key problem: the organization's key could not be made ready.
-var ErrNotStarted = errors.New("orgencryption: use case was not started in org_kms before its first write")
+// ErrNotStarted means a write could not make the organization's key ready for
+// a use case that provisions on first write. The write fails instead of
+// storing anything. It is a key problem: the organization's key could not be
+// made ready.
+var ErrNotStarted = errors.New("orgencryption: organization key could not be made ready before its first write")
 
-// startsInOrgKMSOnFirstWrite reports whether an organization without a
-// transition row records the use case's first transition on its first write,
-// in a process whose cipher has a FirstWriteStarter. Every organization that
-// held values for these use cases has been moved to org_kms, so one without a
-// row normally holds none and starts directly in org_kms.
-func (u UseCase) startsInOrgKMSOnFirstWrite() bool {
+// provisionsOnFirstWrite reports whether a cipher with a
+// FirstWriteProvisioner creates the organization's key and the use case's
+// data key before the organization's first write of a value for it. These use
+// cases are always in org_kms, so a value can only ever be sealed under the
+// organization's key.
+func (u UseCase) provisionsOnFirstWrite() bool {
 	return u == UseCaseOAuthClientSecrets || u == UseCaseOAuthSessionTokens
 }
 
-// FirstWriteStarter records an organization's first transition for a use case
-// the first time the organization writes a value for it. It provisions the
-// organization's key and the use case's data key, then records org_kms with
-// the platform-key copies marked cleared, because there never were any, or
-// dual_write when the organization already holds values
-// (Transitions.StartOnFirstWrite). A failure fails the write: nothing falls
-// back to the platform key. One FirstWriteStarter serves a process, so
-// concurrent first writes share one start.
-type FirstWriteStarter struct {
-	// logger reports starts and their failures.
+// firstWriteKey names one organization and use case a FirstWriteProvisioner
+// has made ready.
+type firstWriteKey struct {
+	// organizationID is the organization the key belongs to.
+	organizationID string
+
+	// useCase is the use case whose data key exists.
+	useCase UseCase
+}
+
+// FirstWriteProvisioner creates an organization's key and a use case's data
+// key the first time a process writes a value of a use case that provisions
+// on first write (UseCase.provisionsOnFirstWrite) for the organization. Once
+// it succeeds it remembers the pair, so later writes in the process take no
+// extra database read. A failure fails the write: nothing falls back to the
+// platform key. One FirstWriteProvisioner serves a process, so concurrent
+// first writes share one provisioning.
+type FirstWriteProvisioner struct {
+	// logger reports provisioning and its failures.
 	logger *slog.Logger
 
-	// transitions records the transition. It has a provisioner and an audit
-	// logger.
+	// provisioner creates keys. It has an audit logger.
+	provisioner *Provisioner
+
+	// transitions records the org_kms transition row. It has an audit logger,
+	// and is the one the cipher decides from, so its cache sees the new row.
 	transitions *Transitions
 
-	// stores reach every value of each use case that starts on first write,
-	// to tell an organization that already holds values.
-	stores map[UseCase][]CopyStore
-
-	// flights shares one start between concurrent first writes for an
+	// flights shares one provisioning between concurrent first writes for an
 	// organization and use case.
 	flights *singleflight.Group
 
-	// starts counts first transitions; nil when the metric could not be
-	// created.
+	// mu guards provisioned.
+	mu sync.RWMutex
+
+	// provisioned holds the pairs whose data key exists.
+	provisioned map[firstWriteKey]struct{}
+
+	// starts counts provisioning; nil when the metric could not be created.
 	starts metric.Int64Counter
 }
 
-// NewFirstWriteStarter builds a FirstWriteStarter over transitions, which must
-// have a provisioner and an audit logger. moves must include the copy stores
-// of every use case that starts on first write.
-func NewFirstWriteStarter(logger *slog.Logger, transitions *Transitions, moves []UseCaseStores, meterProvider metric.MeterProvider) (*FirstWriteStarter, error) {
+// NewFirstWriteProvisioner builds a FirstWriteProvisioner over provisioner and
+// transitions, which must have an audit logger.
+func NewFirstWriteProvisioner(logger *slog.Logger, provisioner *Provisioner, transitions *Transitions, meterProvider metric.MeterProvider) *FirstWriteProvisioner {
 	logger = logger.With(attr.SlogComponent("orgencryption.firstwrite"))
-
-	stores := make(map[UseCase][]CopyStore, len(moves))
-	for _, move := range moves {
-		stores[move.UseCase] = move.Stores
-	}
-	for _, useCase := range registeredUseCases {
-		if !useCase.startsInOrgKMSOnFirstWrite() {
-			continue
-		}
-		if err := requireStores(useCase, stores[useCase]); err != nil {
-			return nil, fmt.Errorf("first write stores for %s: %w", useCase, err)
-		}
-	}
 
 	meter := meterProvider.Meter("github.com/speakeasy-api/gram/server/internal/orgencryption")
 	starts, err := meter.Int64Counter(meterFirstWriteStarts,
-		metric.WithDescription("First transitions recorded on an organization's first write, by use case, outcome and state."),
+		metric.WithDescription("Organization keys made ready on an organization's first write, by use case, outcome and state."),
 		metric.WithUnit("{start}"))
 	if err != nil {
 		logger.ErrorContext(context.Background(), "create metric", attr.SlogMetricName(meterFirstWriteStarts), attr.SlogError(err))
 		starts = nil
 	}
 
-	return &FirstWriteStarter{logger: logger, transitions: transitions, stores: stores, flights: &singleflight.Group{}, starts: starts}, nil
+	return &FirstWriteProvisioner{
+		logger:      logger,
+		provisioner: provisioner,
+		transitions: transitions,
+		flights:     &singleflight.Group{},
+		mu:          sync.RWMutex{},
+		provisioned: make(map[firstWriteKey]struct{}),
+		starts:      starts,
+	}
 }
 
-// start records the organization's first transition for the use case. It
-// succeeds when another writer, here or in another process, recorded one
-// first, or when the organization gained a transition row some other way: the
-// caller reads the transition again either way. A failure wraps ErrNotStarted.
-func (s *FirstWriteStarter) start(ctx context.Context, organizationID string, useCase UseCase) error {
-	flight := s.flights.DoChan(organizationID+firstWriteFlightSeparator+string(useCase), func() (any, error) {
+// provision makes the organization's key and the use case's data key ready.
+// It returns at once for a pair it made ready before. A failure wraps
+// ErrNotStarted.
+func (p *FirstWriteProvisioner) provision(ctx context.Context, organizationID string, useCase UseCase) error {
+	key := firstWriteKey{organizationID: organizationID, useCase: useCase}
+	if p.remembered(key) {
+		return nil
+	}
+
+	flight := p.flights.DoChan(organizationID+associatedDataSeparator+string(useCase), func() (any, error) {
 		// Callers still waiting on the flight get its result even when the
 		// one that started it gives up. firstWriteStartTimeout bounds it.
 		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), firstWriteStartTimeout)
 		defer cancel()
 
-		return nil, s.startOnce(flightCtx, organizationID, useCase)
+		return nil, p.provisionOnce(flightCtx, key)
 	})
 
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("%w: wait for %s to start: %w", ErrNotStarted, useCase, ctx.Err())
+		return fmt.Errorf("%w: wait for %s key: %w", ErrNotStarted, useCase, ctx.Err())
 	case result := <-flight:
 		return result.Err
 	}
 }
 
-func (s *FirstWriteStarter) startOnce(ctx context.Context, organizationID string, useCase UseCase) error {
-	logger := s.logger.With(attr.SlogOrganizationID(organizationID), attr.SlogOrgEncryptionUseCase(useCase))
-
-	transition, err := s.transitions.StartOnFirstWrite(ctx, organizationID, useCase, s.stores[useCase], SystemActor())
-	switch {
-	case errors.Is(err, ErrTransitionNotAllowed):
-		// The organization has a transition row now. The caller decides
-		// again from it.
-		return nil
-	case err != nil:
-		logger.ErrorContext(ctx, "record first transition on first write", attr.SlogError(err))
-		s.record(ctx, useCase, "", err)
-		return fmt.Errorf("%w: %s: %w", ErrNotStarted, useCase, err)
+func (p *FirstWriteProvisioner) provisionOnce(ctx context.Context, key firstWriteKey) error {
+	err := p.provisioner.EnsureUseCase(ctx, key.organizationID, key.useCase, SystemActor())
+	if err == nil {
+		err = p.transitions.recordOrgKMSOnFirstWrite(ctx, key.organizationID, key.useCase, SystemActor())
+	}
+	p.record(ctx, key.useCase, err)
+	if err != nil {
+		p.logger.ErrorContext(ctx, "provision organization key on first write",
+			attr.SlogOrganizationID(key.organizationID), attr.SlogOrgEncryptionUseCase(key.useCase), attr.SlogError(err))
+		return fmt.Errorf("%w: %s: %w", ErrNotStarted, key.useCase, err)
 	}
 
-	if transition.State == TransitionStateDualWrite {
-		// Values were written under the platform key before the
-		// organization had a transition row, such as by a server that did
-		// not start organizations on first write. They need a backfill and
-		// a finalize like any enrolled organization.
-		logger.WarnContext(ctx, "organization held values without a transition; enrolled in dual_write on first write")
-	} else {
-		logger.InfoContext(ctx, "started use case in org_kms on first write")
-	}
-	s.record(ctx, useCase, transition.State, nil)
+	p.remember(key)
 
 	return nil
 }
 
-func (s *FirstWriteStarter) record(ctx context.Context, useCase UseCase, state TransitionState, err error) {
-	if s.starts == nil {
+// provisionIn is provision for a writer inside a transaction. It first looks
+// for the data key and the transition row through db, so an organization that
+// is already set up takes no second pooled connection while the caller holds
+// one.
+func (p *FirstWriteProvisioner) provisionIn(ctx context.Context, db repo.DBTX, organizationID string, useCase UseCase) error {
+	key := firstWriteKey{organizationID: organizationID, useCase: useCase}
+	if p.remembered(key) {
+		return nil
+	}
+
+	ready, err := p.ready(ctx, db, key)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrNotStarted, useCase, err)
+	}
+	if ready {
+		p.remember(key)
+		return nil
+	}
+
+	return p.provision(ctx, organizationID, useCase)
+}
+
+// ready reports whether the pair has both a data key and a transition row.
+func (p *FirstWriteProvisioner) ready(ctx context.Context, db repo.DBTX, key firstWriteKey) (bool, error) {
+	q := repo.New(db)
+
+	_, err := q.GetActiveDataEncryptionKey(ctx, repo.GetActiveDataEncryptionKeyParams{OrganizationID: key.organizationID, UseCase: string(key.useCase)})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("load active data encryption key: %w", err)
+	}
+
+	transition, err := p.transitions.GetFreshIn(ctx, db, key.organizationID, key.useCase)
+	if err != nil {
+		return false, err
+	}
+
+	return transition.Generation != 0, nil
+}
+
+func (p *FirstWriteProvisioner) remembered(key firstWriteKey) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	_, ok := p.provisioned[key]
+	return ok
+}
+
+func (p *FirstWriteProvisioner) remember(key firstWriteKey) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.provisioned[key] = struct{}{}
+}
+
+// forget drops a remembered pair when err shows its data key is missing after
+// all, so the next write provisions again.
+func (p *FirstWriteProvisioner) forget(organizationID string, useCase UseCase, err error) {
+	if !errors.Is(err, ErrNotProvisioned) {
 		return
 	}
 
-	s.starts.Add(ctx, 1, metric.WithAttributes(
+	p.mu.Lock()
+	delete(p.provisioned, firstWriteKey{organizationID: organizationID, useCase: useCase})
+	p.mu.Unlock()
+}
+
+func (p *FirstWriteProvisioner) record(ctx context.Context, useCase UseCase, err error) {
+	if p.starts == nil {
+		return
+	}
+
+	p.starts.Add(ctx, 1, metric.WithAttributes(
 		attr.OrgEncryptionUseCase(useCase),
-		attr.OrgEncryptionTransitionState(state),
+		attr.OrgEncryptionTransitionState(TransitionStateOrgKMS),
 		attr.Outcome(o11y.OutcomeFromError(err)),
 	))
 }

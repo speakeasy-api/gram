@@ -231,8 +231,8 @@ func (m *ChallengeManager) DisconnectAuthClientRemoteSession(ctx context.Context
 			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
-			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
-			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+			AccessToken:           upstreamtokens.Stored(row.AccessTokenOrgEncrypted),
+			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenOrgEncrypted),
 		})
 	}
 

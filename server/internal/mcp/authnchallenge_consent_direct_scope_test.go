@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/stretchr/testify/require"
 )
@@ -88,14 +89,12 @@ func TestConsentDirectScope_PersonalSessionIgnoresUnrelatedLegacyClient(t *testi
 	}))
 	t.Cleanup(legacyAS.Close)
 	legacy := createConsentRemoteClient(t, ctx, fx.ti.conn, fx.projectID, fx.orgID, "unrelated-legacy", legacyAS.URL)
-	access, err := fx.ti.enc.Encrypt([]byte("expired-legacy-token"))
-	require.NoError(t, err)
-	refresh, err := fx.ti.enc.Encrypt([]byte("legacy-refresh-token"))
-	require.NoError(t, err)
-	_, err = remotesessionsrepo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
+	access := sealSessionToken(t, ctx, fx.ti.conn, legacy, upstreamtokens.RemoteSessionAccessToken, "expired-legacy-token")
+	refresh := sealSessionToken(t, ctx, fx.ti.conn, legacy, upstreamtokens.RemoteSessionRefreshToken, "legacy-refresh-token")
+	_, err := remotesessionsrepo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: fx.subject, UserSessionIssuerID: fx.shared, RemoteSessionClientID: legacy,
-		AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true},
-		RefreshTokenEncrypted: conv.ToPGText(refresh), RefreshExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		AccessTokenOrgEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true},
+		RefreshTokenOrgEncrypted: conv.ToPGText(refresh), RefreshExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
 		Scopes: []string{}, Resource: conv.ToPGText(fx.endpoint.UpstreamResource),
 	})
 	require.NoError(t, err)

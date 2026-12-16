@@ -964,8 +964,8 @@ func (s *Service) retireGrants(ctx context.Context, dbtx repo.DBTX, change clien
 			RemoteSessionID:       row.ID,
 			RemoteSessionClientID: row.RemoteSessionClientID,
 			OrganizationID:        row.OrganizationID,
-			AccessToken:           upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted),
-			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenEncrypted, row.RefreshTokenOrgEncrypted),
+			AccessToken:           upstreamtokens.Stored(row.AccessTokenOrgEncrypted),
+			RefreshToken:          upstreamtokens.Stored(row.RefreshTokenOrgEncrypted),
 		})
 	}
 	return creds, nil

@@ -43,8 +43,8 @@ func newSecret(plain string) secret {
 }
 
 // storedSecret is a value as the row stores it.
-func storedSecret(platform, org pgtype.Text) secret {
-	copies := upstreamtokens.Stored(platform, org)
+func storedSecret(org pgtype.Text) secret {
+	copies := upstreamtokens.Stored(org)
 	return secret{plain: "", stored: &copies}
 }
 

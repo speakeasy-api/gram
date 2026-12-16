@@ -2079,12 +2079,10 @@ type orgEncryptionDeps struct {
 	// then serves organizations in platform_key and fails closed for the rest.
 	Transitions *orgencryption.Transitions
 
-	// FirstWriteStarter records the first transition of an organization
-	// without a transition row on its first OAuth write: org_kms, or
-	// dual_write when it already holds values. Nil when organization
-	// encryption is off: the process then writes such organizations under
-	// the platform key, as tests and previews do.
-	FirstWriteStarter *orgencryption.FirstWriteStarter
+	// FirstWriteProvisioner creates an organization's key and data key
+	// before its first OAuth write. Nil when organization encryption is off:
+	// the process then fails closed for OAuth values.
+	FirstWriteProvisioner *orgencryption.FirstWriteProvisioner
 }
 
 // newOrgEncryption builds the organization encryption service, provisioner
@@ -2100,7 +2098,7 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 			return orgEncryptionDeps{}, errors.New("organization encryption is disabled but a platform credential is configured: unset GRAM_ORG_ENCRYPTION_DISABLED or GRAM_ORG_ENCRYPTION_CREDENTIAL_ID")
 		}
 		logger.WarnContext(ctx, "organization encryption is disabled by configuration")
-		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil), FirstWriteStarter: nil}, nil
+		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil), FirstWriteProvisioner: nil}, nil
 	}
 
 	if rawCredentialID == "" {
@@ -2108,7 +2106,7 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 			return orgEncryptionDeps{}, fmt.Errorf("organization encryption is required in the %q environment: set GRAM_ORG_ENCRYPTION_CREDENTIAL_ID, or set GRAM_ORG_ENCRYPTION_DISABLED to run without it", environment)
 		}
 		logger.WarnContext(ctx, "organization encryption is unavailable: no platform credential configured")
-		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil), FirstWriteStarter: nil}, nil
+		return orgEncryptionDeps{Service: nil, Provisioner: nil, Transitions: newOrgEncryptionTransitions(logger, db, auditLogger, nil), FirstWriteProvisioner: nil}, nil
 	}
 
 	keys, err := orgEncryptionKeyConfig(c)
@@ -2135,19 +2133,15 @@ func newOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.Context, 
 		return orgEncryptionDeps{}, fmt.Errorf("build organization encryption provisioner: %w", err)
 	}
 
+	transitions := newOrgEncryptionTransitions(logger, db, auditLogger, provisioner)
+
 	logger.InfoContext(ctx, "organization encryption is enabled")
 
-	transitions := newOrgEncryptionTransitions(logger, db, auditLogger, provisioner)
-	starter, err := orgencryption.NewFirstWriteStarter(logger, transitions, orgEncryptionUseCaseStores(db), meterProvider)
-	if err != nil {
-		return orgEncryptionDeps{}, fmt.Errorf("build organization encryption first write starter: %w", err)
-	}
-
 	return orgEncryptionDeps{
-		Service:           service,
-		Provisioner:       provisioner,
-		Transitions:       transitions,
-		FirstWriteStarter: starter,
+		Service:               service,
+		Provisioner:           provisioner,
+		Transitions:           transitions,
+		FirstWriteProvisioner: orgencryption.NewFirstWriteProvisioner(logger, provisioner, transitions, meterProvider),
 	}, nil
 }
 
@@ -2183,15 +2177,15 @@ func newOrgEncryptionTransitions(logger *slog.Logger, db *pgxpool.Pool, auditLog
 
 // Cipher builds a cipher that seals and opens values moving from the platform
 // key to organization keys, sharing the process's transition state cache. With
-// organization encryption on, it starts organizations without a transition
-// row directly in org_kms on their first OAuth write.
+// organization encryption on, it creates an organization's key before its
+// first OAuth write.
 func (d orgEncryptionDeps) Cipher(logger *slog.Logger, platform *encryption.Client) *orgencryption.Cipher {
 	cipher := orgencryption.NewCipher(logger, platform, d.Service, d.Transitions)
-	if d.FirstWriteStarter == nil {
+	if d.FirstWriteProvisioner == nil {
 		return cipher
 	}
 
-	return cipher.WithFirstWriteStarter(d.FirstWriteStarter)
+	return cipher.WithFirstWriteProvisioner(d.FirstWriteProvisioner)
 }
 
 // ClientSecrets builds the seal and storage seam for outbound session client
@@ -2201,9 +2195,9 @@ func (d orgEncryptionDeps) ClientSecrets(logger *slog.Logger, platform *encrypti
 }
 
 // UpstreamTokens builds the stored outbound OAuth token seam over the
-// process's organization encryption and transition state.
+// process's organization encryption.
 func (d orgEncryptionDeps) UpstreamTokens(logger *slog.Logger, platform *encryption.Client) *upstreamtokens.Tokens {
-	return upstreamtokens.New(logger, d.Cipher(logger, platform), platform)
+	return upstreamtokens.New(logger, d.Cipher(logger, platform))
 }
 
 // AIProviderKeys builds the seam for AI provider and model keys over the
@@ -2257,8 +2251,8 @@ func (d orgEncryptionDeps) SlackDirectoryCredentials(logger *slog.Logger, platfo
 	return slackcredentials.New(logger, d.Cipher(logger, platform))
 }
 
-// Migrator builds the background side of moving the OAuth use cases to
-// organization keys, with the copy stores of every value each use case holds.
+// Migrator builds the background side of moving use cases to organization
+// keys, with the copy stores of every value each use case holds.
 // It is a nil interface when organization encryption is not configured: the
 // backfill can neither seal nor open organization-key copies without it, and
 // resuming a clear needs a provisioner.
@@ -2282,8 +2276,6 @@ func (d orgEncryptionDeps) Migrator(logger *slog.Logger, db *pgxpool.Pool, platf
 // values.
 func orgEncryptionUseCaseStores(db *pgxpool.Pool) []orgencryption.UseCaseStores {
 	return []orgencryption.UseCaseStores{
-		{UseCase: orgencryption.UseCaseOAuthClientSecrets, Stores: []orgencryption.CopyStore{clientsecrets.NewCopyStore(db)}},
-		{UseCase: orgencryption.UseCaseOAuthSessionTokens, Stores: upstreamtokens.CopyStores(db)},
 		{UseCase: orgencryption.UseCaseSlackWorkspaceTokens, Stores: []orgencryption.CopyStore{slackcredentials.NewCopyStore(db)}},
 		{UseCase: orgencryption.UseCaseDeviceIntegrationCredentials, Stores: []orgencryption.CopyStore{devicecredentials.NewCopyStore(db)}},
 	}

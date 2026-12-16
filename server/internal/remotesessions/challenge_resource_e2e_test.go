@@ -68,7 +68,7 @@ func setupResourceDanceFixture(t *testing.T, resource string, slugSuffix string,
 	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
 	tunnels := tunnelrouting.NewHTTPClient(route.NewRouteTable(), "forward-token", policy, nil)
-	mgr := remotesessions.NewChallengeManager(
+	mgr := newChallengeManager(t,
 		logger,
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
@@ -100,14 +100,11 @@ func setupResourceDanceFixture(t *testing.T, resource string, slugSuffix string,
 
 	userIssuer := createUserSessionIssuer(t, ctx, ti.conn, "usi-res-"+slugSuffix)
 
-	secretCiphertext, err := enc.Encrypt([]byte("res-secret"))
-	require.NoError(t, err)
 	client, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
 		ProjectID:               conv.ToNullUUID(*authCtx.ProjectID),
 		OrganizationID:          conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:   issuer.ID,
 		ClientID:                "res-cid",
-		ClientSecretEncrypted:   conv.ToPGText(secretCiphertext),
 		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now()),
 		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		TokenEndpointAuthMethod: conv.ToPGText("client_secret_post"),
@@ -115,6 +112,7 @@ func setupResourceDanceFixture(t *testing.T, resource string, slugSuffix string,
 		Audience:                pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
+	client = storeClientSecret(t, ti.conn, client, "res-secret")
 
 	placeClientForSignIn(t, ctx, ti.conn, client.ID, userIssuer)
 

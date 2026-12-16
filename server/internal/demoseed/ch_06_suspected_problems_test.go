@@ -72,7 +72,7 @@ func TestSeededProblemsShowRightAfterAFreshSeed(t *testing.T) {
 	require.NoError(t, err)
 	logger := testenv.NewLogger(t)
 	require.NoError(t, catalogseed.EnsureCatalog(ctx, db))
-	s, err := seedPostgres(ctx, logger, db, assetstest.NewTestBlobStore(t), platformKeyEncryption(t, db, testenv.NewEncryptionClient(t)), testAssistantIssuerURL, testServerURL, spec, aivendors.CompiledSnapshot(), time.Time{})
+	s, err := seedPostgres(ctx, logger, db, assetstest.NewTestBlobStore(t), testEncryption(t, db, testenv.NewEncryptionClient(t)), testAssistantIssuerURL, testServerURL, spec, aivendors.CompiledSnapshot(), time.Time{})
 	require.NoError(t, err)
 
 	rows, served, err := s.connectionHealthRows()

@@ -1141,7 +1141,6 @@ BEGIN
     CREATE TRIGGER mark_remote_session_identity_write
         BEFORE UPDATE ON remote_sessions FOR EACH ROW
         WHEN (OLD.updated_at = NEW.updated_at AND OLD.last_used_at IS NOT DISTINCT FROM NEW.last_used_at
-            AND OLD.access_token_encrypted IS NOT DISTINCT FROM NEW.access_token_encrypted
             AND OLD.access_token_org_encrypted IS NOT DISTINCT FROM NEW.access_token_org_encrypted)
         EXECUTE FUNCTION mark_remote_session_identity_write();
 END
@@ -1321,7 +1320,7 @@ SELECT count(*) FROM audit_logs
 UPDATE remote_sessions SET subject_urn = $1 WHERE id = $2;
 
 -- name: EnableAttachmentSourceRefreshFixture :execrows
-UPDATE remote_sessions SET refresh_token_encrypted = 'refresh-ciphertext', auto_refresh = true, updated_at = $2 WHERE id = $1;
+UPDATE remote_sessions SET refresh_token_org_encrypted = 'refresh-ciphertext', auto_refresh = true, updated_at = $2 WHERE id = $1;
 
 -- name: CountAttachmentHumanSessionsFixture :one
 SELECT count(*) FROM user_sessions WHERE subject_urn = $1;
@@ -1862,16 +1861,16 @@ WHERE id = @id;
 
 -- name: ExpireDelegationRefreshFixture :exec
 UPDATE trusted_issuer_sessions
-SET refresh_token_encrypted = NULL,
+SET refresh_token_org_encrypted = NULL,
     refresh_expires_at = clock_timestamp() - interval '1 day',
     identity_assertion_expires_at = NULL
 WHERE id = @id;
 
 -- name: SetStaleDelegationRefreshExpiryFixture :exec
 UPDATE trusted_issuer_sessions
-SET identity_assertion_encrypted = 'valid-assertion',
+SET identity_assertion_org_encrypted = 'valid-assertion',
     identity_assertion_expires_at = clock_timestamp() + interval '1 day',
-    upstream_subject_encrypted = 'subject',
+    upstream_subject_org_encrypted = 'subject',
     refresh_expires_at = clock_timestamp() - interval '1 day'
 WHERE id = @id;
 
@@ -1880,22 +1879,22 @@ UPDATE trusted_issuer_sessions SET project_id = @project_id WHERE id = @id;
 
 -- name: GetDelegationAssertionOrSubjectPresentFixture :one
 -- Reads private credential columns that no production query exposes.
-SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL))::boolean AS present
+SELECT (identity_assertion_org_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL)::boolean AS present
 FROM trusted_issuer_sessions WHERE id = @id;
 
 -- name: GetDelegationSecretsPresentFixture :one
-SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL) OR (nonce_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL))::boolean AS present
+SELECT (identity_assertion_org_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL)::boolean AS present
 FROM trusted_issuer_sessions WHERE id = @id;
 
 -- name: GetDelegationSecretsAndGenerationFixture :one
-SELECT ((identity_assertion_encrypted IS NOT NULL OR identity_assertion_org_encrypted IS NOT NULL) OR (refresh_token_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL) OR (upstream_subject_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL) OR (nonce_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL))::boolean AS present,
+SELECT (identity_assertion_org_encrypted IS NOT NULL OR refresh_token_org_encrypted IS NOT NULL OR upstream_subject_org_encrypted IS NOT NULL OR nonce_org_encrypted IS NOT NULL)::boolean AS present,
        credential_generation
 FROM trusted_issuer_sessions WHERE id = @id;
 
 -- name: SeedDelegationLifecycleSessionFixture :exec
 -- Fabricates trusted issuer sessions in lifecycle states production writes
 -- cannot produce.
-INSERT INTO trusted_issuer_sessions (id, organization_id, remote_session_client_id, subject_urn, identity_assertion_encrypted, refresh_token_encrypted, upstream_subject_encrypted, nonce_encrypted, deleted_at)
+INSERT INTO trusted_issuer_sessions (id, organization_id, remote_session_client_id, subject_urn, identity_assertion_org_encrypted, refresh_token_org_encrypted, upstream_subject_org_encrypted, nonce_org_encrypted, deleted_at)
 VALUES (@id, @organization_id, @remote_session_client_id, 'user:cleanup-test', 'assertion', 'refresh', 'subject', 'nonce',
         CASE WHEN @lifecycle::text = 'deleted' THEN clock_timestamp() ELSE NULL END);
 
@@ -1904,13 +1903,13 @@ UPDATE trusted_issuer_sessions SET remote_session_client_id = NULL, organization
 
 -- name: StripDelegationOrphanSecretsFixture :exec
 UPDATE trusted_issuer_sessions
-SET remote_session_client_id = NULL, identity_assertion_encrypted = NULL, refresh_token_encrypted = NULL,
-    upstream_subject_encrypted = NULL, nonce_encrypted = NULL
+SET remote_session_client_id = NULL, identity_assertion_org_encrypted = NULL, refresh_token_org_encrypted = NULL,
+    upstream_subject_org_encrypted = NULL, nonce_org_encrypted = NULL
 WHERE id = @id;
 
 -- name: StripDelegationLifecycleSecretsFixture :exec
 UPDATE trusted_issuer_sessions
-SET identity_assertion_encrypted = NULL, refresh_token_encrypted = NULL, upstream_subject_encrypted = NULL, nonce_encrypted = NULL,
+SET identity_assertion_org_encrypted = NULL, refresh_token_org_encrypted = NULL, upstream_subject_org_encrypted = NULL, nonce_org_encrypted = NULL,
     deleted_at = CASE WHEN @lifecycle::text = 'secret-free-deleted' THEN clock_timestamp() ELSE NULL END,
     organization_id = CASE WHEN @lifecycle::text = 'secret-free-org-orphan' THEN NULL ELSE organization_id END
 WHERE id = @id;
@@ -2387,13 +2386,13 @@ INSERT INTO remote_session_ema_credentials (
   remote_session_client_id, resource, subject_urn, client_selection,
   remote_session_ema_binding_id, ema_binding_generation, ema_provider,
   internal_session_issuer_id, internal_session_issuer_updated_at, internal_session_issuer_key_id, sign_in_id,
-  access_token_encrypted, access_expires_at
+  access_token_org_encrypted, access_expires_at
 )
 SELECT c.organization_id, p.id, c.user_session_issuer_id, c.remote_session_issuer_id,
        c.remote_session_client_id, c.resource, c.subject_urn, c.client_selection,
        c.remote_session_ema_binding_id, c.ema_binding_generation, c.ema_provider,
        c.internal_session_issuer_id, c.internal_session_issuer_updated_at, c.internal_session_issuer_key_id, c.sign_in_id,
-       c.access_token_encrypted, c.access_expires_at
+       c.access_token_org_encrypted, c.access_expires_at
 FROM remote_session_ema_credentials AS c
 JOIN projects AS p ON p.id = @project_id AND p.organization_id = c.organization_id
 WHERE c.id = @id AND c.organization_id = @organization_id AND c.user_session_id IS NULL;
@@ -2558,7 +2557,7 @@ WHERE s.id = @id AND s.toolset_id = @id AND s.project_id = @project_id AND s.del
 UPDATE remote_sessions s
 SET created_at = @created_at, last_used_at = sqlc.narg('last_used_at'),
     access_expires_at = sqlc.narg('access_expires_at'), refresh_expires_at = sqlc.narg('refresh_expires_at'),
-    authorization_expires_at = sqlc.narg('authorization_expires_at'), refresh_token_encrypted = sqlc.narg('refresh_token_encrypted')
+    authorization_expires_at = sqlc.narg('authorization_expires_at'), refresh_token_org_encrypted = sqlc.narg('refresh_token_org_encrypted')
 FROM remote_session_clients c
 WHERE s.id = @id AND c.id = s.remote_session_client_id AND c.organization_id = @organization_id;
 
@@ -2644,7 +2643,7 @@ SELECT deleted FROM remote_sessions WHERE id = @id;
 
 -- name: InsertOlderRemoteSessionTombstoneFixture :exec
 -- Test-only fixture: an unrelated tombstone one second older than the source row.
-INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, deleted_at)
+INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_org_encrypted, deleted_at)
 SELECT src.subject_urn, src.user_session_issuer_id, src.remote_session_client_id,
   (SELECT org.id FROM remote_session_clients AS client
    LEFT JOIN projects AS project ON project.id = client.project_id
@@ -2670,7 +2669,7 @@ FROM remote_sessions r JOIN user_sessions s ON s.id = @user_session_id
 WHERE r.id = @remote_session_id;
 
 -- name: RemoteSessionHasLiveCredentialsFixture :one
-SELECT (NOT deleted AND access_token_encrypted = @access_token_encrypted::text AND refresh_token_encrypted = @refresh_token_encrypted::text AND upstream_subject = @upstream_subject::text)::boolean AS preserved
+SELECT (NOT deleted AND access_token_org_encrypted = @access_token_org_encrypted::text AND refresh_token_org_encrypted = @refresh_token_org_encrypted::text AND upstream_subject = @upstream_subject::text)::boolean AS preserved
 FROM remote_sessions WHERE id = @id;
 
 -- name: DeletedRemoteSessionIdentityClearedFixture :one
@@ -2678,7 +2677,7 @@ SELECT (upstream_subject IS NULL AND upstream_email IS NULL AND upstream_display
 FROM remote_sessions WHERE id = @id AND deleted;
 
 -- name: GetDeletedRemoteSessionCredentialsFixture :one
-SELECT subject_urn, access_token_encrypted, refresh_token_encrypted FROM remote_sessions WHERE id = @id AND deleted;
+SELECT subject_urn, access_token_org_encrypted, refresh_token_org_encrypted FROM remote_sessions WHERE id = @id AND deleted;
 -- name: SetAgentProjectFixture :exec
 -- Moves an existing agent into a project so tests can bind it to a project
 -- managed assistant without recreating the agent.
@@ -2713,7 +2712,7 @@ SELECT name, url FROM remote_mcp_servers WHERE id = @id AND deleted IS FALSE;
 
 -- name: ListRemoteSessionTokensFixture :many
 -- Reads the stored, encrypted tokens of a client's live remote sessions.
-SELECT id, access_token_encrypted, refresh_token_encrypted::text AS refresh_token_encrypted, auto_refresh
+SELECT id, access_token_org_encrypted, refresh_token_org_encrypted::text AS refresh_token_org_encrypted, auto_refresh
 FROM remote_sessions
 WHERE remote_session_client_id = @remote_session_client_id
   AND deleted IS FALSE

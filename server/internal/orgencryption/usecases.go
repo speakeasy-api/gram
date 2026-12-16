@@ -18,12 +18,16 @@ const (
 	UseCaseTailscaleGatewayState UseCase = "tailscale-gateway-state"
 
 	// UseCaseOAuthClientSecrets is the use case for the client secrets of
-	// outbound session clients, the OAuth clients Speakeasy uses for outbound sign-in.
+	// outbound session clients, the OAuth clients Speakeasy uses for outbound
+	// sign-in. Every organization is in org_kms for it: see AlwaysOrgKMS.
+	// Global clients, which belong to no organization, keep their secret
+	// under the platform key outside this use case.
 	UseCaseOAuthClientSecrets UseCase = "oauth-client-secrets" //nolint:gosec // G101: a use case name, not a credential
 
 	// UseCaseOAuthSessionTokens is the use case for the outbound OAuth tokens
 	// and related values Speakeasy stores for remote sessions, trusted issuer
-	// sessions and EMA credentials.
+	// sessions and EMA credentials. Every organization is in org_kms for it:
+	// see AlwaysOrgKMS.
 	UseCaseOAuthSessionTokens UseCase = "oauth-session-tokens" //nolint:gosec // G101: a use case name, not a credential
 
 	// UseCaseChatTranscripts isolates transcript payloads from other consumers.
@@ -110,7 +114,12 @@ func (u UseCase) validate() error {
 // organization-key copy. A value held only under the platform key reads as
 // unreadable until it is stored again.
 func (u UseCase) AlwaysOrgKMS() bool {
-	return u == UseCaseAIIntegrationKeys
+	switch u {
+	case UseCaseAIIntegrationKeys, UseCaseOAuthClientSecrets, UseCaseOAuthSessionTokens:
+		return true
+	default:
+		return false
+	}
 }
 
 // validateTransition refuses to report or change migration state for a use

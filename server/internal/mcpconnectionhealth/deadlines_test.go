@@ -201,15 +201,15 @@ func (ti *testInstance) serviceConnection(ctx context.Context, t *testing.T, s c
 		issuer = ti.issuer
 	}
 	row, err := sessions.UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             s.subject,
-		UserSessionIssuerID:    issuer,
-		RemoteSessionClientID:  s.client,
-		AccessTokenEncrypted:   "encrypted",
-		AccessExpiresAt:        optional(s.access),
-		RefreshTokenEncrypted:  pgtype.Text{String: "encrypted", Valid: s.refresh},
-		AuthorizationExpiresAt: optional(s.authorization),
-		RefreshExpiresAt:       optional(s.refreshExpiry),
-		Scopes:                 []string{},
+		SubjectUrn:               s.subject,
+		UserSessionIssuerID:      issuer,
+		RemoteSessionClientID:    s.client,
+		AccessTokenOrgEncrypted:  "encrypted",
+		AccessExpiresAt:          optional(s.access),
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "encrypted", Valid: s.refresh},
+		AuthorizationExpiresAt:   optional(s.authorization),
+		RefreshExpiresAt:         optional(s.refreshExpiry),
+		Scopes:                   []string{},
 	})
 	require.NoError(t, err)
 	if s.deleted {

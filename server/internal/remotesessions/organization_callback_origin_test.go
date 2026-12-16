@@ -15,11 +15,13 @@ import (
 	clientsgen "github.com/speakeasy-api/gram/server/gen/remote_session_clients"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
@@ -226,7 +228,9 @@ func TestIdentityCommitResolvesOriginBeforeBegin(t *testing.T) {
 			ctx, ti := newTestServiceWithConfig(t, testServiceConfig{maxDBConns: 1})
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			committer := remotesessions.NewIdentityCommitter(testenv.NewLogger(t), ti.conn, testenv.NewEncryptionClient(t), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), audit.NewLogger(), mustURL(t, movedOrigin), nil, nil, nil)
+			secrets := clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t))
+			require.NoError(t, secrets.RequireUsable(ctx, nil, clientsecrets.OwnerOf(conv.ToPGText(activeOrganizationID(t, ctx)), conv.ToNullUUID(projectIDFromContext(t, ctx)))), "the organization's key is ready before the transaction holds the only connection")
+			committer := remotesessions.NewIdentityCommitter(testenv.NewLogger(t), ti.conn, testenv.NewEncryptionClient(t), secrets, audit.NewLogger(), mustURL(t, movedOrigin), nil, nil, nil)
 			committer.SetCallbackOrigins(organizationCallbackOrigins(t))
 			usi := createUserSessionIssuer(t, ctx, ti.conn, "origin-before-begin")
 			provider := createServerIdentityProvider(t, ctx, ti, "origin-provider", "", cimd, []string{"none", "client_secret_basic"})

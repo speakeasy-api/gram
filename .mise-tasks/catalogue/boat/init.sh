@@ -56,6 +56,8 @@ tables=$(ch 'SHOW TABLES')
 phase=schema
 pg --stdin -1 -q -f - < server/database/schema.sql
 clean mise run clickhouse:migrate --engine golang-migrate
+# The seed stores OAuth values only under organization keys, so the credential must exist first.
+clean COMPOSE_PROJECT_NAME="$project" mise run zero:org-encryption >"$state/org-encryption.log" 2>&1
 phase=seed
 (
   cd server

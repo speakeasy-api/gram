@@ -190,27 +190,26 @@ func delegationRenewal(p Provider, now time.Time, id, refresh string) *RefreshRe
 	return r
 }
 
-// delegationPlain is a secret's value: as set, or opened from the platform-key
-// copy the fixture planted.
+// delegationPlain is a secret's value: as set, or opened from the value the
+// fixture planted.
 func delegationPlain(t *testing.T, s *Service, value secret) string {
 	t.Helper()
 	if value.stored == nil {
 		return value.plain
 	}
-	if !value.stored.Platform.Valid {
+	if !value.stored.Org.Valid {
 		return ""
 	}
 	keys, ok := s.tokens.(*platformSecretKeys)
 	require.True(t, ok)
-	plain, err := keys.enc.Decrypt(value.stored.Platform.String)
+	plain, err := keys.enc.Decrypt(value.stored.Org.String)
 	require.NoError(t, err)
 	return plain
 }
 
-// platformSecretKeys opens planted platform-key copies the way a process
-// without organization encryption opens them for an organization in
-// platform_key, with no transition state to read. unusable, when set, is the
-// key problem every call reports.
+// platformSecretKeys opens planted values sealed under a fixture key in place
+// of an organization key, with no transition state to read. unusable, when
+// set, is the key problem every call reports.
 type platformSecretKeys struct {
 	enc      *encryption.Client
 	unusable error
@@ -220,10 +219,10 @@ func (k *platformSecretKeys) Open(_ context.Context, _ repo.DBTX, _ pgtype.Text,
 	if k.unusable != nil {
 		return "", k.unusable
 	}
-	if !stored.Platform.Valid {
+	if !stored.Org.Valid {
 		return "", orgencryption.ErrMissing
 	}
-	plain, err := k.enc.Decrypt(stored.Platform.String)
+	plain, err := k.enc.Decrypt(stored.Org.String)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", orgencryption.ErrUnreadable, err)
 	}
@@ -234,19 +233,19 @@ func (k *platformSecretKeys) RequireUsable(context.Context, repo.DBTX, pgtype.Te
 	return k.unusable
 }
 
-// unreadableSecret is a stored platform-key copy that does not decrypt.
+// unreadableSecret is a stored value that does not decrypt.
 func unreadableSecret(ciphertext string) secret {
-	return storedSecret(pgtype.Text{String: ciphertext, Valid: true}, pgtype.Text{String: "", Valid: false})
+	return storedSecret(pgtype.Text{String: ciphertext, Valid: true})
 }
 
-// plantedSecret is a platform-key copy of plain the fixture's key seals.
+// plantedSecret is a stored value of plain the fixture's key seals.
 func plantedSecret(t *testing.T, s *Service, plain string) secret {
 	t.Helper()
 	keys, ok := s.tokens.(*platformSecretKeys)
 	require.True(t, ok)
 	ciphertext, err := keys.enc.Encrypt([]byte(plain))
 	require.NoError(t, err)
-	return storedSecret(pgtype.Text{String: ciphertext, Valid: true}, pgtype.Text{String: "", Valid: false})
+	return storedSecret(pgtype.Text{String: ciphertext, Valid: true})
 }
 
 func TestDelegationServiceConcurrentRefresh(t *testing.T) {
@@ -1936,7 +1935,7 @@ func TestDelegationServiceCheckResolvable(t *testing.T) {
 	})
 }
 
-func TestDelegationServiceEchoedRefreshTokenKeepsStoredCopies(t *testing.T) {
+func TestDelegationServiceEchoedRefreshTokenKeepsStoredCopy(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
@@ -1949,10 +1948,7 @@ func TestDelegationServiceEchoedRefreshTokenKeepsStoredCopies(t *testing.T) {
 			t.Parallel()
 			s, store, p, b, allow := newDelegationUnitFixture(t)
 			require.NoError(t, s.RetainVerifiedLogin(t.Context(), p, b.HumanID, delegationLogin(p, s.now(), "old-id", "old-refresh", 30*time.Second), true))
-			// Both copies, as dual_write stores them. The fixture's key opens
-			// the platform copy; the organization copy only has to survive.
 			planted := plantedSecret(t, s, "old-refresh")
-			planted.stored.Org = pgtype.Text{String: "organization-key-copy", Valid: true}
 			store.mu.Lock()
 			row := store.rows[b]
 			row.refresh = planted
@@ -1981,7 +1977,7 @@ func TestDelegationServiceEchoedRefreshTokenKeepsStoredCopies(t *testing.T) {
 			c, err := store.load(t.Context(), b)
 			require.NoError(t, err)
 			require.NotNil(t, c.refresh.stored, "an echoed refresh token is not a rotation, so nothing is sealed again")
-			require.Equal(t, *planted.stored, *c.refresh.stored, "both stored copies are kept as they were")
+			require.Equal(t, *planted.stored, *c.refresh.stored, "the stored copy is kept as it was")
 		})
 	}
 }

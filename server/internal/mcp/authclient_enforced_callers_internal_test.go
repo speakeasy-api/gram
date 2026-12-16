@@ -26,7 +26,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
@@ -50,7 +53,7 @@ func newEnforcedCallerFixture(t *testing.T, pool *pgxpool.Pool) *enforcedCallerF
 	f := newAuthClientFixture(t, pool)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
+	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"}, remotesessions.WithClientSecrets(clientsecretstest.New(t, pool, f.service.enc)), remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, pool, f.service.enc)))
 	f.service.metrics = mcpmetrics.NewMetrics(testenv.NewMeterProvider(t).Meter("test"), testenv.NewLogger(t))
 	fixture := &enforcedCallerFixture{authClientFixture: f, signIn: uuid.New(), consentedUnder: uuid.New()}
 	for _, id := range []uuid.UUID{fixture.signIn, fixture.consentedUnder} {
@@ -62,15 +65,14 @@ func newEnforcedCallerFixture(t *testing.T, pool *pgxpool.Pool) *enforcedCallerF
 // connect stores subject's live connection for the fixture's registration.
 func (f *enforcedCallerFixture) connect(subject urn.SessionSubject, token string) {
 	f.t.Helper()
-	accessEnc, err := f.service.enc.Encrypt([]byte(token))
-	require.NoError(f.t, err)
-	_, err = remotesessionsrepo.New(f.service.db).UpsertRemoteSessionFixture(f.t.Context(), remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   f.consentedUnder,
-		RemoteSessionClientID: f.registration,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+	accessEnc := sealSessionToken(f.t, f.t.Context(), f.service.db, f.registration, upstreamtokens.RemoteSessionAccessToken, token)
+	_, err := remotesessionsrepo.New(f.service.db).UpsertRemoteSessionFixture(f.t.Context(), remotesessionsrepo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     f.consentedUnder,
+		RemoteSessionClientID:   f.registration,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(f.t, err)
 }

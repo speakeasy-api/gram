@@ -238,17 +238,17 @@ func seedUpstream(t *testing.T, ctx context.Context, conn *pgxpool.Pool, clientP
 	require.NoError(t, err)
 
 	_, err = q.UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             subject,
-		UserSessionIssuerID:    userSessionIssuerID,
-		RemoteSessionClientID:  client.ID,
-		AccessTokenEncrypted:   "encrypted-access",
-		AccessExpiresAt:        pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted:  pgtype.Text{String: "encrypted-refresh", Valid: true},
-		AuthorizationExpiresAt: pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		RefreshExpiresAt:       pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		Scopes:                 []string{"read"},
-		Resource:               pgtype.Text{String: "", Valid: false},
-		AutoRefresh:            false,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userSessionIssuerID,
+		RemoteSessionClientID:    client.ID,
+		AccessTokenOrgEncrypted:  "encrypted-access",
+		AccessExpiresAt:          pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "encrypted-refresh", Valid: true},
+		AuthorizationExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		Scopes:                   []string{"read"},
+		Resource:                 pgtype.Text{String: "", Valid: false},
+		AutoRefresh:              false,
 	})
 	require.NoError(t, err)
 

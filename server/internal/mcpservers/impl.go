@@ -1381,8 +1381,7 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 		Logger:         logger,
 	})
 	if err != nil {
-		var shareable *oops.ShareableError
-		if errors.As(err, &shareable) {
+		if shareable, ok := errors.AsType[*oops.ShareableError](err); ok {
 			return shareable
 		}
 		return oops.E(oops.CodeUnexpected, err, "delete mcp server").LogError(ctx, logger)

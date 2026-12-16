@@ -4586,7 +4586,7 @@ SELECT rs.id,
        )::timestamptz AS authorization_expires_at,
        -- Cast so sqlc types this as bool rather than interface{}; the token
        -- itself is never projected, only whether a refresh grant exists.
-       ((rs.refresh_token_encrypted IS NOT NULL OR rs.refresh_token_org_encrypted IS NOT NULL))::boolean AS has_refresh_token,
+       (rs.refresh_token_org_encrypted IS NOT NULL)::boolean AS has_refresh_token,
        rs.last_used_at,
        rs.scopes
 FROM remote_sessions AS rs

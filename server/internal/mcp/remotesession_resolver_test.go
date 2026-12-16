@@ -2,17 +2,22 @@ package mcp_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/speakeasy-api/gram/server/internal/usersessions"
 	usersessions_repo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -209,19 +214,18 @@ func insertRemoteSessionAccessToken(
 ) remotesessions_repo.RemoteSession {
 	t.Helper()
 
-	accessTokenEncrypted, err := ti.enc.Encrypt([]byte(accessToken))
-	require.NoError(t, err)
+	accessTokenEncrypted := sealSessionToken(t, ctx, ti.conn, remoteSessionClientID, upstreamtokens.RemoteSessionAccessToken, accessToken)
 
 	session, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userSessionIssuerID,
-		RemoteSessionClientID: remoteSessionClientID,
-		AccessTokenEncrypted:  accessTokenEncrypted,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: expiresAt, Valid: true},
-		RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-		RefreshExpiresAt:      pgtype.Timestamptz{Valid: false},
-		Scopes:                []string{},
-		Resource:              pgtype.Text{String: "", Valid: false},
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userSessionIssuerID,
+		RemoteSessionClientID:    remoteSessionClientID,
+		AccessTokenOrgEncrypted:  accessTokenEncrypted,
+		AccessExpiresAt:          pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{Valid: false},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
 	})
 	require.NoError(t, err)
 	return session
@@ -265,4 +269,26 @@ func persistTestUserSession(t *testing.T, ti *testInstance, issuerID uuid.UUID, 
 		SignInID:            uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 	})
 	require.NoError(t, err)
+}
+
+// sealSessionToken seals plaintext for a token column of a remote session
+// under the client, the way the product stores it.
+func sealSessionToken(t *testing.T, ctx context.Context, conn *pgxpool.Pool, clientID uuid.UUID, columns orgencryption.CopyColumns, plaintext string) string {
+	t.Helper()
+
+	organizationID, err := remotesessions_repo.New(conn).GetRemoteSessionClientSessionOrganization(ctx, clientID)
+	require.NoError(t, err)
+	return upstreamtokenstest.Seal(t, conn, organizationID, columns, plaintext)
+}
+
+// openSessionToken opens a stored token of a remote session the way the
+// product reads it.
+func openSessionToken(t *testing.T, ctx context.Context, ti *testInstance, organizationID pgtype.Text, columns orgencryption.CopyColumns, stored pgtype.Text) (string, error) {
+	t.Helper()
+
+	token, err := upstreamtokenstest.New(t, ti.conn, ti.enc).Open(ctx, ti.conn, organizationID, columns, upstreamtokens.Stored(stored))
+	if err != nil {
+		return "", fmt.Errorf("open session token: %w", err)
+	}
+	return token, nil
 }

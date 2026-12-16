@@ -13,7 +13,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -91,7 +94,7 @@ func TestTypedRegistrationStatusesReplaceSignInStatuses(t *testing.T) {
 	f := newAuthClientFixture(t, pool)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
+	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"}, remotesessions.WithClientSecrets(clientsecretstest.New(t, pool, f.service.enc)), remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, pool, f.service.enc)))
 
 	signInOnly := uuid.New()
 	connected := remotesessions.RemoteSessionState{Status: remotesessions.RemoteSessionActive}
@@ -112,22 +115,21 @@ func TestTypedRegistrationStatusesPreserveConsentedSession(t *testing.T) {
 	ctx := t.Context()
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
+	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"}, remotesessions.WithClientSecrets(clientsecretstest.New(t, pool, f.service.enc)), remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, pool, f.service.enc)))
 
 	consentedUnder := uuid.New()
 	require.NoError(t, f.q.SeedUserSessionIssuerFixture(ctx, authclientbackfill.SeedUserSessionIssuerFixtureParams{
 		ID: consentedUnder, ProjectID: validUUID(f.projectID), Slug: "usi-" + consentedUnder.String()[:8],
 	}))
 	subject := urn.NewUserSubject("user_1")
-	accessEnc, err := f.service.enc.Encrypt([]byte("typed-upstream-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ctx, pool, f.registration, upstreamtokens.RemoteSessionAccessToken, "typed-upstream-token")
 	session, err := remotesessionsrepo.New(pool).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   consentedUnder,
-		RemoteSessionClientID: f.registration,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     consentedUnder,
+		RemoteSessionClientID:   f.registration,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 

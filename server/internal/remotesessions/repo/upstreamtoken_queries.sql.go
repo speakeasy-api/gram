@@ -28,230 +28,6 @@ func (q *Queries) BackdateRemoteSessionRemovalFixture(ctx context.Context, arg B
 	return err
 }
 
-const clearEMACredentialAccessTokenPlatformCopies = `-- name: ClearEMACredentialAccessTokenPlatformCopies :one
-WITH cleared AS (
-    UPDATE remote_session_ema_credentials AS c
-    SET access_token_encrypted = NULL
-    FROM (
-        SELECT target.id, target.access_token_encrypted = '' AS was_empty
-        FROM remote_session_ema_credentials AS target
-        WHERE target.organization_id = $1::text
-          AND target.access_token_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $3
-        FOR UPDATE
-      ) AS picked
-    WHERE c.id = picked.id
-      AND c.organization_id = $1::text
-      AND c.access_token_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = c.organization_id AND t.use_case = 'oauth-session-tokens'
-        FOR KEY SHARE
-      ), 0) = $2
-    RETURNING (c.access_token_org_encrypted IS NULL) AS platform_only, picked.was_empty
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only AND NOT cleared.was_empty)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only AND NOT cleared.was_empty)::bigint AS beside_org_copy,
-    COUNT(*) FILTER (WHERE cleared.was_empty)::bigint AS empty
-FROM cleared
-`
-
-type ClearEMACredentialAccessTokenPlatformCopiesParams struct {
-	OrganizationID    string
-	DecidedGeneration int64
-	LimitValue        int32
-}
-
-type ClearEMACredentialAccessTokenPlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-	Empty         int64
-}
-
-// Destroys up to limit platform-key copies of the organization's EMA access
-// tokens after finalize. The organization-key copy stays.
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted. A copy of ” stores no value: it is cleared too, but
-// counted apart as empty. The picked rows are locked before they are
-// classified, so a row a concurrent writer changes is classified as the
-// version this statement clears.
-func (q *Queries) ClearEMACredentialAccessTokenPlatformCopies(ctx context.Context, arg ClearEMACredentialAccessTokenPlatformCopiesParams) (ClearEMACredentialAccessTokenPlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearEMACredentialAccessTokenPlatformCopies, arg.OrganizationID, arg.DecidedGeneration, arg.LimitValue)
-	var i ClearEMACredentialAccessTokenPlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
-	return i, err
-}
-
-const clearRemoteSessionAccessTokenPlatformCopies = `-- name: ClearRemoteSessionAccessTokenPlatformCopies :one
-WITH cleared AS (
-    UPDATE remote_sessions AS s
-    SET access_token_encrypted = NULL
-    FROM (
-        SELECT target.id, target.access_token_encrypted = '' AS was_empty
-        FROM remote_sessions AS target
-        WHERE target.organization_id = $1::text
-          AND target.access_token_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $3
-        FOR UPDATE
-      ) AS picked
-    WHERE s.id = picked.id
-      AND s.organization_id = $1::text
-      AND s.access_token_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-        FOR KEY SHARE
-      ), 0) = $2
-    RETURNING (s.access_token_org_encrypted IS NULL) AS platform_only, picked.was_empty
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only AND NOT cleared.was_empty)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only AND NOT cleared.was_empty)::bigint AS beside_org_copy,
-    COUNT(*) FILTER (WHERE cleared.was_empty)::bigint AS empty
-FROM cleared
-`
-
-type ClearRemoteSessionAccessTokenPlatformCopiesParams struct {
-	OrganizationID    string
-	DecidedGeneration int64
-	LimitValue        int32
-}
-
-type ClearRemoteSessionAccessTokenPlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-	Empty         int64
-}
-
-// Destroys up to limit platform-key copies of the organization's access
-// tokens after finalize. The organization-key copy stays.
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted. A copy of ” stores no value: it is cleared too, but
-// counted apart as empty. The picked rows are locked before they are
-// classified, so a row a concurrent writer changes is classified as the
-// version this statement clears.
-func (q *Queries) ClearRemoteSessionAccessTokenPlatformCopies(ctx context.Context, arg ClearRemoteSessionAccessTokenPlatformCopiesParams) (ClearRemoteSessionAccessTokenPlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearRemoteSessionAccessTokenPlatformCopies, arg.OrganizationID, arg.DecidedGeneration, arg.LimitValue)
-	var i ClearRemoteSessionAccessTokenPlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
-	return i, err
-}
-
-const clearRemoteSessionOrganizationFixture = `-- name: ClearRemoteSessionOrganizationFixture :one
-UPDATE remote_sessions SET organization_id = NULL WHERE id = $1
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
-`
-
-// Test fixture: a session whose organization_id was never backfilled.
-func (q *Queries) ClearRemoteSessionOrganizationFixture(ctx context.Context, id uuid.UUID) (RemoteSession, error) {
-	row := q.db.QueryRow(ctx, clearRemoteSessionOrganizationFixture, id)
-	var i RemoteSession
-	err := row.Scan(
-		&i.ID,
-		&i.GrantGeneration,
-		&i.SubjectUrn,
-		&i.UserSessionIssuerID,
-		&i.RemoteSessionClientID,
-		&i.OrganizationID,
-		&i.AccessTokenEncrypted,
-		&i.AccessTokenOrgEncrypted,
-		&i.AccessExpiresAt,
-		&i.RefreshTokenEncrypted,
-		&i.RefreshTokenOrgEncrypted,
-		&i.AuthorizedAt,
-		&i.SessionExpiresAt,
-		&i.SessionIdleExpiresAt,
-		&i.AuthorizationExpiresAt,
-		&i.RefreshExpiresAt,
-		&i.Scopes,
-		&i.Resource,
-		&i.AutoRefresh,
-		&i.LastRefreshAttemptAt,
-		&i.LastUsedAt,
-		&i.UpstreamSubject,
-		&i.UpstreamEmail,
-		&i.UpstreamDisplayName,
-		&i.IdentitySource,
-		&i.Enrichment,
-		&i.LastValidatedAt,
-		&i.ValidationStatus,
-		&i.ValidationReason,
-		&i.EndedReason,
-		&i.EndedAt,
-		&i.RevocationRetryAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Deleted,
-	)
-	return i, err
-}
-
-const clearRemoteSessionRefreshTokenPlatformCopies = `-- name: ClearRemoteSessionRefreshTokenPlatformCopies :one
-WITH cleared AS (
-    UPDATE remote_sessions AS s
-    SET refresh_token_encrypted = NULL
-    FROM (
-        SELECT target.id, target.refresh_token_encrypted = '' AS was_empty
-        FROM remote_sessions AS target
-        WHERE target.organization_id = $1::text
-          AND target.refresh_token_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $3
-        FOR UPDATE
-      ) AS picked
-    WHERE s.id = picked.id
-      AND s.organization_id = $1::text
-      AND s.refresh_token_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-        FOR KEY SHARE
-      ), 0) = $2
-    RETURNING (s.refresh_token_org_encrypted IS NULL) AS platform_only, picked.was_empty
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only AND NOT cleared.was_empty)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only AND NOT cleared.was_empty)::bigint AS beside_org_copy,
-    COUNT(*) FILTER (WHERE cleared.was_empty)::bigint AS empty
-FROM cleared
-`
-
-type ClearRemoteSessionRefreshTokenPlatformCopiesParams struct {
-	OrganizationID    string
-	DecidedGeneration int64
-	LimitValue        int32
-}
-
-type ClearRemoteSessionRefreshTokenPlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-	Empty         int64
-}
-
-// Destroys up to limit platform-key copies of the organization's refresh
-// tokens after finalize. The organization-key copy stays.
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted. A copy of ” stores no value: it is cleared too, but
-// counted apart as empty. The picked rows are locked before they are
-// classified, so a row a concurrent writer changes is classified as the
-// version this statement clears.
-func (q *Queries) ClearRemoteSessionRefreshTokenPlatformCopies(ctx context.Context, arg ClearRemoteSessionRefreshTokenPlatformCopiesParams) (ClearRemoteSessionRefreshTokenPlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearRemoteSessionRefreshTokenPlatformCopies, arg.OrganizationID, arg.DecidedGeneration, arg.LimitValue)
-	var i ClearRemoteSessionRefreshTokenPlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
-	return i, err
-}
-
 const clearRemoteSessionRevocationRetryFixture = `-- name: ClearRemoteSessionRevocationRetryFixture :exec
 UPDATE remote_sessions SET revocation_retry_at = NULL WHERE id = $1
 `
@@ -260,730 +36,6 @@ UPDATE remote_sessions SET revocation_retry_at = NULL WHERE id = $1
 func (q *Queries) ClearRemoteSessionRevocationRetryFixture(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, clearRemoteSessionRevocationRetryFixture, id)
 	return err
-}
-
-const clearTrustedIssuerSessionIdentityAssertionPlatformCopies = `-- name: ClearTrustedIssuerSessionIdentityAssertionPlatformCopies :one
-WITH cleared AS (
-    UPDATE trusted_issuer_sessions AS s
-    SET identity_assertion_encrypted = NULL
-    FROM (
-        SELECT target.id, target.identity_assertion_encrypted = '' AS was_empty
-        FROM trusted_issuer_sessions AS target
-        WHERE target.organization_id = $1::text
-          AND target.identity_assertion_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $3
-        FOR UPDATE
-      ) AS picked
-    WHERE s.id = picked.id
-      AND s.organization_id = $1::text
-      AND s.identity_assertion_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-        FOR KEY SHARE
-      ), 0) = $2
-    RETURNING (s.identity_assertion_org_encrypted IS NULL) AS platform_only, picked.was_empty
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only AND NOT cleared.was_empty)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only AND NOT cleared.was_empty)::bigint AS beside_org_copy,
-    COUNT(*) FILTER (WHERE cleared.was_empty)::bigint AS empty
-FROM cleared
-`
-
-type ClearTrustedIssuerSessionIdentityAssertionPlatformCopiesParams struct {
-	OrganizationID    string
-	DecidedGeneration int64
-	LimitValue        int32
-}
-
-type ClearTrustedIssuerSessionIdentityAssertionPlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-	Empty         int64
-}
-
-// Destroys up to limit platform-key copies of the value after finalize. The
-// organization-key copy stays.
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted. A copy of ” stores no value: it is cleared too, but
-// counted apart as empty. The picked rows are locked before they are
-// classified, so a row a concurrent writer changes is classified as the
-// version this statement clears.
-func (q *Queries) ClearTrustedIssuerSessionIdentityAssertionPlatformCopies(ctx context.Context, arg ClearTrustedIssuerSessionIdentityAssertionPlatformCopiesParams) (ClearTrustedIssuerSessionIdentityAssertionPlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearTrustedIssuerSessionIdentityAssertionPlatformCopies, arg.OrganizationID, arg.DecidedGeneration, arg.LimitValue)
-	var i ClearTrustedIssuerSessionIdentityAssertionPlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
-	return i, err
-}
-
-const clearTrustedIssuerSessionNoncePlatformCopies = `-- name: ClearTrustedIssuerSessionNoncePlatformCopies :one
-WITH cleared AS (
-    UPDATE trusted_issuer_sessions AS s
-    SET nonce_encrypted = NULL
-    FROM (
-        SELECT target.id, target.nonce_encrypted = '' AS was_empty
-        FROM trusted_issuer_sessions AS target
-        WHERE target.organization_id = $1::text
-          AND target.nonce_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $3
-        FOR UPDATE
-      ) AS picked
-    WHERE s.id = picked.id
-      AND s.organization_id = $1::text
-      AND s.nonce_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-        FOR KEY SHARE
-      ), 0) = $2
-    RETURNING (s.nonce_org_encrypted IS NULL) AS platform_only, picked.was_empty
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only AND NOT cleared.was_empty)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only AND NOT cleared.was_empty)::bigint AS beside_org_copy,
-    COUNT(*) FILTER (WHERE cleared.was_empty)::bigint AS empty
-FROM cleared
-`
-
-type ClearTrustedIssuerSessionNoncePlatformCopiesParams struct {
-	OrganizationID    string
-	DecidedGeneration int64
-	LimitValue        int32
-}
-
-type ClearTrustedIssuerSessionNoncePlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-	Empty         int64
-}
-
-// Destroys up to limit platform-key copies of the value after finalize. The
-// organization-key copy stays.
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted. A copy of ” stores no value: it is cleared too, but
-// counted apart as empty. The picked rows are locked before they are
-// classified, so a row a concurrent writer changes is classified as the
-// version this statement clears.
-func (q *Queries) ClearTrustedIssuerSessionNoncePlatformCopies(ctx context.Context, arg ClearTrustedIssuerSessionNoncePlatformCopiesParams) (ClearTrustedIssuerSessionNoncePlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearTrustedIssuerSessionNoncePlatformCopies, arg.OrganizationID, arg.DecidedGeneration, arg.LimitValue)
-	var i ClearTrustedIssuerSessionNoncePlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
-	return i, err
-}
-
-const clearTrustedIssuerSessionRefreshTokenPlatformCopies = `-- name: ClearTrustedIssuerSessionRefreshTokenPlatformCopies :one
-WITH cleared AS (
-    UPDATE trusted_issuer_sessions AS s
-    SET refresh_token_encrypted = NULL
-    FROM (
-        SELECT target.id, target.refresh_token_encrypted = '' AS was_empty
-        FROM trusted_issuer_sessions AS target
-        WHERE target.organization_id = $1::text
-          AND target.refresh_token_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $3
-        FOR UPDATE
-      ) AS picked
-    WHERE s.id = picked.id
-      AND s.organization_id = $1::text
-      AND s.refresh_token_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-        FOR KEY SHARE
-      ), 0) = $2
-    RETURNING (s.refresh_token_org_encrypted IS NULL) AS platform_only, picked.was_empty
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only AND NOT cleared.was_empty)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only AND NOT cleared.was_empty)::bigint AS beside_org_copy,
-    COUNT(*) FILTER (WHERE cleared.was_empty)::bigint AS empty
-FROM cleared
-`
-
-type ClearTrustedIssuerSessionRefreshTokenPlatformCopiesParams struct {
-	OrganizationID    string
-	DecidedGeneration int64
-	LimitValue        int32
-}
-
-type ClearTrustedIssuerSessionRefreshTokenPlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-	Empty         int64
-}
-
-// Destroys up to limit platform-key copies of the value after finalize. The
-// organization-key copy stays.
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted. A copy of ” stores no value: it is cleared too, but
-// counted apart as empty. The picked rows are locked before they are
-// classified, so a row a concurrent writer changes is classified as the
-// version this statement clears.
-func (q *Queries) ClearTrustedIssuerSessionRefreshTokenPlatformCopies(ctx context.Context, arg ClearTrustedIssuerSessionRefreshTokenPlatformCopiesParams) (ClearTrustedIssuerSessionRefreshTokenPlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearTrustedIssuerSessionRefreshTokenPlatformCopies, arg.OrganizationID, arg.DecidedGeneration, arg.LimitValue)
-	var i ClearTrustedIssuerSessionRefreshTokenPlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
-	return i, err
-}
-
-const clearTrustedIssuerSessionUpstreamSubjectPlatformCopies = `-- name: ClearTrustedIssuerSessionUpstreamSubjectPlatformCopies :one
-WITH cleared AS (
-    UPDATE trusted_issuer_sessions AS s
-    SET upstream_subject_encrypted = NULL
-    FROM (
-        SELECT target.id, target.upstream_subject_encrypted = '' AS was_empty
-        FROM trusted_issuer_sessions AS target
-        WHERE target.organization_id = $1::text
-          AND target.upstream_subject_encrypted IS NOT NULL
-        ORDER BY target.id
-        LIMIT $3
-        FOR UPDATE
-      ) AS picked
-    WHERE s.id = picked.id
-      AND s.organization_id = $1::text
-      AND s.upstream_subject_encrypted IS NOT NULL
-      AND COALESCE((
-        SELECT t.generation FROM organization_encryption_transitions AS t
-        WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-        FOR KEY SHARE
-      ), 0) = $2
-    RETURNING (s.upstream_subject_org_encrypted IS NULL) AS platform_only, picked.was_empty
-)
-SELECT
-    COUNT(*) FILTER (WHERE cleared.platform_only AND NOT cleared.was_empty)::bigint AS platform_only,
-    COUNT(*) FILTER (WHERE NOT cleared.platform_only AND NOT cleared.was_empty)::bigint AS beside_org_copy,
-    COUNT(*) FILTER (WHERE cleared.was_empty)::bigint AS empty
-FROM cleared
-`
-
-type ClearTrustedIssuerSessionUpstreamSubjectPlatformCopiesParams struct {
-	OrganizationID    string
-	DecidedGeneration int64
-	LimitValue        int32
-}
-
-type ClearTrustedIssuerSessionUpstreamSubjectPlatformCopiesRow struct {
-	PlatformOnly  int64
-	BesideOrgCopy int64
-	Empty         int64
-}
-
-// Destroys up to limit platform-key copies of the value after finalize. The
-// organization-key copy stays.
-// Returns how many cleared copies stood alone and how many stood beside an
-// organization-key copy. The outer statement rechecks that the platform-key
-// copy is still set, so a row a concurrent clear already emptied is neither
-// updated nor counted. A copy of ” stores no value: it is cleared too, but
-// counted apart as empty. The picked rows are locked before they are
-// classified, so a row a concurrent writer changes is classified as the
-// version this statement clears.
-func (q *Queries) ClearTrustedIssuerSessionUpstreamSubjectPlatformCopies(ctx context.Context, arg ClearTrustedIssuerSessionUpstreamSubjectPlatformCopiesParams) (ClearTrustedIssuerSessionUpstreamSubjectPlatformCopiesRow, error) {
-	row := q.db.QueryRow(ctx, clearTrustedIssuerSessionUpstreamSubjectPlatformCopies, arg.OrganizationID, arg.DecidedGeneration, arg.LimitValue)
-	var i ClearTrustedIssuerSessionUpstreamSubjectPlatformCopiesRow
-	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy, &i.Empty)
-	return i, err
-}
-
-const countEMACredentialAccessTokenCopies = `-- name: CountEMACredentialAccessTokenCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE c.access_token_encrypted <> ''
-          AND c.access_token_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE c.access_token_encrypted <> ''
-          AND c.access_token_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    0::bigint AS unattributed,
-    COUNT(*) FILTER (WHERE c.access_token_encrypted <> '')::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE c.organization_id = $1::text
-          AND (c.access_token_encrypted <> '' OR c.access_token_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(c.updated_at) FILTER (
-        WHERE c.organization_id = $1::text
-          AND (c.access_token_encrypted <> '' OR c.access_token_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM remote_session_ema_credentials AS c
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = c.organization_id
-  AND u.use_case = 'oauth-session-tokens'
-  AND u.source_column = 'remote_session_ema_credentials.access_token_encrypted'
-  AND u.row_id = c.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(c.access_token_encrypted, 'UTF8'))
-WHERE c.organization_id = $1::text
-`
-
-type CountEMACredentialAccessTokenCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	Unattributed   int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// The organization's EMA access token counts. A slot's organization_id and
-// project_id are NULL together (remote_session_ema_credentials_project_ref_check),
-// so a slot without an organization belongs to none and is never
-// unattributed: it stays on the platform key.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountEMACredentialAccessTokenCopies(ctx context.Context, organizationID string) (CountEMACredentialAccessTokenCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countEMACredentialAccessTokenCopies, organizationID)
-	var i CountEMACredentialAccessTokenCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.Unattributed,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
-}
-
-const countRemoteSessionAccessTokenCopies = `-- name: CountRemoteSessionAccessTokenCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.access_token_encrypted <> ''
-          AND s.access_token_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.access_token_encrypted <> ''
-          AND s.access_token_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    COUNT(*) FILTER (
-        WHERE s.organization_id IS NULL
-          AND (s.access_token_encrypted <> '' OR s.access_token_org_encrypted IS NOT NULL)
-    )::bigint AS unattributed,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.access_token_encrypted <> ''
-    )::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.access_token_encrypted <> '' OR s.access_token_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(s.updated_at) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.access_token_encrypted <> '' OR s.access_token_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM remote_sessions AS s
-LEFT JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
-LEFT JOIN projects AS p ON p.id = c.project_id
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = s.organization_id
-  AND u.use_case = 'oauth-session-tokens'
-  AND u.source_column = 'remote_sessions.access_token_encrypted'
-  AND u.row_id = s.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(s.access_token_encrypted, 'UTF8'))
-WHERE s.organization_id = $1::text
-   OR (s.organization_id IS NULL AND COALESCE(p.organization_id, c.organization_id) = $1::text)
-`
-
-type CountRemoteSessionAccessTokenCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	Unattributed   int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// The organization's access token counts for the backfill and finalize. A
-// waiting token recorded as unreadable counts as unreadable only while the
-// recorded hash still matches the stored platform-key copy. Unattributed
-// counts sessions without organization_id whose client belongs to the
-// organization, directly or through its project: the organization-scoped
-// queries never reach them.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountRemoteSessionAccessTokenCopies(ctx context.Context, organizationID string) (CountRemoteSessionAccessTokenCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countRemoteSessionAccessTokenCopies, organizationID)
-	var i CountRemoteSessionAccessTokenCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.Unattributed,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
-}
-
-const countRemoteSessionRefreshTokenCopies = `-- name: CountRemoteSessionRefreshTokenCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.refresh_token_encrypted <> ''
-          AND s.refresh_token_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.refresh_token_encrypted <> ''
-          AND s.refresh_token_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    COUNT(*) FILTER (
-        WHERE s.organization_id IS NULL
-          AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-    )::bigint AS unattributed,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.refresh_token_encrypted <> ''
-    )::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(s.updated_at) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM remote_sessions AS s
-LEFT JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
-LEFT JOIN projects AS p ON p.id = c.project_id
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = s.organization_id
-  AND u.use_case = 'oauth-session-tokens'
-  AND u.source_column = 'remote_sessions.refresh_token_encrypted'
-  AND u.row_id = s.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(s.refresh_token_encrypted, 'UTF8'))
-WHERE s.organization_id = $1::text
-   OR (s.organization_id IS NULL AND COALESCE(p.organization_id, c.organization_id) = $1::text)
-`
-
-type CountRemoteSessionRefreshTokenCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	Unattributed   int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// The organization's refresh token counts, under the same rules as
-// CountRemoteSessionAccessTokenCopies.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountRemoteSessionRefreshTokenCopies(ctx context.Context, organizationID string) (CountRemoteSessionRefreshTokenCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countRemoteSessionRefreshTokenCopies, organizationID)
-	var i CountRemoteSessionRefreshTokenCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.Unattributed,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
-}
-
-const countTrustedIssuerSessionIdentityAssertionCopies = `-- name: CountTrustedIssuerSessionIdentityAssertionCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.identity_assertion_encrypted <> ''
-          AND s.identity_assertion_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.identity_assertion_encrypted <> ''
-          AND s.identity_assertion_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    COUNT(*) FILTER (
-        WHERE s.organization_id IS NULL
-          AND (s.identity_assertion_encrypted <> '' OR s.identity_assertion_org_encrypted IS NOT NULL)
-    )::bigint AS unattributed,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.identity_assertion_encrypted <> ''
-    )::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.identity_assertion_encrypted <> '' OR s.identity_assertion_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(s.updated_at) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.identity_assertion_encrypted <> '' OR s.identity_assertion_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-LEFT JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = s.organization_id
-  AND u.use_case = 'oauth-session-tokens'
-  AND u.source_column = 'trusted_issuer_sessions.identity_assertion_encrypted'
-  AND u.row_id = s.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(s.identity_assertion_encrypted, 'UTF8'))
-WHERE s.organization_id = $1::text
-   OR (s.organization_id IS NULL AND c.organization_id = $1::text)
-`
-
-type CountTrustedIssuerSessionIdentityAssertionCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	Unattributed   int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// The organization's counts for the value. Unattributed counts sessions
-// without organization_id whose trusted client belongs to the organization:
-// the organization-scoped queries never reach them.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountTrustedIssuerSessionIdentityAssertionCopies(ctx context.Context, organizationID string) (CountTrustedIssuerSessionIdentityAssertionCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countTrustedIssuerSessionIdentityAssertionCopies, organizationID)
-	var i CountTrustedIssuerSessionIdentityAssertionCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.Unattributed,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
-}
-
-const countTrustedIssuerSessionNonceCopies = `-- name: CountTrustedIssuerSessionNonceCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.nonce_encrypted <> ''
-          AND s.nonce_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.nonce_encrypted <> ''
-          AND s.nonce_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    COUNT(*) FILTER (
-        WHERE s.organization_id IS NULL
-          AND (s.nonce_encrypted <> '' OR s.nonce_org_encrypted IS NOT NULL)
-    )::bigint AS unattributed,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.nonce_encrypted <> ''
-    )::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.nonce_encrypted <> '' OR s.nonce_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(s.updated_at) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.nonce_encrypted <> '' OR s.nonce_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-LEFT JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = s.organization_id
-  AND u.use_case = 'oauth-session-tokens'
-  AND u.source_column = 'trusted_issuer_sessions.nonce_encrypted'
-  AND u.row_id = s.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(s.nonce_encrypted, 'UTF8'))
-WHERE s.organization_id = $1::text
-   OR (s.organization_id IS NULL AND c.organization_id = $1::text)
-`
-
-type CountTrustedIssuerSessionNonceCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	Unattributed   int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// The organization's counts for the value. Unattributed counts sessions
-// without organization_id whose trusted client belongs to the organization:
-// the organization-scoped queries never reach them.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountTrustedIssuerSessionNonceCopies(ctx context.Context, organizationID string) (CountTrustedIssuerSessionNonceCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countTrustedIssuerSessionNonceCopies, organizationID)
-	var i CountTrustedIssuerSessionNonceCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.Unattributed,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
-}
-
-const countTrustedIssuerSessionRefreshTokenCopies = `-- name: CountTrustedIssuerSessionRefreshTokenCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.refresh_token_encrypted <> ''
-          AND s.refresh_token_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.refresh_token_encrypted <> ''
-          AND s.refresh_token_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    COUNT(*) FILTER (
-        WHERE s.organization_id IS NULL
-          AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-    )::bigint AS unattributed,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.refresh_token_encrypted <> ''
-    )::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(s.updated_at) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-LEFT JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = s.organization_id
-  AND u.use_case = 'oauth-session-tokens'
-  AND u.source_column = 'trusted_issuer_sessions.refresh_token_encrypted'
-  AND u.row_id = s.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(s.refresh_token_encrypted, 'UTF8'))
-WHERE s.organization_id = $1::text
-   OR (s.organization_id IS NULL AND c.organization_id = $1::text)
-`
-
-type CountTrustedIssuerSessionRefreshTokenCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	Unattributed   int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// The organization's counts for the value. Unattributed counts sessions
-// without organization_id whose trusted client belongs to the organization:
-// the organization-scoped queries never reach them.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountTrustedIssuerSessionRefreshTokenCopies(ctx context.Context, organizationID string) (CountTrustedIssuerSessionRefreshTokenCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countTrustedIssuerSessionRefreshTokenCopies, organizationID)
-	var i CountTrustedIssuerSessionRefreshTokenCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.Unattributed,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
-}
-
-const countTrustedIssuerSessionUpstreamSubjectCopies = `-- name: CountTrustedIssuerSessionUpstreamSubjectCopies :one
-SELECT
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.upstream_subject_encrypted <> ''
-          AND s.upstream_subject_org_encrypted IS NULL
-          AND u.id IS NULL
-    )::bigint AS waiting,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.upstream_subject_encrypted <> ''
-          AND s.upstream_subject_org_encrypted IS NULL
-          AND u.id IS NOT NULL
-    )::bigint AS unreadable,
-    COUNT(*) FILTER (
-        WHERE s.organization_id IS NULL
-          AND (s.upstream_subject_encrypted <> '' OR s.upstream_subject_org_encrypted IS NOT NULL)
-    )::bigint AS unattributed,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND s.upstream_subject_encrypted <> ''
-    )::bigint AS platform_copies,
-    COUNT(*) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.upstream_subject_encrypted <> '' OR s.upstream_subject_org_encrypted IS NOT NULL)
-    )::bigint AS value_count,
-    MAX(s.updated_at) FILTER (
-        WHERE s.organization_id = $1::text
-          AND (s.upstream_subject_encrypted <> '' OR s.upstream_subject_org_encrypted IS NOT NULL)
-    )::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-LEFT JOIN remote_session_clients AS c ON c.id = s.remote_session_client_id
-LEFT JOIN organization_encryption_unreadable_values AS u
-  ON u.organization_id = s.organization_id
-  AND u.use_case = 'oauth-session-tokens'
-  AND u.source_column = 'trusted_issuer_sessions.upstream_subject_encrypted'
-  AND u.row_id = s.id::text
-  AND u.platform_ciphertext_sha256 = sha256(convert_to(s.upstream_subject_encrypted, 'UTF8'))
-WHERE s.organization_id = $1::text
-   OR (s.organization_id IS NULL AND c.organization_id = $1::text)
-`
-
-type CountTrustedIssuerSessionUpstreamSubjectCopiesRow struct {
-	Waiting        int64
-	Unreadable     int64
-	Unattributed   int64
-	PlatformCopies int64
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// The organization's counts for the value. Unattributed counts sessions
-// without organization_id whose trusted client belongs to the organization:
-// the organization-scoped queries never reach them.
-// value_count and last_written_at cover every row of the organization storing
-// a value under either key, soft-deleted rows included, as
-// ListOrganizationsWith* reports them.
-func (q *Queries) CountTrustedIssuerSessionUpstreamSubjectCopies(ctx context.Context, organizationID string) (CountTrustedIssuerSessionUpstreamSubjectCopiesRow, error) {
-	row := q.db.QueryRow(ctx, countTrustedIssuerSessionUpstreamSubjectCopies, organizationID)
-	var i CountTrustedIssuerSessionUpstreamSubjectCopiesRow
-	err := row.Scan(
-		&i.Waiting,
-		&i.Unreadable,
-		&i.Unattributed,
-		&i.PlatformCopies,
-		&i.ValueCount,
-		&i.LastWrittenAt,
-	)
-	return i, err
 }
 
 const createRemoteSessionFixture = `-- name: CreateRemoteSessionFixture :one
@@ -1000,7 +52,7 @@ VALUES (
         WHERE client.id = $3
     )
 )
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_org_encrypted, access_expires_at, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateRemoteSessionFixtureParams struct {
@@ -1021,10 +73,8 @@ func (q *Queries) CreateRemoteSessionFixture(ctx context.Context, arg CreateRemo
 		&i.UserSessionIssuerID,
 		&i.RemoteSessionClientID,
 		&i.OrganizationID,
-		&i.AccessTokenEncrypted,
 		&i.AccessTokenOrgEncrypted,
 		&i.AccessExpiresAt,
-		&i.RefreshTokenEncrypted,
 		&i.RefreshTokenOrgEncrypted,
 		&i.AuthorizedAt,
 		&i.SessionExpiresAt,
@@ -1058,7 +108,7 @@ func (q *Queries) CreateRemoteSessionFixture(ctx context.Context, arg CreateRemo
 const createTrustedIssuerSessionFixture = `-- name: CreateTrustedIssuerSessionFixture :one
 INSERT INTO trusted_issuer_sessions (organization_id, remote_session_client_id, subject_urn)
 VALUES ($1::text, $2::uuid, $3::text)
-RETURNING id, remote_session_client_id, organization_id, project_id, subject_urn, identity_assertion_encrypted, identity_assertion_org_encrypted, identity_assertion_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, refresh_expires_at, last_refresh_attempt_at, offline_access_refused_at, offline_access_request_config_hash, credential_generation, refresh_claim_id, upstream_subject_encrypted, upstream_subject_org_encrypted, nonce_encrypted, nonce_org_encrypted, credential_config_hash, observation_status, observed_at, credential_obtained_at, last_refresh_succeeded_at, retry_after, created_at, updated_at, deleted_at, deleted
+RETURNING id, remote_session_client_id, organization_id, project_id, subject_urn, identity_assertion_org_encrypted, identity_assertion_expires_at, refresh_token_org_encrypted, refresh_expires_at, last_refresh_attempt_at, offline_access_refused_at, offline_access_request_config_hash, credential_generation, refresh_claim_id, upstream_subject_org_encrypted, nonce_org_encrypted, credential_config_hash, observation_status, observed_at, credential_obtained_at, last_refresh_succeeded_at, retry_after, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateTrustedIssuerSessionFixtureParams struct {
@@ -1077,10 +127,8 @@ func (q *Queries) CreateTrustedIssuerSessionFixture(ctx context.Context, arg Cre
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.SubjectUrn,
-		&i.IdentityAssertionEncrypted,
 		&i.IdentityAssertionOrgEncrypted,
 		&i.IdentityAssertionExpiresAt,
-		&i.RefreshTokenEncrypted,
 		&i.RefreshTokenOrgEncrypted,
 		&i.RefreshExpiresAt,
 		&i.LastRefreshAttemptAt,
@@ -1088,9 +136,7 @@ func (q *Queries) CreateTrustedIssuerSessionFixture(ctx context.Context, arg Cre
 		&i.OfflineAccessRequestConfigHash,
 		&i.CredentialGeneration,
 		&i.RefreshClaimID,
-		&i.UpstreamSubjectEncrypted,
 		&i.UpstreamSubjectOrgEncrypted,
-		&i.NonceEncrypted,
 		&i.NonceOrgEncrypted,
 		&i.CredentialConfigHash,
 		&i.ObservationStatus,
@@ -1150,7 +196,7 @@ func (q *Queries) GetRemoteSessionRevocationRetryAtFixture(ctx context.Context, 
 }
 
 const getRemoteSessionRowFixture = `-- name: GetRemoteSessionRowFixture :one
-SELECT id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted FROM remote_sessions WHERE id = $1
+SELECT id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_org_encrypted, access_expires_at, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted FROM remote_sessions WHERE id = $1
 `
 
 // Test fixture: the session row as stored, soft-deleted or not.
@@ -1164,10 +210,8 @@ func (q *Queries) GetRemoteSessionRowFixture(ctx context.Context, id uuid.UUID) 
 		&i.UserSessionIssuerID,
 		&i.RemoteSessionClientID,
 		&i.OrganizationID,
-		&i.AccessTokenEncrypted,
 		&i.AccessTokenOrgEncrypted,
 		&i.AccessExpiresAt,
-		&i.RefreshTokenEncrypted,
 		&i.RefreshTokenOrgEncrypted,
 		&i.AuthorizedAt,
 		&i.SessionExpiresAt,
@@ -1196,95 +240,6 @@ func (q *Queries) GetRemoteSessionRowFixture(ctx context.Context, id uuid.UUID) 
 		&i.Deleted,
 	)
 	return i, err
-}
-
-const listEMACredentialAccessTokensSealed = `-- name: ListEMACredentialAccessTokensSealed :many
-SELECT c.id, c.access_token_encrypted::text AS platform_copy, c.access_token_org_encrypted::text AS org_copy
-FROM remote_session_ema_credentials AS c
-WHERE c.organization_id = $1::text
-  AND c.access_token_encrypted <> ''
-  AND c.access_token_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR c.id > $2::uuid)
-ORDER BY c.id
-LIMIT $3
-`
-
-type ListEMACredentialAccessTokensSealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListEMACredentialAccessTokensSealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-// EMA access tokens of the organization that hold both copies, paged by id,
-// for verification.
-func (q *Queries) ListEMACredentialAccessTokensSealed(ctx context.Context, arg ListEMACredentialAccessTokensSealedParams) ([]ListEMACredentialAccessTokensSealedRow, error) {
-	rows, err := q.db.Query(ctx, listEMACredentialAccessTokensSealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListEMACredentialAccessTokensSealedRow
-	for rows.Next() {
-		var i ListEMACredentialAccessTokensSealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEMACredentialAccessTokensWaiting = `-- name: ListEMACredentialAccessTokensWaiting :many
-SELECT c.id, c.access_token_encrypted::text AS platform_copy
-FROM remote_session_ema_credentials AS c
-WHERE c.organization_id = $1::text
-  AND c.access_token_encrypted <> ''
-  AND c.access_token_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR c.id > $2::uuid)
-ORDER BY c.id
-LIMIT $3
-`
-
-type ListEMACredentialAccessTokensWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListEMACredentialAccessTokensWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-// EMA access tokens of the organization with a platform-key copy and no
-// organization-key copy, retired slots included, paged by id.
-func (q *Queries) ListEMACredentialAccessTokensWaiting(ctx context.Context, arg ListEMACredentialAccessTokensWaitingParams) ([]ListEMACredentialAccessTokensWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listEMACredentialAccessTokensWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListEMACredentialAccessTokensWaitingRow
-	for rows.Next() {
-		var i ListEMACredentialAccessTokensWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listOrganizationKeyTokenColumnsFixture = `-- name: ListOrganizationKeyTokenColumnsFixture :many
@@ -1318,820 +273,6 @@ func (q *Queries) ListOrganizationKeyTokenColumnsFixture(ctx context.Context) ([
 	return items, nil
 }
 
-const listOrganizationsWithEMACredentialAccessTokens = `-- name: ListOrganizationsWithEMACredentialAccessTokens :many
-SELECT
-    c.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(c.updated_at)::timestamptz AS last_written_at
-FROM remote_session_ema_credentials AS c
-WHERE c.organization_id IS NOT NULL
-  AND (c.access_token_encrypted <> '' OR c.access_token_org_encrypted IS NOT NULL)
-GROUP BY c.organization_id
-`
-
-type ListOrganizationsWithEMACredentialAccessTokensRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing an EMA access token under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithEMACredentialAccessTokens(ctx context.Context) ([]ListOrganizationsWithEMACredentialAccessTokensRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithEMACredentialAccessTokens)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithEMACredentialAccessTokensRow
-	for rows.Next() {
-		var i ListOrganizationsWithEMACredentialAccessTokensRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrganizationsWithRemoteSessionAccessTokens = `-- name: ListOrganizationsWithRemoteSessionAccessTokens :many
-SELECT
-    s.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(s.updated_at)::timestamptz AS last_written_at
-FROM remote_sessions AS s
-WHERE s.organization_id IS NOT NULL
-  AND (s.access_token_encrypted <> '' OR s.access_token_org_encrypted IS NOT NULL)
-GROUP BY s.organization_id
-`
-
-type ListOrganizationsWithRemoteSessionAccessTokensRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing a remote session access token under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithRemoteSessionAccessTokens(ctx context.Context) ([]ListOrganizationsWithRemoteSessionAccessTokensRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithRemoteSessionAccessTokens)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithRemoteSessionAccessTokensRow
-	for rows.Next() {
-		var i ListOrganizationsWithRemoteSessionAccessTokensRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrganizationsWithRemoteSessionRefreshTokens = `-- name: ListOrganizationsWithRemoteSessionRefreshTokens :many
-SELECT
-    s.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(s.updated_at)::timestamptz AS last_written_at
-FROM remote_sessions AS s
-WHERE s.organization_id IS NOT NULL
-  AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-GROUP BY s.organization_id
-`
-
-type ListOrganizationsWithRemoteSessionRefreshTokensRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing a remote session refresh token under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithRemoteSessionRefreshTokens(ctx context.Context) ([]ListOrganizationsWithRemoteSessionRefreshTokensRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithRemoteSessionRefreshTokens)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithRemoteSessionRefreshTokensRow
-	for rows.Next() {
-		var i ListOrganizationsWithRemoteSessionRefreshTokensRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrganizationsWithTrustedIssuerSessionIdentityAssertions = `-- name: ListOrganizationsWithTrustedIssuerSessionIdentityAssertions :many
-SELECT
-    s.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(s.updated_at)::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id IS NOT NULL
-  AND (s.identity_assertion_encrypted <> '' OR s.identity_assertion_org_encrypted IS NOT NULL)
-GROUP BY s.organization_id
-`
-
-type ListOrganizationsWithTrustedIssuerSessionIdentityAssertionsRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing a trusted issuer identity assertion under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithTrustedIssuerSessionIdentityAssertions(ctx context.Context) ([]ListOrganizationsWithTrustedIssuerSessionIdentityAssertionsRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithTrustedIssuerSessionIdentityAssertions)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithTrustedIssuerSessionIdentityAssertionsRow
-	for rows.Next() {
-		var i ListOrganizationsWithTrustedIssuerSessionIdentityAssertionsRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrganizationsWithTrustedIssuerSessionNonces = `-- name: ListOrganizationsWithTrustedIssuerSessionNonces :many
-SELECT
-    s.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(s.updated_at)::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id IS NOT NULL
-  AND (s.nonce_encrypted <> '' OR s.nonce_org_encrypted IS NOT NULL)
-GROUP BY s.organization_id
-`
-
-type ListOrganizationsWithTrustedIssuerSessionNoncesRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing a trusted issuer nonce under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithTrustedIssuerSessionNonces(ctx context.Context) ([]ListOrganizationsWithTrustedIssuerSessionNoncesRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithTrustedIssuerSessionNonces)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithTrustedIssuerSessionNoncesRow
-	for rows.Next() {
-		var i ListOrganizationsWithTrustedIssuerSessionNoncesRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrganizationsWithTrustedIssuerSessionRefreshTokens = `-- name: ListOrganizationsWithTrustedIssuerSessionRefreshTokens :many
-SELECT
-    s.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(s.updated_at)::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id IS NOT NULL
-  AND (s.refresh_token_encrypted <> '' OR s.refresh_token_org_encrypted IS NOT NULL)
-GROUP BY s.organization_id
-`
-
-type ListOrganizationsWithTrustedIssuerSessionRefreshTokensRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing a trusted issuer refresh token under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithTrustedIssuerSessionRefreshTokens(ctx context.Context) ([]ListOrganizationsWithTrustedIssuerSessionRefreshTokensRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithTrustedIssuerSessionRefreshTokens)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithTrustedIssuerSessionRefreshTokensRow
-	for rows.Next() {
-		var i ListOrganizationsWithTrustedIssuerSessionRefreshTokensRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOrganizationsWithTrustedIssuerSessionUpstreamSubjects = `-- name: ListOrganizationsWithTrustedIssuerSessionUpstreamSubjects :many
-SELECT
-    s.organization_id::text AS organization_id,
-    COUNT(*)::bigint AS value_count,
-    MAX(s.updated_at)::timestamptz AS last_written_at
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id IS NOT NULL
-  AND (s.upstream_subject_encrypted <> '' OR s.upstream_subject_org_encrypted IS NOT NULL)
-GROUP BY s.organization_id
-`
-
-type ListOrganizationsWithTrustedIssuerSessionUpstreamSubjectsRow struct {
-	OrganizationID string
-	ValueCount     int64
-	LastWrittenAt  pgtype.Timestamptz
-}
-
-// Every organization storing a trusted issuer upstream subject under either key,
-// soft-deleted rows included, with how many and the latest updated_at of the
-// rows storing them. Rows without organization_id are left out.
-func (q *Queries) ListOrganizationsWithTrustedIssuerSessionUpstreamSubjects(ctx context.Context) ([]ListOrganizationsWithTrustedIssuerSessionUpstreamSubjectsRow, error) {
-	rows, err := q.db.Query(ctx, listOrganizationsWithTrustedIssuerSessionUpstreamSubjects)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOrganizationsWithTrustedIssuerSessionUpstreamSubjectsRow
-	for rows.Next() {
-		var i ListOrganizationsWithTrustedIssuerSessionUpstreamSubjectsRow
-		if err := rows.Scan(&i.OrganizationID, &i.ValueCount, &i.LastWrittenAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRemoteSessionAccessTokensSealed = `-- name: ListRemoteSessionAccessTokensSealed :many
-SELECT s.id, s.access_token_encrypted::text AS platform_copy, s.access_token_org_encrypted::text AS org_copy
-FROM remote_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.access_token_encrypted <> ''
-  AND s.access_token_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListRemoteSessionAccessTokensSealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListRemoteSessionAccessTokensSealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-// Access tokens of the organization that hold both copies, soft-deleted
-// sessions included, paged by id, for verification.
-func (q *Queries) ListRemoteSessionAccessTokensSealed(ctx context.Context, arg ListRemoteSessionAccessTokensSealedParams) ([]ListRemoteSessionAccessTokensSealedRow, error) {
-	rows, err := q.db.Query(ctx, listRemoteSessionAccessTokensSealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRemoteSessionAccessTokensSealedRow
-	for rows.Next() {
-		var i ListRemoteSessionAccessTokensSealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRemoteSessionAccessTokensWaiting = `-- name: ListRemoteSessionAccessTokensWaiting :many
-SELECT s.id, s.access_token_encrypted::text AS platform_copy
-FROM remote_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.access_token_encrypted <> ''
-  AND s.access_token_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListRemoteSessionAccessTokensWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListRemoteSessionAccessTokensWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-// Access tokens of the organization with a platform-key copy and no
-// organization-key copy, soft-deleted sessions included, paged by id.
-func (q *Queries) ListRemoteSessionAccessTokensWaiting(ctx context.Context, arg ListRemoteSessionAccessTokensWaitingParams) ([]ListRemoteSessionAccessTokensWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listRemoteSessionAccessTokensWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRemoteSessionAccessTokensWaitingRow
-	for rows.Next() {
-		var i ListRemoteSessionAccessTokensWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRemoteSessionRefreshTokensSealed = `-- name: ListRemoteSessionRefreshTokensSealed :many
-SELECT s.id, s.refresh_token_encrypted::text AS platform_copy, s.refresh_token_org_encrypted::text AS org_copy
-FROM remote_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.refresh_token_encrypted <> ''
-  AND s.refresh_token_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListRemoteSessionRefreshTokensSealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListRemoteSessionRefreshTokensSealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-// Refresh tokens of the organization that hold both copies, soft-deleted
-// sessions included, paged by id, for verification.
-func (q *Queries) ListRemoteSessionRefreshTokensSealed(ctx context.Context, arg ListRemoteSessionRefreshTokensSealedParams) ([]ListRemoteSessionRefreshTokensSealedRow, error) {
-	rows, err := q.db.Query(ctx, listRemoteSessionRefreshTokensSealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRemoteSessionRefreshTokensSealedRow
-	for rows.Next() {
-		var i ListRemoteSessionRefreshTokensSealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRemoteSessionRefreshTokensWaiting = `-- name: ListRemoteSessionRefreshTokensWaiting :many
-SELECT s.id, s.refresh_token_encrypted::text AS platform_copy
-FROM remote_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.refresh_token_encrypted <> ''
-  AND s.refresh_token_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListRemoteSessionRefreshTokensWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListRemoteSessionRefreshTokensWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-// Refresh tokens of the organization with a platform-key copy and no
-// organization-key copy, soft-deleted sessions included, paged by id.
-func (q *Queries) ListRemoteSessionRefreshTokensWaiting(ctx context.Context, arg ListRemoteSessionRefreshTokensWaitingParams) ([]ListRemoteSessionRefreshTokensWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listRemoteSessionRefreshTokensWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRemoteSessionRefreshTokensWaitingRow
-	for rows.Next() {
-		var i ListRemoteSessionRefreshTokensWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionIdentityAssertionsSealed = `-- name: ListTrustedIssuerSessionIdentityAssertionsSealed :many
-SELECT s.id, s.identity_assertion_encrypted::text AS platform_copy, s.identity_assertion_org_encrypted::text AS org_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.identity_assertion_encrypted <> ''
-  AND s.identity_assertion_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionIdentityAssertionsSealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionIdentityAssertionsSealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-// Trusted issuer session identity assertions of the organization that hold both copies,
-// paged by id, for verification.
-func (q *Queries) ListTrustedIssuerSessionIdentityAssertionsSealed(ctx context.Context, arg ListTrustedIssuerSessionIdentityAssertionsSealedParams) ([]ListTrustedIssuerSessionIdentityAssertionsSealedRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionIdentityAssertionsSealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionIdentityAssertionsSealedRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionIdentityAssertionsSealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionIdentityAssertionsWaiting = `-- name: ListTrustedIssuerSessionIdentityAssertionsWaiting :many
-SELECT s.id, s.identity_assertion_encrypted::text AS platform_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.identity_assertion_encrypted <> ''
-  AND s.identity_assertion_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionIdentityAssertionsWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionIdentityAssertionsWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-// Trusted issuer session identity assertions of the organization with a platform-key copy
-// and no organization-key copy, soft-deleted sessions included, paged by id.
-func (q *Queries) ListTrustedIssuerSessionIdentityAssertionsWaiting(ctx context.Context, arg ListTrustedIssuerSessionIdentityAssertionsWaitingParams) ([]ListTrustedIssuerSessionIdentityAssertionsWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionIdentityAssertionsWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionIdentityAssertionsWaitingRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionIdentityAssertionsWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionNoncesSealed = `-- name: ListTrustedIssuerSessionNoncesSealed :many
-SELECT s.id, s.nonce_encrypted::text AS platform_copy, s.nonce_org_encrypted::text AS org_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.nonce_encrypted <> ''
-  AND s.nonce_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionNoncesSealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionNoncesSealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-// Trusted issuer session nonces of the organization that hold both copies,
-// paged by id, for verification.
-func (q *Queries) ListTrustedIssuerSessionNoncesSealed(ctx context.Context, arg ListTrustedIssuerSessionNoncesSealedParams) ([]ListTrustedIssuerSessionNoncesSealedRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionNoncesSealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionNoncesSealedRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionNoncesSealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionNoncesWaiting = `-- name: ListTrustedIssuerSessionNoncesWaiting :many
-SELECT s.id, s.nonce_encrypted::text AS platform_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.nonce_encrypted <> ''
-  AND s.nonce_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionNoncesWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionNoncesWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-// Trusted issuer session nonces of the organization with a platform-key copy
-// and no organization-key copy, soft-deleted sessions included, paged by id.
-func (q *Queries) ListTrustedIssuerSessionNoncesWaiting(ctx context.Context, arg ListTrustedIssuerSessionNoncesWaitingParams) ([]ListTrustedIssuerSessionNoncesWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionNoncesWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionNoncesWaitingRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionNoncesWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionRefreshTokensSealed = `-- name: ListTrustedIssuerSessionRefreshTokensSealed :many
-SELECT s.id, s.refresh_token_encrypted::text AS platform_copy, s.refresh_token_org_encrypted::text AS org_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.refresh_token_encrypted <> ''
-  AND s.refresh_token_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionRefreshTokensSealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionRefreshTokensSealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-// Trusted issuer session refresh tokens of the organization that hold both copies,
-// paged by id, for verification.
-func (q *Queries) ListTrustedIssuerSessionRefreshTokensSealed(ctx context.Context, arg ListTrustedIssuerSessionRefreshTokensSealedParams) ([]ListTrustedIssuerSessionRefreshTokensSealedRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionRefreshTokensSealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionRefreshTokensSealedRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionRefreshTokensSealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionRefreshTokensWaiting = `-- name: ListTrustedIssuerSessionRefreshTokensWaiting :many
-SELECT s.id, s.refresh_token_encrypted::text AS platform_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.refresh_token_encrypted <> ''
-  AND s.refresh_token_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionRefreshTokensWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionRefreshTokensWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-// Trusted issuer session refresh tokens of the organization with a platform-key copy
-// and no organization-key copy, soft-deleted sessions included, paged by id.
-func (q *Queries) ListTrustedIssuerSessionRefreshTokensWaiting(ctx context.Context, arg ListTrustedIssuerSessionRefreshTokensWaitingParams) ([]ListTrustedIssuerSessionRefreshTokensWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionRefreshTokensWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionRefreshTokensWaitingRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionRefreshTokensWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionUpstreamSubjectsSealed = `-- name: ListTrustedIssuerSessionUpstreamSubjectsSealed :many
-SELECT s.id, s.upstream_subject_encrypted::text AS platform_copy, s.upstream_subject_org_encrypted::text AS org_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.upstream_subject_encrypted <> ''
-  AND s.upstream_subject_org_encrypted IS NOT NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionUpstreamSubjectsSealedParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionUpstreamSubjectsSealedRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-	OrgCopy      string
-}
-
-// Trusted issuer session upstream subjects of the organization that hold both copies,
-// paged by id, for verification.
-func (q *Queries) ListTrustedIssuerSessionUpstreamSubjectsSealed(ctx context.Context, arg ListTrustedIssuerSessionUpstreamSubjectsSealedParams) ([]ListTrustedIssuerSessionUpstreamSubjectsSealedRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionUpstreamSubjectsSealed, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionUpstreamSubjectsSealedRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionUpstreamSubjectsSealedRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy, &i.OrgCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTrustedIssuerSessionUpstreamSubjectsWaiting = `-- name: ListTrustedIssuerSessionUpstreamSubjectsWaiting :many
-SELECT s.id, s.upstream_subject_encrypted::text AS platform_copy
-FROM trusted_issuer_sessions AS s
-WHERE s.organization_id = $1::text
-  AND s.upstream_subject_encrypted <> ''
-  AND s.upstream_subject_org_encrypted IS NULL
-  AND ($2::uuid IS NULL OR s.id > $2::uuid)
-ORDER BY s.id
-LIMIT $3
-`
-
-type ListTrustedIssuerSessionUpstreamSubjectsWaitingParams struct {
-	OrganizationID string
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListTrustedIssuerSessionUpstreamSubjectsWaitingRow struct {
-	ID           uuid.UUID
-	PlatformCopy string
-}
-
-// Trusted issuer session upstream subjects of the organization with a platform-key copy
-// and no organization-key copy, soft-deleted sessions included, paged by id.
-func (q *Queries) ListTrustedIssuerSessionUpstreamSubjectsWaiting(ctx context.Context, arg ListTrustedIssuerSessionUpstreamSubjectsWaitingParams) ([]ListTrustedIssuerSessionUpstreamSubjectsWaitingRow, error) {
-	rows, err := q.db.Query(ctx, listTrustedIssuerSessionUpstreamSubjectsWaiting, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTrustedIssuerSessionUpstreamSubjectsWaitingRow
-	for rows.Next() {
-		var i ListTrustedIssuerSessionUpstreamSubjectsWaitingRow
-		if err := rows.Scan(&i.ID, &i.PlatformCopy); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const moveRemoteSessionIssuerRevocationEndpointFixture = `-- name: MoveRemoteSessionIssuerRevocationEndpointFixture :exec
 UPDATE remote_session_issuers SET revocation_endpoint = $1::text, updated_at = clock_timestamp() WHERE id = $2
 `
@@ -2147,331 +288,41 @@ func (q *Queries) MoveRemoteSessionIssuerRevocationEndpointFixture(ctx context.C
 	return err
 }
 
-const sealEMACredentialAccessTokenWaiting = `-- name: SealEMACredentialAccessTokenWaiting :execrows
-UPDATE remote_session_ema_credentials AS c
-SET access_token_org_encrypted = $1
-WHERE c.id = $2
-  AND c.organization_id = $3::text
-  AND c.access_token_encrypted = $4
-  AND c.access_token_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = c.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealEMACredentialAccessTokenWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Adds the organization-key copy of an EMA access token the backfill sealed.
-// It lands only while the row still holds the platform-key copy that was read
-// and no organization-key copy, and changes nothing else about the slot.
-func (q *Queries) SealEMACredentialAccessTokenWaiting(ctx context.Context, arg SealEMACredentialAccessTokenWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealEMACredentialAccessTokenWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const sealRemoteSessionAccessTokenWaiting = `-- name: SealRemoteSessionAccessTokenWaiting :execrows
-UPDATE remote_sessions AS s
-SET access_token_org_encrypted = $1
-WHERE s.id = $2
-  AND s.organization_id = $3::text
-  AND s.access_token_encrypted = $4
-  AND s.access_token_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealRemoteSessionAccessTokenWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Adds the organization-key copy of an access token the backfill sealed. It
-// lands only while the row still holds the platform-key copy that was read
-// and no organization-key copy. Nothing else about the session changes, so
-// updated_at, the refresh compare-and-swap version, stays put.
-func (q *Queries) SealRemoteSessionAccessTokenWaiting(ctx context.Context, arg SealRemoteSessionAccessTokenWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealRemoteSessionAccessTokenWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const sealRemoteSessionRefreshTokenWaiting = `-- name: SealRemoteSessionRefreshTokenWaiting :execrows
-UPDATE remote_sessions AS s
-SET refresh_token_org_encrypted = $1
-WHERE s.id = $2
-  AND s.organization_id = $3::text
-  AND s.refresh_token_encrypted = $4
-  AND s.refresh_token_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealRemoteSessionRefreshTokenWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Adds the organization-key copy of a refresh token the backfill sealed,
-// under the same rules as SealRemoteSessionAccessTokenWaiting.
-func (q *Queries) SealRemoteSessionRefreshTokenWaiting(ctx context.Context, arg SealRemoteSessionRefreshTokenWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealRemoteSessionRefreshTokenWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const sealTrustedIssuerSessionIdentityAssertionWaiting = `-- name: SealTrustedIssuerSessionIdentityAssertionWaiting :execrows
-UPDATE trusted_issuer_sessions AS s
-SET identity_assertion_org_encrypted = $1
-WHERE s.id = $2
-  AND s.organization_id = $3::text
-  AND s.identity_assertion_encrypted = $4
-  AND s.identity_assertion_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealTrustedIssuerSessionIdentityAssertionWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Adds the organization-key copy of a value the backfill sealed. It lands only
-// while the row still holds the platform-key copy that was read and no
-// organization-key copy, and changes nothing else about the session.
-func (q *Queries) SealTrustedIssuerSessionIdentityAssertionWaiting(ctx context.Context, arg SealTrustedIssuerSessionIdentityAssertionWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealTrustedIssuerSessionIdentityAssertionWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const sealTrustedIssuerSessionNonceWaiting = `-- name: SealTrustedIssuerSessionNonceWaiting :execrows
-UPDATE trusted_issuer_sessions AS s
-SET nonce_org_encrypted = $1
-WHERE s.id = $2
-  AND s.organization_id = $3::text
-  AND s.nonce_encrypted = $4
-  AND s.nonce_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealTrustedIssuerSessionNonceWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Adds the organization-key copy of a value the backfill sealed. It lands only
-// while the row still holds the platform-key copy that was read and no
-// organization-key copy, and changes nothing else about the session.
-func (q *Queries) SealTrustedIssuerSessionNonceWaiting(ctx context.Context, arg SealTrustedIssuerSessionNonceWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealTrustedIssuerSessionNonceWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const sealTrustedIssuerSessionRefreshTokenWaiting = `-- name: SealTrustedIssuerSessionRefreshTokenWaiting :execrows
-UPDATE trusted_issuer_sessions AS s
-SET refresh_token_org_encrypted = $1
-WHERE s.id = $2
-  AND s.organization_id = $3::text
-  AND s.refresh_token_encrypted = $4
-  AND s.refresh_token_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealTrustedIssuerSessionRefreshTokenWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Adds the organization-key copy of a value the backfill sealed. It lands only
-// while the row still holds the platform-key copy that was read and no
-// organization-key copy, and changes nothing else about the session.
-func (q *Queries) SealTrustedIssuerSessionRefreshTokenWaiting(ctx context.Context, arg SealTrustedIssuerSessionRefreshTokenWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealTrustedIssuerSessionRefreshTokenWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const sealTrustedIssuerSessionUpstreamSubjectWaiting = `-- name: SealTrustedIssuerSessionUpstreamSubjectWaiting :execrows
-UPDATE trusted_issuer_sessions AS s
-SET upstream_subject_org_encrypted = $1
-WHERE s.id = $2
-  AND s.organization_id = $3::text
-  AND s.upstream_subject_encrypted = $4
-  AND s.upstream_subject_org_encrypted IS NULL
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-`
-
-type SealTrustedIssuerSessionUpstreamSubjectWaitingParams struct {
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    string
-	PlatformCopy      pgtype.Text
-	DecidedGeneration int64
-}
-
-// Adds the organization-key copy of a value the backfill sealed. It lands only
-// while the row still holds the platform-key copy that was read and no
-// organization-key copy, and changes nothing else about the session.
-func (q *Queries) SealTrustedIssuerSessionUpstreamSubjectWaiting(ctx context.Context, arg SealTrustedIssuerSessionUpstreamSubjectWaitingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealTrustedIssuerSessionUpstreamSubjectWaiting,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.PlatformCopy,
-		arg.DecidedGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const setEMACredentialAccessToken = `-- name: SetEMACredentialAccessToken :one
 UPDATE remote_session_ema_credentials AS c
 SET
-    access_token_encrypted = $1::text,
-    access_token_org_encrypted = $2::text
-WHERE c.id = $3
-  AND c.organization_id IS NOT DISTINCT FROM $4::text
+    access_token_org_encrypted = $1::text
+WHERE c.id = $2
+  AND c.organization_id IS NOT DISTINCT FROM $3::text
   AND c.deleted IS FALSE
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = c.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $5
-RETURNING c.id, c.organization_id, c.updated_at, c.access_token_encrypted, c.access_token_org_encrypted
+RETURNING c.id, c.organization_id, c.updated_at, c.access_token_org_encrypted
 `
 
 type SetEMACredentialAccessTokenParams struct {
-	PlatformCopy      pgtype.Text
-	OrgCopy           pgtype.Text
-	ID                uuid.UUID
-	OrganizationID    pgtype.Text
-	DecidedGeneration int64
+	OrgCopy        pgtype.Text
+	ID             uuid.UUID
+	OrganizationID pgtype.Text
 }
 
 type SetEMACredentialAccessTokenRow struct {
 	ID                      uuid.UUID
 	OrganizationID          pgtype.Text
 	UpdatedAt               pgtype.Timestamptz
-	AccessTokenEncrypted    pgtype.Text
 	AccessTokenOrgEncrypted pgtype.Text
 }
 
-// Stores an EMA credential's access token as the copies sealed under the
-// decided transition generation. Run it in the transaction of the statement
-// that published the slot, which owns updated_at, the slot's
+// Stores an EMA credential's access token. Run it in the transaction of the
+// statement that published the slot, which owns updated_at, the slot's
 // compare-and-swap version; this statement changes nothing else. No rows means
-// the slot is gone, belongs to another organization, or the transition moved
-// since the decision.
+// the slot is gone or belongs to another organization.
+// orgencryption:unfenced oauth-session-tokens is always in org_kms
 func (q *Queries) SetEMACredentialAccessToken(ctx context.Context, arg SetEMACredentialAccessTokenParams) (SetEMACredentialAccessTokenRow, error) {
-	row := q.db.QueryRow(ctx, setEMACredentialAccessToken,
-		arg.PlatformCopy,
-		arg.OrgCopy,
-		arg.ID,
-		arg.OrganizationID,
-		arg.DecidedGeneration,
-	)
+	row := q.db.QueryRow(ctx, setEMACredentialAccessToken, arg.OrgCopy, arg.ID, arg.OrganizationID)
 	var i SetEMACredentialAccessTokenRow
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.UpdatedAt,
-		&i.AccessTokenEncrypted,
 		&i.AccessTokenOrgEncrypted,
 	)
 	return i, err
@@ -2481,71 +332,42 @@ const setRemoteSessionTokens = `-- name: SetRemoteSessionTokens :one
 
 UPDATE remote_sessions AS s
 SET
-    access_token_encrypted = $1::text,
-    access_token_org_encrypted = $2::text,
-    refresh_token_encrypted = CASE
-        WHEN $3::boolean THEN $4::text
-        ELSE s.refresh_token_encrypted END,
+    access_token_org_encrypted = $1::text,
     refresh_token_org_encrypted = CASE
-        WHEN $3::boolean THEN $5::text
+        WHEN $2::boolean THEN $3::text
         ELSE s.refresh_token_org_encrypted END
-WHERE s.id = $6
-  AND s.organization_id IS NOT DISTINCT FROM $7::text
+WHERE s.id = $4
+  AND s.organization_id IS NOT DISTINCT FROM $5::text
   AND s.deleted IS FALSE
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $8
-RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, access_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
+RETURNING id, grant_generation, subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_org_encrypted, access_expires_at, refresh_token_org_encrypted, authorized_at, session_expires_at, session_idle_expires_at, authorization_expires_at, refresh_expires_at, scopes, resource, auto_refresh, last_refresh_attempt_at, last_used_at, upstream_subject, upstream_email, upstream_display_name, identity_source, enrichment, last_validated_at, validation_status, validation_reason, ended_reason, ended_at, revocation_retry_at, created_at, updated_at, deleted_at, deleted
 `
 
 type SetRemoteSessionTokensParams struct {
-	AccessPlatformCopy  pgtype.Text
 	AccessOrgCopy       pgtype.Text
 	ReplaceRefreshToken bool
-	RefreshPlatformCopy pgtype.Text
 	RefreshOrgCopy      pgtype.Text
 	ID                  uuid.UUID
 	OrganizationID      pgtype.Text
-	DecidedGeneration   int64
 }
 
-// Every write of a stored upstream OAuth token: both copies of each value
-// (the *_encrypted column under the platform key, the *_org_encrypted column
-// under the organization's key). Package upstreamtokens calls these queries
-// and owns the sealing rules, and its tests check that every write here is
-// fenced on the organization's transition generation. Statements elsewhere
-// may only erase a value, by setting both of its copies to NULL.
-//
-// The fence compares the transition's organization with the row's own
-// organization_id. A row without one (a session under a global client) finds
-// no transition row and reads generation 0, the only generation such a row is
-// sealed under.
-//
-// A platform-key copy of ” stores no value: rows written before
-// remote_sessions.access_token_encrypted became nullable can hold it. The
-// waiting, sealed and count queries compare platform-key copies with <> ”,
-// which also excludes NULL, so such a copy is never waiting, unreadable,
-// unattributed or counted. Clearing platform-key copies still removes it.
+// Every write of a stored upstream OAuth token: the organization-key copy of
+// each value (the *_org_encrypted column, sealed under the organization's
+// key). Package upstreamtokens calls these queries and owns the sealing rules.
+// Statements elsewhere may only erase a value. oauth-session-tokens is always
+// in org_kms, so no transition moves under a write and none is fenced.
 // Stores the access token, and the refresh token when replace_refresh_token
-// is set, as the copies sealed under the decided transition generation. A
-// refresh token that is not replaced keeps both stored copies as they are.
+// is set. A refresh token that is not replaced keeps its stored copy as it is.
 // Run it in the transaction of the statement that created or changed the
 // session, which owns updated_at; this statement changes nothing else. No
-// rows means the session is gone, belongs to another organization, or the
-// transition moved since the decision; the caller tells them apart by reading
-// the transition again.
+// rows means the session is gone or belongs to another organization.
+// orgencryption:unfenced oauth-session-tokens is always in org_kms
 func (q *Queries) SetRemoteSessionTokens(ctx context.Context, arg SetRemoteSessionTokensParams) (RemoteSession, error) {
 	row := q.db.QueryRow(ctx, setRemoteSessionTokens,
-		arg.AccessPlatformCopy,
 		arg.AccessOrgCopy,
 		arg.ReplaceRefreshToken,
-		arg.RefreshPlatformCopy,
 		arg.RefreshOrgCopy,
 		arg.ID,
 		arg.OrganizationID,
-		arg.DecidedGeneration,
 	)
 	var i RemoteSession
 	err := row.Scan(
@@ -2555,10 +377,8 @@ func (q *Queries) SetRemoteSessionTokens(ctx context.Context, arg SetRemoteSessi
 		&i.UserSessionIssuerID,
 		&i.RemoteSessionClientID,
 		&i.OrganizationID,
-		&i.AccessTokenEncrypted,
 		&i.AccessTokenOrgEncrypted,
 		&i.AccessExpiresAt,
-		&i.RefreshTokenEncrypted,
 		&i.RefreshTokenOrgEncrypted,
 		&i.AuthorizedAt,
 		&i.SessionExpiresAt,
@@ -2592,83 +412,55 @@ func (q *Queries) SetRemoteSessionTokens(ctx context.Context, arg SetRemoteSessi
 const setTrustedIssuerSessionTokens = `-- name: SetTrustedIssuerSessionTokens :one
 UPDATE trusted_issuer_sessions AS s
 SET
-    identity_assertion_encrypted = CASE
-        WHEN $1::boolean THEN $2::text
-        ELSE s.identity_assertion_encrypted END,
     identity_assertion_org_encrypted = CASE
-        WHEN $1::boolean THEN $3::text
+        WHEN $1::boolean THEN $2::text
         ELSE s.identity_assertion_org_encrypted END,
-    refresh_token_encrypted = CASE
-        WHEN $4::boolean THEN $5::text
-        ELSE s.refresh_token_encrypted END,
     refresh_token_org_encrypted = CASE
-        WHEN $4::boolean THEN $6::text
+        WHEN $3::boolean THEN $4::text
         ELSE s.refresh_token_org_encrypted END,
-    upstream_subject_encrypted = CASE
-        WHEN $7::boolean THEN $8::text
-        ELSE s.upstream_subject_encrypted END,
     upstream_subject_org_encrypted = CASE
-        WHEN $7::boolean THEN $9::text
+        WHEN $5::boolean THEN $6::text
         ELSE s.upstream_subject_org_encrypted END,
-    nonce_encrypted = CASE
-        WHEN $10::boolean THEN $11::text
-        ELSE s.nonce_encrypted END,
     nonce_org_encrypted = CASE
-        WHEN $10::boolean THEN $12::text
+        WHEN $7::boolean THEN $8::text
         ELSE s.nonce_org_encrypted END
-WHERE s.id = $13
-  AND s.organization_id IS NOT DISTINCT FROM $14::text
+WHERE s.id = $9
+  AND s.organization_id IS NOT DISTINCT FROM $10::text
   AND s.deleted IS FALSE
-  AND COALESCE((
-    SELECT t.generation FROM organization_encryption_transitions AS t
-    WHERE t.organization_id = s.organization_id AND t.use_case = 'oauth-session-tokens'
-    FOR KEY SHARE
-  ), 0) = $15
-RETURNING id, remote_session_client_id, organization_id, project_id, subject_urn, identity_assertion_encrypted, identity_assertion_org_encrypted, identity_assertion_expires_at, refresh_token_encrypted, refresh_token_org_encrypted, refresh_expires_at, last_refresh_attempt_at, offline_access_refused_at, offline_access_request_config_hash, credential_generation, refresh_claim_id, upstream_subject_encrypted, upstream_subject_org_encrypted, nonce_encrypted, nonce_org_encrypted, credential_config_hash, observation_status, observed_at, credential_obtained_at, last_refresh_succeeded_at, retry_after, created_at, updated_at, deleted_at, deleted
+RETURNING id, remote_session_client_id, organization_id, project_id, subject_urn, identity_assertion_org_encrypted, identity_assertion_expires_at, refresh_token_org_encrypted, refresh_expires_at, last_refresh_attempt_at, offline_access_refused_at, offline_access_request_config_hash, credential_generation, refresh_claim_id, upstream_subject_org_encrypted, nonce_org_encrypted, credential_config_hash, observation_status, observed_at, credential_obtained_at, last_refresh_succeeded_at, retry_after, created_at, updated_at, deleted_at, deleted
 `
 
 type SetTrustedIssuerSessionTokensParams struct {
-	ReplaceIdentityAssertion      bool
-	IdentityAssertionPlatformCopy pgtype.Text
-	IdentityAssertionOrgCopy      pgtype.Text
-	ReplaceRefreshToken           bool
-	RefreshTokenPlatformCopy      pgtype.Text
-	RefreshTokenOrgCopy           pgtype.Text
-	ReplaceUpstreamSubject        bool
-	UpstreamSubjectPlatformCopy   pgtype.Text
-	UpstreamSubjectOrgCopy        pgtype.Text
-	ReplaceNonce                  bool
-	NoncePlatformCopy             pgtype.Text
-	NonceOrgCopy                  pgtype.Text
-	ID                            uuid.UUID
-	OrganizationID                pgtype.Text
-	DecidedGeneration             int64
+	ReplaceIdentityAssertion bool
+	IdentityAssertionOrgCopy pgtype.Text
+	ReplaceRefreshToken      bool
+	RefreshTokenOrgCopy      pgtype.Text
+	ReplaceUpstreamSubject   bool
+	UpstreamSubjectOrgCopy   pgtype.Text
+	ReplaceNonce             bool
+	NonceOrgCopy             pgtype.Text
+	ID                       uuid.UUID
+	OrganizationID           pgtype.Text
 }
 
-// Stores, keeps or erases each value of a trusted issuer session as the
-// copies sealed under the decided transition generation. A value whose
-// replace flag is false keeps both stored copies as they are. Run it in the
+// Stores, keeps or erases each value of a trusted issuer session. A value
+// whose replace flag is false keeps its stored copy as it is. Run it in the
 // transaction of the statement that changed the session, which owns
 // updated_at; this statement changes nothing else. No rows means the session
-// is gone, belongs to another organization, or the transition moved since the
-// decision.
+// is gone or belongs to another organization.
+// orgencryption:unfenced oauth-session-tokens is always in org_kms
 func (q *Queries) SetTrustedIssuerSessionTokens(ctx context.Context, arg SetTrustedIssuerSessionTokensParams) (TrustedIssuerSession, error) {
 	row := q.db.QueryRow(ctx, setTrustedIssuerSessionTokens,
 		arg.ReplaceIdentityAssertion,
-		arg.IdentityAssertionPlatformCopy,
 		arg.IdentityAssertionOrgCopy,
 		arg.ReplaceRefreshToken,
-		arg.RefreshTokenPlatformCopy,
 		arg.RefreshTokenOrgCopy,
 		arg.ReplaceUpstreamSubject,
-		arg.UpstreamSubjectPlatformCopy,
 		arg.UpstreamSubjectOrgCopy,
 		arg.ReplaceNonce,
-		arg.NoncePlatformCopy,
 		arg.NonceOrgCopy,
 		arg.ID,
 		arg.OrganizationID,
-		arg.DecidedGeneration,
 	)
 	var i TrustedIssuerSession
 	err := row.Scan(
@@ -2677,10 +469,8 @@ func (q *Queries) SetTrustedIssuerSessionTokens(ctx context.Context, arg SetTrus
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.SubjectUrn,
-		&i.IdentityAssertionEncrypted,
 		&i.IdentityAssertionOrgEncrypted,
 		&i.IdentityAssertionExpiresAt,
-		&i.RefreshTokenEncrypted,
 		&i.RefreshTokenOrgEncrypted,
 		&i.RefreshExpiresAt,
 		&i.LastRefreshAttemptAt,
@@ -2688,9 +478,7 @@ func (q *Queries) SetTrustedIssuerSessionTokens(ctx context.Context, arg SetTrus
 		&i.OfflineAccessRequestConfigHash,
 		&i.CredentialGeneration,
 		&i.RefreshClaimID,
-		&i.UpstreamSubjectEncrypted,
 		&i.UpstreamSubjectOrgEncrypted,
-		&i.NonceEncrypted,
 		&i.NonceOrgEncrypted,
 		&i.CredentialConfigHash,
 		&i.ObservationStatus,

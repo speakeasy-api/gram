@@ -123,7 +123,7 @@ func TestRefreshNow_RecordsEachEndState(t *testing.T) {
 			if tc.want == mcpconnectionattempts.CodeProviderUnavailable || tc.want == mcpconnectionattempts.CodeProviderServerError {
 				active, err := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 				require.NoError(t, err)
-				require.True(t, active.RefreshTokenEncrypted.Valid, "provider failures must preserve the refresh grant")
+				require.True(t, active.RefreshTokenOrgEncrypted.Valid, "provider failures must preserve the refresh grant")
 			}
 
 		})
@@ -143,7 +143,7 @@ func addressRefresher(t *testing.T, ctx context.Context, env syntheticExpiryEnv,
 	redisClient, err := infra.NewRedisClient(t, 0)
 	require.NoError(t, err)
 	rec := mcpconnectionattemptstest.New(t)
-	return remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), env.db, env.enc, policy, nil, cache.NewRedisCacheAdapter(redisClient), remotesessions.WithRefreshConnectionRecorder(rec.Recorder)), rec
+	return newRefreshService(t, testenv.NewLogger(t), testenv.NewMeterProvider(t), env.db, env.enc, policy, nil, cache.NewRedisCacheAdapter(redisClient), remotesessions.WithRefreshConnectionRecorder(rec.Recorder)), rec
 }
 
 // resolverPolicy is a policy whose lookups of host return lookupErr.
@@ -194,7 +194,7 @@ func TestRefreshNow_BlockedTokenEndpointThroughTheCooldown(t *testing.T) {
 
 	active, err := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
-	require.True(t, active.RefreshTokenEncrypted.Valid, "a refused dial keeps the refresh grant")
+	require.True(t, active.RefreshTokenOrgEncrypted.Valid, "a refused dial keeps the refresh grant")
 }
 
 // The address cause describes only the latest attempt: one that reached the provider and failed another way clears it.

@@ -238,7 +238,7 @@ func newSpeakeasyLiveFixture(t *testing.T) *speakeasyLiveFixture {
 	policy, err := guardian.NewUnsafePolicy(tp, nil, guardian.WithTLSRootCAs(roots))
 	require.NoError(t, err)
 	sharedCache := cache.NewRedisCacheAdapter(redisClient)
-	challenges := remotesessions.NewChallengeManager(logger, tp, mp, f.db, f.enc, policy, nil, sharedCache, base)
+	challenges := remotesessions.NewChallengeManager(logger, tp, mp, f.db, f.enc, policy, nil, sharedCache, base, f.seams(t)...)
 	chainer := New(logger, f.db, f.chainer.tokens, challenges, nil, nil, sharedCache)
 	chainer.SetSpeakeasyIssuer(gate, signer, flags)
 	chainer.SetResourceResolver(challenges.ResolveEMAResource)
@@ -276,7 +276,7 @@ func TestSpeakeasy_SignedExchangeAndRevocation(t *testing.T) {
 	require.EqualValues(t, 1, metadataCalls.Load())
 	// A second replica reads the shared result while discovery is unavailable.
 	metadataUnavailable.Store(true)
-	otherChallenges := remotesessions.NewChallengeManager(logger, tp, mp, f.db, f.enc, policy, nil, sharedCache, base)
+	otherChallenges := remotesessions.NewChallengeManager(logger, tp, mp, f.db, f.enc, policy, nil, sharedCache, base, f.seams(t)...)
 	chainer.SetResourceResolver(otherChallenges.ResolveEMAResource)
 	require.True(t, chainer.CheckConsent(ctx, preGrant, signIn.ID.UUID).Succeeded())
 	require.EqualValues(t, 1, calls.Load(), "a repeat consent check reuses the consent credential")

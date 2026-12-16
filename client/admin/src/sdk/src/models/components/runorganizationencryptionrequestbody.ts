@@ -11,7 +11,7 @@ export type RunOrganizationEncryptionRequestBody = {
    */
   organizationId: string;
   /**
-   * The use case, such as oauth-client-secrets.
+   * The use case, such as slack-workspace-tokens.
    */
   useCase: string;
 };

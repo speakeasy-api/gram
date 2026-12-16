@@ -29,6 +29,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -99,7 +101,7 @@ func newTestUpstreamRevoker(t *testing.T, ti *testInstance, signers ...remoteses
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
 		ti.conn,
-		testenv.NewEncryptionClient(t), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), nil,
+		testenv.NewEncryptionClient(t), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), upstreamtokenstest.New(t, ti.conn, testenv.NewEncryptionClient(t)),
 		policy,
 		nil,
 		signers...,
@@ -477,7 +479,7 @@ func seedRefreshableSharedGrant(t *testing.T, slug string, handler http.HandlerF
 	enc := testenv.NewEncryptionClient(t)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	mgr := remotesessions.NewChallengeManager(
+	mgr := newChallengeManager(t,
 		testenv.NewLogger(t),
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
@@ -520,24 +522,21 @@ func seedRefreshableSharedGrant(t *testing.T, slug string, handler http.HandlerF
 	placeClientForSignIn(t, ctx, ti.conn, clientID, issuerA)
 	placeClientForSignIn(t, ctx, ti.conn, clientID, issuerB)
 
-	accessEnc, err := enc.Encrypt([]byte("stale-access"))
-	require.NoError(t, err)
-	refreshEnc, err := enc.Encrypt([]byte("upstream-refresh"))
-	require.NoError(t, err)
-	refreshEncStr := refreshEnc
+	accessEnc := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "stale-access")
+	refreshEncStr := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, "upstream-refresh")
 	subject := urn.NewUserSubject(slug + "-subject")
 	session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             subject,
-		UserSessionIssuerID:    issuerA,
-		RemoteSessionClientID:  clientID,
-		AccessTokenEncrypted:   accessEnc,
-		AccessExpiresAt:        conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted:  conv.PtrToPGText(&refreshEncStr),
-		AuthorizationExpiresAt: conv.ToPGTimestamptz(time.Now().Add(24 * time.Hour)),
-		RefreshExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(2 * time.Hour)),
-		Scopes:                 []string{},
-		Resource:               pgtype.Text{},
-		AutoRefresh:            true,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      issuerA,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  accessEnc,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.PtrToPGText(&refreshEncStr),
+		AuthorizationExpiresAt:   conv.ToPGTimestamptz(time.Now().Add(24 * time.Hour)),
+		RefreshExpiresAt:         conv.ToPGTimestamptz(time.Now().Add(2 * time.Hour)),
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{},
+		AutoRefresh:              true,
 	})
 	require.NoError(t, err)
 
@@ -617,17 +616,17 @@ func newResourceCapturingRefreshHandler(refreshCount *atomic.Int64, captured *at
 func setStoredSessionResource(t *testing.T, ctx context.Context, fx sharedGrantFixture, resource string) {
 	t.Helper()
 	_, err := repo.New(fx.ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             fx.subject,
-		UserSessionIssuerID:    fx.session.UserSessionIssuerID,
-		RemoteSessionClientID:  fx.clientID,
-		AccessTokenEncrypted:   fx.session.AccessTokenEncrypted.String,
-		AccessExpiresAt:        fx.session.AccessExpiresAt,
-		RefreshTokenEncrypted:  fx.session.RefreshTokenEncrypted,
-		AuthorizationExpiresAt: fx.session.AuthorizationExpiresAt,
-		RefreshExpiresAt:       fx.session.RefreshExpiresAt,
-		Scopes:                 fx.session.Scopes,
-		Resource:               conv.ToPGText(resource),
-		AutoRefresh:            fx.session.AutoRefresh,
+		SubjectUrn:               fx.subject,
+		UserSessionIssuerID:      fx.session.UserSessionIssuerID,
+		RemoteSessionClientID:    fx.clientID,
+		AccessTokenOrgEncrypted:  fx.session.AccessTokenOrgEncrypted.String,
+		AccessExpiresAt:          fx.session.AccessExpiresAt,
+		RefreshTokenOrgEncrypted: fx.session.RefreshTokenOrgEncrypted,
+		AuthorizationExpiresAt:   fx.session.AuthorizationExpiresAt,
+		RefreshExpiresAt:         fx.session.RefreshExpiresAt,
+		Scopes:                   fx.session.Scopes,
+		Resource:                 conv.ToPGText(resource),
+		AutoRefresh:              fx.session.AutoRefresh,
 	})
 	require.NoError(t, err)
 }

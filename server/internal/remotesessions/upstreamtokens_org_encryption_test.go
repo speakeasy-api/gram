@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"errors"
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
@@ -21,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"sync"
@@ -32,8 +32,7 @@ func TestOrganizationKeySealsSignInAndRefresh(t *testing.T) {
 	var refreshes atomic.Int32
 	ctx, env := newSyntheticExpiryEnv(t, "org-key-seal", unreadableTokenProvider(&refreshes, healingRefresh), withOrganizationEncryption())
 	require.Equal(t, conv.ToPGText(env.organizationID), env.session.OrganizationID)
-	require.True(t, env.session.AccessTokenEncrypted.Valid, "dual_write keeps the platform-key copy for a rollback")
-	require.True(t, env.session.AccessTokenOrgEncrypted.Valid, "dual_write seals the sign-in under the organization's key")
+	require.True(t, env.session.AccessTokenOrgEncrypted.Valid, "the sign-in is sealed under the organization's key")
 	require.True(t, env.session.RefreshTokenOrgEncrypted.Valid)
 
 	token, err := env.mgr.ResolveAccessToken(ctx, remotesessions.RefreshAttribution{}, env.clientID, env.subject, "")
@@ -49,8 +48,8 @@ func TestOrganizationKeySealsSignInAndRefresh(t *testing.T) {
 	refreshed, err := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
 	require.True(t, refreshed.AccessTokenOrgEncrypted.Valid)
-	require.NotEqual(t, env.session.AccessTokenOrgEncrypted, refreshed.AccessTokenOrgEncrypted, "the refreshed access token replaced both copies")
-	require.NotEqual(t, env.session.RefreshTokenOrgEncrypted, refreshed.RefreshTokenOrgEncrypted, "the rotated refresh token replaced both copies")
+	require.NotEqual(t, env.session.AccessTokenOrgEncrypted, refreshed.AccessTokenOrgEncrypted, "the refreshed access token replaced the stored one")
+	require.NotEqual(t, env.session.RefreshTokenOrgEncrypted, refreshed.RefreshTokenOrgEncrypted, "the rotated refresh token replaced the stored one")
 }
 
 func TestSuspendedOrganizationKeyIsRetryableAndNeverRefreshes(t *testing.T) {
@@ -88,11 +87,8 @@ func TestRevocationOpensTheOrganizationKeyCopy(t *testing.T) {
 	fx := seedRevocableSession(t, ctx, ti, "revoke-org-key", upstream.URL+"/revoke", "s3cret", true)
 
 	enc := testenv.NewEncryptionClient(t)
-	fixture := orgencryptiontest.New(t, ti.conn)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	tokens := upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), enc, fixture.Service, transitions), enc)
-	_, err := transitions.Enroll(ctx, fx.organizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
+	fixture := orgencryptiontest.Shared(t, ti.conn)
+	tokens := upstreamtokenstest.New(t, ti.conn, enc)
 
 	sealed, err := tokens.SetRemoteSession(ctx, ti.conn, fx.sessionID, conv.ToPGText(fx.organizationID), upstreamtokens.RemoteSessionTokens{AccessToken: "org-access", RefreshToken: "org-refresh", KeepRefreshToken: false})
 	require.NoError(t, err)
@@ -102,12 +98,11 @@ func TestRevocationOpensTheOrganizationKeyCopy(t *testing.T) {
 	require.NoError(t, err)
 	revoker := remotesessions.NewUpstreamRevoker(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), ti.conn, enc, clientsecretstest.New(t, ti.conn, enc), tokens, policy, nil)
 
-	// Only the organization-key copies, as a finalized organization stores them.
 	creds := remotesessions.RevokedCredentials{
 		RemoteSessionClientID: fx.clientID,
 		OrganizationID:        sealed.OrganizationID,
-		AccessToken:           upstreamtokens.Stored(pgtype.Text{String: "", Valid: false}, sealed.AccessTokenOrgEncrypted),
-		RefreshToken:          upstreamtokens.Stored(pgtype.Text{String: "", Valid: false}, sealed.RefreshTokenOrgEncrypted),
+		AccessToken:           upstreamtokens.Stored(sealed.AccessTokenOrgEncrypted),
+		RefreshToken:          upstreamtokens.Stored(sealed.RefreshTokenOrgEncrypted),
 	}
 	revoker.RevokeDetached(ctx, creds)
 
@@ -183,15 +178,15 @@ func TestInvalidGrantWithAConcurrentWinnerTheKeyCannotOpenIsRetryable(t *testing
 	// A concurrent sign-in moves the row and stores a live pair, then the key
 	// is suspended.
 	winner, err := env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            env.subject,
-		UserSessionIssuerID:   env.session.UserSessionIssuerID,
-		RemoteSessionClientID: env.clientID,
-		AccessTokenEncrypted:  "placeholder",
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: pgtype.Text{String: "", Valid: false},
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                env.session.Scopes,
-		Resource:              pgtype.Text{},
+		SubjectUrn:               env.subject,
+		UserSessionIssuerID:      env.session.UserSessionIssuerID,
+		RemoteSessionClientID:    env.clientID,
+		AccessTokenOrgEncrypted:  "placeholder",
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: pgtype.Text{String: "", Valid: false},
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   env.session.Scopes,
+		Resource:                 pgtype.Text{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, env.session.ID, winner.ID)

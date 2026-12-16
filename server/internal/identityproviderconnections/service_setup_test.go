@@ -23,6 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -54,6 +55,8 @@ type serviceInstance struct {
 	// build constructs another service over the same fixtures with a
 	// different provisioner (nil models an unconfigured deployment).
 	build func(provisioner *identityproviderconnections.Provisioner) *identityproviderconnections.Service
+	// buildWithSecrets is build with a different client secret seam.
+	buildWithSecrets func(provisioner *identityproviderconnections.Provisioner, secrets *clientsecrets.Secrets) *identityproviderconnections.Service
 }
 
 func testTime() time.Time {
@@ -199,7 +202,7 @@ func newTestServiceWithClientFactory(t *testing.T, maxConns int32, wrap func(okt
 	enc := testenv.NewEncryptionClient(t)
 
 	authzEngine := authz.NewEngine(logger, ti.conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
-	build := func(provisioner *identityproviderconnections.Provisioner) *identityproviderconnections.Service {
+	buildWithSecrets := func(provisioner *identityproviderconnections.Provisioner, secrets *clientsecrets.Secrets) *identityproviderconnections.Service {
 		return identityproviderconnections.NewService(
 			logger,
 			tracerProvider,
@@ -210,11 +213,14 @@ func newTestServiceWithClientFactory(t *testing.T, maxConns int32, wrap func(okt
 			audit.NewLogger(),
 			provisioner,
 			clients,
-			clientsecretstest.New(t, ti.conn, enc),
+			secrets,
 			discovery.discover,
 			ratelimit.NewRedisStore(redisClient),
 			syncTrigger,
 		)
+	}
+	build := func(provisioner *identityproviderconnections.Provisioner) *identityproviderconnections.Service {
+		return buildWithSecrets(provisioner, clientsecretstest.New(t, ti.conn, enc))
 	}
 
 	ctx = authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeOrgAdmin, ti.orgID))
@@ -231,6 +237,8 @@ func newTestServiceWithClientFactory(t *testing.T, maxConns int32, wrap func(okt
 		credentialID: credentialID,
 		enc:          enc,
 		build:        build,
+
+		buildWithSecrets: buildWithSecrets,
 	}
 }
 

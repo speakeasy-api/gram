@@ -19,9 +19,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections/provisiontest"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	"github.com/speakeasy-api/gram/server/internal/orgencryption"
-	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -67,11 +66,7 @@ func storedOINSecret(t *testing.T, ctx context.Context, si *serviceInstance, id 
 		IdentityProviderConnectionID: conv.ToNullUUID(mustParseUUID(t, id)),
 	})
 	require.NoError(t, err)
-	if !row.RemoteSessionClient.ClientSecretEncrypted.Valid {
-		return ""
-	}
-	plaintext, err := si.enc.Decrypt(row.RemoteSessionClient.ClientSecretEncrypted.String)
-	require.NoError(t, err)
+	plaintext, _ := openStoredSecret(t, ctx, si.conn.conn, si.orgID, clientsecrets.Stored(row.RemoteSessionClient.ClientSecretEncrypted, row.RemoteSessionClient.ClientSecretOrgEncrypted))
 	return plaintext
 }
 
@@ -341,19 +336,9 @@ func TestVerify_OINKeyOutageIsRetryableAndKeepsStatus(t *testing.T) {
 	ctx, si := newTestService(t)
 	verified := verifiedOINConnection(t, ctx, si)
 
-	// The organization's client secrets are past platform_key and this
-	// process has no organization encryption to open them with.
-	_, err := orgencryptionrepo.New(si.conn.conn).CreateEncryptionTransition(ctx, orgencryptionrepo.CreateEncryptionTransitionParams{
-		OrganizationID:          si.orgID,
-		UseCase:                 string(orgencryption.UseCaseOAuthClientSecrets),
-		State:                   string(orgencryption.TransitionStateDualWrite),
-		PlatformCopiesClearedAt: pgtype.Timestamptz{},
-	})
-	require.NoError(t, err)
-
-	// Another process reads the transition state with nothing cached.
-	fresh := si.build(si.provisioner)
-	_, err = fresh.Verify(ctx, &gen.VerifyPayload{SessionToken: nil, ID: verified.ID})
+	// Another process has no organization encryption to open the secret with.
+	fresh := si.buildWithSecrets(si.provisioner, clientsecrets.WithoutOrganizationEncryption(testenv.NewLogger(t), si.conn.conn, si.enc))
+	_, err := fresh.Verify(ctx, &gen.VerifyPayload{SessionToken: nil, ID: verified.ID})
 	requireOopsCode(t, err, oops.CodeUnavailable)
 	require.ErrorContains(t, err, "encryption key is unavailable")
 	require.NotContains(t, err.Error(), "replace it", "a key outage never asks the admin to replace the secret")

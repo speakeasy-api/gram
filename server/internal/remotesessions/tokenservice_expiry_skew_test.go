@@ -26,7 +26,7 @@ func TestResolveAccessToken_NoRefreshToken_InsideSkew_ServedUntilDeadline(t *tes
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"access_token":"` + upstreamAccessToken + `","token_type":"Bearer","expires_in":3600}`))
 	})
-	require.False(t, env.session.RefreshTokenEncrypted.Valid, "no refresh token should be stored")
+	require.False(t, env.session.RefreshTokenOrgEncrypted.Valid, "no refresh token should be stored")
 
 	// Stand in for the stored token reaching the skew window.
 	require.NoError(t, env.q.SetRemoteSessionAccessExpiresAt(ctx, repo.SetRemoteSessionAccessExpiresAtParams{

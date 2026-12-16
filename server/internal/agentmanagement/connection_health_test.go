@@ -38,9 +38,9 @@ func TestAgentConnectionHealth(t *testing.T) {
 			_, issuer := seedManagedSession(t, db, "org-a", "user:owner")
 			session := seedManagedUpstreamWith(t, db, "org-a", issuer, "user:owner", func(p *remoterepo.UpsertRemoteSessionFixtureParams) {
 				p.AccessExpiresAt = pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite}
-				p.RefreshTokenEncrypted = pgtype.Text{String: "", Valid: false}
+				p.RefreshTokenOrgEncrypted = pgtype.Text{String: "", Valid: false}
 				if tc.refresh {
-					p.RefreshTokenEncrypted = conv.ToPGText("fixture-refresh")
+					p.RefreshTokenOrgEncrypted = conv.ToPGText("fixture-refresh")
 				}
 				if tc.refreshExpired {
 					p.RefreshExpiresAt = pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), Valid: true, InfinityModifier: pgtype.Finite}

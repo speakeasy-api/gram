@@ -1042,7 +1042,7 @@ WHERE issuer.id = @user_session_issuer_id::uuid AND issuer.deleted
       AND p.organization_id = @organization_id::text AND (issuer.project_id IS NULL OR p.id = issuer.project_id)
       AND (c.project_id IS NULL OR c.project_id = p.id)
   )
-RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_org_encrypted, s.refresh_token_org_encrypted;
 
 -- name: ListServerProjectsOnClientIssuers :many
 -- Derive issuer stamps only for servers with an actual registration association
@@ -1603,7 +1603,7 @@ SET deleted_at = stamp.stamped_at,
     ended_at = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_at WHEN NULLIF(@ended_reason::text, '') IS NOT NULL THEN stamp.stamped_at END
 FROM (SELECT clock_timestamp() AS stamped_at) AS stamp
 WHERE remote_session_client_id = @remote_session_client_id AND deleted IS FALSE
-RETURNING id, remote_session_client_id, organization_id, access_token_encrypted, access_token_org_encrypted, refresh_token_encrypted, refresh_token_org_encrypted;
+RETURNING id, remote_session_client_id, organization_id, access_token_org_encrypted, refresh_token_org_encrypted;
 
 -- name: LockLiveRemoteSessionDeadlinesForClient :many
 -- Locks every live grant of the client, in id order, and returns what its
@@ -1645,7 +1645,7 @@ FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@ended_ats::timestamptz[]) AS en
 WHERE s.id = expired.id
   AND s.remote_session_client_id = @remote_session_client_id
   AND s.deleted IS FALSE
-RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.subject_urn, s.remote_session_client_id, s.organization_id, s.access_token_org_encrypted, s.refresh_token_org_encrypted;
 
 -- name: GetRemoteSessionClientLimits :one
 -- The client's session limits as this transaction sees them. Callers that
@@ -1713,7 +1713,7 @@ WHERE s.subject_urn = @subject_urn
 -- The organization a session under the client is stored with, resolved as
 -- UpsertRemoteSessionGrant resolves it: the client's project's organization
 -- first, then the client's own. No rows means a session under the client has
--- no organization and stays on the platform key.
+-- no organization, so its tokens cannot be stored.
 SELECT org.id
 FROM remote_session_clients AS client
 LEFT JOIN projects AS project ON project.id = client.project_id
@@ -1836,127 +1836,6 @@ DO UPDATE SET
     updated_at = clock_timestamp()
 RETURNING *;
 
--- name: UpsertRemoteSessionFixture :one
--- Test fixture: UpsertRemoteSessionGrant that also stores platform-key token
--- copies, for tests of organizations in platform_key. Production stores
--- tokens through upstreamtokens.Tokens.SetRemoteSession instead.
--- Used by /mcp/remote_login_callback to materialise a fresh authorization for the
--- remote_session for a (subject, client) pair. Conflict target matches the
--- partial unique index on (subject_urn, remote_session_client_id) WHERE
--- deleted IS FALSE; on conflict advance the grant generation and overwrite tokens.
--- Attachments keep this source row and read its current credentials. Token refresh uses
--- UpdateRefreshedRemoteSessionIfUnchanged and never advances this generation. A
--- soft-deleted row falls outside the partial index, so a re-auth after
--- revocation inserts a fresh active row alongside the tombstone.
--- organization_id is the client's organization, through its project first,
--- never the sign-in's: the issuer only records where the grant was made.
--- Joining organization_metadata leaves it NULL rather than failing the
--- sign-in when a project names an organization with no metadata row.
--- The grant's stored deadlines start at its authorization time, from the
--- client's session limits at that moment; token refresh never moves them.
--- The client row is share-locked so a concurrent limit change either commits
--- first, and its limits are read here, or waits for this grant and then
--- recomputes it.
-WITH grant_clock AS (
-    SELECT clock_timestamp() AS authorized_at
-),
-client_limits AS (
-    SELECT session_inactivity_timeout_seconds, session_maximum_duration_seconds
-    FROM remote_session_clients
-    WHERE id = @remote_session_client_id
-    FOR SHARE
-),
-deadlines AS (
-    SELECT g.authorized_at,
-        g.authorized_at + c.session_maximum_duration_seconds * interval '1 second' AS session_expires_at,
-        CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL THEN
-            LEAST(g.authorized_at + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second',
-                  g.authorized_at + c.session_maximum_duration_seconds * interval '1 second')
-        END AS session_idle_expires_at
-    FROM grant_clock AS g
-    LEFT JOIN client_limits AS c ON TRUE
-)
-INSERT INTO remote_sessions (
-    subject_urn,
-    user_session_issuer_id,
-    remote_session_client_id,
-    organization_id,
-    authorized_at,
-    session_expires_at,
-    session_idle_expires_at,
-    access_token_encrypted,
-    access_expires_at,
-    refresh_token_encrypted,
-    authorization_expires_at,
-    refresh_expires_at,
-    scopes,
-    resource,
-    auto_refresh,
-    upstream_subject,
-    upstream_email,
-    upstream_display_name,
-    identity_source,
-    enrichment
-)
-VALUES (
-    @subject_urn,
-    @user_session_issuer_id,
-    @remote_session_client_id,
-    (
-        SELECT org.id
-        FROM remote_session_clients AS client
-        LEFT JOIN projects AS project ON project.id = client.project_id
-        JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
-        WHERE client.id = @remote_session_client_id
-    ),
-    (SELECT authorized_at FROM deadlines),
-    (SELECT session_expires_at FROM deadlines),
-    (SELECT session_idle_expires_at FROM deadlines),
-    @access_token_encrypted::text,
-    @access_expires_at,
-    @refresh_token_encrypted,
-    @authorization_expires_at,
-    @refresh_expires_at,
-    @scopes,
-    @resource,
-    @auto_refresh,
-    @upstream_subject,
-    @upstream_email,
-    @upstream_display_name,
-    @identity_source,
-    @enrichment
-)
-ON CONFLICT (subject_urn, remote_session_client_id) WHERE deleted IS FALSE
-DO UPDATE SET
-    grant_generation = remote_sessions.grant_generation + 1,
-    -- Same client, so the same organization; this fills rows written before
-    -- the column existed.
-    organization_id = EXCLUDED.organization_id,
-    authorized_at = EXCLUDED.authorized_at,
-    session_expires_at = EXCLUDED.session_expires_at,
-    session_idle_expires_at = EXCLUDED.session_idle_expires_at,
-    last_used_at = NULL,
-    access_token_encrypted = EXCLUDED.access_token_encrypted,
-    access_expires_at = EXCLUDED.access_expires_at,
-    refresh_token_encrypted = EXCLUDED.refresh_token_encrypted,
-    authorization_expires_at = EXCLUDED.authorization_expires_at,
-    refresh_expires_at = EXCLUDED.refresh_expires_at,
-    scopes = EXCLUDED.scopes,
-    resource = EXCLUDED.resource,
-    -- A new grant replaces the identity wholesale and resets observed validity.
-    upstream_subject = EXCLUDED.upstream_subject,
-    upstream_email = EXCLUDED.upstream_email,
-    upstream_display_name = EXCLUDED.upstream_display_name,
-    identity_source = EXCLUDED.identity_source,
-    enrichment = EXCLUDED.enrichment,
-    last_validated_at = NULL,
-    validation_status = NULL,
-    validation_reason = NULL,
-    ended_reason = NULL,
-    ended_at = NULL,
-    updated_at = clock_timestamp()
-RETURNING *;
-
 -- name: UpdateRefreshedRemoteSessionIfUnchanged :one
 -- Compare-and-swap write for the refresh path. It stores no tokens: the
 -- caller stores them with SetRemoteSessionTokens in the same transaction. Update-only on purpose: an
@@ -1971,53 +1850,6 @@ RETURNING *;
 UPDATE remote_sessions
 SET
     access_expires_at = @access_expires_at,
-    authorization_expires_at = @authorization_expires_at,
-    -- A refresh that keeps the same refresh token and reports no deadline leaves the known one standing.
-    refresh_expires_at = CASE
-        WHEN @refresh_token_rotated::boolean THEN @refresh_expires_at
-        ELSE COALESCE(@refresh_expires_at, refresh_expires_at) END,
-    scopes = @scopes,
-    resource = COALESCE(resource, NULLIF(sqlc.narg('backfill_resource')::text, '')),
-    -- JWT-derived display identity describes the access token being replaced;
-    -- the subject binding stays so a replacement token for another account is
-    -- still rejected. Higher ranked sources survive rotation until they restate.
-    upstream_email = CASE WHEN identity_source = 'jwt_access_token' THEN NULL ELSE upstream_email END,
-    upstream_display_name = CASE WHEN identity_source = 'jwt_access_token' THEN NULL ELSE upstream_display_name END,
-    identity_source = CASE WHEN identity_source = 'jwt_access_token' THEN NULL ELSE identity_source END,
-    -- A refreshed token has not been presented anywhere yet, and the stored
-    -- introspection answer described the token it replaces; a rotated refresh
-    -- token likewise retires the record of having introspected the old one.
-    last_validated_at = NULL,
-    validation_status = NULL,
-    validation_reason = NULL,
-    enrichment = CASE
-        WHEN @refresh_token_rotated::boolean
-        THEN ((((enrichment - 'introspection') - 'jwt_access_token') #- '{interfaces,introspection}') #- '{interfaces,jwt_access_token}') #- '{interfaces,refresh_introspection}'
-        ELSE (((enrichment - 'introspection') - 'jwt_access_token') #- '{interfaces,introspection}') #- '{interfaces,jwt_access_token}' END,
-    updated_at = clock_timestamp()
-WHERE subject_urn = @subject_urn
-  AND remote_session_client_id = @remote_session_client_id
-  AND deleted IS FALSE
-  AND updated_at = @expected_updated_at
-RETURNING *;
-
--- name: UpdateRemoteSessionTokensIfUnchangedFixture :one
--- Test fixture: UpdateRefreshedRemoteSessionIfUnchanged that also stores
--- platform-key token copies, for tests of organizations in platform_key.
--- Compare-and-swap write for the refresh path. Update-only on purpose: an
--- INSERT here would undo a revocation that landed mid-refresh. No rows means
--- another writer won or the session was revoked; both end in a re-auth challenge.
--- Keyed by (subject, client) + CAS only: the session's user_session_issuer_id
--- is provenance, never part of the credential's identity.
--- backfill_resource stamps the refresh's RFC 8707 resource onto legacy NULL rows;
--- COALESCE never overwrites a stored binding and NULLIF keeps an empty backfill NULL.
--- refresh_token_rotated is decided in Go on the plaintexts: ciphertexts differ on
--- every encryption, so they cannot say whether the provider echoed the same token.
-UPDATE remote_sessions
-SET
-    access_token_encrypted = @access_token_encrypted::text,
-    access_expires_at = @access_expires_at,
-    refresh_token_encrypted = @refresh_token_encrypted,
     authorization_expires_at = @authorization_expires_at,
     -- A refresh that keeps the same refresh token and reports no deadline leaves the known one standing.
     refresh_expires_at = CASE
@@ -2149,7 +1981,6 @@ WHERE s.subject_urn = @subject_urn
 -- user_session_issuer_id is provenance, never part of the credential's identity.
 UPDATE remote_sessions
 SET
-  refresh_token_encrypted = NULL,
   refresh_token_org_encrypted = NULL,
   refresh_expires_at = NULL,
   ended_reason = CASE WHEN ended_reason IS NOT NULL AND ended_at >= COALESCE(authorized_at, created_at) THEN ended_reason ELSE NULLIF(@ended_reason::text, '') END,
@@ -2245,9 +2076,7 @@ SELECT
   s.validation_status,
   s.validation_reason,
   s.organization_id,
-  s.access_token_encrypted,
   s.access_token_org_encrypted,
-  s.refresh_token_encrypted,
   s.refresh_token_org_encrypted,
   s.authorized_at,
   s.created_at,
@@ -2256,7 +2085,7 @@ SELECT
   s.ended_at,
   c.session_inactivity_timeout_seconds,
   c.session_maximum_duration_seconds,
-  ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+  (s.refresh_token_org_encrypted IS NOT NULL
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
     AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
@@ -2268,7 +2097,7 @@ SELECT
       AND (
         s.access_expires_at IS NULL
         OR s.access_expires_at > now()
-        OR ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+        OR (s.refresh_token_org_encrypted IS NOT NULL
             AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now()))
       ) THEN 'active'
     ELSE 'expired'
@@ -2599,7 +2428,7 @@ WHERE s.id = @id
   AND s.remote_session_client_id = @remote_session_client_id
   AND s.deleted IS FALSE
   AND s.updated_at = @expected_updated_at
-  AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+  AND s.refresh_token_org_encrypted IS NOT NULL
   AND s.refresh_expires_at IS NULL
   AND EXISTS (
     SELECT 1 FROM remote_session_clients AS c
@@ -2646,9 +2475,9 @@ WHERE s.id IN (
         r.deleted_at < statement_timestamp() - make_interval(secs => @retry_window_seconds::double precision)
         OR r.authorization_expires_at <= statement_timestamp()
         OR NOT (
-            (COALESCE(r.refresh_token_encrypted <> '', FALSE) OR r.refresh_token_org_encrypted IS NOT NULL)
+            r.refresh_token_org_encrypted IS NOT NULL
               AND COALESCE(r.refresh_expires_at > statement_timestamp(), TRUE)
-            OR (COALESCE(r.access_token_encrypted <> '', FALSE) OR r.access_token_org_encrypted IS NOT NULL)
+            OR r.access_token_org_encrypted IS NOT NULL
               AND COALESCE(r.access_expires_at > statement_timestamp(), TRUE)
         )
         OR EXISTS (
@@ -2690,7 +2519,7 @@ WHERE s.id IN (
     LIMIT @batch_size
     FOR UPDATE OF r SKIP LOCKED
 )
-RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted, s.refresh_expires_at, s.deleted_at, s.revocation_retry_at;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_org_encrypted, s.refresh_token_org_encrypted, s.refresh_expires_at, s.deleted_at, s.revocation_retry_at;
 
 -- name: RemovedRemoteSessionReconnected :one
 -- Whether the subject of a removed grant has connected through the same client
@@ -3136,7 +2965,7 @@ WHERE s.subject_urn = @subject_urn
         AND (@project_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR p.id = @project_id::uuid)
     )
   )
-RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_org_encrypted, s.refresh_token_org_encrypted;
 
 -- name: SoftDeleteRemoteSessionBySubjectAndClient :many
 -- Untyped disconnect is limited to the subject's grant minted on this exact
@@ -3166,7 +2995,7 @@ WHERE s.subject_urn = @subject_urn
   AND c.deleted IS FALSE
   AND usi.deleted IS FALSE
   AND s.deleted IS FALSE
-RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_org_encrypted, s.refresh_token_org_encrypted;
 
 -- Best-effort refresh-grant keepalive. Each hourly workflow chain drains
 -- cross-project batches. Claiming stamps an independent attempt clock before
@@ -3358,7 +3187,7 @@ WITH due AS (
     LIMIT 1
   ) AS elig
   WHERE s.deleted IS FALSE
-    AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+    AND s.refresh_token_org_encrypted IS NOT NULL
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > @now_ts::timestamptz)
     AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
@@ -3585,7 +3414,7 @@ CROSS JOIN LATERAL (
 ) AS eligible
 WHERE s.id = @id
   AND s.deleted IS FALSE
-  AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+  AND s.refresh_token_org_encrypted IS NOT NULL
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
   AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > @now_ts::timestamptz)
   AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > @now_ts::timestamptz)
@@ -3746,7 +3575,7 @@ WITH due AS (
     HAVING count(*) > 0
   ) AS elig
   WHERE s.deleted IS FALSE
-    AND (s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL)
+    AND s.refresh_token_org_encrypted IS NULL
     AND s.refresh_expires_at IS NULL
     AND (s.access_expires_at IS NULL OR s.access_expires_at > @now_ts::timestamptz)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
@@ -3782,7 +3611,7 @@ WHERE s.id = @id
   AND s.refresh_expires_at IS NULL
   AND s.remote_session_client_id = c.id
   AND c.deleted IS FALSE
-  AND (s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL)
+  AND s.refresh_token_org_encrypted IS NULL
   AND EXISTS (
     SELECT 1
     FROM (
@@ -3924,7 +3753,7 @@ JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id AND i.dele
 LEFT JOIN projects AS cp ON cp.id = c.project_id AND cp.deleted IS FALSE
 WHERE s.id = @id
   AND s.deleted IS FALSE
-  AND (s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL)
+  AND s.refresh_token_org_encrypted IS NULL
   AND s.refresh_expires_at IS NULL
   AND (s.access_expires_at IS NULL OR s.access_expires_at > @now_ts::timestamptz)
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
@@ -4168,7 +3997,7 @@ WITH bound AS (
   LEFT JOIN projects AS p ON p.id = usi.project_id AND p.deleted IS FALSE
   WHERE s.id = @id AND s.updated_at = @updated_at::timestamptz
     AND s.grant_generation = @grant_generation::bigint AND s.deleted IS FALSE
-    AND (s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL)
+    AND s.refresh_token_org_encrypted IS NULL
     AND s.refresh_expires_at IS NULL
     AND (s.access_expires_at IS NULL OR s.access_expires_at > @now_ts::timestamptz)
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > @now_ts::timestamptz)
@@ -5544,15 +5373,15 @@ WHERE s.remote_session_client_id = @remote_session_client_id
   AND (sqlc.narg('cursor')::uuid IS NULL OR s.id < sqlc.narg('cursor')::uuid)
 
   AND (@search::text = '' OR strpos(lower(s.subject_urn::text || ' ' || COALESCE(u.display_name, '') || ' ' || COALESCE(u.email, '') || ' ' || COALESCE(a.name, '')), lower(@search)) > 0)
-  AND CASE @status::text WHEN 'active' THEN (LEAST(s.authorization_expires_at, CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) THEN s.refresh_expires_at ELSE s.access_expires_at END) IS NULL OR LEAST(s.authorization_expires_at, CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) THEN s.refresh_expires_at ELSE s.access_expires_at END) > now()) WHEN 'expired' THEN LEAST(s.authorization_expires_at, CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) THEN s.refresh_expires_at ELSE s.access_expires_at END) <= now() ELSE TRUE END
+  AND CASE @status::text WHEN 'active' THEN (LEAST(s.authorization_expires_at, CASE WHEN s.refresh_token_org_encrypted IS NOT NULL THEN s.refresh_expires_at ELSE s.access_expires_at END) IS NULL OR LEAST(s.authorization_expires_at, CASE WHEN s.refresh_token_org_encrypted IS NOT NULL THEN s.refresh_expires_at ELSE s.access_expires_at END) > now()) WHEN 'expired' THEN LEAST(s.authorization_expires_at, CASE WHEN s.refresh_token_org_encrypted IS NOT NULL THEN s.refresh_expires_at ELSE s.access_expires_at END) <= now() ELSE TRUE END
   AND (sqlc.narg('created_after')::timestamptz IS NULL OR s.created_at >= sqlc.narg('created_after'))
   AND (sqlc.narg('created_before')::timestamptz IS NULL OR s.created_at < sqlc.narg('created_before'))
   AND (sqlc.narg('cursor_id')::uuid IS NULL OR CASE WHEN @sort::text IN ('oldest','expiry') THEN
-  (CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END, s.id) > (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
-  ELSE (CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END, s.id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid) END)
+  (CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN s.refresh_token_org_encrypted IS NOT NULL THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END, s.id) > (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  ELSE (CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN s.refresh_token_org_encrypted IS NOT NULL THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END, s.id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid) END)
 ORDER BY
- CASE WHEN @sort::text IN ('oldest','expiry') THEN CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END END ASC,
- CASE WHEN @sort::text NOT IN ('oldest','expiry','id') THEN CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END END DESC,
+ CASE WHEN @sort::text IN ('oldest','expiry') THEN CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN s.refresh_token_org_encrypted IS NOT NULL THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END END ASC,
+ CASE WHEN @sort::text NOT IN ('oldest','expiry','id') THEN CASE @sort::text WHEN 'last_used' THEN COALESCE(s.last_used_at, '0001-01-01'::timestamptz) WHEN 'expiry' THEN COALESCE(LEAST(s.authorization_expires_at, CASE WHEN s.refresh_token_org_encrypted IS NOT NULL THEN s.refresh_expires_at ELSE s.access_expires_at END), '9999-12-31'::timestamptz) ELSE s.created_at END END DESC,
  CASE WHEN @sort::text IN ('oldest','expiry') THEN s.id END ASC,
  CASE WHEN @sort::text NOT IN ('oldest','expiry') THEN s.id END DESC
 LIMIT sqlc.arg('limit_value');
@@ -6649,64 +6478,6 @@ WHERE s.organization_id = @organization_id::text AND s.project_id IS NULL
   AND COALESCE(s.credential_generation, 1) = @expected_generation::bigint
 RETURNING s.*;
 
--- name: UpsertTrustedDelegationCredentialFixture :one
--- Test fixture: UpsertTrustedDelegationCredential that also stores platform-key
--- copies, for tests of organizations in platform_key.
--- Expected generation is zero for absence. Prepare explicit fields, including
--- preserved refresh tokens, then re-read and prepare again after a CAS miss.
--- Refresh completion also advances generation, preventing stale preservation.
-INSERT INTO trusted_issuer_sessions AS s (
-  organization_id, remote_session_client_id, subject_urn,
-  identity_assertion_encrypted, identity_assertion_expires_at, refresh_token_encrypted, refresh_expires_at, upstream_subject_encrypted, nonce_encrypted, credential_config_hash, observation_status, observed_at, credential_obtained_at, last_refresh_succeeded_at, retry_after, offline_access_refused_at, offline_access_request_config_hash
-)
-SELECT @organization_id::text, @client_id::uuid, @subject_urn::text,
-  sqlc.narg(identity_assertion_encrypted), sqlc.narg(identity_assertion_expires_at), sqlc.narg(refresh_token_encrypted), sqlc.narg(refresh_expires_at), sqlc.narg(upstream_subject_encrypted), sqlc.narg(nonce_encrypted), sqlc.narg(credential_config_hash), sqlc.narg(observation_status), sqlc.narg(observed_at), sqlc.narg(credential_obtained_at), sqlc.narg(last_refresh_succeeded_at), sqlc.narg(retry_after), sqlc.narg(offline_access_refused_at), sqlc.narg(offline_access_request_config_hash)
-WHERE EXISTS (
-    SELECT 1 FROM organization_metadata AS o
-    JOIN remote_session_clients AS c ON c.organization_id = o.id
-    JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id
-    WHERE o.id = @organization_id::text AND o.disabled_at IS NULL
-      AND c.id = @client_id::uuid AND c.remote_session_issuer_id = @issuer_id::uuid
-      AND c.project_id IS NULL AND c.deleted IS FALSE
-      AND i.project_id IS NULL AND (i.organization_id = o.id OR i.organization_id IS NULL)
-      AND i.deleted IS FALSE
-      AND EXISTS (SELECT 1 FROM user_session_issuers AS usi
-        WHERE usi.organization_id = o.id AND usi.project_id IS NULL AND usi.deleted IS FALSE
-          AND usi.trusted_remote_session_client_id = c.id
-          AND usi.trusted_remote_session_issuer_id = i.id)
-      AND EXISTS (SELECT 1 FROM users AS u
-        JOIN organization_user_relationships AS m ON m.user_id = u.id AND m.organization_id = o.id
-        WHERE 'user:' || u.id = @subject_urn::text AND u.deleted_at IS NULL
-          AND u.workos_deleted_at IS NULL AND m.deleted IS FALSE)
-  )
-  AND (@expected_generation::bigint = 0 OR EXISTS (
-    SELECT 1 FROM trusted_issuer_sessions AS current
-    WHERE current.organization_id = @organization_id::text
-      AND current.remote_session_client_id = @client_id::uuid
-      AND current.subject_urn = @subject_urn::text AND current.project_id IS NULL
-      AND current.deleted IS FALSE AND COALESCE(current.credential_generation, 1) = @expected_generation::bigint))
-ON CONFLICT (remote_session_client_id, subject_urn) WHERE deleted IS FALSE
-DO UPDATE SET
-  identity_assertion_encrypted = EXCLUDED.identity_assertion_encrypted,
-  identity_assertion_expires_at = EXCLUDED.identity_assertion_expires_at,
-  refresh_token_encrypted = EXCLUDED.refresh_token_encrypted,
-  refresh_expires_at = EXCLUDED.refresh_expires_at,
-  upstream_subject_encrypted = EXCLUDED.upstream_subject_encrypted,
-  nonce_encrypted = EXCLUDED.nonce_encrypted,
-  credential_config_hash = EXCLUDED.credential_config_hash,
-  observation_status = EXCLUDED.observation_status,
-  observed_at = EXCLUDED.observed_at,
-  credential_obtained_at = EXCLUDED.credential_obtained_at,
-  last_refresh_succeeded_at = EXCLUDED.last_refresh_succeeded_at,
-  retry_after = EXCLUDED.retry_after,
-  offline_access_refused_at = EXCLUDED.offline_access_refused_at,
-  offline_access_request_config_hash = EXCLUDED.offline_access_request_config_hash,
-  credential_generation = COALESCE(s.credential_generation, 1) + 1,
-  refresh_claim_id = NULL, updated_at = clock_timestamp()
-WHERE s.organization_id = @organization_id::text AND s.project_id IS NULL
-  AND COALESCE(s.credential_generation, 1) = @expected_generation::bigint
-RETURNING s.*;
-
 -- name: ClaimTrustedDelegationRefresh :one
 -- No lease expiry or timeout authorizes another POST for this generation.
 UPDATE trusted_issuer_sessions AS s
@@ -6717,7 +6488,7 @@ WHERE s.organization_id = @organization_id::text
   AND s.remote_session_client_id = @client_id::uuid
   AND s.subject_urn = @subject_urn::text AND s.project_id IS NULL AND s.deleted IS FALSE
   AND COALESCE(s.credential_generation, 1) = @expected_generation::bigint AND s.refresh_claim_id IS NULL
-  AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+  AND s.refresh_token_org_encrypted IS NOT NULL
   AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > clock_timestamp())
   AND (s.retry_after IS NULL OR s.retry_after <= clock_timestamp())
   AND EXISTS (
@@ -6830,7 +6601,7 @@ RETURNING s.*;
 
 -- name: ClearExpiredTrustedDelegationAssertion :execrows
 UPDATE trusted_issuer_sessions AS s
-SET identity_assertion_encrypted = NULL, identity_assertion_org_encrypted = NULL, identity_assertion_expires_at = NULL,
+SET identity_assertion_org_encrypted = NULL, identity_assertion_expires_at = NULL,
     updated_at = clock_timestamp()
 WHERE s.organization_id = @organization_id::text
   AND s.remote_session_client_id = @client_id::uuid
@@ -6838,21 +6609,17 @@ WHERE s.organization_id = @organization_id::text
   AND EXISTS (SELECT 1 FROM remote_session_clients AS c
     WHERE c.id = s.remote_session_client_id AND c.organization_id = s.organization_id
       AND c.project_id IS NULL AND c.remote_session_issuer_id = @issuer_id::uuid)
-  AND (s.identity_assertion_encrypted IS NOT NULL OR s.identity_assertion_org_encrypted IS NOT NULL)
+  AND s.identity_assertion_org_encrypted IS NOT NULL
   AND (s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= clock_timestamp());
 
 -- name: RevokeTrustedDelegationCredential :execrows
 -- Works after trust removal; revocation never reads secrets.
 UPDATE trusted_issuer_sessions AS s SET
-  identity_assertion_encrypted = NULL,
   identity_assertion_org_encrypted = NULL,
   identity_assertion_expires_at = NULL,
-  refresh_token_encrypted = NULL,
   refresh_token_org_encrypted = NULL,
   refresh_expires_at = NULL,
-  upstream_subject_encrypted = NULL,
   upstream_subject_org_encrypted = NULL,
-  nonce_encrypted = NULL,
   nonce_org_encrypted = NULL,
   credential_config_hash = NULL,
   credential_obtained_at = NULL,
@@ -6883,19 +6650,19 @@ WITH cleanup_budget AS (
   -- Bound each indexed scan before combining it with lifecycle cleanup.
   (SELECT s.id FROM trusted_issuer_sessions AS s
    WHERE s.organization_id IS NOT DISTINCT FROM sqlc.narg(organization_id)::text
-     AND (s.identity_assertion_encrypted IS NOT NULL OR s.identity_assertion_org_encrypted IS NOT NULL)
+     AND s.identity_assertion_org_encrypted IS NOT NULL
      AND (s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp())
    ORDER BY s.identity_assertion_expires_at NULLS FIRST, s.id LIMIT (SELECT batch_size FROM cleanup_budget))
   UNION
   (SELECT s.id FROM trusted_issuer_sessions AS s
    WHERE s.organization_id IS NOT DISTINCT FROM sqlc.narg(organization_id)::text
-     AND (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) AND s.refresh_expires_at <= statement_timestamp()
+     AND s.refresh_token_org_encrypted IS NOT NULL AND s.refresh_expires_at <= statement_timestamp()
    ORDER BY s.refresh_expires_at, s.id LIMIT (SELECT batch_size FROM cleanup_budget))
   UNION
   (SELECT s.id FROM trusted_issuer_sessions AS s
    WHERE s.organization_id IS NOT DISTINCT FROM sqlc.narg(organization_id)::text
-     AND (s.identity_assertion_encrypted IS NULL AND s.identity_assertion_org_encrypted IS NULL) AND (s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL)
-     AND ((s.upstream_subject_encrypted IS NOT NULL OR s.upstream_subject_org_encrypted IS NOT NULL) OR (s.nonce_encrypted IS NOT NULL OR s.nonce_org_encrypted IS NOT NULL))
+     AND s.identity_assertion_org_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL
+     AND (s.upstream_subject_org_encrypted IS NOT NULL OR s.nonce_org_encrypted IS NOT NULL)
    ORDER BY s.id LIMIT (SELECT batch_size FROM cleanup_budget))
 ), expired_candidates AS MATERIALIZED (
   SELECT s.id, (s.project_id IS NOT NULL OR s.deleted OR NOT EXISTS (
@@ -6957,16 +6724,12 @@ WITH cleanup_budget AS (
   RETURNING s.id
 ), expired AS (
 UPDATE trusted_issuer_sessions AS s SET
-  identity_assertion_encrypted = CASE WHEN c.orphaned OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp() THEN NULL ELSE s.identity_assertion_encrypted END,
   identity_assertion_org_encrypted = CASE WHEN c.orphaned OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp() THEN NULL ELSE s.identity_assertion_org_encrypted END,
   identity_assertion_expires_at = CASE WHEN c.orphaned OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp() THEN NULL ELSE s.identity_assertion_expires_at END,
-  refresh_token_encrypted = CASE WHEN c.orphaned OR s.refresh_expires_at <= statement_timestamp() THEN NULL ELSE s.refresh_token_encrypted END,
   refresh_token_org_encrypted = CASE WHEN c.orphaned OR s.refresh_expires_at <= statement_timestamp() THEN NULL ELSE s.refresh_token_org_encrypted END,
   refresh_expires_at = CASE WHEN c.orphaned OR s.refresh_expires_at <= statement_timestamp() THEN NULL ELSE s.refresh_expires_at END,
-  upstream_subject_encrypted = CASE WHEN c.orphaned OR (((s.identity_assertion_encrypted IS NULL AND s.identity_assertion_org_encrypted IS NULL) OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp()) AND ((s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL) OR s.refresh_expires_at <= statement_timestamp())) THEN NULL ELSE s.upstream_subject_encrypted END,
-  upstream_subject_org_encrypted = CASE WHEN c.orphaned OR (((s.identity_assertion_encrypted IS NULL AND s.identity_assertion_org_encrypted IS NULL) OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp()) AND ((s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL) OR s.refresh_expires_at <= statement_timestamp())) THEN NULL ELSE s.upstream_subject_org_encrypted END,
-  nonce_encrypted = CASE WHEN c.orphaned OR (((s.identity_assertion_encrypted IS NULL AND s.identity_assertion_org_encrypted IS NULL) OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp()) AND ((s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL) OR s.refresh_expires_at <= statement_timestamp())) THEN NULL ELSE s.nonce_encrypted END,
-  nonce_org_encrypted = CASE WHEN c.orphaned OR (((s.identity_assertion_encrypted IS NULL AND s.identity_assertion_org_encrypted IS NULL) OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp()) AND ((s.refresh_token_encrypted IS NULL AND s.refresh_token_org_encrypted IS NULL) OR s.refresh_expires_at <= statement_timestamp())) THEN NULL ELSE s.nonce_org_encrypted END,
+  upstream_subject_org_encrypted = CASE WHEN c.orphaned OR ((s.identity_assertion_org_encrypted IS NULL OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp()) AND (s.refresh_token_org_encrypted IS NULL OR s.refresh_expires_at <= statement_timestamp())) THEN NULL ELSE s.upstream_subject_org_encrypted END,
+  nonce_org_encrypted = CASE WHEN c.orphaned OR ((s.identity_assertion_org_encrypted IS NULL OR s.identity_assertion_expires_at IS NULL OR s.identity_assertion_expires_at <= statement_timestamp()) AND (s.refresh_token_org_encrypted IS NULL OR s.refresh_expires_at <= statement_timestamp())) THEN NULL ELSE s.nonce_org_encrypted END,
   refresh_claim_id = CASE WHEN c.orphaned THEN NULL ELSE s.refresh_claim_id END,
   credential_generation = CASE WHEN c.orphaned OR s.refresh_expires_at <= statement_timestamp() THEN COALESCE(s.credential_generation, 1) + 1 ELSE s.credential_generation END,
   updated_at = clock_timestamp()
@@ -6979,10 +6742,10 @@ SELECT ((SELECT count(*) FROM erased) + (SELECT count(*) FROM expired))::bigint 
 -- Status reads never exercise or disclose credentials. Ignore prior configs.
 SELECT CASE
     WHEN s.observation_status IN ('durable_credential_present', 'assertion_only') THEN
-      CASE WHEN (s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+      CASE WHEN s.refresh_token_org_encrypted IS NOT NULL
           AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > clock_timestamp())
         THEN 'durable_credential_present'
-        WHEN (s.identity_assertion_encrypted IS NOT NULL OR s.identity_assertion_org_encrypted IS NOT NULL) AND s.identity_assertion_expires_at > clock_timestamp()
+        WHEN s.identity_assertion_org_encrypted IS NOT NULL AND s.identity_assertion_expires_at > clock_timestamp()
         THEN 'assertion_only'
         ELSE 'reauthentication_required' END
     ELSE coalesce(s.observation_status, 'unknown')
@@ -7014,7 +6777,6 @@ WHERE s.organization_id = @organization_id::text
   )
 GROUP BY 1;
 
-
 -- name: SetRemoteSessionIssuerOrganizationFixture :execrows
 -- Test-only fixture for a platform issuer subsequently owned by a tenant.
 UPDATE remote_session_issuers SET organization_id = @organization_id
@@ -7026,7 +6788,7 @@ WHERE id = @id AND project_id IS NULL
 INSERT INTO trusted_issuer_sessions (
     organization_id, remote_session_client_id, subject_urn, credential_config_hash,
     observation_status, observed_at, credential_obtained_at, last_refresh_succeeded_at,
-    refresh_token_encrypted
+    refresh_token_org_encrypted
 ) VALUES (
     @organization_id, @client_id, @subject_urn, @config_hash,
     'durable_credential_present', @observed_at, @obtained_at, @refreshed_at,
@@ -7044,6 +6806,25 @@ UPDATE trusted_issuer_sessions SET
 WHERE organization_id = @organization_id::text
   AND remote_session_client_id = @client_id::uuid
   AND deleted IS FALSE;
+
+-- name: DeleteOrphanedEMACredentialsBatch :execrows
+-- Deletes a batch of EMA credentials whose project was deleted, which set
+-- their organization_id and project_id to NULL. Their access tokens are
+-- sealed under an organization key the row no longer names, so nothing can
+-- read, refresh or revoke them, and subject_urn is personal data. The NULL
+-- organization is the tenant these detached rows belong to.
+DELETE FROM remote_session_ema_credentials
+WHERE id IN (
+  SELECT c.id FROM remote_session_ema_credentials AS c
+  WHERE c.organization_id IS NULL
+  ORDER BY c.id
+  LIMIT @batch_size::int
+  FOR UPDATE SKIP LOCKED
+);
+
+-- name: CountOrphanedEMACredentialsFixture :one
+-- TEST FIXTURE ONLY. Counts EMA credentials detached from any organization.
+SELECT count(*) FROM remote_session_ema_credentials WHERE organization_id IS NULL;
 
 -- name: ListTrustedDelegationCleanupOrganizations :many
 -- Read-only enumeration for the privileged maintenance activity.
@@ -7128,7 +6909,7 @@ SELECT EXISTS (
 -- it is false. A credential published before the human's latest sign-in is
 -- unusable, so signing in again replaces a token the upstream revoked.
 -- NULL provenance left by a parent delete reads as unusable, never as NULL.
-SELECT c.id, c.updated_at, c.organization_id, c.access_token_encrypted, c.access_token_org_encrypted, c.access_expires_at, c.granted_scopes,
+SELECT c.id, c.updated_at, c.organization_id, c.access_token_org_encrypted, c.access_expires_at, c.granted_scopes,
   COALESCE(
     c.ema_provider = 'external'
     AND c.remote_session_issuer_id = @remote_session_issuer_id::uuid
@@ -7136,7 +6917,7 @@ SELECT c.id, c.updated_at, c.organization_id, c.access_token_encrypted, c.access
     AND c.remote_session_ema_binding_id = @binding_id::uuid
     AND c.ema_binding_generation = @binding_generation::bigint
     AND c.requested_scopes = @requested_scopes::text[]
-    AND (c.access_token_encrypted IS NOT NULL OR c.access_token_org_encrypted IS NOT NULL)
+    AND c.access_token_org_encrypted IS NOT NULL
     AND c.access_expires_at > @usable_after::timestamptz
     AND EXISTS (
       SELECT 1 FROM remote_session_ema_bindings AS b
@@ -7263,7 +7044,7 @@ RETURNING id, updated_at;
 -- concurrent publish into the same slot is never erased; it then retires
 -- nothing and reports zero rows.
 UPDATE remote_session_ema_credentials
-SET access_token_encrypted = NULL, access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+SET access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE id = @id AND organization_id = @organization_id AND project_id = @project_id AND deleted IS FALSE
   AND updated_at = @expected_updated_at;
 
@@ -7280,19 +7061,19 @@ WHERE id = @id AND project_id = @project_id AND deleted IS FALSE
 -- provider discriminator excludes external-provider credentials. Retired
 -- rows may still contain ciphertext and must be erased as well.
 UPDATE remote_session_ema_credentials
-SET access_token_encrypted = NULL, access_token_org_encrypted = NULL,
+SET access_token_org_encrypted = NULL,
     deleted_at = COALESCE(deleted_at, clock_timestamp()),
     updated_at = clock_timestamp()
 WHERE organization_id = @organization_id::text
   AND ema_provider = 'speakeasy'
-  AND (deleted IS FALSE OR (access_token_encrypted IS NOT NULL OR access_token_org_encrypted IS NOT NULL));
+  AND (deleted IS FALSE OR access_token_org_encrypted IS NOT NULL);
 
 -- name: CreateEMAIssuerPurgeCredentialFixture :one
 -- TEST FIXTURE ONLY. Retained credentials with independent provider and
 -- retirement states exercise containment without unrelated OAuth setup.
 INSERT INTO remote_session_ema_credentials (
   organization_id, project_id, resource, subject_urn, client_selection,
-  ema_provider, access_token_encrypted, access_expires_at, deleted_at
+  ema_provider, access_token_org_encrypted, access_expires_at, deleted_at
 )
 VALUES (
   @organization_id, @project_id, 'https://resource.example.test', @subject_urn,
@@ -7303,7 +7084,7 @@ RETURNING id;
 
 -- name: ListEMAIssuerPurgeCredentialsFixture :many
 -- TEST FIXTURE ONLY. Read provider and erased payloads after containment.
-SELECT ema_provider, deleted, access_token_encrypted
+SELECT ema_provider, deleted, access_token_org_encrypted
 FROM remote_session_ema_credentials
 WHERE project_id = @project_id
 ORDER BY id;
@@ -7327,7 +7108,7 @@ RETURNING id;
 INSERT INTO remote_session_ema_credentials (
   organization_id, project_id, user_session_issuer_id, remote_session_issuer_id, remote_session_client_id,
   resource, subject_urn, client_selection, remote_session_ema_binding_id, ema_binding_generation,
-  ema_provider, access_token_encrypted, access_expires_at
+  ema_provider, access_token_org_encrypted, access_expires_at
 )
 VALUES (
   @organization_id, @project_id, @user_session_issuer_id, @remote_session_issuer_id, @remote_session_client_id,
@@ -7344,7 +7125,7 @@ INSERT INTO remote_session_ema_credentials (
   organization_id, project_id, user_session_issuer_id, remote_session_issuer_id, remote_session_client_id,
   resource, subject_urn, client_selection, remote_session_ema_binding_id, ema_binding_generation,
   ema_provider, internal_session_issuer_id, trusted_issuer_session_id,
-  access_token_encrypted, access_expires_at, updated_at, deleted_at
+  access_token_org_encrypted, access_expires_at, updated_at, deleted_at
 )
 VALUES (
   @organization_id, @project_id, @user_session_issuer_id, @remote_session_issuer_id, @remote_session_client_id,
@@ -7372,7 +7153,7 @@ WHERE id = @id AND project_id = @project_id::uuid;
 
 -- name: ListEMACredentialsFixture :many
 -- TEST FIXTURE ONLY. Every credential slot in a project, live and retired.
-SELECT id, deleted, access_token_encrypted, access_token_org_encrypted, ema_binding_generation, subject_urn, updated_at
+SELECT id, deleted, access_token_org_encrypted, ema_binding_generation, subject_urn, updated_at
 FROM remote_session_ema_credentials
 WHERE project_id = @project_id
 ORDER BY created_at, id;
@@ -7616,9 +7397,7 @@ SELECT
   s.validation_status,
   s.validation_reason,
   s.organization_id,
-  s.access_token_encrypted,
   s.access_token_org_encrypted,
-  s.refresh_token_encrypted,
   s.refresh_token_org_encrypted,
   s.authorized_at,
   s.created_at,
@@ -7627,7 +7406,7 @@ SELECT
   s.ended_at,
   c.session_inactivity_timeout_seconds,
   c.session_maximum_duration_seconds,
-  ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+  (s.refresh_token_org_encrypted IS NOT NULL
     AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
     AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())
     AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
@@ -7639,7 +7418,7 @@ SELECT
       AND (
         s.access_expires_at IS NULL
         OR s.access_expires_at > now()
-        OR ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL)
+        OR (s.refresh_token_org_encrypted IS NOT NULL
             AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now()))
       ) THEN 'active'
     ELSE 'expired'
@@ -7712,7 +7491,7 @@ WHERE s.subject_urn = @subject_urn
   AND (up.organization_id = p.organization_id OR (u.project_id IS NULL AND u.organization_id = p.organization_id))
   AND c.deleted IS FALSE
   AND s.deleted IS FALSE
-RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_encrypted, s.access_token_org_encrypted, s.refresh_token_encrypted, s.refresh_token_org_encrypted;
+RETURNING s.id, s.remote_session_client_id, s.organization_id, s.access_token_org_encrypted, s.refresh_token_org_encrypted;
 
 -- name: GetTenantUserRemoteSession :one
 -- A user's own session, only when its consent originated in this tenant and
@@ -7889,7 +7668,7 @@ WHERE i.id = @id AND i.organization_id = @organization_id
 FOR SHARE OF s;
 
 -- name: GetSpeakeasyEMACredentialForUse :one
-SELECT c.id, c.updated_at, c.organization_id, c.access_token_encrypted, c.access_token_org_encrypted, c.access_expires_at, c.granted_scopes,
+SELECT c.id, c.updated_at, c.organization_id, c.access_token_org_encrypted, c.access_expires_at, c.granted_scopes,
   COALESCE(
     c.ema_provider = 'speakeasy'
     AND c.remote_session_issuer_id = @remote_session_issuer_id::uuid
@@ -7902,7 +7681,7 @@ SELECT c.id, c.updated_at, c.organization_id, c.access_token_encrypted, c.access
     AND c.internal_session_issuer_key_id = @internal_session_issuer_key_id::uuid
     AND c.sign_in_id = @sign_in_id::uuid
     AND c.user_session_id = @user_session_id::uuid
-    AND (c.access_token_encrypted IS NOT NULL OR c.access_token_org_encrypted IS NOT NULL)
+    AND c.access_token_org_encrypted IS NOT NULL
     AND c.access_expires_at > @usable_after::timestamptz
     AND EXISTS (
       SELECT 1 FROM remote_session_ema_bindings b
@@ -7924,7 +7703,7 @@ WHERE c.organization_id = @organization_id::text AND c.project_id = @project_id
 -- A consent credential has no MCP grant yet and belongs to the sign-in whose
 -- consent page minted it. Its provenance predicate matches
 -- GetSpeakeasyEMACredentialForUse, so adoption and reuse judge it alike.
-SELECT c.id, c.updated_at, c.organization_id, c.access_token_encrypted, c.access_token_org_encrypted, c.access_expires_at, c.granted_scopes,
+SELECT c.id, c.updated_at, c.organization_id, c.access_token_org_encrypted, c.access_expires_at, c.granted_scopes,
   COALESCE(
     c.ema_provider = 'speakeasy'
     AND c.remote_session_issuer_id = @remote_session_issuer_id::uuid
@@ -7937,7 +7716,7 @@ SELECT c.id, c.updated_at, c.organization_id, c.access_token_encrypted, c.access
     AND c.internal_session_issuer_key_id = @internal_session_issuer_key_id::uuid
     AND c.sign_in_id = @sign_in_id::uuid
     AND c.user_session_id IS NULL
-    AND (c.access_token_encrypted IS NOT NULL OR c.access_token_org_encrypted IS NOT NULL)
+    AND c.access_token_org_encrypted IS NOT NULL
     AND c.access_expires_at > @usable_after::timestamptz
     AND EXISTS (
       SELECT 1 FROM remote_session_ema_bindings b
@@ -8073,7 +7852,7 @@ WHERE c.organization_id = @organization_id::text AND c.project_id = @project_id:
   AND c.user_session_issuer_id = @user_session_issuer_id::uuid
   AND c.remote_session_issuer_id = @remote_session_issuer_id::uuid
   AND c.resource = @resource::text
-  AND c.deleted IS FALSE AND (c.access_token_encrypted IS NOT NULL OR c.access_token_org_encrypted IS NOT NULL)
+  AND c.deleted IS FALSE AND c.access_token_org_encrypted IS NOT NULL
 GROUP BY c.ema_provider, rc.remote_session_issuer_id, c.internal_session_issuer_id;
 
 -- name: ListEMABindingAcceptanceForOrganization :many
@@ -8093,7 +7872,7 @@ LEFT JOIN trusted_issuer_sessions t ON t.id = c.trusted_issuer_session_id AND t.
   AND t.deleted IS FALSE
 LEFT JOIN remote_session_clients rc ON rc.id = t.remote_session_client_id AND rc.deleted IS FALSE
 WHERE c.organization_id = @organization_id::text
-  AND c.deleted IS FALSE AND (c.access_token_encrypted IS NOT NULL OR c.access_token_org_encrypted IS NOT NULL)
+  AND c.deleted IS FALSE AND c.access_token_org_encrypted IS NOT NULL
 GROUP BY c.project_id, c.user_session_issuer_id, c.remote_session_issuer_id, c.resource, c.ema_provider,
   rc.remote_session_issuer_id, c.internal_session_issuer_id;
 
@@ -8197,7 +7976,7 @@ LEFT JOIN trusted_issuer_sessions t ON t.id = c.trusted_issuer_session_id AND t.
   AND t.deleted IS FALSE
 LEFT JOIN remote_session_clients rc ON rc.id = t.remote_session_client_id AND rc.deleted IS FALSE
 WHERE c.organization_id = @organization_id::text
-  AND c.deleted IS FALSE AND (c.access_token_encrypted IS NOT NULL OR c.access_token_org_encrypted IS NOT NULL)
+  AND c.deleted IS FALSE AND c.access_token_org_encrypted IS NOT NULL
 GROUP BY i.issuer, c.ema_provider, rc.remote_session_issuer_id, c.internal_session_issuer_id;
 
 -- name: ListEMAVendorIssuerCandidates :many
@@ -8231,14 +8010,14 @@ LEFT JOIN trusted_issuer_sessions t ON t.id = c.trusted_issuer_session_id AND t.
 LEFT JOIN remote_session_clients rc ON rc.id = t.remote_session_client_id AND rc.deleted IS FALSE
 WHERE c.organization_id = @organization_id::text
   AND c.remote_session_issuer_id = ANY(@remote_session_issuer_ids::uuid[])
-  AND c.deleted IS FALSE AND (c.access_token_encrypted IS NOT NULL OR c.access_token_org_encrypted IS NOT NULL)
+  AND c.deleted IS FALSE AND c.access_token_org_encrypted IS NOT NULL
 GROUP BY i.issuer, c.ema_provider, rc.remote_session_issuer_id, c.internal_session_issuer_id;
 
 -- name: RetireLegacyEMACredentialSlot :exec
 -- Only while remote_session_ema_credentials_subject_key still exists: it allows
 -- one live row per subject, so a new grant's slot replaces the old one as before.
 UPDATE remote_session_ema_credentials
-SET access_token_encrypted = NULL, access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+SET access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE organization_id = @organization_id::text AND project_id = @project_id::uuid
   AND user_session_issuer_id = @user_session_issuer_id::uuid
   AND remote_session_client_id = @remote_session_client_id::uuid
@@ -8249,7 +8028,7 @@ WHERE organization_id = @organization_id::text AND project_id = @project_id::uui
 -- NULL grants never conflict in the per-grant key, so a sign-in's earlier
 -- consent credentials are retired before it publishes a new one.
 UPDATE remote_session_ema_credentials
-SET access_token_encrypted = NULL, access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+SET access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE organization_id = @organization_id::text AND project_id = @project_id::uuid
   AND user_session_issuer_id = @user_session_issuer_id::uuid
   AND remote_session_client_id = @remote_session_client_id::uuid
@@ -8262,7 +8041,7 @@ WHERE organization_id = @organization_id::text AND project_id = @project_id::uui
 -- Erases every credential a sign-in's consent pages minted for one user
 -- session issuer that no grant adopted, when the user denies consent.
 UPDATE remote_session_ema_credentials
-SET access_token_encrypted = NULL, access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+SET access_token_org_encrypted = NULL, deleted_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE organization_id = @organization_id::text
   AND user_session_issuer_id = @user_session_issuer_id::uuid
   AND subject_urn = @subject_urn::text AND sign_in_id = @sign_in_id::uuid
@@ -8305,7 +8084,7 @@ WHERE s.id = @id AND s.remote_session_client_id = @remote_session_client_id
   AND (provenance.project_id = p.id OR (provenance.project_id IS NULL AND provenance.organization_id = p.organization_id))
   AND (target.project_id = p.id OR (target.project_id IS NULL AND target.organization_id = p.organization_id))
   AND (s.authorization_expires_at IS NULL OR s.authorization_expires_at > now())
-  AND (s.access_expires_at IS NULL OR s.access_expires_at > now() OR ((s.refresh_token_encrypted IS NOT NULL OR s.refresh_token_org_encrypted IS NOT NULL) AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())))
+  AND (s.access_expires_at IS NULL OR s.access_expires_at > now() OR (s.refresh_token_org_encrypted IS NOT NULL AND (s.refresh_expires_at IS NULL OR s.refresh_expires_at > now())))
   AND (s.session_idle_expires_at IS NULL OR s.session_idle_expires_at > now())
   AND (s.session_expires_at IS NULL OR s.session_expires_at > now())
 FOR UPDATE OF s;
@@ -8508,3 +8287,229 @@ JOIN projects AS p ON p.id = s.project_id AND NOT p.deleted
 WHERE p.organization_id = @organization_id::text AND s.project_id = @project_id::uuid
   AND s.id = ANY(@server_ids::uuid[]) AND NOT s.deleted
 ORDER BY s.id;
+
+-- name: UpsertRemoteSessionFixture :one
+-- Test fixture: UpsertRemoteSessionGrant that also stores the given token
+-- ciphertexts. Production stores tokens through
+-- upstreamtokens.Tokens.SetRemoteSession instead.
+-- Used by /mcp/remote_login_callback to materialise a fresh authorization for the
+-- remote_session for a (subject, client) pair. Conflict target matches the
+-- partial unique index on (subject_urn, remote_session_client_id) WHERE
+-- deleted IS FALSE; on conflict advance the grant generation and overwrite tokens.
+-- Attachments keep this source row and read its current credentials. Token refresh uses
+-- UpdateRefreshedRemoteSessionIfUnchanged and never advances this generation. A
+-- soft-deleted row falls outside the partial index, so a re-auth after
+-- revocation inserts a fresh active row alongside the tombstone.
+-- organization_id is the client's organization, through its project first,
+-- never the sign-in's: the issuer only records where the grant was made.
+-- Joining organization_metadata leaves it NULL rather than failing the
+-- sign-in when a project names an organization with no metadata row.
+-- The grant's stored deadlines start at its authorization time, from the
+-- client's session limits at that moment; token refresh never moves them.
+-- The client row is share-locked so a concurrent limit change either commits
+-- first, and its limits are read here, or waits for this grant and then
+-- recomputes it.
+WITH grant_clock AS (
+    SELECT clock_timestamp() AS authorized_at
+),
+client_limits AS (
+    SELECT session_inactivity_timeout_seconds, session_maximum_duration_seconds
+    FROM remote_session_clients
+    WHERE id = @remote_session_client_id
+    FOR SHARE
+),
+deadlines AS (
+    SELECT g.authorized_at,
+        g.authorized_at + c.session_maximum_duration_seconds * interval '1 second' AS session_expires_at,
+        CASE WHEN c.session_inactivity_timeout_seconds IS NOT NULL THEN
+            LEAST(g.authorized_at + GREATEST(c.session_inactivity_timeout_seconds, 3600) * interval '1 second',
+                  g.authorized_at + c.session_maximum_duration_seconds * interval '1 second')
+        END AS session_idle_expires_at
+    FROM grant_clock AS g
+    LEFT JOIN client_limits AS c ON TRUE
+)
+INSERT INTO remote_sessions (
+    subject_urn,
+    user_session_issuer_id,
+    remote_session_client_id,
+    organization_id,
+    authorized_at,
+    session_expires_at,
+    session_idle_expires_at,
+    access_token_org_encrypted,
+    access_expires_at,
+    refresh_token_org_encrypted,
+    authorization_expires_at,
+    refresh_expires_at,
+    scopes,
+    resource,
+    auto_refresh,
+    upstream_subject,
+    upstream_email,
+    upstream_display_name,
+    identity_source,
+    enrichment
+)
+VALUES (
+    @subject_urn,
+    @user_session_issuer_id,
+    @remote_session_client_id,
+    (
+        SELECT org.id
+        FROM remote_session_clients AS client
+        LEFT JOIN projects AS project ON project.id = client.project_id
+        JOIN organization_metadata AS org ON org.id = COALESCE(project.organization_id, client.organization_id)
+        WHERE client.id = @remote_session_client_id
+    ),
+    (SELECT authorized_at FROM deadlines),
+    (SELECT session_expires_at FROM deadlines),
+    (SELECT session_idle_expires_at FROM deadlines),
+    @access_token_org_encrypted::text,
+    @access_expires_at,
+    @refresh_token_org_encrypted,
+    @authorization_expires_at,
+    @refresh_expires_at,
+    @scopes,
+    @resource,
+    @auto_refresh,
+    @upstream_subject,
+    @upstream_email,
+    @upstream_display_name,
+    @identity_source,
+    @enrichment
+)
+ON CONFLICT (subject_urn, remote_session_client_id) WHERE deleted IS FALSE
+DO UPDATE SET
+    grant_generation = remote_sessions.grant_generation + 1,
+    -- Same client, so the same organization; this fills rows written before
+    -- the column existed.
+    organization_id = EXCLUDED.organization_id,
+    authorized_at = EXCLUDED.authorized_at,
+    session_expires_at = EXCLUDED.session_expires_at,
+    session_idle_expires_at = EXCLUDED.session_idle_expires_at,
+    last_used_at = NULL,
+    access_token_org_encrypted = EXCLUDED.access_token_org_encrypted,
+    access_expires_at = EXCLUDED.access_expires_at,
+    refresh_token_org_encrypted = EXCLUDED.refresh_token_org_encrypted,
+    authorization_expires_at = EXCLUDED.authorization_expires_at,
+    refresh_expires_at = EXCLUDED.refresh_expires_at,
+    scopes = EXCLUDED.scopes,
+    resource = EXCLUDED.resource,
+    -- A new grant replaces the identity wholesale and resets observed validity.
+    upstream_subject = EXCLUDED.upstream_subject,
+    upstream_email = EXCLUDED.upstream_email,
+    upstream_display_name = EXCLUDED.upstream_display_name,
+    identity_source = EXCLUDED.identity_source,
+    enrichment = EXCLUDED.enrichment,
+    last_validated_at = NULL,
+    validation_status = NULL,
+    validation_reason = NULL,
+    ended_reason = NULL,
+    ended_at = NULL,
+    updated_at = clock_timestamp()
+RETURNING *;
+
+-- name: UpdateRemoteSessionTokensIfUnchangedFixture :one
+-- Test fixture: UpdateRefreshedRemoteSessionIfUnchanged that also stores the
+-- given token ciphertexts.
+-- Compare-and-swap write for the refresh path. Update-only on purpose: an
+-- INSERT here would undo a revocation that landed mid-refresh. No rows means
+-- another writer won or the session was revoked; both end in a re-auth challenge.
+-- Keyed by (subject, client) + CAS only: the session's user_session_issuer_id
+-- is provenance, never part of the credential's identity.
+-- backfill_resource stamps the refresh's RFC 8707 resource onto legacy NULL rows;
+-- COALESCE never overwrites a stored binding and NULLIF keeps an empty backfill NULL.
+-- refresh_token_rotated is decided in Go on the plaintexts: ciphertexts differ on
+-- every encryption, so they cannot say whether the provider echoed the same token.
+UPDATE remote_sessions
+SET
+    access_token_org_encrypted = @access_token_org_encrypted::text,
+    access_expires_at = @access_expires_at,
+    refresh_token_org_encrypted = @refresh_token_org_encrypted,
+    authorization_expires_at = @authorization_expires_at,
+    -- A refresh that keeps the same refresh token and reports no deadline leaves the known one standing.
+    refresh_expires_at = CASE
+        WHEN @refresh_token_rotated::boolean THEN @refresh_expires_at
+        ELSE COALESCE(@refresh_expires_at, refresh_expires_at) END,
+    scopes = @scopes,
+    resource = COALESCE(resource, NULLIF(sqlc.narg('backfill_resource')::text, '')),
+    -- JWT-derived display identity describes the access token being replaced;
+    -- the subject binding stays so a replacement token for another account is
+    -- still rejected. Higher ranked sources survive rotation until they restate.
+    upstream_email = CASE WHEN identity_source = 'jwt_access_token' THEN NULL ELSE upstream_email END,
+    upstream_display_name = CASE WHEN identity_source = 'jwt_access_token' THEN NULL ELSE upstream_display_name END,
+    identity_source = CASE WHEN identity_source = 'jwt_access_token' THEN NULL ELSE identity_source END,
+    -- A refreshed token has not been presented anywhere yet, and the stored
+    -- introspection answer described the token it replaces; a rotated refresh
+    -- token likewise retires the record of having introspected the old one.
+    last_validated_at = NULL,
+    validation_status = NULL,
+    validation_reason = NULL,
+    enrichment = CASE
+        WHEN @refresh_token_rotated::boolean
+        THEN ((((enrichment - 'introspection') - 'jwt_access_token') #- '{interfaces,introspection}') #- '{interfaces,jwt_access_token}') #- '{interfaces,refresh_introspection}'
+        ELSE (((enrichment - 'introspection') - 'jwt_access_token') #- '{interfaces,introspection}') #- '{interfaces,jwt_access_token}' END,
+    updated_at = clock_timestamp()
+WHERE subject_urn = @subject_urn
+  AND remote_session_client_id = @remote_session_client_id
+  AND deleted IS FALSE
+  AND updated_at = @expected_updated_at
+RETURNING *;
+
+-- name: UpsertTrustedDelegationCredentialFixture :one
+-- Test fixture: UpsertTrustedDelegationCredential that also stores the given
+-- ciphertexts.
+-- Expected generation is zero for absence. Prepare explicit fields, including
+-- preserved refresh tokens, then re-read and prepare again after a CAS miss.
+-- Refresh completion also advances generation, preventing stale preservation.
+INSERT INTO trusted_issuer_sessions AS s (
+  organization_id, remote_session_client_id, subject_urn,
+  identity_assertion_org_encrypted, identity_assertion_expires_at, refresh_token_org_encrypted, refresh_expires_at, upstream_subject_org_encrypted, nonce_org_encrypted, credential_config_hash, observation_status, observed_at, credential_obtained_at, last_refresh_succeeded_at, retry_after, offline_access_refused_at, offline_access_request_config_hash
+)
+SELECT @organization_id::text, @client_id::uuid, @subject_urn::text,
+  sqlc.narg(identity_assertion_org_encrypted), sqlc.narg(identity_assertion_expires_at), sqlc.narg(refresh_token_org_encrypted), sqlc.narg(refresh_expires_at), sqlc.narg(upstream_subject_org_encrypted), sqlc.narg(nonce_org_encrypted), sqlc.narg(credential_config_hash), sqlc.narg(observation_status), sqlc.narg(observed_at), sqlc.narg(credential_obtained_at), sqlc.narg(last_refresh_succeeded_at), sqlc.narg(retry_after), sqlc.narg(offline_access_refused_at), sqlc.narg(offline_access_request_config_hash)
+WHERE EXISTS (
+    SELECT 1 FROM organization_metadata AS o
+    JOIN remote_session_clients AS c ON c.organization_id = o.id
+    JOIN remote_session_issuers AS i ON i.id = c.remote_session_issuer_id
+    WHERE o.id = @organization_id::text AND o.disabled_at IS NULL
+      AND c.id = @client_id::uuid AND c.remote_session_issuer_id = @issuer_id::uuid
+      AND c.project_id IS NULL AND c.deleted IS FALSE
+      AND i.project_id IS NULL AND (i.organization_id = o.id OR i.organization_id IS NULL)
+      AND i.deleted IS FALSE
+      AND EXISTS (SELECT 1 FROM user_session_issuers AS usi
+        WHERE usi.organization_id = o.id AND usi.project_id IS NULL AND usi.deleted IS FALSE
+          AND usi.trusted_remote_session_client_id = c.id
+          AND usi.trusted_remote_session_issuer_id = i.id)
+      AND EXISTS (SELECT 1 FROM users AS u
+        JOIN organization_user_relationships AS m ON m.user_id = u.id AND m.organization_id = o.id
+        WHERE 'user:' || u.id = @subject_urn::text AND u.deleted_at IS NULL
+          AND u.workos_deleted_at IS NULL AND m.deleted IS FALSE)
+  )
+  AND (@expected_generation::bigint = 0 OR EXISTS (
+    SELECT 1 FROM trusted_issuer_sessions AS current
+    WHERE current.organization_id = @organization_id::text
+      AND current.remote_session_client_id = @client_id::uuid
+      AND current.subject_urn = @subject_urn::text AND current.project_id IS NULL
+      AND current.deleted IS FALSE AND COALESCE(current.credential_generation, 1) = @expected_generation::bigint))
+ON CONFLICT (remote_session_client_id, subject_urn) WHERE deleted IS FALSE
+DO UPDATE SET
+  identity_assertion_org_encrypted = EXCLUDED.identity_assertion_org_encrypted,
+  identity_assertion_expires_at = EXCLUDED.identity_assertion_expires_at,
+  refresh_token_org_encrypted = EXCLUDED.refresh_token_org_encrypted,
+  refresh_expires_at = EXCLUDED.refresh_expires_at,
+  upstream_subject_org_encrypted = EXCLUDED.upstream_subject_org_encrypted,
+  nonce_org_encrypted = EXCLUDED.nonce_org_encrypted,
+  credential_config_hash = EXCLUDED.credential_config_hash,
+  observation_status = EXCLUDED.observation_status,
+  observed_at = EXCLUDED.observed_at,
+  credential_obtained_at = EXCLUDED.credential_obtained_at,
+  last_refresh_succeeded_at = EXCLUDED.last_refresh_succeeded_at,
+  retry_after = EXCLUDED.retry_after,
+  offline_access_refused_at = EXCLUDED.offline_access_refused_at,
+  offline_access_request_config_hash = EXCLUDED.offline_access_request_config_hash,
+  credential_generation = COALESCE(s.credential_generation, 1) + 1,
+  refresh_claim_id = NULL, updated_at = clock_timestamp()
+WHERE s.organization_id = @organization_id::text AND s.project_id IS NULL
+  AND COALESCE(s.credential_generation, 1) = @expected_generation::bigint
+RETURNING s.*;

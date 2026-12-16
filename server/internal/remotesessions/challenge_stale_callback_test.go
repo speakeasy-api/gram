@@ -70,7 +70,7 @@ func seedRemoteLoginInFlight(t *testing.T, slug string, spy *revocationSpy) (con
 	enc := testenv.NewEncryptionClient(t)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	mgr := remotesessions.NewChallengeManager(
+	mgr := newChallengeManager(t,
 		testenv.NewLogger(t),
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),
@@ -99,19 +99,17 @@ func seedRemoteLoginInFlight(t *testing.T, slug string, spy *revocationSpy) (con
 
 	userIssuer := createUserSessionIssuer(t, ctx, ti.conn, slug+"-usi")
 
-	secretCiphertext, err := enc.Encrypt([]byte(slug + "-secret"))
-	require.NoError(t, err)
 	client, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
 		ProjectID:               conv.ToNullUUID(*authCtx.ProjectID),
 		OrganizationID:          conv.ToPGTextEmpty(authCtx.ActiveOrganizationID),
 		RemoteSessionIssuerID:   issuer.ID,
 		ClientID:                slug + "-cid",
-		ClientSecretEncrypted:   conv.ToPGText(secretCiphertext),
 		ClientIDIssuedAt:        conv.ToPGTimestamptz(time.Now()),
 		ClientSecretExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
 		TokenEndpointAuthMethod: conv.ToPGText("client_secret_post"),
 	})
 	require.NoError(t, err)
+	client = storeClientSecret(t, ti.conn, client, slug+"-secret")
 	placeClientForSignIn(t, ctx, ti.conn, client.ID, userIssuer)
 
 	clients, err := mgr.ListClients(ctx, *authCtx.ProjectID, authCtx.ActiveOrganizationID, userIssuer)

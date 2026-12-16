@@ -23,6 +23,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -145,9 +147,8 @@ func TestRemoteMCPReadinessChoosesFirstUsableTypedOffer(t *testing.T) {
 	require.False(t, incomplete)
 	require.Len(t, clients, 2)
 	chosen := clients[1]
-	token, err := testenv.NewEncryptionClient(t).Encrypt([]byte("usable-offer-token"))
-	require.NoError(t, err)
-	session, err := remotesessionsrepo.New(conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(f.principal.UserID), UserSessionIssuerID: f.userSessionIssuerID, RemoteSessionClientID: chosen.ID, AccessTokenEncrypted: token, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{}})
+	token := upstreamtokenstest.Seal(t, conn, f.principal.OrganizationID, upstreamtokens.RemoteSessionAccessToken, "usable-offer-token")
+	session, err := remotesessionsrepo.New(conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{SubjectUrn: urn.NewUserSubject(f.principal.UserID), UserSessionIssuerID: f.userSessionIssuerID, RemoteSessionClientID: chosen.ID, AccessTokenOrgEncrypted: token, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{}})
 	require.NoError(t, err)
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "typed-offer-target", Version: "1.0.0"}, nil)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, nil)

@@ -63,7 +63,7 @@ func TestRefreshNow_RecordsInvalidGrantThenNoGrant(t *testing.T) {
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.False(t, cleared.RefreshTokenEncrypted.Valid)
+	require.False(t, cleared.RefreshTokenOrgEncrypted.Valid)
 
 	_, err = env.refresher.RefreshNow(ctx, cleared, "", remotesessionmetrics.RefreshTriggerManual, remotesessions.RefreshAttribution{})
 	require.ErrorIs(t, err, remotesessions.ErrNoValidToken, "the typed failure must not hide the no-grant sentinel")

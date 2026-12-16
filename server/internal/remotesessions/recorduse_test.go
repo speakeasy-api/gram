@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -34,11 +35,10 @@ func TestUpstreamTokenRecordUseStampsOnlyTheSentGrant(t *testing.T) {
 	q := repo.New(ti.conn)
 	seed := func(clientID uuid.UUID) uuid.UUID {
 		t.Helper()
-		cipher, err := enc.Encrypt([]byte("token-" + clientID.String()))
-		require.NoError(t, err)
+		cipher := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "token-"+clientID.String())
 		session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 			SubjectUrn: subject, UserSessionIssuerID: issuer,
-			RemoteSessionClientID: clientID, AccessTokenEncrypted: cipher,
+			RemoteSessionClientID: clientID, AccessTokenOrgEncrypted: cipher,
 			AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{},
 		})
 		require.NoError(t, err)
@@ -117,11 +117,10 @@ func TestUpstreamTokenRecordUseDoesNotReviveTheGrant(t *testing.T) {
 				ProjectID:                       uuid.NullUUID{UUID: projectID, Valid: true},
 			}))
 			subject := urn.NewUserSubject(auth.UserID)
-			cipher, err := enc.Encrypt([]byte("token-revive"))
-			require.NoError(t, err)
+			cipher := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "token-revive")
 			session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 				SubjectUrn: subject, UserSessionIssuerID: issuer,
-				RemoteSessionClientID: clientID, AccessTokenEncrypted: cipher,
+				RemoteSessionClientID: clientID, AccessTokenOrgEncrypted: cipher,
 				AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)), Scopes: []string{},
 			})
 			require.NoError(t, err)

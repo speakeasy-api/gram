@@ -62,7 +62,7 @@ func TestBuildAuthorizationUrl_AudienceResolution(t *testing.T) {
 			tracerProvider := testenv.NewTracerProvider(t)
 			policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 			require.NoError(t, err)
-			mgr := remotesessions.NewChallengeManager(
+			mgr := newChallengeManager(t,
 				logger,
 				testenv.NewTracerProvider(t),
 				testenv.NewMeterProvider(t),

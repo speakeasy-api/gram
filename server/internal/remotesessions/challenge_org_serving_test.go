@@ -128,14 +128,6 @@ func TestHandleRemoteLoginCallback_ConcurrentOrgServingChangeRejectsGrant(t *tes
 			})
 			require.ErrorIs(t, err, pgx.ErrNoRows, "no grant may be persisted for an unserved organization")
 
-			accessCopies, err := q.CountRemoteSessionAccessTokenCopies(ctx, fx.organizationID)
-			require.NoError(t, err)
-			require.Zero(t, accessCopies.ValueCount)
-
-			refreshCopies, err := q.CountRemoteSessionRefreshTokenCopies(ctx, fx.organizationID)
-			require.NoError(t, err)
-			require.Zero(t, refreshCopies.ValueCount)
-
 			require.Equal(t, []string{"cb-refresh"}, spy.revokedTokens())
 		})
 	}

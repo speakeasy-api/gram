@@ -75,7 +75,7 @@ func newClientCredentialManager(t *testing.T, conn *pgxpool.Pool, enc *encryptio
 	tracerProvider := testenv.NewTracerProvider(t)
 	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{})
 	require.NoError(t, err)
-	return remotesessions.NewChallengeManager(
+	return newChallengeManager(t,
 		testenv.NewLogger(t),
 		tracerProvider,
 		testenv.NewMeterProvider(t),

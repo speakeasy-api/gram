@@ -12,6 +12,17 @@ ALTER TABLE shadow_mcp_official_servers DROP COLUMN allow_direct_access;
 -- any more.
 ALTER TABLE openrouter_api_keys DROP COLUMN key;
 
+-- The platform-key copies of outbound OAuth tokens (AIM-1009). Every
+-- organization reads and writes them only under its organization key, so
+-- nothing reads or writes these columns any more.
+ALTER TABLE remote_sessions DROP COLUMN access_token_encrypted;
+ALTER TABLE remote_sessions DROP COLUMN refresh_token_encrypted;
+ALTER TABLE remote_session_ema_credentials DROP COLUMN access_token_encrypted;
+ALTER TABLE trusted_issuer_sessions DROP COLUMN identity_assertion_encrypted;
+ALTER TABLE trusted_issuer_sessions DROP COLUMN refresh_token_encrypted;
+ALTER TABLE trusted_issuer_sessions DROP COLUMN upstream_subject_encrypted;
+ALTER TABLE trusted_issuer_sessions DROP COLUMN nonce_encrypted;
+
 -- Pending, not retired: grants_enforced is added by a migration that must reach
 -- every environment before any code names it. A backend-only promotion can ship
 -- a server image ahead of its migration, and generated `SELECT *` readers that

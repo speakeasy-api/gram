@@ -6,13 +6,17 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections/provisiontest"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -78,19 +82,20 @@ func storedSecret(t *testing.T, ctx context.Context, ti *testInstance, connectio
 		IdentityProviderConnectionID: conv.ToNullUUID(connectionID),
 	})
 	require.NoError(t, err)
-	if !row.RemoteSessionClient.ClientSecretEncrypted.Valid {
-		return "", false
-	}
-	return decryptSecret(t, row.RemoteSessionClient.ClientSecretEncrypted.String), true
+	return openStoredSecret(t, ctx, ti.conn, ti.orgID, clientsecrets.Stored(row.RemoteSessionClient.ClientSecretEncrypted, row.RemoteSessionClient.ClientSecretOrgEncrypted))
 }
 
-// decryptSecret opens a platform-key secret copy.
-func decryptSecret(t *testing.T, ciphertext string) string {
+// openStoredSecret opens an organization client's stored secret the way the
+// product does, reporting whether one is stored.
+func openStoredSecret(t *testing.T, ctx context.Context, conn *pgxpool.Pool, orgID string, stored orgencryption.Copies) (string, bool) {
 	t.Helper()
 
-	plaintext, err := testenv.NewEncryptionClient(t).Decrypt(ciphertext)
+	if !clientsecrets.Has(stored) {
+		return "", false
+	}
+	plaintext, err := clientsecretstest.New(t, conn, testenv.NewEncryptionClient(t)).Open(ctx, conn, clientsecrets.OwnerOf(conv.ToPGText(orgID), uuid.NullUUID{UUID: uuid.Nil, Valid: false}), stored)
 	require.NoError(t, err)
-	return plaintext
+	return plaintext, true
 }
 
 func TestProvisionClient_SecretClientHasNoKeyMaterial(t *testing.T) {

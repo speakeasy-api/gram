@@ -22,8 +22,10 @@ import (
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/identitychaining"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -118,7 +120,11 @@ func seedChainedCatalogFixtureClient(t *testing.T, ctx context.Context, conn *pg
 	require.NoError(t, err)
 	baseURL, err := url.Parse("https://gram.test")
 	require.NoError(t, err)
-	sessions := remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), conn, testenv.NewEncryptionClient(t), policy, nil, cache.NewRedisCacheAdapter(redisClient), baseURL)
+	enc := testenv.NewEncryptionClient(t)
+	sessions := remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), conn, enc, policy, nil, cache.NewRedisCacheAdapter(redisClient), baseURL,
+		remotesessions.WithClientSecrets(clientsecretstest.New(t, conn, enc)),
+		remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, conn, enc)),
+	)
 
 	return chainedCatalogFixture{
 		principal: principal, projectID: project.ID, remoteID: remote.ID, remoteURL: remoteURL,

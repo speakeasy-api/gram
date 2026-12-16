@@ -26,9 +26,9 @@ const (
 	trustedDelegationCleanupSchedulingMargin           = 7 * time.Minute
 )
 
-// TrustedDelegationCleanupWorkflow erases unusable credentials, never renews them.
-// One global hourly sweep, one activity, no per-human schedules or request-path
-// signals. Temporal actions/month per namespace: ~720 starts + 720 activities
+// TrustedDelegationCleanupWorkflow erases unusable credentials, never renews them,
+// and deletes EMA credentials orphaned by a deleted project. One global hourly
+// sweep, one activity, no per-human schedules or request-path signals. Temporal actions/month per namespace: ~720 starts + 720 activities
 // = 1,440 normally (2,880 with all three attempts), fixed rather than per user.
 // Each preview task queue adds its own fixed schedule. The activity drains at
 // most 50,000 rows per activity attempt. Three configured attempts can process
@@ -50,13 +50,39 @@ func TrustedDelegationCleanupWorkflow(ctx workflow.Context) error {
 // CleanupTrustedDelegationCredentials bounds transactions and work per attempt.
 // Each retry starts a fresh batch budget; exhaustion remains retryable.
 // SQL only selects rows still eligible for cleanup, making retries idempotent.
+// Orphaned EMA credentials get a batch budget of their own.
 func (a *Activities) CleanupTrustedDelegationCredentials(ctx context.Context) error {
 	q := repo.New(a.db)
-	organizations, err := q.ListTrustedDelegationCleanupOrganizations(ctx)
-	if err != nil {
-		return fmt.Errorf("list delegation cleanup organizations: %w", err)
+
+	return cleanupTrustedDelegationStages(
+		func() error {
+			organizations, err := q.ListTrustedDelegationCleanupOrganizations(ctx)
+			if err != nil {
+				return fmt.Errorf("list delegation cleanup organizations: %w", err)
+			}
+
+			return cleanupTrustedDelegationOrganizations(ctx, organizations, q.CleanupTrustedDelegationCredentialsBatch)
+		},
+		func() error {
+			if err := cleanupTrustedDelegationBatches(ctx, q.DeleteOrphanedEMACredentialsBatch); err != nil {
+				return fmt.Errorf("delete orphaned EMA credentials: %w", err)
+			}
+
+			return nil
+		},
+	)
+}
+
+// cleanupTrustedDelegationStages runs every stage even when an earlier one
+// fails or exhausts its budget, and returns their errors joined so the
+// activity still retries.
+func cleanupTrustedDelegationStages(stages ...func() error) error {
+	errs := make([]error, 0, len(stages))
+	for _, stage := range stages {
+		errs = append(errs, stage())
 	}
-	return cleanupTrustedDelegationOrganizations(ctx, organizations, q.CleanupTrustedDelegationCredentialsBatch)
+
+	return errors.Join(errs...)
 }
 
 func cleanupTrustedDelegationOrganizations(ctx context.Context, organizations []pgtype.Text, cleanup func(context.Context, repo.CleanupTrustedDelegationCredentialsBatchParams) (int64, error)) error {

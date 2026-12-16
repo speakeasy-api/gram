@@ -58,9 +58,9 @@ func TestRefreshNow_ReconnectNeverAdoptsReplacement(t *testing.T) {
 				require.NoError(t, err)
 				replacement, err := env.q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
 					SubjectUrn: env.subject, UserSessionIssuerID: env.session.UserSessionIssuerID,
-					RemoteSessionClientID: env.clientID, AccessTokenEncrypted: env.session.AccessTokenEncrypted.String,
-					AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-					RefreshTokenEncrypted: env.session.RefreshTokenEncrypted, Scopes: []string{},
+					RemoteSessionClientID: env.clientID, AccessTokenOrgEncrypted: env.session.AccessTokenOrgEncrypted.String,
+					AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+					RefreshTokenOrgEncrypted: env.session.RefreshTokenOrgEncrypted, Scopes: []string{},
 				})
 				require.NoError(t, err)
 				require.NotEqual(t, env.session.ID, replacement.ID)
@@ -103,8 +103,8 @@ func TestRefreshNow_ReconnectNeverAdoptsReplacement(t *testing.T) {
 			current, err := env.q.GetActiveRemoteSession(ctx, repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 			require.NoError(t, err)
 			require.Equal(t, replacement.ID, current.ID)
-			require.Equal(t, replacement.AccessTokenEncrypted, current.AccessTokenEncrypted)
-			require.Equal(t, replacement.RefreshTokenEncrypted, current.RefreshTokenEncrypted)
+			require.Equal(t, replacement.AccessTokenOrgEncrypted, current.AccessTokenOrgEncrypted)
+			require.Equal(t, replacement.RefreshTokenOrgEncrypted, current.RefreshTokenOrgEncrypted)
 			require.Equal(t, replacement.UpdatedAt, current.UpdatedAt)
 		})
 	}

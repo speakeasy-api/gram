@@ -242,9 +242,9 @@ type RefreshOption func(*RefreshService)
 
 // WithRefreshClientSecrets installs the process's client secret seam, which
 // knows the organization encryption configured in the process. Without it the
-// service opens client secrets as a process without organization encryption:
-// platform_key works and every other transition state fails closed.
-// Production wiring always passes it.
+// service opens client secrets as a process without organization encryption,
+// which fails closed for organization clients. Production wiring always passes
+// it.
 func WithRefreshClientSecrets(secrets *clientsecrets.Secrets) RefreshOption {
 	return func(s *RefreshService) {
 		s.secrets = secrets
@@ -254,8 +254,7 @@ func WithRefreshClientSecrets(secrets *clientsecrets.Secrets) RefreshOption {
 // WithRefreshUpstreamTokens installs the process's outbound token seam, which
 // knows the organization encryption configured in the process. Without it the
 // service opens and stores session tokens as a process without organization
-// encryption: platform_key works and every other transition state fails
-// closed. Production wiring always passes it.
+// encryption, which fails closed. Production wiring always passes it.
 func WithRefreshUpstreamTokens(tokens *upstreamtokens.Tokens) RefreshOption {
 	return func(s *RefreshService) {
 		s.tokens = tokens

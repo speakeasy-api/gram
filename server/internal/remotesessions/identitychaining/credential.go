@@ -266,7 +266,7 @@ func storedScopes(scopes []string) []string {
 // openCredential opens a credential slot's access token with the key its
 // organization's transition state reads.
 func openCredential(ctx context.Context, tokens *upstreamtokens.Tokens, row repo.GetEMACredentialForUseRow) (string, error) {
-	value, err := tokens.Open(ctx, nil, row.OrganizationID, upstreamtokens.EMACredentialAccessToken, upstreamtokens.Stored(row.AccessTokenEncrypted, row.AccessTokenOrgEncrypted))
+	value, err := tokens.Open(ctx, nil, row.OrganizationID, upstreamtokens.EMACredentialAccessToken, upstreamtokens.Stored(row.AccessTokenOrgEncrypted))
 	if err != nil {
 		return "", fmt.Errorf("open EMA credential access token: %w", err)
 	}

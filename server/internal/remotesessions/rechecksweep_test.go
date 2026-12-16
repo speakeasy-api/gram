@@ -99,16 +99,16 @@ func seedRecheckSession(t *testing.T, ctx context.Context, ti *testInstance, slu
 	subject := urn.NewUserSubject("subject-" + slug)
 	q := repo.New(ti.conn)
 	session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   userIssuerID,
-		RemoteSessionClientID: clientUUID,
-		AccessTokenEncrypted:  "access-ciphertext",
-		AccessExpiresAt:       seed.accessExpiresAt,
-		RefreshTokenEncrypted: refreshToken,
-		RefreshExpiresAt:      seed.refreshExpiresAt,
-		Scopes:                []string{},
-		Resource:              pgtype.Text{},
-		AutoRefresh:           false,
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      userIssuerID,
+		RemoteSessionClientID:    clientUUID,
+		AccessTokenOrgEncrypted:  "access-ciphertext",
+		AccessExpiresAt:          seed.accessExpiresAt,
+		RefreshTokenOrgEncrypted: refreshToken,
+		RefreshExpiresAt:         seed.refreshExpiresAt,
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{},
+		AutoRefresh:              false,
 	})
 	require.NoError(t, err)
 
@@ -323,8 +323,8 @@ func TestRecheckSweep_PlatformRegistrationDoesNotTransferGrantsAcrossOrganizatio
 
 	subject := urn.NewUserSubject("subject-" + slug)
 	session, err := q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn: subject, UserSessionIssuerID: routable, RemoteSessionClientID: client.ID, AccessTokenEncrypted: "access-ciphertext",
-		AccessExpiresAt: pgtype.Timestamptz{}, RefreshTokenEncrypted: pgtype.Text{}, RefreshExpiresAt: pgtype.Timestamptz{}, Scopes: []string{}, Resource: pgtype.Text{}, AutoRefresh: false,
+		SubjectUrn: subject, UserSessionIssuerID: routable, RemoteSessionClientID: client.ID, AccessTokenOrgEncrypted: "access-ciphertext",
+		AccessExpiresAt: pgtype.Timestamptz{}, RefreshTokenOrgEncrypted: pgtype.Text{}, RefreshExpiresAt: pgtype.Timestamptz{}, Scopes: []string{}, Resource: pgtype.Text{}, AutoRefresh: false,
 	})
 	require.NoError(t, err)
 	seedGramSession(t, ctx, ti, subject, routeless, slug+"-a", 24*time.Hour)

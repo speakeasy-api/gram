@@ -48,11 +48,11 @@ func TestOrganizationUserSessionIssuerMigrateLocksGrantsInIDOrder(t *testing.T) 
 	grant := func(subject string) remotesessionsrepo.RemoteSession {
 		t.Helper()
 		row, err := remotesessionsrepo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:            urn.NewUserSubject(subject),
-			UserSessionIssuerID:   targetID,
-			RemoteSessionClientID: clientID,
-			AccessTokenEncrypted:  "test-ciphertext",
-			Scopes:                []string{"openid"},
+			SubjectUrn:              urn.NewUserSubject(subject),
+			UserSessionIssuerID:     targetID,
+			RemoteSessionClientID:   clientID,
+			AccessTokenOrgEncrypted: "test-ciphertext",
+			Scopes:                  []string{"openid"},
 		})
 		require.NoError(t, err)
 		return row

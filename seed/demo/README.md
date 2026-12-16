@@ -105,27 +105,23 @@ suffixed slug because the seeded row already holds `speakeasy`.
 
 The seed stores its OAuth client secrets and session tokens through
 `clientsecrets` and `upstreamtokens`, the code the server stores them with, so
-the seeded organization's values follow its organization encryption state
-(`platform_key`, `dual_write` or `org_kms`) like any other organization's. A
-postflight fails the run if any of them is not stored as that state writes
-it.
+the seeded organization's values are stored only under its organization key,
+like any other organization's. A postflight fails the run if any of them is
+not.
 
 - Before its transaction, the seed commits the organization row and asks both
   stores whether they can write for it, which loads the data keys so sealing
-  does not wait on KMS. Locally and in tests, an organization without a
-  transition row starts each OAuth use case then, in `org_kms` on a fresh
-  database, which the seed's transaction could not do: it holds the
-  organization row the start locks.
+  does not wait on KMS. Locally and in tests, that creates the organization's
+  key and data keys when they are missing, which the seed's transaction could
+  not do: it holds the organization row that creating them locks.
 - Deployed (any environment but local and test), the seed only uses keys the
   organization already has. It never creates a key or data key, never starts
   or changes a transition, and opens the organization's Speakeasy-managed key
   as its own service account instead of impersonating the organization
   encryption service account, which reaches every organization's key. It
-  refuses customer-managed keys. Before writing, it records `platform_key`
-  for each OAuth use case the organization has no transition for, so the
-  product's first OAuth write for it (a session refresh, say) does not start
-  one under a new key the CronJob has no access to. It never changes an
-  existing transition. Before its transaction it only inserts a missing
+  refuses customer-managed keys, and it fails before deleting anything when
+  the organization has no data key for `oauth-client-secrets` or
+  `oauth-session-tokens`. Before its transaction it only inserts a missing
   organization row, so a run that fails there leaves existing metadata alone.
 - With `GRAM_ORG_ENCRYPTION_CREDENTIAL_ID` set, `gram demo-seed` refuses to run
   unless `GRAM_ENVIRONMENT` is set explicitly (`mise.toml` sets `local`). Its
@@ -136,24 +132,23 @@ it.
   `TestDemoSeedSafety` fails if a reseed creates or changes them. The purge
   does delete the organization's unreadable-value records for the OAuth use
   cases, because it replaces the values they name.
-- Without `GRAM_ORG_ENCRYPTION_CREDENTIAL_ID`, `gram demo-seed` runs without
-  organization encryption in any environment: seeded organizations must then
-  be in `platform_key`, and one in another state fails the run.
+- Without `GRAM_ORG_ENCRYPTION_CREDENTIAL_ID`, `gram demo-seed` fails in every
+  environment, because it cannot store OAuth values. Locally,
+  `mise run zero:org-encryption` sets it up.
 - The CronJob gets the server's `GRAM_ORG_ENCRYPTION_*` settings. Its service
   account needs `roles/cloudkms.cryptoKeyDecrypter` on the demo
-  organization's managed key and nothing else in KMS: without it, a run for a
-  seeded organization outside `platform_key` fails closed. Grant it on that
+  organization's managed key and nothing else in KMS: without it, every run
+  fails closed. Grant it on that
   one key (its resource name is in `gcp_kms_keys`), never on the key ring and
   never as impersonation of the organization encryption service account.
   Move the grant if the organization's key ever changes.
-- Enrolling the demo organization, when it already has a managed key (its
-  `organization_encryption_configs` row exists): grant decrypt on that key,
-  wait for the grant to apply, then enroll it from the product, which creates
-  its data keys.
-- Enrolling it when it has no key yet: enrolling creates the key, so the grant
-  cannot come first. Suspend the CronJob, enroll the organization, grant
-  decrypt on the new key, wait for the grant to apply, then resume the
-  CronJob. A run between enrolling and the grant fails closed.
+- Bootstrapping a new or restored database whose demo organization has no OAuth
+  data keys: suspend the CronJob, make sure the organization row exists and is
+  enabled (keys are not created for a disabled organization), then store one
+  client secret and complete one upstream sign-in for it in the product. Each
+  first write creates that use case's data key, and the first one also creates
+  the organization's managed key. Grant decrypt on that key, wait for the grant
+  to apply, then resume the CronJob.
 - The demo Jamf device integration credential is still a raw platform-key
   placeholder. Store it through `devicecredentials` before enrolling the demo
   organization in `device-integration-credentials`.

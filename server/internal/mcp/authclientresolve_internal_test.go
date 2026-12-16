@@ -25,9 +25,13 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -894,22 +898,21 @@ func TestResolveAccessTokensServesAnAuthClientWithoutTheSignInLink(t *testing.T)
 	ctx := t.Context()
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
+	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"}, remotesessions.WithClientSecrets(clientsecretstest.New(t, pool, f.service.enc)), remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, pool, f.service.enc)))
 
 	consentedUnder, serverSignIn := uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{consentedUnder, serverSignIn} {
 		require.NoError(t, f.q.SeedUserSessionIssuerFixture(ctx, authclientbackfill.SeedUserSessionIssuerFixtureParams{ID: id, ProjectID: validUUID(f.projectID), Slug: "usi-" + id.String()[:8]}))
 	}
 	subject := urn.NewUserSubject("user_tokens")
-	accessEnc, err := f.service.enc.Encrypt([]byte("upstream-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ctx, pool, f.registration, upstreamtokens.RemoteSessionAccessToken, "upstream-token")
 	_, err = remotesessionsrepo.New(pool).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   consentedUnder,
-		RemoteSessionClientID: f.registration,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     consentedUnder,
+		RemoteSessionClientID:   f.registration,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 
@@ -943,7 +946,7 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	ctx := t.Context()
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"})
+	f.service.remoteChallengeMgr = remotesessions.NewChallengeManager(testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), pool, f.service.enc, policy, nil, cache.NoopCache, &url.URL{Scheme: "http", Host: "localhost"}, remotesessions.WithClientSecrets(clientsecretstest.New(t, pool, f.service.enc)), remotesessions.WithUpstreamTokens(upstreamtokenstest.New(t, pool, f.service.enc)))
 	f.service.sessionPolicyCache = cache.NewTypedObjectCache[sessionPolicyEntry](testenv.NewLogger(t), cache.NewRedisCacheAdapter(redisClient), cache.SuffixNone)
 
 	consentedUnder, serverSignIn := uuid.New(), uuid.New()
@@ -961,15 +964,14 @@ func TestRefreshNeedsAuthClientReconnectUnderEnforcement(t *testing.T) {
 	require.True(t, reconnect.Needed, "no stored grant needs a reconnect")
 	require.False(t, chain.clientID.Valid, "a client the resolver serves itself never chains")
 
-	accessEnc, err := f.service.enc.Encrypt([]byte("upstream-token"))
-	require.NoError(t, err)
+	accessEnc := sealSessionToken(t, ctx, pool, f.registration, upstreamtokens.RemoteSessionAccessToken, "upstream-token")
 	_, err = remotesessionsrepo.New(pool).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   consentedUnder,
-		RemoteSessionClientID: f.registration,
-		AccessTokenEncrypted:  accessEnc,
-		AccessExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		Scopes:                []string{},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     consentedUnder,
+		RemoteSessionClientID:   f.registration,
+		AccessTokenOrgEncrypted: accessEnc,
+		AccessExpiresAt:         pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+		Scopes:                  []string{},
 	})
 	require.NoError(t, err)
 	reconnect, _, decided, err = f.service.refreshNeedsAuthClientReconnect(ctx, endpoint, subject, "jti")
@@ -1336,4 +1338,14 @@ func TestResolveAuthClientReadsTypedStateUnderEnforcement(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, loaded[id].headers)
 	})
+}
+
+// sealSessionToken seals plaintext for a token column of a remote session
+// under the client, the way the product stores it.
+func sealSessionToken(t *testing.T, ctx context.Context, conn *pgxpool.Pool, clientID uuid.UUID, columns orgencryption.CopyColumns, plaintext string) string {
+	t.Helper()
+
+	organizationID, err := remotesessionsrepo.New(conn).GetRemoteSessionClientSessionOrganization(ctx, clientID)
+	require.NoError(t, err)
+	return upstreamtokenstest.Seal(t, conn, organizationID, columns, plaintext)
 }

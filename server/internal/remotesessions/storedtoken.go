@@ -149,12 +149,12 @@ func (s storedTokens) needsSignIn() bool {
 
 // accessTokenCopies are a session's stored access token copies.
 func accessTokenCopies(sess remotesessions_repo.RemoteSession) orgencryption.Copies {
-	return upstreamtokens.Stored(sess.AccessTokenEncrypted, sess.AccessTokenOrgEncrypted)
+	return upstreamtokens.Stored(sess.AccessTokenOrgEncrypted)
 }
 
 // refreshTokenCopies are a session's stored refresh token copies.
 func refreshTokenCopies(sess remotesessions_repo.RemoteSession) orgencryption.Copies {
-	return upstreamtokens.Stored(sess.RefreshTokenEncrypted, sess.RefreshTokenOrgEncrypted)
+	return upstreamtokens.Stored(sess.RefreshTokenOrgEncrypted)
 }
 
 // openAccessToken opens a session's stored access token with the key its
@@ -262,14 +262,13 @@ func (s *RefreshService) readRefreshToken(ctx context.Context, sess remotesessio
 	return refreshToken, nil
 }
 
-// storedTokenAttrs names the session, its organization and the platform key, for a stored token that could not be decrypted.
+// storedTokenAttrs names the session and its organization, for a stored token that could not be decrypted.
 func storedTokenAttrs(tokens *upstreamtokens.Tokens, sess remotesessions_repo.RemoteSession, err error) []any {
 	return []any{
 		attr.SlogRemoteSessionID(sess.ID.String()),
 		attr.SlogRemoteSessionClientID(sess.RemoteSessionClientID.String()),
 		attr.SlogUserSessionIssuerID(sess.UserSessionIssuerID.String()),
 		attr.SlogOrganizationID(sess.OrganizationID.String),
-		attr.SlogEncryptionKeyFingerprint(tokens.PlatformKeyFingerprint()),
 		attr.SlogError(err),
 	}
 }

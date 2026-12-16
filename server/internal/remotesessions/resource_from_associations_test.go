@@ -68,7 +68,7 @@ func newFlaggedResolveManager(t *testing.T, fx sharedIssuerFixture, enabled bool
 	flags.SetFlag(feature.FlagUpstreamIssuerFromAssociations, fx.organizationID, enabled)
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
-	return remotesessions.NewChallengeManager(
+	return newChallengeManager(t,
 		testenv.NewLogger(t),
 		testenv.NewTracerProvider(t),
 		testenv.NewMeterProvider(t),

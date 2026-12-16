@@ -24,6 +24,8 @@ import (
 	jwksrepo "github.com/speakeasy-api/gram/server/internal/jsonwebkeysets/repo"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -208,18 +210,34 @@ func (f fixture) issuerParams(organizationID pgtype.Text) repo.CreateRemoteSessi
 func (f fixture) secretClientAt(t *testing.T, issuerID uuid.UUID) uuid.UUID {
 	t.Helper()
 
-	encrypted, err := f.enc.Encrypt([]byte("client-secret"))
-	require.NoError(t, err)
-
 	client, err := repo.New(f.db).CreateRemoteSessionClientFixture(t.Context(), repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: pgtype.Text{String: f.org, Valid: true}, RemoteSessionIssuerID: issuerID, ClientID: "gram-client",
-		ClientSecretEncrypted:   pgtype.Text{String: encrypted, Valid: true},
 		TokenEndpointAuthMethod: pgtype.Text{String: oauthwire.AuthMethodClientSecretBasic, Valid: true},
 		Scope:                   []string{},
 	})
 	require.NoError(t, err)
 
+	f.setSecret(t, client.ID, "client-secret", pgtype.Timestamptz{})
+
 	return client.ID
+}
+
+// secrets opens and seals client secrets as the product does, under the
+// organization key created on the first write.
+func (f fixture) secrets(t *testing.T) *clientsecrets.Secrets {
+	t.Helper()
+
+	return clientsecretstest.New(t, f.db, f.enc)
+}
+
+// setSecret stores secret as the organization client's secret, expiring at
+// expiresAt.
+func (f fixture) setSecret(t *testing.T, clientID uuid.UUID, secret string, expiresAt pgtype.Timestamptz) {
+	t.Helper()
+
+	owner := clientsecrets.OwnerOf(pgtype.Text{String: f.org, Valid: true}, uuid.NullUUID{})
+	_, err := f.secrets(t).Set(t.Context(), f.db, clientID, owner, []byte(secret), expiresAt)
+	require.NoError(t, err)
 }
 
 // newMinter builds a minter with its own Redis connection and challenge
@@ -241,7 +259,7 @@ func (f fixture) newMinter(t *testing.T) *Minter {
 	serverURL, err := url.Parse("https://gram.example.test")
 	require.NoError(t, err)
 
-	challenges := remotesessions.NewChallengeManager(logger, tracerProvider, testenv.NewMeterProvider(t), f.db, f.enc, policy, nil, store, serverURL, remotesessions.WithTokenEndpointAssertionSigner(f.signer))
+	challenges := remotesessions.NewChallengeManager(logger, tracerProvider, testenv.NewMeterProvider(t), f.db, f.enc, policy, nil, store, serverURL, remotesessions.WithTokenEndpointAssertionSigner(f.signer), remotesessions.WithClientSecrets(f.secrets(t)))
 
 	return New(logger, f.db, f.enc, challenges, store)
 }
@@ -250,16 +268,14 @@ func (f fixture) newMinter(t *testing.T) *Minter {
 func (f fixture) secretClient(t *testing.T, method string, scope []string) uuid.UUID {
 	t.Helper()
 
-	encrypted, err := f.enc.Encrypt([]byte("client-secret"))
-	require.NoError(t, err)
-
 	client, err := repo.New(f.db).CreateRemoteSessionClientFixture(t.Context(), repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: pgtype.Text{String: f.org, Valid: true}, RemoteSessionIssuerID: f.issuerID, ClientID: "gram-client",
-		ClientSecretEncrypted:   pgtype.Text{String: encrypted, Valid: true},
 		TokenEndpointAuthMethod: pgtype.Text{String: method, Valid: true},
 		Scope:                   scope,
 	})
 	require.NoError(t, err)
+
+	f.setSecret(t, client.ID, "client-secret", pgtype.Timestamptz{})
 
 	return client.ID
 }
@@ -312,13 +328,7 @@ func (f fixture) activateKey(t *testing.T, keySetID uuid.UUID, kid string) {
 func (f fixture) rotateSecret(t *testing.T, clientID uuid.UUID, secret string) {
 	t.Helper()
 
-	encrypted, err := f.enc.Encrypt([]byte(secret))
-	require.NoError(t, err)
-
-	require.NoError(t, repo.New(f.db).SetOrganizationRemoteSessionClientCredentialsFixture(t.Context(), repo.SetOrganizationRemoteSessionClientCredentialsFixtureParams{
-		ClientID: pgtype.Text{}, ClientSecretEncrypted: pgtype.Text{String: encrypted, Valid: true},
-		ID: clientID, OrganizationID: pgtype.Text{String: f.org, Valid: true},
-	}))
+	f.setSecret(t, clientID, secret, pgtype.Timestamptz{})
 }
 
 // cacheKeys are the keys the minter uses for the client and resource.

@@ -4942,7 +4942,7 @@ func (q *Queries) RevokeAttachmentConnectionFixture(ctx context.Context, binding
 
 const seedAgentAttachmentFixture = `-- name: SeedAgentAttachmentFixture :one
 WITH session AS (
-  INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_encrypted)
+  INSERT INTO remote_sessions (subject_urn, user_session_issuer_id, remote_session_client_id, organization_id, access_token_org_encrypted)
   VALUES ($7::text, $8, $4,
     (SELECT org.id FROM remote_session_clients AS client
      LEFT JOIN projects AS project ON project.id = client.project_id
@@ -4950,7 +4950,7 @@ WITH session AS (
      WHERE client.id = $4),
     'fixture-not-a-token')
   ON CONFLICT (subject_urn, remote_session_client_id) WHERE deleted IS FALSE
-  DO UPDATE SET access_token_encrypted = EXCLUDED.access_token_encrypted,
+  DO UPDATE SET access_token_org_encrypted = EXCLUDED.access_token_org_encrypted,
     organization_id = EXCLUDED.organization_id
   RETURNING id, grant_generation, user_session_issuer_id
 )

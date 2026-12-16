@@ -321,7 +321,7 @@ func TestRefreshEchoedTokenKeepsDeadlineAndIntrospectionMarker(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, refreshes.Load())
 	after := restatedSession(t, env)
-	require.Equal(t, before.RefreshTokenEncrypted.String, after.RefreshTokenEncrypted.String, "the echoed token keeps its stored ciphertext")
+	require.Equal(t, before.RefreshTokenOrgEncrypted.String, after.RefreshTokenOrgEncrypted.String, "the echoed token keeps its stored ciphertext")
 	require.True(t, after.RefreshExpiresAt.Valid, "the known deadline survives a refresh that reports none")
 	require.WithinDuration(t, before.RefreshExpiresAt.Time, after.RefreshExpiresAt.Time, time.Second)
 	doc := decodeEnrichment(t, after.Enrichment)
@@ -933,7 +933,7 @@ func TestRefreshRotationReintrospectsTheNewRefreshToken(t *testing.T) {
 	require.EqualValues(t, 1, refreshes.Load())
 	after := restatedSession(t, env)
 	require.False(t, after.RefreshExpiresAt.Valid)
-	require.NotEqual(t, before.RefreshTokenEncrypted.String, after.RefreshTokenEncrypted.String, "the refresh token rotated")
+	require.NotEqual(t, before.RefreshTokenOrgEncrypted.String, after.RefreshTokenOrgEncrypted.String, "the refresh token rotated")
 	require.NotContains(t, decodeEnrichment(t, after.Enrichment).Interfaces, "refresh_introspection", "the old token's record is gone")
 
 	_, err = env.mgr.EnrichRemoteSession(ctx, env.ref(after))

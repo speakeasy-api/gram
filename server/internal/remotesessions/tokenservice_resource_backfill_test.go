@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -171,21 +172,18 @@ func TestResolveAccessToken_RefreshCASLossStampsNothing(t *testing.T) {
 	<-refreshArrived
 
 	// Concurrent winner rotates tokens + updated_at, leaving resource NULL.
-	enc := testenv.NewEncryptionClient(t)
-	winnerAccess, err := enc.Encrypt([]byte("winner-access"))
-	require.NoError(t, err)
-	winnerRefresh, err := enc.Encrypt([]byte("winner-refresh"))
-	require.NoError(t, err)
+	winnerAccess := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionAccessToken, "winner-access")
+	winnerRefresh := sealSessionToken(t, ti.conn, clientID, upstreamtokens.RemoteSessionRefreshToken, "winner-refresh")
 	winner, err := repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   before.UserSessionIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  winnerAccess,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText(winnerRefresh),
-		RefreshExpiresAt:      pgtype.Timestamptz{},
-		Scopes:                before.Scopes,
-		Resource:              pgtype.Text{},
+		SubjectUrn:               subject,
+		UserSessionIssuerID:      before.UserSessionIssuerID,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  winnerAccess,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(winnerRefresh),
+		RefreshExpiresAt:         pgtype.Timestamptz{},
+		Scopes:                   before.Scopes,
+		Resource:                 pgtype.Text{},
 	})
 	require.NoError(t, err)
 	require.Equal(t, before.ID, winner.ID, "the winner rotates the row in place")
@@ -199,8 +197,8 @@ func TestResolveAccessToken_RefreshCASLossStampsNothing(t *testing.T) {
 	sess := getRemoteSessionRow(t, ctx, ti, clientID, subject)
 	require.False(t, sess.Resource.Valid, "a losing refresh write must not stamp its resource")
 	require.Equal(t, winner.UpdatedAt.Time, sess.UpdatedAt.Time, "the losing CAS write must not touch the row")
-	require.Equal(t, winner.AccessTokenEncrypted, sess.AccessTokenEncrypted, "the winner's access token must survive")
-	require.Equal(t, winner.RefreshTokenEncrypted.String, sess.RefreshTokenEncrypted.String, "the winner's refresh token must survive")
+	require.Equal(t, winner.AccessTokenOrgEncrypted, sess.AccessTokenOrgEncrypted, "the winner's access token must survive")
+	require.Equal(t, winner.RefreshTokenOrgEncrypted.String, sess.RefreshTokenOrgEncrypted.String, "the winner's refresh token must survive")
 }
 
 // A refresh rejected with invalid_grant clears only the refresh grant; the
@@ -221,7 +219,7 @@ func TestResolveAccessToken_InvalidGrantLeavesResourceNull(t *testing.T) {
 
 	sess := getRemoteSessionRow(t, ctx, ti, clientID, subject)
 	require.False(t, sess.Resource.Valid, "a failed refresh must not stamp a resource")
-	require.False(t, sess.RefreshTokenEncrypted.Valid, "invalid_grant must clear the dead refresh grant")
+	require.False(t, sess.RefreshTokenOrgEncrypted.Valid, "invalid_grant must clear the dead refresh grant")
 	require.False(t, sess.RefreshExpiresAt.Valid)
 }
 
@@ -278,18 +276,16 @@ func TestResolveAccessTokens_RefreshingRequestCarriesBackfilledResource(t *testi
 
 	// Second bound credential on a distinct remote issuer with a still-valid
 	// token — the multi-upstream shape that makes routing depend on Resource.
-	enc := testenv.NewEncryptionClient(t)
 	secondClient, secondIssuer := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, row.UserSessionIssuerID, authCtx.ActiveOrganizationID, "rsi-backfill-same-request")
-	secondAccess, err := enc.Encrypt([]byte("second-token"))
-	require.NoError(t, err)
+	secondAccess := sealSessionToken(t, ti.conn, secondClient, upstreamtokens.RemoteSessionAccessToken, "second-token")
 	_, err = repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   row.UserSessionIssuerID,
-		RemoteSessionClientID: secondClient,
-		AccessTokenEncrypted:  secondAccess,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		Scopes:                []string{},
-		Resource:              conv.ToPGText("https://second.example.com/mcp"),
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     row.UserSessionIssuerID,
+		RemoteSessionClientID:   secondClient,
+		AccessTokenOrgEncrypted: secondAccess,
+		AccessExpiresAt:         conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		Scopes:                  []string{},
+		Resource:                conv.ToPGText("https://second.example.com/mcp"),
 	})
 	require.NoError(t, err)
 
@@ -376,18 +372,16 @@ func TestResolveAccessTokens_BackfillStampsTheRefreshedClientsOwnResource(t *tes
 	// The sibling holds a still-valid token minted for its own upstream, so
 	// nothing but a misattribution can put its resource on the refreshed row.
 	const siblingResource = "https://sibling.example.com/mcp"
-	enc := testenv.NewEncryptionClient(t)
 	siblingClient, siblingIssuer := seedActiveClient(t, ctx, ti.conn, *authCtx.ProjectID, row.UserSessionIssuerID, authCtx.ActiveOrganizationID, "rsi-backfill-wrong-client")
-	siblingAccess, err := enc.Encrypt([]byte("sibling-token"))
-	require.NoError(t, err)
+	siblingAccess := sealSessionToken(t, ti.conn, siblingClient, upstreamtokens.RemoteSessionAccessToken, "sibling-token")
 	_, err = q.UpsertRemoteSessionFixture(ctx, repo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   row.UserSessionIssuerID,
-		RemoteSessionClientID: siblingClient,
-		AccessTokenEncrypted:  siblingAccess,
-		AccessExpiresAt:       conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		Scopes:                []string{},
-		Resource:              conv.ToPGText(siblingResource),
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     row.UserSessionIssuerID,
+		RemoteSessionClientID:   siblingClient,
+		AccessTokenOrgEncrypted: siblingAccess,
+		AccessExpiresAt:         conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		Scopes:                  []string{},
+		Resource:                conv.ToPGText(siblingResource),
 	})
 	require.NoError(t, err)
 
@@ -442,7 +436,7 @@ func TestRemoteSessionRefreshActivity_SweepBackfillsNullResource(t *testing.T) {
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
 	require.NoError(t, err)
 	rec := mcpconnectionattemptstest.New(t)
-	refresher := remotesessions.NewRefreshService(testenv.NewLogger(t), testenv.NewMeterProvider(t), ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache, remotesessions.WithRefreshConnectionRecorder(rec.Recorder))
+	refresher := newRefreshService(t, testenv.NewLogger(t), testenv.NewMeterProvider(t), ti.conn, testenv.NewEncryptionClient(t), policy, nil, cache.NoopCache, remotesessions.WithRefreshConnectionRecorder(rec.Recorder))
 	activity := activities.NewRemoteSessionRefresh(testenv.NewLogger(t), ti.conn, refresher, remotesessions.BackgroundRefreshPolicy{})
 
 	res, err := activity.Do(ctx, activities.RefreshRemoteSessionInput{

@@ -20,9 +20,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 )
 
 // unreadableTokenProvider answers a code exchange, and a refresh with refresh.
@@ -90,20 +92,18 @@ func (b *lockedBuffer) levelOf(message string) string {
 // storeTokens overwrites the stored pair; a plaintext of "" stores ciphertext the key can't read.
 func storeTokens(t *testing.T, env syntheticExpiryEnv, access, refresh string, accessExpiresIn time.Duration) {
 	t.Helper()
-	encrypt := func(plain string) string {
+	encrypt := func(columns orgencryption.CopyColumns, plain string) string {
 		if plain == "" {
 			return "not-ciphertext"
 		}
-		ciphertext, err := env.enc.Encrypt([]byte(plain))
-		require.NoError(t, err)
-		return ciphertext
+		return sealSessionToken(t, env.db, env.clientID, columns, plain)
 	}
 	current, err := env.q.GetActiveRemoteSession(t.Context(), repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
 	_, err = env.q.UpdateRemoteSessionTokensIfUnchangedFixture(t.Context(), repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: env.subject, RemoteSessionClientID: env.clientID,
-		ExpectedUpdatedAt: current.UpdatedAt, AccessTokenEncrypted: encrypt(access),
-		AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(accessExpiresIn)), RefreshTokenEncrypted: conv.ToPGText(encrypt(refresh)),
+		ExpectedUpdatedAt: current.UpdatedAt, AccessTokenOrgEncrypted: encrypt(upstreamtokens.RemoteSessionAccessToken, access),
+		AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(accessExpiresIn)), RefreshTokenOrgEncrypted: conv.ToPGText(encrypt(upstreamtokens.RemoteSessionRefreshToken, refresh)),
 		Scopes: current.Scopes,
 	})
 	require.NoError(t, err)
@@ -189,9 +189,7 @@ func TestResolveAccessTokens_UnreadableAccessTokenHealsByRefresh(t *testing.T) {
 
 	stored, err := env.q.GetActiveRemoteSession(t.Context(), repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
-	plain, err := env.enc.Decrypt(stored.AccessTokenEncrypted.String)
-	require.NoError(t, err, "the new token is stored under the current key")
-	require.Equal(t, "healed-access", plain)
+	require.Equal(t, "healed-access", openStoredToken(t, env.db, stored.OrganizationID, upstreamtokens.RemoteSessionAccessToken, stored.AccessTokenOrgEncrypted), "the new token is stored under the organization's key")
 
 	require.EqualValues(t, 1, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenHealed))
 	require.Zero(t, storedTokenUnreadableCount(t, env, remotesessionmetrics.StoredTokenAccess, remotesessionmetrics.StoredTokenNeedsSignIn))
@@ -441,7 +439,7 @@ func TestRemoteSessionStatuses_NothingUsableIsExpired(t *testing.T) {
 	require.NoError(t, err)
 	_, err = env.q.UpdateRemoteSessionTokensIfUnchangedFixture(t.Context(), repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: env.subject, RemoteSessionClientID: env.clientID, ExpectedUpdatedAt: current.UpdatedAt,
-		AccessTokenEncrypted: "", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		AccessTokenOrgEncrypted: "", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
 		Scopes: current.Scopes,
 	})
 	require.NoError(t, err)
@@ -516,8 +514,8 @@ func TestRefreshNow_LapsedGrantSkipsTheDecrypt(t *testing.T) {
 	require.NoError(t, err)
 	_, err = env.q.UpdateRemoteSessionTokensIfUnchangedFixture(t.Context(), repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: env.subject, RemoteSessionClientID: env.clientID, ExpectedUpdatedAt: current.UpdatedAt,
-		AccessTokenEncrypted: "not-ciphertext", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText("not-ciphertext"), RefreshTokenRotated: true,
+		AccessTokenOrgEncrypted: "not-ciphertext", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("not-ciphertext"), RefreshTokenRotated: true,
 		RefreshExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Minute)), Scopes: current.Scopes,
 	})
 	require.NoError(t, err)
@@ -541,7 +539,7 @@ func TestResolveAccessTokens_LapsedUnreadableAccessIsAnOrdinaryReconnect(t *test
 	require.NoError(t, err)
 	_, err = env.q.UpdateRemoteSessionTokensIfUnchangedFixture(t.Context(), repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: env.subject, RemoteSessionClientID: env.clientID, ExpectedUpdatedAt: current.UpdatedAt,
-		AccessTokenEncrypted: "not-ciphertext", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
+		AccessTokenOrgEncrypted: "not-ciphertext", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
 		RefreshTokenRotated: true, Scopes: current.Scopes,
 	})
 	require.NoError(t, err)
@@ -565,8 +563,8 @@ func TestRemoteSessionsNeedReconnect_EmptyAccessWithReadableRefreshRenews(t *tes
 	require.NoError(t, err)
 	_, err = env.q.UpdateRemoteSessionTokensIfUnchangedFixture(t.Context(), repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: env.subject, RemoteSessionClientID: env.clientID, ExpectedUpdatedAt: current.UpdatedAt,
-		AccessTokenEncrypted: "", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted: current.RefreshTokenEncrypted, Scopes: current.Scopes,
+		AccessTokenOrgEncrypted: "", AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: current.RefreshTokenOrgEncrypted, Scopes: current.Scopes,
 	})
 	require.NoError(t, err)
 
@@ -584,16 +582,14 @@ func TestResolveAccessTokens_EmptyRefreshTokenIsNeverSent(t *testing.T) {
 
 	var refreshes atomic.Int32
 	env, _ := unreadableEnv(t, "empty-refresh", &refreshes, healingRefresh)
-	empty, err := env.enc.Encrypt([]byte(""))
-	require.NoError(t, err)
-	stale, err := env.enc.Encrypt([]byte("stale-access"))
-	require.NoError(t, err)
+	empty := sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionRefreshToken, "")
+	stale := sealSessionToken(t, env.db, env.clientID, upstreamtokens.RemoteSessionAccessToken, "stale-access")
 	current, err := env.q.GetActiveRemoteSession(t.Context(), repo.GetActiveRemoteSessionParams{SubjectUrn: env.subject, RemoteSessionClientID: env.clientID})
 	require.NoError(t, err)
 	_, err = env.q.UpdateRemoteSessionTokensIfUnchangedFixture(t.Context(), repo.UpdateRemoteSessionTokensIfUnchangedFixtureParams{
 		SubjectUrn: env.subject, RemoteSessionClientID: env.clientID, ExpectedUpdatedAt: current.UpdatedAt,
-		AccessTokenEncrypted: stale, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
-		RefreshTokenEncrypted: conv.ToPGText(empty), Scopes: current.Scopes,
+		AccessTokenOrgEncrypted: stale, AccessExpiresAt: conv.ToPGTimestamptz(time.Now().Add(-time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(empty), Scopes: current.Scopes,
 	})
 	require.NoError(t, err)
 

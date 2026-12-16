@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
@@ -24,8 +23,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -42,7 +44,7 @@ type chainStoreFixture struct {
 	sessionID  uuid.UUID
 	configHash string
 
-	// enc is the platform key the fixture's rows are sealed with.
+	// enc is the platform key the fixture's seams are built with.
 	enc *encryption.Client
 }
 
@@ -92,9 +94,10 @@ func newChainStoreFixture(t *testing.T) chainStoreFixture {
 	require.NoError(t, err)
 	serverURL, err := url.Parse("https://gram.example.test")
 	require.NoError(t, err)
-	challenges := remotesessions.NewChallengeManager(logger, tracerProvider, testenv.NewMeterProvider(t), db, enc, policy, nil, nil, serverURL)
+	tokens := upstreamtokenstest.New(t, db, enc)
+	challenges := remotesessions.NewChallengeManager(logger, tracerProvider, testenv.NewMeterProvider(t), db, enc, policy, nil, nil, serverURL, remotesessions.WithClientSecrets(clientsecretstest.New(t, db, enc)), remotesessions.WithUpstreamTokens(tokens))
 	delegation := remotesessions.NewDelegationService(db, challenges)
-	chainer := &Chainer{Governor: Governor{logger: logger, db: db, tokens: upstreamtokens.WithoutOrganizationEncryption(logger, db, enc), delegation: delegation, now: time.Now}, challenges: nil, keys: nil, locks: nil}
+	chainer := &Chainer{Governor: Governor{logger: logger, db: db, tokens: tokens, delegation: delegation, now: time.Now}, challenges: nil, keys: nil, locks: nil}
 	return chainStoreFixture{
 		db:         db,
 		enc:        enc,
@@ -129,18 +132,53 @@ func prepareResourceClient(t *testing.T, db *pgxpool.Pool, enc *encryption.Clien
 		IntrospectionEndpointAuthMethodsSupported: []string{}, IDTokenSigningAlgValuesSupported: []string{}, ClaimsSupported: []string{},
 	})
 	require.NoError(t, err)
-	encrypted, err := enc.Encrypt([]byte(secret))
-	require.NoError(t, err)
 	client, err := q.CreateRemoteSessionClientFixture(t.Context(), repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: pgtype.Text{String: org, Valid: true}, RemoteSessionIssuerID: issuer.ID, ClientID: clientID,
-		ClientSecretEncrypted:   pgtype.Text{String: encrypted, Valid: true},
 		TokenEndpointAuthMethod: pgtype.Text{String: oauthwire.AuthMethodClientSecretPost, Valid: true},
 		Scope:                   []string{},
 	})
 	require.NoError(t, err)
+	setClientSecret(t, db, enc, org, client.ID, secret)
 	f := chainStoreFixture{db: db}
 	f.setClientGrants(t, org, client.ID, []string{oauthwire.GrantTypeJWTBearer})
 	return issuer.ID, client.ID
+}
+
+// setClientSecret stores secret as the organization client's secret, sealed
+// under the organization key.
+func setClientSecret(t *testing.T, db *pgxpool.Pool, enc *encryption.Client, org string, client uuid.UUID, secret string) {
+	t.Helper()
+	owner := clientsecrets.OwnerOf(pgtype.Text{String: org, Valid: true}, uuid.NullUUID{})
+	_, err := clientsecretstest.New(t, db, enc).Set(t.Context(), db, client, owner, []byte(secret), pgtype.Timestamptz{})
+	require.NoError(t, err)
+}
+
+// seams are the challenge manager options that open and seal client secrets
+// and outbound tokens as the fixture's chainer does.
+func (f chainStoreFixture) seams(t *testing.T) []remotesessions.ChallengeManagerOption {
+	t.Helper()
+	return []remotesessions.ChallengeManagerOption{remotesessions.WithClientSecrets(clientsecretstest.New(t, f.db, f.enc)), remotesessions.WithUpstreamTokens(f.chainer.tokens)}
+}
+
+// suspendOrganizationKey creates the organization's key if it has none yet,
+// then suspends it.
+func (f chainStoreFixture) suspendOrganizationKey(t *testing.T) {
+	t.Helper()
+	require.NoError(t, f.chainer.tokens.RequireUsable(t.Context(), nil, pgtype.Text{String: f.req.OrganizationID, Valid: true}))
+	require.NoError(t, orgencryptiontest.Shared(t, f.db).Provisioner.Suspend(t.Context(), f.req.OrganizationID, "customer disabled the key", orgencryption.SystemActor()))
+}
+
+// corruptCredential replaces the stored credential's access token with a
+// value that does not decrypt as one.
+func (f chainStoreFixture) corruptCredential(t *testing.T) {
+	t.Helper()
+	rows := f.credentials(t)
+	require.Len(t, rows, 1)
+	_, err := repo.New(f.db).SetEMACredentialAccessToken(t.Context(), repo.SetEMACredentialAccessTokenParams{
+		OrgCopy: upstreamtokenstest.SealText(t, f.db, f.req.OrganizationID, upstreamtokens.TrustedIssuerSessionRefreshToken, "downstream-token"),
+		ID:      rows[0].ID, OrganizationID: pgtype.Text{String: f.req.OrganizationID, Valid: true},
+	})
+	require.NoError(t, err)
 }
 
 // setClientGrants records the grants a resource client is registered for.
@@ -241,7 +279,7 @@ func TestStore_PublishesEncryptedAndReuses(t *testing.T) {
 
 	rows := f.credentials(t)
 	require.Len(t, rows, 1)
-	require.NotContains(t, rows[0].AccessTokenEncrypted.String, "downstream-token", "the access token is stored encrypted")
+	require.NotContains(t, rows[0].AccessTokenOrgEncrypted.String, "downstream-token", "the access token is stored encrypted")
 
 	token, ok := f.chainer.cachedToken(t.Context(), testenv.NewLogger(t), f.req, f.sel)
 	require.True(t, ok)
@@ -263,7 +301,7 @@ func TestStore_RebindRetiresAndErasesCredential(t *testing.T) {
 	rows := f.credentials(t)
 	require.Len(t, rows, 1)
 	require.True(t, rows[0].Deleted)
-	require.False(t, rows[0].AccessTokenEncrypted.Valid, "retirement erases the ciphertext")
+	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid, "retirement erases the ciphertext")
 }
 
 func TestStore_ExpiredCredentialIsNotReused(t *testing.T) {
@@ -350,7 +388,7 @@ func TestStore_RevokedDelegationMakesCredentialUnusable(t *testing.T) {
 	rows := f.credentials(t)
 	require.Len(t, rows, 1)
 	require.True(t, rows[0].Deleted)
-	require.False(t, rows[0].AccessTokenEncrypted.Valid)
+	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid)
 }
 
 func TestStore_Authorize(t *testing.T) {
@@ -470,7 +508,7 @@ func TestStore_SignInReplacesEarlierCredential(t *testing.T) {
 	rows := f.credentials(t)
 	require.Len(t, rows, 1)
 	require.True(t, rows[0].Deleted)
-	require.False(t, rows[0].AccessTokenEncrypted.Valid)
+	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid)
 }
 
 func TestStore_RetireSparesConcurrentPublish(t *testing.T) {
@@ -544,7 +582,7 @@ func TestStore_RevocationInvalidatesCachedAndPendingTokens(t *testing.T) {
 	rows := f.credentials(t)
 	require.Len(t, rows, 1)
 	require.True(t, rows[0].Deleted)
-	require.False(t, rows[0].AccessTokenEncrypted.Valid)
+	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid)
 }
 
 func TestStore_FreshSignInRejectsPendingToken(t *testing.T) {
@@ -756,37 +794,26 @@ func TestStore_SelectBindingRestrictedToInboundIssuerAndProject(t *testing.T) {
 func TestStore_PublishSealsUnderTheOrganizationKey(t *testing.T) {
 	t.Parallel()
 	f := newChainStoreFixture(t)
-	fixture := orgencryptiontest.New(t, f.db)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), f.db, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	f.chainer.tokens = upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), f.enc, fixture.Service, transitions), f.enc)
-	_, err := transitions.Enroll(t.Context(), f.req.OrganizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
 
 	require.NoError(t, f.chainer.publish(t.Context(), f.chainer.logger, f.req, f.sel, f.credential("downstream-token")))
 	rows := f.credentials(t)
 	require.Len(t, rows, 1)
-	require.True(t, rows[0].AccessTokenEncrypted.Valid, "dual_write keeps the platform-key copy for a rollback")
-	require.True(t, rows[0].AccessTokenOrgEncrypted.Valid, "dual_write seals the credential under the organization's key")
+	require.True(t, rows[0].AccessTokenOrgEncrypted.Valid, "the credential is sealed under the organization's key")
 
 	token, ok := f.chainer.cachedToken(t.Context(), testenv.NewLogger(t), f.req, f.sel)
 	require.True(t, ok)
 	require.Equal(t, "downstream-token", token.Value())
 
-	require.NoError(t, fixture.Provisioner.Suspend(t.Context(), f.req.OrganizationID, "customer disabled the key", orgencryption.SystemActor()))
+	f.suspendOrganizationKey(t)
 	_, ok = f.chainer.cachedToken(t.Context(), testenv.NewLogger(t), f.req, f.sel)
-	require.False(t, ok, "nothing falls back to the platform-key copy")
+	require.False(t, ok, "a suspended key opens nothing")
 	require.Error(t, f.chainer.publish(t.Context(), f.chainer.logger, f.req, f.sel, f.credential("renewed-token")), "a credential the key cannot seal is not stored")
 	require.Equal(t, rows[0].AccessTokenOrgEncrypted, f.credentials(t)[0].AccessTokenOrgEncrypted, "the failed publish rolled back")
 }
 
-func TestStore_RetirementErasesBothCopies(t *testing.T) {
+func TestStore_RetirementErasesTheCredential(t *testing.T) {
 	t.Parallel()
 	f := newChainStoreFixture(t)
-	fixture := orgencryptiontest.New(t, f.db)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), f.db, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	f.chainer.tokens = upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), f.enc, fixture.Service, transitions), f.enc)
-	_, err := transitions.Enroll(t.Context(), f.req.OrganizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
 	require.NoError(t, f.chainer.publish(t.Context(), f.chainer.logger, f.req, f.sel, f.credential("downstream-token")))
 	f.setBinding(t, remotesessions.PreparationStateReady)
 
@@ -794,8 +821,7 @@ func TestStore_RetirementErasesBothCopies(t *testing.T) {
 	require.False(t, ok)
 	rows := f.credentials(t)
 	require.True(t, rows[0].Deleted)
-	require.False(t, rows[0].AccessTokenEncrypted.Valid)
-	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid, "a retired credential cannot come back from the organization-key copy")
+	require.False(t, rows[0].AccessTokenOrgEncrypted.Valid, "a retired credential cannot come back from its stored copy")
 }
 
 // refusingSource fails its test if anything asks it to issue an ID-JAG.
@@ -817,12 +843,7 @@ func (s refusingSource) issue(context.Context, *slog.Logger, Request, selection,
 func TestAcquire_UnusableOrganizationKeyAsksNoProvider(t *testing.T) {
 	t.Parallel()
 	f := newChainStoreFixture(t)
-	fixture := orgencryptiontest.New(t, f.db)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), f.db, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	f.chainer.tokens = upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), f.enc, fixture.Service, transitions), f.enc)
-	_, err := transitions.Enroll(t.Context(), f.req.OrganizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
-	require.NoError(t, fixture.Provisioner.Suspend(t.Context(), f.req.OrganizationID, "customer disabled the key", orgencryption.SystemActor()))
+	f.suspendOrganizationKey(t)
 
 	_, outcome, issued := f.chainer.acquire(t.Context(), testenv.NewLogger(t), f.req, f.sel, refusingSource{t: t})
 	require.False(t, issued)
@@ -838,12 +859,7 @@ func TestGovernor_RefreshUnconfirmedWhileTheOrganizationKeyIsUnusable(t *testing
 	g := NewGovernor(testenv.NewLogger(t), f.db, f.chainer.tokens, f.chainer.delegation)
 	require.Equal(t, RefreshServed, g.RefreshDecision(t.Context(), f.req).Decision, "a refresh grant renews the delegation")
 
-	fixture := orgencryptiontest.New(t, f.db)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), f.db, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	g.tokens = upstreamtokens.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), f.enc, fixture.Service, transitions), f.enc)
-	_, err := transitions.Enroll(t.Context(), f.req.OrganizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
-	require.NoError(t, err)
-	require.NoError(t, fixture.Provisioner.Suspend(t.Context(), f.req.OrganizationID, "customer disabled the key", orgencryption.SystemActor()))
+	f.suspendOrganizationKey(t)
 
 	verdict := g.RefreshDecision(t.Context(), f.req)
 	require.Equal(t, RefreshUnconfirmed, verdict.Decision, "acquisition could not store a new credential, so the refresh is not served, and nobody is asked to reconnect")

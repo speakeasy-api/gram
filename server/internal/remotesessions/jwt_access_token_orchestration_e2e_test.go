@@ -358,8 +358,8 @@ func TestJWTAccessTokenRefreshCASRejectsStaleRestatement(t *testing.T) {
 				}
 				_, err = env.q.UpsertRemoteSessionFixture(hookCtx, repo.UpsertRemoteSessionFixtureParams{
 					SubjectUrn: env.subject, UserSessionIssuerID: current.UserSessionIssuerID, RemoteSessionClientID: env.clientID,
-					AccessTokenEncrypted: current.AccessTokenEncrypted.String, AccessExpiresAt: current.AccessExpiresAt,
-					RefreshTokenEncrypted: current.RefreshTokenEncrypted, AuthorizationExpiresAt: current.AuthorizationExpiresAt, RefreshExpiresAt: current.RefreshExpiresAt,
+					AccessTokenOrgEncrypted: current.AccessTokenOrgEncrypted.String, AccessExpiresAt: current.AccessExpiresAt,
+					RefreshTokenOrgEncrypted: current.RefreshTokenOrgEncrypted, AuthorizationExpiresAt: current.AuthorizationExpiresAt, RefreshExpiresAt: current.RefreshExpiresAt,
 					Scopes: current.Scopes, Resource: current.Resource, AutoRefresh: current.AutoRefresh,
 					UpstreamSubject: conv.ToPGText("reconnected-user"), UpstreamEmail: conv.ToPGText("reconnected@example.com"),
 					UpstreamDisplayName: conv.ToPGText("Reconnected"), IdentitySource: conv.ToPGText(remotesessions.IdentitySourceUserinfo),

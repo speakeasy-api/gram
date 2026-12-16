@@ -23,6 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	remotesessions_repo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -101,14 +102,12 @@ func gatewayListRenders(t *testing.T, tc gatewayListCase) ([]gatewayListRow, [][
 
 	subject := urn.NewUserSubject(authCtx.UserID)
 	if !tc.shared {
-		access, err := ti.enc.Encrypt([]byte("lapsed-access"))
-		require.NoError(t, err)
-		refresh, err := ti.enc.Encrypt([]byte("refresh"))
-		require.NoError(t, err)
-		_, err = remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
+		access := sealSessionToken(t, ctx, ti.conn, remoteClient, upstreamtokens.RemoteSessionAccessToken, "lapsed-access")
+		refresh := sealSessionToken(t, ctx, ti.conn, remoteClient, upstreamtokens.RemoteSessionRefreshToken, "refresh")
+		_, err := remotesessions_repo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessions_repo.UpsertRemoteSessionFixtureParams{
 			SubjectUrn: subject, UserSessionIssuerID: issuer.ID, RemoteSessionClientID: remoteClient,
-			AccessTokenEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true, InfinityModifier: pgtype.Finite},
-			RefreshTokenEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: conv.ToPGText(upstreamURL),
+			AccessTokenOrgEncrypted: access, AccessExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true, InfinityModifier: pgtype.Finite},
+			RefreshTokenOrgEncrypted: conv.ToPGText(refresh), Scopes: []string{}, Resource: conv.ToPGText(upstreamURL),
 		})
 		require.NoError(t, err)
 	}

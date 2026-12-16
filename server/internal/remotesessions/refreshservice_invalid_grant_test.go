@@ -64,7 +64,7 @@ func TestRefreshNow_InvalidGrant_ClearsRefreshGrantWhenCacheUnavailable(t *testi
 		RemoteSessionClientID: env.clientID,
 	})
 	require.NoError(t, err)
-	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid)
 	require.False(t, active.RefreshExpiresAt.Valid)
 
 	statuses, err := env.mgr.RemoteSessionStatuses(
@@ -99,7 +99,7 @@ func TestRefreshNow_InvalidGrant_DatadogErrorsArray_ClearsRefreshGrant(t *testin
 
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeInvalidGrant, failure.Outcome)
 	require.Equal(t, "invalid_grant: Invalid or expired refresh token or code verifier.", tokenErr.Reason)
-	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid)
 	require.False(t, active.RefreshExpiresAt.Valid)
 }
 
@@ -117,7 +117,7 @@ func TestRefreshNow_InvalidGrant_DubRefreshTokenNotFound_ClearsRefreshGrant(t *t
 
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeInvalidGrant, failure.Outcome)
 	require.Equal(t, "invalid_grant: Refresh token not found.", tokenErr.Reason)
-	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid)
 	require.False(t, active.RefreshExpiresAt.Valid)
 }
 
@@ -140,7 +140,7 @@ func TestRefreshNow_InvalidGrant_GitHubSuccessStatusErrorBody_ClearsRefreshGrant
 	require.Equal(t, "invalid_grant: The refresh token passed is incorrect or expired.", tokenErr.Reason)
 	require.Equal(t, "bad_refresh_token", tokenErr.UpstreamCode(), "the code is logged as the provider sent it")
 	require.NotContains(t, tokenErr.Error(), "docs.github.com", "the raw body never reaches the cause")
-	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid)
 	require.False(t, active.RefreshExpiresAt.Valid)
 }
 
@@ -160,7 +160,7 @@ func TestRefreshNow_EmptySuccessBody_KeepsRefreshGrant(t *testing.T) {
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeInternalError, failure.Outcome)
 	require.Equal(t, "the identity provider returned no access token", tokenErr.Reason)
 	require.Empty(t, tokenErr.UpstreamCode())
-	require.True(t, active.RefreshTokenEncrypted.Valid, "an empty success body must not clear the grant")
+	require.True(t, active.RefreshTokenOrgEncrypted.Valid, "an empty success body must not clear the grant")
 }
 
 // A client authentication failure under the same vendor code is fixed by
@@ -178,7 +178,7 @@ func TestRefreshNow_DubClientAuthFailure_KeepsRefreshGrant(t *testing.T) {
 
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeRejected, failure.Outcome)
 	require.Equal(t, "unauthorized: Invalid client_secret", tokenErr.Reason)
-	require.True(t, active.RefreshTokenEncrypted.Valid, "a recoverable failure must not clear the grant")
+	require.True(t, active.RefreshTokenOrgEncrypted.Valid, "a recoverable failure must not clear the grant")
 }
 
 // vantaExpiredSignInBody is Vanta's refusal of a refresh for a sign-in it ended.
@@ -201,7 +201,7 @@ func TestRefreshNow_InvalidGrant_VantaUnauthorizedClient_ClearsRefreshGrant(t *t
 	require.NotErrorIs(t, failure, remotesessions.ErrRemoteSessionUnavailable)
 	require.Equal(t, "invalid_grant: the provider ended this sign-in; sign in again", tokenErr.Reason)
 	require.Equal(t, "unauthorized_client", tokenErr.UpstreamCode())
-	require.False(t, active.RefreshTokenEncrypted.Valid)
+	require.False(t, active.RefreshTokenOrgEncrypted.Valid)
 	require.False(t, active.RefreshExpiresAt.Valid)
 }
 
@@ -219,7 +219,7 @@ func TestRefreshNow_UnauthorizedClientFromOtherIssuer_KeepsRefreshGrant(t *testi
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeRejected, failure.Outcome)
 	require.ErrorIs(t, failure, remotesessions.ErrRemoteSessionMisconfigured)
 	require.Equal(t, "unauthorized_client: Unauthorized client", tokenErr.Reason)
-	require.True(t, active.RefreshTokenEncrypted.Valid, "a client rejection must not clear the grant")
+	require.True(t, active.RefreshTokenOrgEncrypted.Valid, "a client rejection must not clear the grant")
 }
 
 // refreshNowAgainstUpstreamError links a session whose access token has

@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -37,7 +38,7 @@ func TestDelegationDeadTokenWithOddCodeMovesToSignInAfterTheLimit(t *testing.T) 
 	require.ErrorIs(t, err, ErrDelegationConfiguration)
 	row, err := store.load(t.Context(), b)
 	require.NoError(t, err)
-	require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String), "the code alone doesn't prove the token is dead")
+	require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String), "the code alone doesn't prove the token is dead")
 
 	ageRefusal(t, store, b)
 	moveDelegationClock(s)
@@ -47,7 +48,7 @@ func TestDelegationDeadTokenWithOddCodeMovesToSignInAfterTheLimit(t *testing.T) 
 	row, err = store.load(t.Context(), b)
 	require.NoError(t, err)
 	require.Equal(t, "reauthentication_required", row.ObservationStatus.String)
-	require.False(t, row.RefreshTokenEncrypted.Valid)
+	require.False(t, row.RefreshTokenOrgEncrypted.Valid)
 }
 
 func TestDelegationKeptTokenRecoversAfterTheLimitWhenTheProviderIsFixed(t *testing.T) {
@@ -64,7 +65,7 @@ func TestDelegationKeptTokenRecoversAfterTheLimitWhenTheProviderIsFixed(t *testi
 	require.ErrorIs(t, err, ErrDelegationReauthentication, "this response has no ID token to renew the assertion with")
 	row, err := store.load(t.Context(), b)
 	require.NoError(t, err)
-	require.Equal(t, "secret-rotated", delegationPlain(t, s, row.RefreshTokenEncrypted.String), "the token was never dropped")
+	require.Equal(t, "secret-rotated", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String), "the token was never dropped")
 }
 
 func TestDelegationClientRejectionNeverDropsTheToken(t *testing.T) {
@@ -82,7 +83,7 @@ func TestDelegationClientRejectionNeverDropsTheToken(t *testing.T) {
 	row, err := store.load(t.Context(), b)
 	require.NoError(t, err)
 	require.Equal(t, "configuration_failure", row.ObservationStatus.String)
-	require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+	require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 }
 
 // A fault on our side sends nothing, so it can't count as the provider refusing the token.
@@ -123,7 +124,7 @@ func TestDelegationLocalSetupFaultNeverDropsTheToken(t *testing.T) {
 			row, err := store.load(t.Context(), b)
 			require.NoError(t, err)
 			require.Equal(t, "configuration_failure", row.ObservationStatus.String)
-			require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String), "the provider never refused this token")
+			require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String), "the provider never refused this token")
 		})
 	}
 }
@@ -148,5 +149,5 @@ func TestFederatedRefreshHostLookupOutageIsRetryable(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "temporary_failure", row.ObservationStatus.String)
 	require.False(t, row.RefreshClaimID.Valid, "nothing was sent, so nothing can have rotated")
-	require.Equal(t, "secret-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+	require.Equal(t, "secret-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 }

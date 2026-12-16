@@ -77,7 +77,7 @@ func seedLocalPostgres(ctx context.Context, t *testing.T, db *pgxpool.Pool, spec
 
 func seedNativePostgres(ctx context.Context, t *testing.T, db *pgxpool.Pool, spec Spec) {
 	t.Helper()
-	seedPostgresWith(ctx, t, db, spec, platformKeyEncryption(t, db, testenv.NewEncryptionClient(t)))
+	seedPostgresWith(ctx, t, db, spec, testEncryption(t, db, testenv.NewEncryptionClient(t)))
 }
 
 // TestLocalFixturesAfterLogin covers the database a developer actually has

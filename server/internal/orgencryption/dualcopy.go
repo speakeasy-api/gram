@@ -64,16 +64,16 @@ type Decision struct {
 // A process without organization encryption serves platform_key only and
 // fails closed with ErrOrganizationEncryptionUnavailable otherwise.
 //
-// A cipher with a FirstWriteStarter starts an organization without a
-// transition row directly in org_kms when it first writes a value of a use
-// case that supports it, and refuses to seal a platform-key copy for such an
-// organization.
+// A use case always in org_kms (UseCase.AlwaysOrgKMS) is in org_kms for every
+// organization. A cipher with a FirstWriteProvisioner makes the
+// organization's key ready before a write of a use case that provisions on
+// first write.
 type Cipher struct {
 	logger      *slog.Logger
 	platform    *encryption.Client
 	org         *Service
 	transitions *Transitions
-	starter     *FirstWriteStarter
+	provisioner *FirstWriteProvisioner
 	now         func() time.Time
 }
 
@@ -85,21 +85,21 @@ func NewCipher(logger *slog.Logger, platform *encryption.Client, org *Service, t
 		platform:    platform,
 		org:         org,
 		transitions: transitions,
-		starter:     nil,
+		provisioner: nil,
 		now:         time.Now,
 	}
 }
 
-// WithFirstWriteStarter returns a cipher that starts organizations without a
-// transition row directly in org_kms on their first write of a use case that
-// supports it. Only a process with organization encryption has a starter.
-func (c *Cipher) WithFirstWriteStarter(starter *FirstWriteStarter) *Cipher {
+// WithFirstWriteProvisioner returns a cipher that makes an organization's key
+// ready before its first write of a use case that provisions on first write.
+// Only a process with organization encryption has a provisioner.
+func (c *Cipher) WithFirstWriteProvisioner(provisioner *FirstWriteProvisioner) *Cipher {
 	return &Cipher{
 		logger:      c.logger,
 		platform:    c.platform,
 		org:         c.org,
 		transitions: c.transitions,
-		starter:     starter,
+		provisioner: provisioner,
 		now:         c.now,
 	}
 }
@@ -127,63 +127,57 @@ func (c *Cipher) DecideIn(ctx context.Context, db repo.DBTX, organizationID stri
 }
 
 // DecideToWrite is Decide for a writer. When the cipher has a
-// FirstWriteStarter and the organization has no transition row for a use
-// case that starts on its first write, it records the use case's first
-// transition and returns the decision for it: org_kms, or dual_write when the
-// organization already holds values. A failed start fails the write with
-// ErrNotStarted.
-// Writers that call a provider and then store its result call it before the
-// provider call, through their RequireUsable, so the organization's key exists
-// before the provider issues anything.
+// FirstWriteProvisioner and the use case provisions on first write, it first
+// makes the organization's key ready, once per process. A failure fails the
+// write with ErrNotStarted. Writers that call a provider and then store its
+// result call it before the provider call, through their RequireUsable, so
+// the organization's key exists before the provider issues anything.
 func (c *Cipher) DecideToWrite(ctx context.Context, organizationID string, useCase UseCase) (Decision, error) {
-	d, err := c.Decide(ctx, organizationID, useCase)
-	if err != nil {
-		return Decision{}, err
-	}
-	if !c.startsOnFirstWrite(d) {
-		return d, nil
-	}
-
-	if err := c.starter.start(ctx, organizationID, useCase); err != nil {
+	if err := c.provisionForWrite(ctx, organizationID, useCase); err != nil {
 		return Decision{}, err
 	}
 
-	return c.Redecide(ctx, d)
+	return c.Decide(ctx, organizationID, useCase)
 }
 
 // DecideToWriteIn is DecideToWrite for a writer inside a transaction: it reads
-// transition state through db, which must read committed state. Starting the
-// use case still runs on the process's pool, outside db, because it provisions
-// keys and commits its own transition. That start locks the organization row,
-// so db must not hold a lock on it, such as LockOrganizationForEncryption's:
-// the start would wait on db until the lock timeout and then fail. Writers
-// that lock the organization first call their RequireUsable beforehand, which
-// starts the use case before the lock is taken.
+// transition state through db, which must read committed state, and looks for
+// the organization's key through db too. Only an organization that is not set
+// up yet takes a second connection: creating its key runs on the process's
+// pool, outside db, because it commits its own changes. It locks the
+// organization row, so db must not hold a lock on it, such as
+// LockOrganizationForEncryption's: provisioning would wait on db until the
+// lock timeout and then fail. Writers that lock the organization first call
+// their RequireUsable beforehand, which makes the key ready before the lock is
+// taken.
 func (c *Cipher) DecideToWriteIn(ctx context.Context, db repo.DBTX, organizationID string, useCase UseCase) (Decision, error) {
-	d, err := c.DecideIn(ctx, db, organizationID, useCase)
-	if err != nil {
-		return Decision{}, err
-	}
-	if !c.startsOnFirstWrite(d) {
-		return d, nil
+	if c.provisioner != nil && useCase.provisionsOnFirstWrite() {
+		if err := c.provisioner.provisionIn(ctx, db, organizationID, useCase); err != nil {
+			return Decision{}, err
+		}
 	}
 
-	if err := c.starter.start(ctx, organizationID, useCase); err != nil {
-		return Decision{}, err
-	}
-
-	return c.RedecideIn(ctx, db, d)
+	return c.DecideIn(ctx, db, organizationID, useCase)
 }
 
-// startsOnFirstWrite reports whether a write under d must first record the
-// use case's first transition: the cipher has a starter, the use case supports it, and the
-// organization has no transition row. A row in platform_key, such as one
-// rolled back from dual_write, keeps writing the platform-key copy.
-func (c *Cipher) startsOnFirstWrite(d Decision) bool {
-	return c.starter != nil &&
-		d.UseCase.startsInOrgKMSOnFirstWrite() &&
-		d.State == TransitionStatePlatformKey &&
-		d.Generation == 0
+// provisionForWrite makes the organization's key ready when the cipher has a
+// FirstWriteProvisioner and the use case provisions on first write.
+func (c *Cipher) provisionForWrite(ctx context.Context, organizationID string, useCase UseCase) error {
+	if c.provisioner == nil || !useCase.provisionsOnFirstWrite() {
+		return nil
+	}
+
+	return c.provisioner.provision(ctx, organizationID, useCase)
+}
+
+// forgetProvisioned lets the next write provision again when err shows the
+// data key is missing after all.
+func (c *Cipher) forgetProvisioned(d Decision, err error) {
+	if c.provisioner == nil || !d.UseCase.provisionsOnFirstWrite() {
+		return
+	}
+
+	c.provisioner.forget(d.OrganizationID, d.UseCase, err)
 }
 
 // Redecide returns a decision from transition state read again from the
@@ -232,9 +226,6 @@ func (c *Cipher) RequireUsable(ctx context.Context, d Decision) error {
 	if err := c.checkFresh(d); err != nil {
 		return err
 	}
-	if c.startsOnFirstWrite(d) {
-		return ErrNotStarted
-	}
 	if d.State == TransitionStatePlatformKey {
 		return nil
 	}
@@ -245,6 +236,7 @@ func (c *Cipher) RequireUsable(ctx context.Context, d Decision) error {
 	}
 
 	if err := encryptor.RequireUsable(ctx); err != nil {
+		c.forgetProvisioned(d, err)
 		return fmt.Errorf("organization key unusable: %w", err)
 	}
 
@@ -253,14 +245,10 @@ func (c *Cipher) RequireUsable(ctx context.Context, d Decision) error {
 
 // Seal encrypts plaintext into the copies the decision writes to columns. It
 // refuses a decision held longer than MaxDecisionHold with ErrDecisionExpired,
-// a decision with an unknown state with ErrInvalidState, and a decision that
-// had to be started in org_kms first with ErrNotStarted.
+// and a decision with an unknown state with ErrInvalidState.
 func (c *Cipher) Seal(ctx context.Context, d Decision, columns CopyColumns, plaintext []byte) (Copies, error) {
 	if err := c.checkDecision(d, columns); err != nil {
 		return Copies{}, err
-	}
-	if c.startsOnFirstWrite(d) {
-		return Copies{}, ErrNotStarted
 	}
 
 	sealed := ErasedCopies()
@@ -276,6 +264,7 @@ func (c *Cipher) Seal(ctx context.Context, d Decision, columns CopyColumns, plai
 	if d.State != TransitionStatePlatformKey {
 		org, err := c.sealOrg(ctx, d, columns, plaintext)
 		if err != nil {
+			c.forgetProvisioned(d, err)
 			return Copies{}, err
 		}
 		sealed.Org = conv.ToPGText(org)
@@ -288,16 +277,6 @@ func (c *Cipher) Seal(ctx context.Context, d Decision, columns CopyColumns, plai
 // permanent; any other error, such as ErrKeyUnavailable or ErrSuspended, is
 // a key problem that may clear on its own, so callers must not treat it as a
 // reason to sign in again.
-//
-// A platform_key decision without a transition row may be cached from before
-// another process started the use case in org_kms on its first write. When
-// such a decision meets a value with only an organization-key copy, Open
-// reads the transition again from the process's pool and opens the value
-// under that state. Likewise, an org_kms decision for such a use case may be
-// cached from before the transition was reset to platform_key by hand. When
-// it meets a value with only a platform-key copy, Open reads
-// the transition again and opens the value under the new state only if the
-// generation moved on to a state that reads that copy.
 func (c *Cipher) Open(ctx context.Context, d Decision, columns CopyColumns, stored Copies) ([]byte, error) {
 	if d.UseCase != columns.UseCase {
 		return nil, fmt.Errorf("orgencryption: column %s belongs to use case %q, not %q", columns.OrgColumn, columns.UseCase, d.UseCase)
@@ -305,15 +284,6 @@ func (c *Cipher) Open(ctx context.Context, d Decision, columns CopyColumns, stor
 
 	switch d.State {
 	case TransitionStatePlatformKey:
-		if !stored.Platform.Valid && stored.Org.Valid && d.Generation == 0 && d.UseCase.startsInOrgKMSOnFirstWrite() {
-			fresh, err := c.Redecide(ctx, d)
-			if err != nil {
-				return nil, err
-			}
-			if fresh.State != TransitionStatePlatformKey {
-				return c.Open(ctx, fresh, columns, stored)
-			}
-		}
 		return c.openPlatform(stored.Platform)
 	case TransitionStateDualWrite:
 		if stored.Org.Valid {
@@ -325,15 +295,6 @@ func (c *Cipher) Open(ctx context.Context, d Decision, columns CopyColumns, stor
 		case stored.Org.Valid:
 			return c.openOrg(ctx, d, columns, stored.Org.String)
 		case stored.Platform.Valid:
-			if d.UseCase.startsInOrgKMSOnFirstWrite() {
-				fresh, err := c.Redecide(ctx, d)
-				if err != nil {
-					return nil, err
-				}
-				if fresh.Generation != d.Generation && fresh.State != TransitionStateOrgKMS {
-					return c.Open(ctx, fresh, columns, stored)
-				}
-			}
 			return nil, fmt.Errorf("%w: only the platform-key copy remains in org_kms", ErrUnreadable)
 		default:
 			return nil, ErrMissing

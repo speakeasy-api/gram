@@ -30,6 +30,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -145,15 +146,13 @@ func newDevIDPFixture(t *testing.T, opts devIDPOptions) devIDPFixture {
 		IntrospectionEndpointAuthMethodsSupported: []string{}, IDTokenSigningAlgValuesSupported: []string{}, ClaimsSupported: []string{},
 	})
 	require.NoError(t, err)
-	idpSecret, err := enc.Encrypt([]byte("idp-secret"))
-	require.NoError(t, err)
 	idpClient, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{
 		OrganizationID: pgtype.Text{String: org, Valid: true}, RemoteSessionIssuerID: idpIssuer.ID, ClientID: devIDPClientID,
-		ClientSecretEncrypted:   pgtype.Text{String: idpSecret, Valid: true},
 		TokenEndpointAuthMethod: pgtype.Text{String: oauthwire.AuthMethodClientSecretPost, Valid: true},
 		Scope:                   []string{"openid", "email"},
 	})
 	require.NoError(t, err)
+	setClientSecret(t, db, enc, org, idpClient.ID, "idp-secret")
 	usi, err := usersessionsrepo.New(db).CreateOrganizationUserSessionIssuer(ctx, usersessionsrepo.CreateOrganizationUserSessionIssuerParams{
 		OrganizationID: pgtype.Text{String: org, Valid: true}, Slug: "chaining-usi", AuthnChallengeMode: "interactive",
 		SessionDuration:              pgtype.Interval{Microseconds: time.Hour.Microseconds(), Days: 0, Months: 0, Valid: true},
@@ -191,17 +190,13 @@ func newDevIDPFixture(t *testing.T, opts devIDPOptions) devIDPFixture {
 	require.NoError(t, err)
 	upstreamSubject := idp.DefaultUser.ID.String()
 	idToken := mintDevIDPIDToken(t, idp, upstreamSubject)
-	encryptedToken, err := enc.Encrypt([]byte(idToken))
-	require.NoError(t, err)
-	encryptedSubject, err := enc.Encrypt([]byte(upstreamSubject))
-	require.NoError(t, err)
 	_, err = q.UpsertTrustedDelegationCredentialFixture(ctx, repo.UpsertTrustedDelegationCredentialFixtureParams{
 		OrganizationID: org, ClientID: idpClient.ID, IssuerID: idpIssuer.ID, SubjectUrn: urn.NewUserSubject(human).String(), ExpectedGeneration: 0,
-		IdentityAssertionEncrypted: pgtype.Text{String: encryptedToken, Valid: true},
-		IdentityAssertionExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
-		UpstreamSubjectEncrypted:   pgtype.Text{String: encryptedSubject, Valid: true},
-		CredentialConfigHash:       pgtype.Text{String: remotesessions.FederatedDelegationConfigurationHash(org, trusted.RemoteSessionIssuer, trusted.RemoteSessionClient), Valid: true},
-		ObservationStatus:          pgtype.Text{String: "assertion_only", Valid: true},
+		IdentityAssertionOrgEncrypted: upstreamtokenstest.SealText(t, db, org, upstreamtokens.TrustedIssuerSessionIdentityAssertion, idToken),
+		IdentityAssertionExpiresAt:    pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true, InfinityModifier: pgtype.Finite},
+		UpstreamSubjectOrgEncrypted:   upstreamtokenstest.SealText(t, db, org, upstreamtokens.TrustedIssuerSessionUpstreamSubject, upstreamSubject),
+		CredentialConfigHash:          pgtype.Text{String: remotesessions.FederatedDelegationConfigurationHash(org, trusted.RemoteSessionIssuer, trusted.RemoteSessionClient), Valid: true},
+		ObservationStatus:             pgtype.Text{String: "assertion_only", Valid: true},
 	})
 	require.NoError(t, err)
 
@@ -215,8 +210,9 @@ func newDevIDPFixture(t *testing.T, opts devIDPOptions) devIDPFixture {
 	require.NoError(t, err)
 	serverURL, err := url.Parse("https://gram.example.test")
 	require.NoError(t, err)
-	challenges := remotesessions.NewChallengeManager(logger, tracerProvider, meterProvider, db, enc, policy, nil, locks, serverURL, remotesessions.WithIDTokenVerifier(remotesessions.NewIDTokenVerifier(keys)))
-	chainer := New(logger, db, upstreamtokens.WithoutOrganizationEncryption(logger, db, enc), challenges, remotesessions.NewDelegationService(db, challenges), keys, locks)
+	tokens := upstreamtokenstest.New(t, db, enc)
+	challenges := remotesessions.NewChallengeManager(logger, tracerProvider, meterProvider, db, enc, policy, nil, locks, serverURL, remotesessions.WithIDTokenVerifier(remotesessions.NewIDTokenVerifier(keys)), remotesessions.WithClientSecrets(clientsecretstest.New(t, db, enc)), remotesessions.WithUpstreamTokens(tokens))
+	chainer := New(logger, db, tokens, challenges, remotesessions.NewDelegationService(db, challenges), keys, locks)
 	observed := &recordingObserver{}
 	chainer.SetObserver(observed)
 	return devIDPFixture{
@@ -357,7 +353,7 @@ func TestDevIDP_HeldDelegationClaim(t *testing.T) {
 			_, outcome := f.chainer.Acquire(t.Context(), f.req)
 			require.Equal(t, Outcome{Stage: StageDelegation, Reason: tc.reason, Confidence: ConfidenceVerified, Retryable: tc.retryable, Cached: false, Provider: remotesessions.EMAProviderExternal, Cause: tc.cause}, outcome)
 			require.Equal(t, requests, f.idp.Requests(), "a held claim contacts nobody")
-			require.Equal(t, tc.decision, NewGovernor(testenv.NewLogger(t), f.db, upstreamtokens.WithoutOrganizationEncryption(testenv.NewLogger(t), f.db, f.enc), f.chainer.delegation).RefreshDecision(t.Context(), f.req).Decision)
+			require.Equal(t, tc.decision, NewGovernor(testenv.NewLogger(t), f.db, f.chainer.tokens, f.chainer.delegation).RefreshDecision(t.Context(), f.req).Decision)
 		})
 	}
 }

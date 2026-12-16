@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 	goahttp "goa.design/goa/v3/http"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
-	orgencryptionrepo "github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 )
 
@@ -88,21 +86,14 @@ func TestProxyRegisterMountedHandlerRequiresPlatformAdminForTunnel(t *testing.T)
 }
 
 // newTestServiceWithUnusableSecretStorage returns a service whose
-// organization's client secrets are past platform_key in a process without
-// organization encryption, so no client secret can be stored.
+// organization's key is suspended, so no client secret can be stored.
 func newTestServiceWithUnusableSecretStorage(t *testing.T) (context.Context, *testInstance) {
 	t.Helper()
 
 	ctx, ti := newTestService(t)
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
-	_, err := orgencryptionrepo.New(ti.conn).CreateEncryptionTransition(ctx, orgencryptionrepo.CreateEncryptionTransitionParams{
-		OrganizationID:          authCtx.ActiveOrganizationID,
-		UseCase:                 string(orgencryption.UseCaseOAuthClientSecrets),
-		State:                   string(orgencryption.TransitionStateDualWrite),
-		PlatformCopiesClearedAt: pgtype.Timestamptz{},
-	})
-	require.NoError(t, err)
+	suspendOrganizationKey(t, ctx, ti.conn, authCtx.ActiveOrganizationID, orgencryption.UseCaseOAuthClientSecrets)
 
 	return ctx, ti
 }

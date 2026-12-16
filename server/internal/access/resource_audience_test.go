@@ -1287,12 +1287,12 @@ func TestService_SetResourceAudience_AgentRestrictionOverridesBroadAllow(t *test
 	require.NoError(t, err)
 	// The ciphertext is never decrypted.
 	session, err := remotesessionsrepo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewAgentSubject(agent.ID),
-		UserSessionIssuerID:   issuer.ID,
-		RemoteSessionClientID: client.ID,
-		AccessTokenEncrypted:  "fixture-not-a-token",
-		RefreshTokenEncrypted: conv.ToPGText("fixture-refresh"),
-		Scopes:                []string{},
+		SubjectUrn:               urn.NewAgentSubject(agent.ID),
+		UserSessionIssuerID:      issuer.ID,
+		RemoteSessionClientID:    client.ID,
+		AccessTokenOrgEncrypted:  "fixture-not-a-token",
+		RefreshTokenOrgEncrypted: conv.ToPGText("fixture-refresh"),
+		Scopes:                   []string{},
 	})
 	require.NoError(t, err)
 	sessionID := session.ID

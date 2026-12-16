@@ -24,6 +24,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -192,25 +194,24 @@ func seedLegacyProjectRevocableClient(t *testing.T, ctx context.Context, ti *tes
 func seedRemoteSession(t *testing.T, ctx context.Context, ti *testInstance, sessionIssuerID uuid.UUID, clientID uuid.UUID, subject string) string {
 	t.Helper()
 
-	enc := testenv.NewEncryptionClient(t)
-	accessEnc, err := enc.Encrypt([]byte(subject + "-access"))
-	require.NoError(t, err)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	accessEnc := upstreamtokenstest.Seal(t, ti.conn, authCtx.ActiveOrganizationID, upstreamtokens.RemoteSessionAccessToken, subject+"-access")
 	refreshToken := subject + "-refresh"
-	refreshEnc, err := enc.Encrypt([]byte(refreshToken))
-	require.NoError(t, err)
+	refreshEnc := upstreamtokenstest.Seal(t, ti.conn, authCtx.ActiveOrganizationID, upstreamtokens.RemoteSessionRefreshToken, refreshToken)
 
-	_, err = remotesessionsrepo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:             urn.NewUserSubject(subject),
-		UserSessionIssuerID:    sessionIssuerID,
-		RemoteSessionClientID:  clientID,
-		AccessTokenEncrypted:   accessEnc,
-		AccessExpiresAt:        conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
-		RefreshTokenEncrypted:  conv.ToPGText(refreshEnc),
-		AuthorizationExpiresAt: pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		RefreshExpiresAt:       pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
-		Scopes:                 []string{},
-		Resource:               pgtype.Text{String: "", Valid: false},
-		AutoRefresh:            false,
+	_, err := remotesessionsrepo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
+		SubjectUrn:               urn.NewUserSubject(subject),
+		UserSessionIssuerID:      sessionIssuerID,
+		RemoteSessionClientID:    clientID,
+		AccessTokenOrgEncrypted:  accessEnc,
+		AccessExpiresAt:          conv.ToPGTimestamptz(time.Now().Add(time.Hour)),
+		RefreshTokenOrgEncrypted: conv.ToPGText(refreshEnc),
+		AuthorizationExpiresAt:   pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		RefreshExpiresAt:         pgtype.Timestamptz{Time: time.Time{}, Valid: false, InfinityModifier: pgtype.Finite},
+		Scopes:                   []string{},
+		Resource:                 pgtype.Text{String: "", Valid: false},
+		AutoRefresh:              false,
 	})
 	require.NoError(t, err)
 

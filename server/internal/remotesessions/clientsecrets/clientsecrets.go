@@ -1,49 +1,34 @@
 // Package clientsecrets seals, opens, stores and erases the client secrets of
 // outbound session clients, the OAuth clients Speakeasy uses upstream.
 //
-// A secret has two stored copies: client_secret_encrypted under the platform
-// key and client_secret_org_encrypted under the owning organization's key.
-// Which copies are written and read follows the organization's transition
-// state for the oauth-client-secrets use case (package orgencryption). Every
-// reader and writer goes through Secrets, so they all follow the same rules,
-// and every statement that writes either copy lives in
-// clientsecret_queries.sql in package remotesessions.
+// The secret of a client that belongs to an organization is stored only in
+// client_secret_org_encrypted, sealed under the organization's key: the
+// oauth-client-secrets use case is always in org_kms
+// (orgencryption.UseCase.AlwaysOrgKMS). A global client, which has neither a
+// project nor an organization, stores its secret only in
+// client_secret_encrypted under the platform key. Global clients are expected
+// to go away, and the platform key with them. A project client stored without
+// its organization is refused with ErrUnattributed. Every reader and writer
+// goes through Secrets, so they all follow the same rules, and every
+// statement that writes either column lives in clientsecret_queries.sql in
+// package remotesessions.
 //
 // client_secret_generation is the secret's revision. It increases with every
 // new, replaced or removed secret, and stays the same when the same secret is
-// sealed again (backfill, a retried write, finalize, key rotation). Anything
-// that needs to know the secret changed reads it instead of comparing
-// ciphertexts, which change on every seal.
+// sealed again. Anything that needs to know the secret changed reads it
+// instead of comparing ciphertexts, which change on every seal.
 //
-// A client row without an organization stays on the platform key: a global
-// client, which has neither a project nor an organization, and a project
-// client stored before project clients carried their organization. Every
-// write fences on the row's own organization column, so a row without one can
-// only be written under generation 0. Such a project client's secret is
-// written only while its project's organization is in platform_key; once that
-// organization is enrolled, Set refuses it with ErrUnattributed until the
-// client's organization_id is backfilled, so no platform-key copy appears
-// after finalize. The CopyStore counts such project clients holding a secret
-// as unattributed, which keeps their organization from finalizing.
+// In a process with organization encryption, RequireUsable and Set create the
+// organization's key and data key before its first write
+// (orgencryption.FirstWriteProvisioner), and fail when they cannot rather
+// than writing under the platform key. That provisioning locks the
+// organization row on its own connection, so a caller must not hold a lock on
+// that row when it calls either one inside a transaction. A process without
+// organization encryption fails closed for organization clients.
 //
-// Clearing the platform-key copies after finalize is not a new revision,
-// including for a secret recorded as unreadable, whose only stored copy that
-// clear removes: CopyStore writes change only the copy column they name, and
-// that secret never opened.
-//
-// An organization without a transition row for oauth-client-secrets records
-// its first transition on its first write in a process with organization
-// encryption (orgencryption.FirstWriteStarter): RequireUsable and Set create
-// the organization's key and an org_kms transition first (dual_write when it
-// already holds secrets), and fail when they cannot rather than writing a
-// platform-key copy. That start locks the organization row on its own
-// connection, so a caller must not hold a lock on that row when it calls
-// either one inside a transaction.
-//
-// Transition state is read through the database handle the caller holds. The
-// organization key's configuration and data key are still loaded from the
-// process's pool on a cache miss, so a writer holding a transaction can briefly
-// need a second pooled connection when its organization is past platform_key.
+// The organization key's configuration and data key are loaded from the
+// process's pool on a cache miss, so a writer holding a transaction can
+// briefly need a second pooled connection.
 package clientsecrets
 
 import (
@@ -64,7 +49,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 )
 
-// Columns names the secret's two copies. OrgColumn is bound into every
+// Columns names the secret's columns: OrgColumn for organization clients and
+// PlatformColumn for global clients. OrgColumn is bound into every
 // organization-key ciphertext, so it must never change.
 var Columns = orgencryption.CopyColumns{
 	UseCase:        orgencryption.UseCaseOAuthClientSecrets,
@@ -72,20 +58,13 @@ var Columns = orgencryption.CopyColumns{
 	OrgColumn:      "remote_session_clients.client_secret_org_encrypted",
 }
 
-// maxWriteAttempts bounds how often a write decides, seals and writes again
-// after the transition moved under it. Each retry follows a committed
-// transition, and an organization changes state a handful of times in its
-// life, so a third consecutive move means something is wrong.
-const maxWriteAttempts = 3
-
 var (
 	// ErrClientNotFound means the client to write does not exist, is deleted,
 	// or belongs to another organization.
 	ErrClientNotFound = errors.New("clientsecrets: outbound session client not found")
 
-	// ErrUnattributed means a project client stored without its organization
-	// cannot have its secret written because its project's organization is
-	// past platform_key. Its organization_id has to be backfilled first.
+	// ErrUnattributed means a project client is stored without its
+	// organization, so there is no key to seal or open its secret with.
 	ErrUnattributed = errors.New("clientsecrets: project client is stored without its organization")
 )
 
@@ -106,10 +85,15 @@ func OwnerOf(organizationID pgtype.Text, projectID uuid.NullUUID) Owner {
 	return Owner{OrganizationID: organizationID, ProjectID: projectID}
 }
 
-// platformOnly reports whether the client row carries no organization, so
-// its secret stays on the platform key.
-func (o Owner) platformOnly() bool {
+// unattributed reports whether the client row carries no organization.
+func (o Owner) unattributed() bool {
 	return !o.OrganizationID.Valid || o.OrganizationID.String == ""
+}
+
+// global reports whether the client belongs to neither an organization nor a
+// project, so its secret is sealed under the platform key.
+func (o Owner) global() bool {
+	return o.unattributed() && !o.ProjectID.Valid
 }
 
 // Stored returns the copies a client row stores.
@@ -117,8 +101,8 @@ func Stored(platform, org pgtype.Text) orgencryption.Copies {
 	return orgencryption.Copies{Platform: platform, Org: org}
 }
 
-// Has reports whether a client row stores a secret in either copy. A secret
-// of the empty string is still a stored secret.
+// Has reports whether a client row stores a secret in either column. A
+// secret of the empty string is still a stored secret.
 func Has(stored orgencryption.Copies) bool {
 	return stored.Platform.Valid || stored.Org.Valid
 }
@@ -140,22 +124,22 @@ func New(logger *slog.Logger, cipher *orgencryption.Cipher, platform *encryption
 }
 
 // WithoutOrganizationEncryption builds Secrets for a process without
-// organization encryption, over its own transition state: organizations in
-// platform_key work, and any other transition state fails closed. A process
-// with organization encryption builds Secrets with New over its shared
-// cipher instead.
+// organization encryption: global clients work, and organization clients
+// fail closed. A process with organization encryption builds Secrets with New
+// over its shared cipher instead.
 func WithoutOrganizationEncryption(logger *slog.Logger, db *pgxpool.Pool, platform *encryption.Client) *Secrets {
 	transitions := orgencryption.NewTransitions(logger, db, nil, nil, orgencryption.TransitionsConfig{ClearSettleDelay: 0})
 
 	return New(logger, orgencryption.NewCipher(logger, platform, nil, transitions), platform)
 }
 
-// Open decrypts the copy the owner's transition state reads. db is whatever
-// the caller already holds (a connection or a transaction); a cache miss
-// reads transition state through it. A nil db reads through the process's
-// pool, for callers that hold no connection.
+// Open decrypts the owner's secret: the platform-key copy of a global
+// client, the organization-key copy otherwise. db is whatever the caller
+// already holds (a connection or a transaction); a cache miss reads
+// transition state through it. A nil db reads through the process's pool, for
+// callers that hold no connection.
 func (s *Secrets) Open(ctx context.Context, db repo.DBTX, owner Owner, stored orgencryption.Copies) (string, error) {
-	if owner.platformOnly() {
+	if owner.global() {
 		if !stored.Platform.Valid {
 			return "", orgencryption.ErrMissing
 		}
@@ -166,6 +150,9 @@ func (s *Secrets) Open(ctx context.Context, db repo.DBTX, owner Owner, stored or
 		}
 
 		return plaintext, nil
+	}
+	if owner.unattributed() {
+		return "", ErrUnattributed
 	}
 
 	decision, err := s.decide(ctx, db, owner)
@@ -182,13 +169,16 @@ func (s *Secrets) Open(ctx context.Context, db repo.DBTX, owner Owner, stored or
 }
 
 // RequireUsable checks that a secret could be sealed for the owner now,
-// starting the owner's organization in org_kms when this is its first write.
+// creating the owner's organization key when this is its first write.
 // Callers run it before an irreversible call to a provider whose secret must
 // then be stored, such as a dynamic client registration, and skip the call
 // when it fails. db is whatever the caller already holds, or nil.
 func (s *Secrets) RequireUsable(ctx context.Context, db repo.DBTX, owner Owner) error {
-	if owner.platformOnly() {
-		return s.requireUnattributedWritable(ctx, db, owner)
+	if owner.global() {
+		return nil
+	}
+	if owner.unattributed() {
+		return ErrUnattributed
 	}
 
 	decision, err := s.decideToWrite(ctx, db, owner)
@@ -198,34 +188,6 @@ func (s *Secrets) RequireUsable(ctx context.Context, db repo.DBTX, owner Owner) 
 
 	if err := s.cipher.RequireUsable(ctx, decision); err != nil {
 		return fmt.Errorf("client secret key: %w", err)
-	}
-
-	return nil
-}
-
-// requireUnattributedWritable refuses a write to a project client stored
-// without its organization once the project's organization is past
-// platform_key: the write would land on the platform key, which the
-// organization no longer uses or is moving off. Global clients always pass.
-func (s *Secrets) requireUnattributedWritable(ctx context.Context, db repo.DBTX, owner Owner) error {
-	if !owner.ProjectID.Valid {
-		return nil
-	}
-	if db == nil {
-		return fmt.Errorf("%w: no database handle to resolve its project's organization", ErrUnattributed)
-	}
-
-	organizationID, err := repo.New(db).GetRemoteSessionClientProjectOrganization(ctx, owner.ProjectID.UUID)
-	if err != nil {
-		return fmt.Errorf("read client project organization: %w", err)
-	}
-
-	decision, err := s.decide(ctx, db, OwnerOf(conv.ToPGText(organizationID), uuid.NullUUID{UUID: uuid.Nil, Valid: false}))
-	if err != nil {
-		return err
-	}
-	if decision.State != orgencryption.TransitionStatePlatformKey {
-		return ErrUnattributed
 	}
 
 	return nil
@@ -248,8 +210,8 @@ func (s *Secrets) decide(ctx context.Context, db repo.DBTX, owner Owner) (orgenc
 	return decision, nil
 }
 
-// decideToWrite is decide for a writer: it starts the owner's organization in
-// org_kms first when this is its first write.
+// decideToWrite is decide for a writer: it creates the owner's organization
+// key first when this is its first write.
 func (s *Secrets) decideToWrite(ctx context.Context, db repo.DBTX, owner Owner) (orgencryption.Decision, error) {
 	var decision orgencryption.Decision
 	var err error
@@ -269,96 +231,76 @@ func (s *Secrets) decideToWrite(ctx context.Context, db repo.DBTX, owner Owner) 
 // expiry the issuer reported for it, and returns the updated row. It counts a
 // new revision and clears the client's upstream rejection marker. Run it in
 // the same transaction as the write that created or changed the client.
-//
-// When the transition moves between the decision and the write, Set decides
-// again and seals the same plaintext again; it never asks the caller to
-// repeat whatever produced the secret.
 func (s *Secrets) Set(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, owner Owner, plaintext []byte, expiresAt pgtype.Timestamptz) (repo.RemoteSessionClient, error) {
-	q := repo.New(dbtx)
+	none := pgtype.Text{String: "", Valid: false}
 
-	if owner.platformOnly() {
-		if err := s.requireUnattributedWritable(ctx, dbtx, owner); err != nil {
-			return repo.RemoteSessionClient{}, err
-		}
-
+	var platformCopy, orgCopy pgtype.Text
+	switch {
+	case owner.global():
 		platform, err := s.platform.Encrypt(plaintext)
 		if err != nil {
 			return repo.RemoteSessionClient{}, fmt.Errorf("encrypt client secret with platform key: %w", err)
 		}
-
-		row, err := q.SetRemoteSessionClientSecret(ctx, repo.SetRemoteSessionClientSecretParams{
-			PlatformCopy:          conv.ToPGText(platform),
-			OrgCopy:               pgtype.Text{String: "", Valid: false},
-			ClientSecretExpiresAt: expiresAt,
-			ID:                    clientID,
-			OrganizationID:        owner.OrganizationID,
-			ProjectID:             owner.ProjectID,
-			DecidedGeneration:     0,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return repo.RemoteSessionClient{}, ErrClientNotFound
-		}
+		platformCopy, orgCopy = conv.ToPGText(platform), none
+	case owner.unattributed():
+		return repo.RemoteSessionClient{}, ErrUnattributed
+	default:
+		sealed, err := s.sealOrg(ctx, dbtx, owner, plaintext)
 		if err != nil {
-			return repo.RemoteSessionClient{}, fmt.Errorf("store client secret: %w", err)
+			return repo.RemoteSessionClient{}, err
 		}
-
-		return row, nil
+		platformCopy, orgCopy = none, sealed
 	}
 
-	organizationID := owner.OrganizationID.String
-	decision, err := s.decideToWrite(ctx, dbtx, owner)
+	row, err := repo.New(dbtx).SetRemoteSessionClientSecret(ctx, repo.SetRemoteSessionClientSecretParams{
+		PlatformCopy:          platformCopy,
+		OrgCopy:               orgCopy,
+		ClientSecretExpiresAt: expiresAt,
+		ID:                    clientID,
+		OrganizationID:        owner.OrganizationID,
+		ProjectID:             owner.ProjectID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return repo.RemoteSessionClient{}, ErrClientNotFound
+	}
 	if err != nil {
-		return repo.RemoteSessionClient{}, err
+		return repo.RemoteSessionClient{}, fmt.Errorf("store client secret: %w", err)
 	}
 
-	for range maxWriteAttempts {
-		copies, err := s.cipher.Seal(ctx, decision, Columns, plaintext)
-		if errors.Is(err, orgencryption.ErrDecisionExpired) {
-			decision, err = s.cipher.RedecideIn(ctx, dbtx, decision)
-			if err != nil {
-				return repo.RemoteSessionClient{}, fmt.Errorf("decide client secret state again: %w", err)
-			}
-			continue
-		}
-		if err != nil {
-			return repo.RemoteSessionClient{}, fmt.Errorf("seal client secret: %w", err)
-		}
-
-		row, err := q.SetRemoteSessionClientSecret(ctx, repo.SetRemoteSessionClientSecretParams{
-			PlatformCopy:          copies.Platform,
-			OrgCopy:               copies.Org,
-			ClientSecretExpiresAt: expiresAt,
-			ID:                    clientID,
-			OrganizationID:        owner.OrganizationID,
-			ProjectID:             owner.ProjectID,
-			DecidedGeneration:     decision.Generation,
-		})
-		switch {
-		case err == nil:
-			return row, nil
-		case !errors.Is(err, pgx.ErrNoRows):
-			return repo.RemoteSessionClient{}, fmt.Errorf("store client secret: %w", err)
-		}
-
-		fresh, err := s.cipher.RedecideIn(ctx, dbtx, decision)
-		if err != nil {
-			return repo.RemoteSessionClient{}, fmt.Errorf("decide client secret state again: %w", err)
-		}
-		if fresh.Generation == decision.Generation {
-			return repo.RemoteSessionClient{}, ErrClientNotFound
-		}
-
-		s.logger.InfoContext(ctx, "client secret write fenced by a transition, sealing again",
-			attr.SlogOrganizationID(organizationID), attr.SlogOrgEncryptionUseCase(orgencryption.UseCaseOAuthClientSecrets))
-		decision = fresh
-	}
-
-	return repo.RemoteSessionClient{}, fmt.Errorf("store client secret: %w", orgencryption.ErrFenced)
+	return row, nil
 }
 
-// Clear removes the client's secret, both copies, and returns the updated
-// row. It counts a new revision. Erasing is correct under any transition
-// state, so it needs no decision.
+// sealOrg seals plaintext under the owner's organization key. It refuses a
+// sealed result carrying a platform-key copy, so an organization's secret is
+// never stored under the platform key.
+func (s *Secrets) sealOrg(ctx context.Context, dbtx repo.DBTX, owner Owner, plaintext []byte) (pgtype.Text, error) {
+	none := pgtype.Text{String: "", Valid: false}
+
+	decision, err := s.decideToWrite(ctx, dbtx, owner)
+	if err != nil {
+		return none, err
+	}
+
+	copies, err := s.cipher.Seal(ctx, decision, Columns, plaintext)
+	if errors.Is(err, orgencryption.ErrDecisionExpired) {
+		decision, err = s.cipher.RedecideIn(ctx, dbtx, decision)
+		if err != nil {
+			return none, fmt.Errorf("decide client secret state again: %w", err)
+		}
+		copies, err = s.cipher.Seal(ctx, decision, Columns, plaintext)
+	}
+	if err != nil {
+		return none, fmt.Errorf("seal client secret: %w", err)
+	}
+	if copies.Platform.Valid || !copies.Org.Valid {
+		return none, fmt.Errorf("seal client secret: %w: %s sealed outside the organization key", orgencryption.ErrInvalidState, decision.State)
+	}
+
+	return copies.Org, nil
+}
+
+// Clear removes the client's secret from both columns and returns the
+// updated row. It counts a new revision.
 func (s *Secrets) Clear(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, owner Owner) (repo.RemoteSessionClient, error) {
 	row, err := repo.New(dbtx).ClearRemoteSessionClientSecret(ctx, repo.ClearRemoteSessionClientSecretParams{
 		ID:             clientID,

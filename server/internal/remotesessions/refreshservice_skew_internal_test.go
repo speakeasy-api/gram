@@ -15,8 +15,8 @@ func TestAccessTokenUsable_DeadlineInsideSkewWithRefreshIsExpired(t *testing.T) 
 
 	now := time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC)
 	sess := remotesessions_repo.RemoteSession{
-		AccessExpiresAt:       conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew / 2)),
-		RefreshTokenEncrypted: conv.ToPGText("enc-refresh"),
+		AccessExpiresAt:          conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew / 2)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("enc-refresh"),
 	}
 	require.False(t, accessTokenUsable(sess, now), "a token expiring inside the skew window must be refreshed, not forwarded")
 }
@@ -39,9 +39,9 @@ func TestAccessTokenUsable_DeadlineInsideSkewWithExpiredRefreshIsUsable(t *testi
 
 	now := time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC)
 	sess := remotesessions_repo.RemoteSession{
-		AccessExpiresAt:       conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew / 2)),
-		RefreshTokenEncrypted: conv.ToPGText("enc-refresh"),
-		RefreshExpiresAt:      conv.ToPGTimestamptz(now.Add(-time.Second)),
+		AccessExpiresAt:          conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew / 2)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("enc-refresh"),
+		RefreshExpiresAt:         conv.ToPGTimestamptz(now.Add(-time.Second)),
 	}
 	require.True(t, accessTokenUsable(sess, now), "a refresh grant past its idle timeout is no refresh path; the token is forwarded until its deadline")
 }
@@ -61,8 +61,8 @@ func TestAccessTokenUsable_DeadlineBeyondSkewIsUsable(t *testing.T) {
 
 	now := time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC)
 	sess := remotesessions_repo.RemoteSession{
-		AccessExpiresAt:       conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew + time.Second)),
-		RefreshTokenEncrypted: conv.ToPGText("enc-refresh"),
+		AccessExpiresAt:          conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew + time.Second)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("enc-refresh"),
 	}
 	require.True(t, accessTokenUsable(sess, now))
 }
@@ -92,8 +92,8 @@ func TestAccessTokenLive_DeadlineInsideSkewIsLive(t *testing.T) {
 	// skew: that token is the newest a refresh can produce.
 	now := time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC)
 	sess := remotesessions_repo.RemoteSession{
-		AccessExpiresAt:       conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew / 2)),
-		RefreshTokenEncrypted: conv.ToPGText("enc-refresh"),
+		AccessExpiresAt:          conv.ToPGTimestamptz(now.Add(AccessTokenExpirySkew / 2)),
+		RefreshTokenOrgEncrypted: conv.ToPGText("enc-refresh"),
 	}
 	require.True(t, accessTokenLive(sess, now))
 	require.False(t, accessTokenUsable(sess, now), "the same row still triggers a refresh when read from a stale snapshot")

@@ -62,7 +62,7 @@ func secretWrites(queriesSQL string) []string {
 }
 
 // TestOnlyClientSecretQueriesWriteTheSecret keeps every write of either copy
-// in clientsecret_queries.sql, behind Secrets and the CopyStore. A statement
+// in clientsecret_queries.sql, behind Secrets. A statement
 // elsewhere could write one copy without the other, so a removed secret would
 // come back from the copy it left behind, or skip the revision. Test
 // fixtures, whose names contain Fixture, may plant copies directly;

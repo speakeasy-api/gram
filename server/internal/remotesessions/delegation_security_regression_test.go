@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -84,12 +85,12 @@ func TestDelegationVerificationFailureQuarantinesRotation(t *testing.T) {
 			require.Empty(t, assertion.Value())
 			row, loadErr := store.load(t.Context(), b)
 			require.NoError(t, loadErr)
-			require.Empty(t, row.IdentityAssertionEncrypted.String)
+			require.Empty(t, row.IdentityAssertionOrgEncrypted.String)
 			if kind != FederatedRefreshInvalidIdentity {
 				require.ErrorIs(t, err, ErrDelegationTemporary)
 				require.True(t, row.RefreshClaimID.Valid)
-				require.NotEqual(t, "rotated-refresh", row.RefreshTokenEncrypted.String)
-				require.Equal(t, "rotated-refresh", delegationPlain(t, s, row.RefreshTokenEncrypted.String))
+				require.NotEqual(t, "rotated-refresh", row.RefreshTokenOrgEncrypted.String)
+				require.Equal(t, "rotated-refresh", delegationPlain(t, s, upstreamtokens.TrustedIssuerSessionRefreshToken, row.RefreshTokenOrgEncrypted.String))
 				require.False(t, row.LastRefreshSucceededAt.Valid)
 				later := s.now().Add(24 * time.Hour)
 				s.now = func() time.Time { return later }
@@ -97,9 +98,9 @@ func TestDelegationVerificationFailureQuarantinesRotation(t *testing.T) {
 				require.ErrorIs(t, err, ErrDelegationReauthentication)
 			} else {
 				require.ErrorIs(t, err, ErrDelegationReauthentication)
-				require.Empty(t, row.RefreshTokenEncrypted.String)
-				require.Empty(t, row.UpstreamSubjectEncrypted.String)
-				require.Empty(t, row.NonceEncrypted.String)
+				require.Empty(t, row.RefreshTokenOrgEncrypted.String)
+				require.Empty(t, row.UpstreamSubjectOrgEncrypted.String)
+				require.Empty(t, row.NonceOrgEncrypted.String)
 				require.Equal(t, "configuration_failure", row.ObservationStatus.String)
 				require.True(t, row.ObservedAt.Valid)
 			}

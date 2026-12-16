@@ -388,7 +388,7 @@ func TestOrganizationUserSessionIssuerMigrateLeavesTombstonesOnSource(t *testing
 	require.NoError(t, err)
 	remoteSession, err := remoteRepo.UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
 		SubjectUrn: subject, UserSessionIssuerID: sourceID, RemoteSessionClientID: remoteClient.ID,
-		AccessTokenEncrypted: "test-ciphertext", Scopes: []string{"openid"},
+		AccessTokenOrgEncrypted: "test-ciphertext", Scopes: []string{"openid"},
 	})
 	require.NoError(t, err)
 
@@ -560,11 +560,11 @@ func TestOrganizationUserSessionIssuerMigratePreservesRemoteBindings(t *testing.
 
 	subject := urn.NewUserSubject(authCtx.UserID)
 	remoteSession, err := remoteRepo.UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            subject,
-		UserSessionIssuerID:   sourceID,
-		RemoteSessionClientID: remoteClient.ID,
-		AccessTokenEncrypted:  "test-ciphertext",
-		Scopes:                []string{"openid"},
+		SubjectUrn:              subject,
+		UserSessionIssuerID:     sourceID,
+		RemoteSessionClientID:   remoteClient.ID,
+		AccessTokenOrgEncrypted: "test-ciphertext",
+		Scopes:                  []string{"openid"},
 	})
 	require.NoError(t, err)
 	agent, err := agentsrepo.New(ti.conn).CreateAgent(ctx, agentsrepo.CreateAgentParams{
@@ -605,11 +605,11 @@ func TestOrganizationUserSessionIssuerMigratePreservesRemoteBindings(t *testing.
 	// leaves with the source's client bindings instead of aborting the merge.
 	staleSubject := urn.NewUserSubject("remote-migrate-stale-user")
 	staleSession, err := remoteRepo.UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            staleSubject,
-		UserSessionIssuerID:   sourceID,
-		RemoteSessionClientID: remoteClient.ID,
-		AccessTokenEncrypted:  "test-ciphertext",
-		Scopes:                []string{"openid"},
+		SubjectUrn:              staleSubject,
+		UserSessionIssuerID:     sourceID,
+		RemoteSessionClientID:   remoteClient.ID,
+		AccessTokenOrgEncrypted: "test-ciphertext",
+		Scopes:                  []string{"openid"},
 	})
 	require.NoError(t, err)
 	staleAgent, err := agentsrepo.New(ti.conn).CreateAgent(ctx, agentsrepo.CreateAgentParams{
@@ -730,11 +730,11 @@ func TestOrganizationUserSessionIssuerMigrateRefusesAttachmentsOnDifferentLogins
 	bindingIDs := map[uuid.UUID]uuid.UUID{}
 	for issuerID, person := range map[uuid.UUID]string{sourceID: "different-logins-first", targetID: "different-logins-second"} {
 		login, err := remoteRepo.UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-			SubjectUrn:            urn.NewUserSubject(person),
-			UserSessionIssuerID:   issuerID,
-			RemoteSessionClientID: clientID,
-			AccessTokenEncrypted:  "test-ciphertext",
-			Scopes:                []string{"openid"},
+			SubjectUrn:              urn.NewUserSubject(person),
+			UserSessionIssuerID:     issuerID,
+			RemoteSessionClientID:   clientID,
+			AccessTokenOrgEncrypted: "test-ciphertext",
+			Scopes:                  []string{"openid"},
 		})
 		require.NoError(t, err)
 		bindingIDs[issuerID], err = fixtures.InsertPrincipalRemoteSessionBindingFixture(ctx, testrepo.InsertPrincipalRemoteSessionBindingFixtureParams{
@@ -838,11 +838,11 @@ func seedMigrationAttachments(t *testing.T, ctx context.Context, ti *testInstanc
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	login, err := remotesessionsrepo.New(ti.conn).UpsertRemoteSessionFixture(ctx, remotesessionsrepo.UpsertRemoteSessionFixtureParams{
-		SubjectUrn:            urn.NewUserSubject(authCtx.UserID),
-		UserSessionIssuerID:   loginIssuerID,
-		RemoteSessionClientID: clientID,
-		AccessTokenEncrypted:  "test-ciphertext",
-		Scopes:                []string{"openid"},
+		SubjectUrn:              urn.NewUserSubject(authCtx.UserID),
+		UserSessionIssuerID:     loginIssuerID,
+		RemoteSessionClientID:   clientID,
+		AccessTokenOrgEncrypted: "test-ciphertext",
+		Scopes:                  []string{"openid"},
 	})
 	require.NoError(t, err)
 	agent, err := agentsrepo.New(ti.conn).CreateAgent(ctx, agentsrepo.CreateAgentParams{

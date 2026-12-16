@@ -1,7 +1,6 @@
 package identitychaining
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -14,13 +13,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/oauth/protectedresource"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -65,9 +65,8 @@ func TestGovernor_HasUsableCredential(t *testing.T) {
 	require.NoError(t, f.chainer.publish(t.Context(), f.chainer.logger, f.req, f.sel, f.credential("downstream-token")))
 	require.True(t, g.HasUsableCredential(t.Context(), f.req))
 
-	rotated, err := encryption.NewWithBytes(bytes.Repeat([]byte{0x24}, 32))
-	require.NoError(t, err)
-	require.False(t, NewGovernor(testenv.NewLogger(t), f.db, upstreamtokens.WithoutOrganizationEncryption(testenv.NewLogger(t), f.db, rotated), f.chainer.delegation).HasUsableCredential(t.Context(), f.req), "a credential the runtime cannot decrypt is unusable")
+	f.corruptCredential(t)
+	require.False(t, g.HasUsableCredential(t.Context(), f.req), "a credential the runtime cannot decrypt is unusable")
 
 	other := f.req
 	other.UserID = "user-other"
@@ -87,23 +86,21 @@ func (f chainStoreFixture) retainRefreshableDelegation(t *testing.T, status stri
 	subject := urn.NewUserSubject(f.req.UserID).String()
 	current, err := q.GetTrustedDelegationCredential(t.Context(), repo.GetTrustedDelegationCredentialParams{OrganizationID: f.req.OrganizationID, ClientID: f.sel.trustedClientID, IssuerID: f.sel.trustedIssuerID, SubjectUrn: subject})
 	require.NoError(t, err)
-	sealed := func(plain string) pgtype.Text {
-		ciphertext, err := f.enc.Encrypt([]byte(plain))
-		require.NoError(t, err)
-		return pgtype.Text{String: ciphertext, Valid: true}
+	sealed := func(columns orgencryption.CopyColumns, plain string) pgtype.Text {
+		return upstreamtokenstest.SealText(t, f.db, f.req.OrganizationID, columns, plain)
 	}
 	refresh := pgtype.Text{String: "", Valid: false}
 	if status == "durable_credential_present" {
-		refresh = sealed("refresh")
+		refresh = sealed(upstreamtokens.TrustedIssuerSessionRefreshToken, "refresh")
 	}
 	_, err = q.UpsertTrustedDelegationCredentialFixture(t.Context(), repo.UpsertTrustedDelegationCredentialFixtureParams{
 		OrganizationID: f.req.OrganizationID, ClientID: f.sel.trustedClientID, IssuerID: f.sel.trustedIssuerID, SubjectUrn: subject, ExpectedGeneration: current.CredentialGeneration.Int64,
-		CredentialConfigHash:       pgtype.Text{String: f.configHash, Valid: true},
-		ObservationStatus:          pgtype.Text{String: status, Valid: true},
-		IdentityAssertionEncrypted: sealed("assertion"),
-		IdentityAssertionExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true, InfinityModifier: pgtype.Finite},
-		RefreshTokenEncrypted:      refresh,
-		UpstreamSubjectEncrypted:   sealed("upstream-subject"),
+		CredentialConfigHash:          pgtype.Text{String: f.configHash, Valid: true},
+		ObservationStatus:             pgtype.Text{String: status, Valid: true},
+		IdentityAssertionOrgEncrypted: sealed(upstreamtokens.TrustedIssuerSessionIdentityAssertion, "assertion"),
+		IdentityAssertionExpiresAt:    pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true, InfinityModifier: pgtype.Finite},
+		RefreshTokenOrgEncrypted:      refresh,
+		UpstreamSubjectOrgEncrypted:   sealed(upstreamtokens.TrustedIssuerSessionUpstreamSubject, "upstream-subject"),
 	})
 	require.NoError(t, err)
 }

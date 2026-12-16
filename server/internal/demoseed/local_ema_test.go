@@ -23,7 +23,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/assets/assetstest"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
+	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
@@ -269,7 +271,9 @@ func TestLocalFixturesWireEnterpriseSignIn(t *testing.T) {
 		require.Equal(t, resource, wiring.Resource)
 		require.Equal(t, devIDP.URL+devIDPOAuth21Prefix, wiring.IdentityProvider)
 		require.Equal(t, clientID, wiring.IdentityProviderClientID)
-		secret, err := enc.Decrypt(wiring.IdentityProviderClientSecret.String)
+		idpClient, err := remotesessionsrepo.New(db).GetRemoteSessionClientRowFixture(ctx, s.det("ema-idp-client"))
+		require.NoError(t, err)
+		secret, err := opts.Upstreams.ClientSecrets.Open(ctx, db, clientsecrets.OwnerOf(idpClient.OrganizationID, idpClient.ProjectID), clientsecrets.Stored(idpClient.ClientSecretEncrypted, idpClient.ClientSecretOrgEncrypted))
 		require.NoError(t, err)
 		require.Equal(t, localEMAClientSecret, secret)
 		require.Equal(t, fixtureauth.EMAAuthorizationServer(devIDP.URL), wiring.AuthorizationServer)

@@ -8278,11 +8278,11 @@ paths:
             operationId: adminListOrganizationEncryptionTransitions
             parameters:
                 - allowEmptyValue: true
-                  description: The use case, such as oauth-client-secrets. Absent lists the first use case that moves to organization keys.
+                  description: The use case, such as slack-workspace-tokens. Absent lists the first use case that moves to organization keys.
                   in: query
                   name: use_case
                   schema:
-                    description: The use case, such as oauth-client-secrets. Absent lists the first use case that moves to organization keys.
+                    description: The use case, such as slack-workspace-tokens. Absent lists the first use case that moves to organization keys.
                     type: string
                 - allowEmptyValue: true
                   description: Only organizations in this state.
@@ -109431,7 +109431,7 @@ components:
                     format: int64
                 use_case:
                     type: string
-                    description: The registered use case, such as oauth-client-secrets.
+                    description: The registered use case, such as slack-workspace-tokens.
                 waiting_values:
                     type: integer
                     description: Values that still wait for an organization-key copy.
@@ -121688,7 +121688,7 @@ components:
                     description: The organization ID.
                 use_case:
                     type: string
-                    description: The use case, such as oauth-client-secrets.
+                    description: The use case, such as slack-workspace-tokens.
             required:
                 - organization_id
                 - use_case
@@ -122862,7 +122862,7 @@ components:
                     description: The organization ID.
                 use_case:
                     type: string
-                    description: The use case, such as oauth-client-secrets.
+                    description: The use case, such as slack-workspace-tokens.
             required:
                 - organization_id
                 - use_case
@@ -140193,7 +140193,7 @@ components:
                     description: The organization ID.
                 use_case:
                     type: string
-                    description: The use case, such as oauth-client-secrets.
+                    description: The use case, such as slack-workspace-tokens.
             required:
                 - organization_id
                 - use_case
@@ -140410,7 +140410,7 @@ components:
                     description: The organization ID.
                 use_case:
                     type: string
-                    description: The use case, such as oauth-client-secrets.
+                    description: The use case, such as slack-workspace-tokens.
             required:
                 - organization_id
                 - use_case

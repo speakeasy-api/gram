@@ -225,8 +225,8 @@ func (s *Service) RevokeRemoteSession(ctx context.Context, payload *gen.RevokeRe
 		RemoteSessionID:       revoked.ID,
 		RemoteSessionClientID: revoked.RemoteSessionClientID,
 		OrganizationID:        revoked.OrganizationID,
-		AccessToken:           upstreamtokens.Stored(revoked.AccessTokenEncrypted, revoked.AccessTokenOrgEncrypted),
-		RefreshToken:          upstreamtokens.Stored(revoked.RefreshTokenEncrypted, revoked.RefreshTokenOrgEncrypted),
+		AccessToken:           upstreamtokens.Stored(revoked.AccessTokenOrgEncrypted),
+		RefreshToken:          upstreamtokens.Stored(revoked.RefreshTokenOrgEncrypted),
 	})
 
 	return nil

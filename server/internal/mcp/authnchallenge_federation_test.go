@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	directoryrepo "github.com/speakeasy-api/gram/server/internal/directory/repo"
@@ -31,8 +30,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens/upstreamtokenstest"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
@@ -193,11 +195,10 @@ func runFederatedLogin(t *testing.T, scenario string, rotate federationRotation)
 	case "workos_deleted_directory":
 		err = directoryrepo.New(ti.conn).SetOrganizationDirectoryUserDeletionFixture(ctx, directoryrepo.SetOrganizationDirectoryUserDeletionFixtureParams{OrganizationID: f.organizationID, LocalDeleted: false, WorkosDeleted: true})
 	case "organization_key_unusable":
-		// The service runs without organization encryption, so an enrolled
-		// organization's tokens cannot be sealed here and the key check fails.
-		keys := orgencryptiontest.New(t, ti.conn)
-		transitions := orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), keys.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-		_, err = transitions.Enroll(ctx, f.organizationID, orgencryption.UseCaseOAuthSessionTokens, orgencryption.SystemActor())
+		// A suspended organization key cannot seal the session's tokens, so the
+		// key check fails.
+		upstreamtokenstest.Seal(t, ti.conn, f.organizationID, upstreamtokens.TrustedIssuerSessionRefreshToken, "creates-the-organization-key")
+		err = orgencryptiontest.Shared(t, ti.conn).Provisioner.Suspend(ctx, f.organizationID, "customer disabled the key", orgencryption.SystemActor())
 	}
 	require.NoError(t, err)
 	beforeUsers, err := usersrepo.New(ti.conn).SnapshotOrganizationUsersFixture(ctx, usersrepo.SnapshotOrganizationUsersFixtureParams{UserID: mockidp.MockUserID, OrganizationIds: []string{f.organizationID, f.otherOrg}})
@@ -397,12 +398,16 @@ func newFederationLoginFixture(t *testing.T, memberAllowed bool, offline ...bool
 		ScopesSupported: scopes, GrantTypesSupported: []string{"authorization_code"}, ResponseTypesSupported: []string{"code"}, TokenEndpointAuthMethodsSupported: []string{"client_secret_basic"}, CodeChallengeMethodsSupported: []string{"S256"}, IDTokenSigningAlgValuesSupported: []string{"ES256"}, AuthorizationResponseIssParameterSupported: pgtype.Bool{Bool: true, Valid: true},
 	})
 	require.NoError(t, err)
-	secret, err := ti.enc.Encrypt([]byte("selected-secret"))
-	require.NoError(t, err)
+	secrets := clientsecretstest.New(t, ti.conn, ti.enc)
+	owner := clientsecrets.OwnerOf(conv.ToPGText(ac.ActiveOrganizationID), uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 	// Insert an unselected client first: selection must follow the explicit FK.
-	_, err = remotesessionsrepo.New(ti.conn).CreateRemoteSessionClientFixture(ctx, remotesessionsrepo.CreateRemoteSessionClientFixtureParams{OrganizationID: conv.ToPGText(ac.ActiveOrganizationID), RemoteSessionIssuerID: remote.ID, ClientID: "not-selected", ClientSecretEncrypted: conv.ToPGText(secret), TokenEndpointAuthMethod: conv.ToPGText("client_secret_basic"), Scope: []string{"openid"}})
+	unselected, err := remotesessionsrepo.New(ti.conn).CreateRemoteSessionClientFixture(ctx, remotesessionsrepo.CreateRemoteSessionClientFixtureParams{OrganizationID: conv.ToPGText(ac.ActiveOrganizationID), RemoteSessionIssuerID: remote.ID, ClientID: "not-selected", TokenEndpointAuthMethod: conv.ToPGText("client_secret_basic"), Scope: []string{"openid"}})
 	require.NoError(t, err)
-	client, err := remotesessionsrepo.New(ti.conn).CreateRemoteSessionClientFixture(ctx, remotesessionsrepo.CreateRemoteSessionClientFixtureParams{OrganizationID: conv.ToPGText(ac.ActiveOrganizationID), RemoteSessionIssuerID: remote.ID, ClientID: "selected-client", ClientSecretEncrypted: conv.ToPGText(secret), TokenEndpointAuthMethod: conv.ToPGText("client_secret_basic"), Scope: scopes})
+	_, err = secrets.Set(ctx, ti.conn, unselected.ID, owner, []byte("selected-secret"), pgtype.Timestamptz{})
+	require.NoError(t, err)
+	client, err := remotesessionsrepo.New(ti.conn).CreateRemoteSessionClientFixture(ctx, remotesessionsrepo.CreateRemoteSessionClientFixtureParams{OrganizationID: conv.ToPGText(ac.ActiveOrganizationID), RemoteSessionIssuerID: remote.ID, ClientID: "selected-client", TokenEndpointAuthMethod: conv.ToPGText("client_secret_basic"), Scope: scopes})
+	require.NoError(t, err)
+	_, err = secrets.Set(ctx, ti.conn, client.ID, owner, []byte("selected-secret"), pgtype.Timestamptz{})
 	require.NoError(t, err)
 	issuer, err := usersessionsrepo.New(ti.conn).CreateOrganizationUserSessionIssuer(ctx, usersessionsrepo.CreateOrganizationUserSessionIssuerParams{OrganizationID: conv.ToPGText(ac.ActiveOrganizationID), Slug: "federation-" + uuid.NewString(), AuthnChallengeMode: "chain", SessionDuration: pgtype.Interval{Microseconds: int64(8 * time.Hour / time.Microsecond), Valid: true}, TrustedRemoteSessionIssuerID: uuid.NullUUID{UUID: remote.ID, Valid: true}, TrustedRemoteSessionClientID: uuid.NullUUID{UUID: client.ID, Valid: true}})
 	require.NoError(t, err)
