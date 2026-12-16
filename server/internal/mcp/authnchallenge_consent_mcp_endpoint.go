@@ -590,6 +590,7 @@ func (s *Service) serveConsentProxiedMCP(
 				}
 			}
 		}
+		options = append(options, remotemcp.WithOwnerSlugs(ctx, endpoint.OrganizationID, endpoint.ProjectID, "", serverRow.Slug.String))
 		p = s.remoteProxyManager.Build(logger, &remoteServer, serverRow.ID.String(), headers, serverRow.Visibility, endpoint.OrganizationID, endpoint.ProjectID.String(), upstreamToken.Token, "", nil, options...)
 	} else {
 		// One state-derived affinity key pins the whole consent session

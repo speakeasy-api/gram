@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -136,9 +137,9 @@ func TestProxy_Post_CountsARedirectedRateLimit(t *testing.T) {
 			t.Cleanup(upstream.Close)
 
 			reader := sdkmetric.NewManualReader()
-			p := newProxyForTest(t, upstream.URL)
+			var logs bytes.Buffer
+			p := newRateLimitLoggingProxy(t, upstream.URL, &logs)
 			p.Metrics = proxy.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), testenv.NewLogger(t))
-			p.Identity = proxy.ServerIdentity{RemoteMCPServerID: "", TunneledMCPServerID: "", McpServerID: "mcp-abc", MetaMCPServerID: ""}
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/mcp/id", strings.NewReader(initializeRequest))
 			req.Header.Set("Content-Type", "application/json")
@@ -148,6 +149,10 @@ func TestProxy_Post_CountsARedirectedRateLimit(t *testing.T) {
 			require.Len(t, points, 1)
 			method, _ := points[0].Attributes.Value(attr.McpMethodKey)
 			require.Equal(t, tc.method, method.AsString())
+			lines := rateLimitedLines(t, &logs)
+			require.Len(t, lines, 1)
+			require.EqualValues(t, len(lines), points[0].Value)
+			require.Equal(t, tc.method, lines[0]["gram.mcp.method"])
 		})
 	}
 }

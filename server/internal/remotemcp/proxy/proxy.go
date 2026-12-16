@@ -30,7 +30,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
-	"github.com/speakeasy-api/gram/server/internal/mcp/mcprequests"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -143,6 +142,16 @@ func (i ServerIdentity) AppendAttributes(attrs []attribute.KeyValue) []attribute
 		attrs = append(attrs, attr.McpServerID(i.McpServerID))
 	}
 	return attrs
+}
+
+// ServerOwner is the server's slug and the organization and project that own it.
+// A slug left empty is logged as its id.
+type ServerOwner struct {
+	OrganizationID   string
+	OrganizationSlug string
+	ProjectID        string
+	ProjectSlug      string
+	McpServerSlug    string
 }
 
 // UpstreamResponseRetry is how a retried upstream request differs from the
@@ -268,6 +277,10 @@ type Proxy struct {
 	// the fronting mcp_servers row id. Both are optional and omitted when
 	// empty rather than emitted as empty-string labels.
 	Identity ServerIdentity
+
+	// Owner names the server and the organization and project that own it on
+	// log lines people read. Metrics never carry it.
+	Owner ServerOwner
 
 	// RemoteURL is the upstream endpoint all requests are forwarded to.
 	RemoteURL string
@@ -1172,10 +1185,6 @@ func (p *Proxy) Post(w http.ResponseWriter, r *http.Request) (err error) {
 	// A rate limiter in front of the server often answers in plain text, which the app can
 	// neither read nor tie to its request.
 	if judgeAnswer && rateLimitedAnswer(upstreamStatus, bodyBytes, msg, err) {
-		p.logWithIdentity(ctx, slog.LevelWarn, "remote mcp server rate limited a request without an MCP response",
-			attr.SlogComponent("remotemcp.proxy"),
-			attr.SlogHTTPResponseStatusCode(upstreamStatus),
-			attr.SlogMcpMethod(mcprequests.ClampMethod(jsonrpcMethod)))
 		answer := newRateLimitedAnswer(upstreamResp, bodyBytes)
 		if toolsCallForwarded && r.Context().Err() != nil {
 			// A call the user canceled did not fail, as in the tool call's deferred report.
@@ -1477,7 +1486,9 @@ func (p *Proxy) forwardRequest(
 		forwardCancel()
 		return nil, nil, p.classifyForwardError(ctx, err, timedOut)
 	}
-	if resp.StatusCode == http.StatusTooManyRequests {
+	// A proxy without metrics serves a synthetic probe, not user traffic, so its 429 is neither counted nor logged.
+	rateLimited := resp.StatusCode == http.StatusTooManyRequests && p.Metrics != nil
+	if rateLimited {
 		// A redirect that turned the request into a GET carried no JSON-RPC message.
 		if resp.Request != nil && resp.Request.Method != upstreamReq.Method {
 			jsonrpcMethod = ""
@@ -1490,7 +1501,12 @@ func (p *Proxy) forwardRequest(
 	// (or is being) called, and any body Read on resp would race with the
 	// cancellation and surface as an opaque context error. Close the body,
 	// release the context, and return a clean phase-1 timeout instead.
-	if !phaseTimer.Stop() {
+	headersInTime := phaseTimer.Stop()
+	// Logged once the timer is stopped, so writing the line cannot time the answer out.
+	if rateLimited {
+		p.logRateLimited(ctx, resp, jsonrpcMethod)
+	}
+	if !headersInTime {
 		_ = resp.Body.Close()
 		forwardCancel()
 		return nil, nil, p.classifyForwardError(ctx, context.DeadlineExceeded, true)

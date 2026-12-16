@@ -55,10 +55,13 @@ type proxyBuildOptions struct {
 
 	// connections, when set, records refused and failed tools/call requests.
 	connections *ConnectionAttribution
+
+	// owner names the server's organization, project and slug on the proxy's log lines.
+	owner proxy.ServerOwner
 }
 
 func newProxyBuildOptions(buildOptions []BuildOption) proxyBuildOptions {
-	options := proxyBuildOptions{recordIdentityCoverage: true, metaMCPServerID: "", headerPolicy: proxy.HeaderPolicyRemote, authClientHeaders: nil, authClientSelected: false, anonymousCaller: false, connections: nil}
+	options := proxyBuildOptions{recordIdentityCoverage: true, metaMCPServerID: "", headerPolicy: proxy.HeaderPolicyRemote, authClientHeaders: nil, authClientSelected: false, anonymousCaller: false, connections: nil, owner: proxy.ServerOwner{OrganizationID: "", OrganizationSlug: "", ProjectID: "", ProjectSlug: "", McpServerSlug: ""}}
 	for _, option := range buildOptions {
 		if option.apply != nil {
 			option.apply(&options)
@@ -86,6 +89,25 @@ func WithoutToolsCallIdentityCoverage() BuildOption {
 func WithMetaMCPServerID(metaMCPServerID string) BuildOption {
 	return BuildOption{apply: func(options *proxyBuildOptions) {
 		options.metaMCPServerID = metaMCPServerID
+	}}
+}
+
+// WithOwnerSlugs names the server and its owner on the proxy's log lines: the
+// organization and project slugs the request already resolved for
+// organizationID and projectID, and the server's own slug. projectSlug, when
+// set, is used as is. A slug it cannot name is logged as its id.
+func WithOwnerSlugs(ctx context.Context, organizationID string, projectID uuid.UUID, projectSlug string, mcpServerSlug string) BuildOption {
+	organizationSlug := ""
+	if resolved, ok := GetServerContext(ctx); ok && resolved.OrganizationID == organizationID {
+		organizationSlug = resolved.OrganizationSlug
+		if projectSlug == "" && resolved.ProjectID == projectID {
+			projectSlug = resolved.ProjectSlug
+		}
+	}
+	return BuildOption{apply: func(options *proxyBuildOptions) {
+		options.owner.OrganizationSlug = organizationSlug
+		options.owner.ProjectSlug = projectSlug
+		options.owner.McpServerSlug = mcpServerSlug
 	}}
 }
 
@@ -511,6 +533,8 @@ func (f *ProxyManager) BuildTarget(
 			f.TunnelMetrics.Observe(identity.TunneledMCPServerID, identity.McpServerID, method, client, outcome, elapsed)
 		}
 	}
+	owner := options.owner
+	owner.OrganizationID, owner.ProjectID = organizationID, projectID
 	built := &proxy.Proxy{
 		RequestObserver:             observer,
 		SessionClients:              nil,
@@ -525,6 +549,7 @@ func (f *ProxyManager) BuildTarget(
 		Metrics:                     f.proxyMetrics,
 		MaxBufferedBodyBytes:        proxy.DefaultMaxBufferedBodyBytes,
 		Identity:                    identity,
+		Owner:                       owner,
 		RemoteURL:                   upstreamURL,
 		Headers:                     headers,
 		HeaderPolicy:                options.headerPolicy,

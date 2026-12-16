@@ -905,6 +905,7 @@ func (s *Service) serveTunneledPublicSession(
 		"",
 		nil,
 		remotemcp.WithHeaderPolicy(proxy.HeaderPolicyTunneled),
+		remotemcp.WithOwnerSlugs(ctx, organizationID, endpoint.ProjectID, "", mcpServer.Slug.String),
 	)
 	// Redirects won't work across a tunnel boundary; disable.
 	p.DisableRedirects = true

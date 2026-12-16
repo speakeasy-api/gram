@@ -1520,6 +1520,8 @@ const (
 	RemoteMCPProxyUnrecordedReasonKey = attribute.Key("gram.remote_mcp.proxy.unrecorded_reason")
 	// RemoteMCPProxyViaGatewayKey reports whether a gateway sent the request to the server.
 	RemoteMCPProxyViaGatewayKey = attribute.Key("gram.remote_mcp.proxy.via_gateway")
+	// RemoteMCPProxyUpstreamHostKey is the host that answered a forwarded request, without its path or query.
+	RemoteMCPProxyUpstreamHostKey = attribute.Key("gram.remote_mcp.proxy.upstream_host")
 	// RemoteMCPProxyStreamResponseRelayedKey reports whether a POST stream had
 	// already relayed the JSON-RPC response to its request when it ended.
 	RemoteMCPProxyStreamResponseRelayedKey = attribute.Key("gram.remote_mcp.proxy.stream.response_relayed")
@@ -4216,6 +4218,14 @@ func RemoteMCPProxyUnrecordedReason(v string) attribute.KeyValue {
 
 func RemoteMCPProxyViaGateway(v bool) attribute.KeyValue {
 	return RemoteMCPProxyViaGatewayKey.Bool(v)
+}
+
+func SlogRemoteMCPProxyViaGateway(v bool) slog.Attr {
+	return slog.Bool(string(RemoteMCPProxyViaGatewayKey), v)
+}
+
+func SlogRemoteMCPProxyUpstreamHost(v string) slog.Attr {
+	return slog.String(string(RemoteMCPProxyUpstreamHostKey), v)
 }
 
 func RemoteMCPProxyStreamEndReason(v string) attribute.KeyValue {

@@ -113,6 +113,8 @@ func (m *tunnelManager) buildProxy(
 	options ...remotemcp.BuildOption,
 ) (*proxy.Proxy, error) {
 	mcpServer := params.MCPServer
+	// First, so a caller that knows the server's project better names it.
+	options = append([]remotemcp.BuildOption{remotemcp.WithOwnerSlugs(ctx, params.OrganizationID, params.ProjectID, "", mcpServer.Slug.String)}, options...)
 	if m.proxyManager == nil {
 		return nil, oops.E(oops.CodeUnexpected, nil, "remote MCP proxy manager is unavailable").LogError(ctx, logger)
 	}
