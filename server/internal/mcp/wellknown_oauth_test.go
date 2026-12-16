@@ -37,7 +37,7 @@ func Test_writeOAuthServerMetadataResponse_Static(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=60, must-revalidate", w.Header().Get("Cache-Control"))
 	require.NotEmpty(t, w.Header().Get("ETag"))
 
 	var got wellknown.OAuthServerMetadata
@@ -62,7 +62,7 @@ func Test_writeOAuthServerMetadataResponse_Raw(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=60, must-revalidate", w.Header().Get("Cache-Control"))
 	require.NotEmpty(t, w.Header().Get("ETag"))
 	require.JSONEq(t, string(raw), w.Body.String())
 }
@@ -113,7 +113,7 @@ func Test_writeOAuthProtectedResourceMetadataResponse_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=60, must-revalidate", w.Header().Get("Cache-Control"))
 	require.NotEmpty(t, w.Header().Get("ETag"))
 
 	var got wellknown.OAuthProtectedResourceMetadata

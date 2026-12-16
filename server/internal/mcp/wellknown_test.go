@@ -193,7 +193,7 @@ func TestHandleGetAuthorizationServer_IssuerGatedRemoteBackend(t *testing.T) {
 	w, err := runMCPWellKnown(t, ctx, ti.service.HandleGetAuthorizationServer, slug)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, w.Code)
-	require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=60, must-revalidate", w.Header().Get("Cache-Control"))
 	require.NotEmpty(t, w.Header().Get("ETag"))
 
 	var metadata map[string]any

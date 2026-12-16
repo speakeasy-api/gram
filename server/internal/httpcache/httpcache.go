@@ -19,9 +19,15 @@ import (
 
 // WriteCacheableJSON writes body as a public, cacheable JSON response. It always
 // emits a strong ETag derived from body and Cache-Control: public,
-// max-age=<maxAge>, and honours a matching If-None-Match by returning 304 Not
-// Modified with no body. contentType is emitted verbatim so callers can vary
-// the charset parameter.
+// max-age=<maxAge>, must-revalidate, and honours a matching If-None-Match by
+// returning 304 Not Modified with no body. contentType is emitted verbatim so
+// callers can vary the charset parameter.
+//
+// must-revalidate stops shared caches from serving the document once max-age
+// has passed. Without it Cloud CDN serves an expired copy for up to a day
+// while it revalidates in the background, so a configuration change (a new
+// authorization server, a rotated key) can stay invisible to clients long
+// after max-age.
 //
 // Callers must not have written to w yet and must already hold the marshalled
 // body: like the metadata writers it replaces, this commits the status line, so
@@ -30,7 +36,7 @@ import (
 func WriteCacheableJSON(ctx context.Context, w http.ResponseWriter, r *http.Request, logger *slog.Logger, contentType string, maxAge int, body []byte) error {
 	etag := strongETag(body)
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", maxAge))
+	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d, must-revalidate", maxAge))
 
 	if ifNoneMatchSatisfied(r.Header.Get("If-None-Match"), etag) {
 		// RFC 9110 §15.4.5: a 304 carries the validators (ETag, Cache-Control)

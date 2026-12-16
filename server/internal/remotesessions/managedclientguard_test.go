@@ -271,7 +271,7 @@ func TestHandleClientJSONWebKeySet_ManagedClientShortCacheAndEmptyAfterRevoke(t 
 	rec := httptest.NewRecorder()
 	require.NoError(t, mgr.HandleClientJSONWebKeySet(rec, clientJSONWebKeySetRequest(t, clientID, false)))
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Equal(t, "public, max-age=300", rec.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=300, must-revalidate", rec.Header().Get("Cache-Control"))
 
 	var document struct {
 		Keys []map[string]any `json:"keys"`
@@ -287,7 +287,7 @@ func TestHandleClientJSONWebKeySet_ManagedClientShortCacheAndEmptyAfterRevoke(t 
 	after := httptest.NewRecorder()
 	require.NoError(t, mgr.HandleClientJSONWebKeySet(after, clientJSONWebKeySetRequest(t, clientID, false)))
 	require.Equal(t, http.StatusOK, after.Code)
-	require.Equal(t, "public, max-age=300", after.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=300, must-revalidate", after.Header().Get("Cache-Control"))
 	require.JSONEq(t, `{"keys":[]}`, after.Body.String())
 	require.NotEqual(t, rec.Header().Get("ETag"), after.Header().Get("ETag"), "a cached copy must not validate against the emptied set")
 }

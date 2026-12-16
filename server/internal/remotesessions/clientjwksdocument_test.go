@@ -80,7 +80,7 @@ func TestHandleClientJSONWebKeySet_ServesLiveKeysForManualClient(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "application/jwk-set+json", rec.Header().Get("Content-Type"))
-	require.Equal(t, "public, max-age=3600", rec.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=3600, must-revalidate", rec.Header().Get("Cache-Control"))
 	etag := rec.Header().Get("ETag")
 	require.NotEmpty(t, etag)
 

@@ -23,7 +23,7 @@ func TestWriteCacheableJSON_OK(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=60, must-revalidate", w.Header().Get("Cache-Control"))
 	require.NotEmpty(t, w.Header().Get("ETag"))
 	require.Equal(t, body, w.Body.Bytes())
 }
@@ -38,7 +38,7 @@ func TestWriteCacheableJSON_PreservesCharsetContentType(t *testing.T) {
 	require.NoError(t, httpcache.WriteCacheableJSON(t.Context(), w, r, logger, "application/json; charset=utf-8", 3600, []byte(`{}`)))
 
 	require.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
-	require.Equal(t, "public, max-age=3600", w.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=3600, must-revalidate", w.Header().Get("Cache-Control"))
 }
 
 func TestWriteCacheableJSON_NotModifiedOnMatchingIfNoneMatch(t *testing.T) {
@@ -64,7 +64,7 @@ func TestWriteCacheableJSON_NotModifiedOnMatchingIfNoneMatch(t *testing.T) {
 	require.Empty(t, w.Body.Bytes())
 	require.Empty(t, w.Header().Get("Content-Type"))
 	require.Equal(t, etag, w.Header().Get("ETag"))
-	require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+	require.Equal(t, "public, max-age=60, must-revalidate", w.Header().Get("Cache-Control"))
 }
 
 func TestWriteCacheableJSON_NotModifiedOnStar(t *testing.T) {
