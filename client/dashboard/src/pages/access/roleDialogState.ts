@@ -4,6 +4,7 @@ import {
   isProjectSelectableResourceType,
 } from "./types";
 import type { PolicyEffect, ResourceType, RoleGrant } from "./types";
+import type { ScopeDefinition } from "@gram/client/models/components/scopedefinition.js";
 import type { Selector } from "@gram/client/models/components/selector.js";
 import { isProjectWideSelector } from "./computePanelState";
 
@@ -60,7 +61,7 @@ export function membersHaveChanged(
   return false;
 }
 
-function selectorIdentity(s: Selector): string {
+export function selectorIdentity(s: Selector): string {
   // JSON, not a joined string: a tool name or server URL can hold any
   // delimiter, and two different selectors must never share an identity.
   return JSON.stringify([
@@ -84,13 +85,14 @@ export function grantSummaryKey(grant: RoleGrant | undefined): string | null {
     .flatMap((effect) => {
       const rules = grant.rules.filter((r) => r.effect === effect);
       if (rules.length === 0) return [];
-      if (rules.some((r) => r.selectors === null)) return [`${effect}:*`];
+      const hasAll = rules.some((r) => r.selectors === null);
       const ids = [
         ...new Set(
           rules.flatMap((r) => (r.selectors ?? []).map(selectorIdentity)),
         ),
       ].sort();
-      return [`${effect}:${ids.join("|")}`];
+      const parts = [...(hasAll ? ["*"] : []), ...ids];
+      return [`${effect}:${parts.join("|")}`];
     })
     .join("+");
 }
@@ -234,6 +236,43 @@ export function computeRuleLabel(
     : "server";
   if (selectors.length === 1) return `1 ${noun}`;
   return `${selectors.length} ${noun}s`;
+}
+
+/**
+ * What a permission covers in a few words. Whole projects and single resources
+ * are counted apart, so "2 projects, 1 assistant" never hides either.
+ */
+function computeCoverageLabel(
+  selectors: Selector[] | null,
+  resourceType: ResourceType,
+  projects: ProjectRef[],
+): string {
+  if (selectors === null) {
+    return computeRuleLabel(null, resourceType, projects);
+  }
+  return [
+    selectors.filter(isProjectWideSelector),
+    selectors.filter((s) => !isProjectWideSelector(s)),
+  ]
+    .filter((group) => group.length > 0)
+    .map((group) => computeRuleLabel(group, resourceType, projects))
+    .join(", ");
+}
+
+/** What a permission covers, in a few words. */
+export function coverageLabel(
+  def: Pick<ScopeDefinition, "slug" | "resourceType">,
+  selectors: Selector[] | null,
+  projects: ProjectRef[],
+): string {
+  // Creating servers happens in a project, though the scope is an MCP one.
+  if (def.slug === "mcp:create" && selectors === null) return "All projects";
+  // The control already says it is about projects, so the name stands alone.
+  return computeCoverageLabel(
+    selectors,
+    def.resourceType as ResourceType,
+    projects,
+  ).replace(/^Project: /, "");
 }
 
 /** Plain-English tooltip describing what a rule does. */

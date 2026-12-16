@@ -117,8 +117,12 @@ describe("mergeMcpServersIntoGroups", () => {
       projectNames,
     );
     expect(merged[0]!.servers).toHaveLength(1);
-    // The toolset entry wins: it carries the enumerable tools.
-    expect(merged[0]!.servers[0]).toEqual(existing);
+    // The toolset entry wins: it carries the enumerable tools and records the mcp_servers row id.
+    expect(merged[0]!.servers[0]).toEqual({
+      ...existing,
+      mcpServerId: "srv-1",
+      mcpServerIds: ["srv-1"],
+    });
   });
 
   it("adds toolset-backed rows whose toolset entry was filtered out", () => {
@@ -130,6 +134,8 @@ describe("mergeMcpServersIntoGroups", () => {
     expect(merged[0]!.servers).toEqual([
       {
         id: "ts-9",
+        mcpServerId: "srv-1",
+        mcpServerIds: ["srv-1"],
         name: "Zero Tools",
         slug: "",
         mcpSlug: undefined,
@@ -140,7 +146,7 @@ describe("mergeMcpServersIntoGroups", () => {
     ]);
   });
 
-  it("collapses rows sharing a toolset id to one entry", () => {
+  it("collapses rows sharing a toolset id to one entry while recording every wrapper id", () => {
     const merged = mergeMcpServersIntoGroups(
       [],
       [
@@ -151,6 +157,7 @@ describe("mergeMcpServersIntoGroups", () => {
     );
     expect(merged[0]!.servers.map((s) => s.id)).toEqual(["ts-1"]);
     expect(merged[0]!.servers[0]!.name).toBe("first");
+    expect(merged[0]!.servers[0]!.mcpServerIds).toEqual(["srv-1", "srv-2"]);
   });
 
   it("creates a group for projects with no toolset entries", () => {

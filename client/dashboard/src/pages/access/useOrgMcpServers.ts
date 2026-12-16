@@ -37,6 +37,13 @@ export interface OrgMcpServers {
    * is empty and narrowing must be withheld. Always false when disabled.
    */
   isError: boolean;
+  /**
+   * Server / toolset IDs that exist in the org (e.g. toolsets with MCP
+   * switched off or zero tools) and are intentionally omitted from `groups`.
+   * Rules naming these IDs are preserved and must not be offered for
+   * "deleted server" cleanup.
+   */
+  disabledServerIds?: ReadonlySet<string>;
   /** Retry every listing; used to recover from a transient read failure. */
   refetch: () => void;
 }
@@ -137,19 +144,24 @@ export function useOrgMcpServers(
   const data = toolsets.data;
   const mcpServersData = mcpServers.data;
 
-  const groups = useMemo((): ServerGroup[] => {
+  const { groups, disabledServerIds } = useMemo((): {
+    groups: ServerGroup[];
+    disabledServerIds: Set<string>;
+  } => {
     const projectInfo = new Map(
       organization.projects.map((p) => [p.id, { name: p.name, slug: p.slug }]),
     );
     const baseUrl = getServerURL();
     const byProject = new Map<string, ServerGroup>();
     const mcpDisabled = new Set<string>();
+    const omittedIds = new Set<string>();
     for (const t of data?.toolsets ?? []) {
       // A toolset with MCP switched off serves nothing, so an mcp grant naming
       // it could never take effect. Absent stays listed: only an explicit
       // false is a decision.
       if (t.mcpEnabled === false) {
         mcpDisabled.add(t.id);
+        omittedIds.add(t.id);
         continue;
       }
       const project = projectInfo.get(t.projectId);
@@ -171,7 +183,10 @@ export function useOrgMcpServers(
         annotations: tool.annotations,
       }));
       // Skip servers with nothing grantable.
-      if (tools.length === 0) continue;
+      if (tools.length === 0) {
+        omittedIds.add(t.id);
+        continue;
+      }
       group.servers.push({
         id: t.id,
         name: t.name,
@@ -187,13 +202,17 @@ export function useOrgMcpServers(
     // invariant this maintains. The merge only skips rows it has already seen,
     // so a disabled toolset skipped above would otherwise return through its
     // own mcp_servers row — drop those rows before merging.
-    const mcpServerRows = (mcpServersData?.mcpServers ?? []).filter(
-      (row) => !(row.toolsetId && mcpDisabled.has(row.toolsetId)),
-    );
+    const mcpServerRows = (mcpServersData?.mcpServers ?? []).filter((row) => {
+      if (row.toolsetId && mcpDisabled.has(row.toolsetId)) {
+        omittedIds.add(row.id);
+        return false;
+      }
+      return true;
+    });
     const projectNames = new Map(
       organization.projects.map((p) => [p.id, p.name]),
     );
-    return mergeGatewaysIntoGroups(
+    const merged = mergeGatewaysIntoGroups(
       mergeMcpServersIntoGroups(
         [...byProject.values()],
         mcpServerRows,
@@ -202,6 +221,12 @@ export function useOrgMcpServers(
       gatewayRows,
       projectNames,
     );
+    for (const g of merged) {
+      for (const s of g.servers) {
+        omittedIds.delete(s.id);
+      }
+    }
+    return { groups: merged, disabledServerIds: omittedIds };
   }, [data, mcpServersData, gatewayRows, organization.projects]);
 
   // A background refetch after the opening read keeps that inventory, which
@@ -217,6 +242,7 @@ export function useOrgMcpServers(
     !gatewaysFailed;
   return {
     groups: settled ? groups : [],
+    disabledServerIds: settled ? disabledServerIds : new Set(),
     settled,
     // A disabled query keeps its cached error, so a failed MCP read would
     // otherwise still be reported to a caller that is not asking for the

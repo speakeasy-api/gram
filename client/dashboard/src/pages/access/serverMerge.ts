@@ -31,6 +31,10 @@ export interface ServerTool {
 export interface Server {
   /** The grant resource id — see GRANT ID INVARIANT above. */
   id: string;
+  /** The first mcp_servers row id when known, for matching gateway members back to their grant id. */
+  mcpServerId?: string;
+  /** All mcp_servers row ids backed by this grant id (when multiple wrappers share one toolset). */
+  mcpServerIds?: string[];
   name: string;
   slug: string;
   mcpSlug?: string;
@@ -103,13 +107,34 @@ export function mergeMcpServersIntoGroups(
   projectNames: Map<string, string>,
 ): ServerGroup[] {
   const byProject = new Map(
-    groups.map((g) => [g.projectId, { ...g, servers: [...g.servers] }]),
+    groups.map((g) => [
+      g.projectId,
+      { ...g, servers: g.servers.map((s) => ({ ...s })) },
+    ]),
   );
   const seenIds = new Set(groups.flatMap((g) => g.servers.map((s) => s.id)));
+  const byGrantId = new Map<string, Server>();
+  for (const g of byProject.values()) {
+    for (const s of g.servers) byGrantId.set(s.id, s);
+  }
 
   for (const row of mcpServers) {
     const id = grantResourceIdForMcpServer(row);
-    if (seenIds.has(id)) continue;
+    if (seenIds.has(id)) {
+      const existing = byGrantId.get(id);
+      if (existing) {
+        if (!existing.mcpServerId) existing.mcpServerId = row.id;
+        const ids =
+          existing.mcpServerIds ??
+          (existing.mcpServerId ? [existing.mcpServerId] : []);
+        if (!ids.includes(row.id)) {
+          existing.mcpServerIds = [...ids, row.id];
+        } else if (!existing.mcpServerIds) {
+          existing.mcpServerIds = ids;
+        }
+      }
+      continue;
+    }
     seenIds.add(id);
 
     let group = byProject.get(row.projectId);
@@ -121,15 +146,19 @@ export function mergeMcpServersIntoGroups(
       };
       byProject.set(row.projectId, group);
     }
-    group.servers.push({
+    const server: Server = {
       id,
+      mcpServerId: row.id,
+      mcpServerIds: [row.id],
       name: mcpServerDisplayName(row),
       slug: row.slug ?? "",
       mcpSlug: undefined,
       tools: [],
       dynamicTools: !row.toolsetId,
       remoteBacked: !!row.remoteMcpServerId,
-    });
+    };
+    group.servers.push(server);
+    byGrantId.set(id, server);
   }
 
   return Array.from(byProject.values()).filter((g) => g.servers.length > 0);
@@ -152,7 +181,10 @@ export function mergeGatewaysIntoGroups(
   projectNames: Map<string, string>,
 ): ServerGroup[] {
   const byProject = new Map(
-    groups.map((g) => [g.projectId, { ...g, servers: [...g.servers] }]),
+    groups.map((g) => [
+      g.projectId,
+      { ...g, servers: g.servers.map((s) => ({ ...s })) },
+    ]),
   );
   for (const row of gateways) {
     let group = byProject.get(row.projectId);

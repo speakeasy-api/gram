@@ -1,22 +1,20 @@
 import { Badge } from "@/components/ui/Badge";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/Collapsible";
 import { SimpleTooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/utils";
 import { Ban, Check, ChevronDown, ChevronRight } from "lucide-react";
-import type { JSX, ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
 import type { RoleGrant } from "./types";
 
 export type Grants = Record<string, RoleGrant>;
 export type ProjectRef = { id: string; name: string; slug?: string };
-
-/** Something the role editor is about to deny, as the deny dialog words it. */
-export interface DenyTarget {
-  /** What is denied, e.g. "MCP access" or "Environments". */
-  what: string;
-  /** Where the deny applies, e.g. "all servers" or "the whole organization". */
-  where: string;
-  apply: (grants: Grants) => Grants;
-}
+/** Who holds the permissions being edited, for copy that does not assume members. */
+export type PermissionHolder = "role" | "key";
 
 export type CellState =
   | "on"
@@ -157,6 +155,76 @@ export function DeniedBadge(): JSX.Element {
       </Badge.LeftIcon>
       <Badge.Text>Denied</Badge.Text>
     </Badge>
+  );
+}
+
+/**
+ * A collapsible section of the role/key editor. Starts folded by default so
+ * every section's summary is scannable on page load. Supports controlled or
+ * uncontrolled open state.
+ */
+export function FoldingSection({
+  title,
+  description,
+  summary,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  sectionId,
+  children,
+}: {
+  title: string;
+  description: string;
+  /** Short status shown on the right of the heading row, visible even when folded. */
+  summary?: ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  sectionId?: string;
+  children: ReactNode;
+}): JSX.Element {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const handleOpenChange = (next: boolean) => {
+    setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+  return (
+    <Collapsible open={open} onOpenChange={handleOpenChange}>
+      <section
+        id={sectionId}
+        className="border-border flex scroll-mt-24 flex-col gap-3 border-t py-6"
+      >
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="group flex w-full cursor-pointer items-start gap-3 text-left"
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn(
+                "text-muted-foreground mt-2 size-5 shrink-0 transition-transform",
+                open && "rotate-90",
+              )}
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="text-display-xs font-thin">{title}</h3>
+                {summary && (
+                  <div className="text-muted-foreground ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    {summary}
+                  </div>
+                )}
+              </div>
+              <p className="text-muted-foreground text-sm">{description}</p>
+            </div>
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-3 sm:pl-8">
+          {children}
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   );
 }
 

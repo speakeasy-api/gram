@@ -1,14 +1,8 @@
 import type { Role } from "@gram/client/models/components/role.js";
-import type { RoleGrant as SdkRoleGrant } from "@gram/client/models/components/rolegrant.js";
 import type { ScopeDefinition } from "@gram/client/models/components/scopedefinition.js";
 import { describe, expect, it } from "vitest";
 
-import {
-  addedPermissions,
-  liftedExceptions,
-  permissionsAddedByRoles,
-  removedToolKindRules,
-} from "./reviewGrants";
+import { addedPermissions, permissionsAddedByRoles } from "./reviewGrants";
 import { scopeCatalogue } from "./scopeCatalogue";
 
 function def(
@@ -134,93 +128,6 @@ describe("addedPermissions", () => {
       sensitive: false,
       sensitiveVia: [],
     });
-  });
-});
-
-describe("removedToolKindRules", () => {
-  it("lists the tool kinds a save stops covering on MCP Connect", () => {
-    const removed: SdkRoleGrant[] = [
-      {
-        scope: "mcp:connect",
-        selectors: [
-          { resourceKind: "mcp", resourceId: "gh", disposition: "read_only" },
-          {
-            resourceKind: "mcp",
-            resourceId: "gh",
-            disposition: "unannotated",
-            tool: "*",
-          },
-          { resourceKind: "mcp", resourceId: "gh", tool: "update_task" },
-          {
-            resourceKind: "mcp",
-            resourceId: "gh",
-            tool: "delete_task",
-            disposition: "destructive",
-          },
-        ],
-      },
-      {
-        scope: "mcp:blocked_connect",
-        selectors: [
-          { resourceKind: "mcp", resourceId: "gh", disposition: "destructive" },
-        ],
-      },
-    ];
-
-    expect(removedToolKindRules(removed, [])).toEqual([
-      "read_only",
-      "unannotated",
-    ]);
-  });
-
-  it("leaves out a kind the saved grants still cover on that server", () => {
-    const removed: SdkRoleGrant[] = [
-      {
-        scope: "mcp:connect",
-        selectors: [
-          { resourceKind: "mcp", resourceId: "gh", disposition: "read_only" },
-          { resourceKind: "mcp", resourceId: "gh", disposition: "unannotated" },
-        ],
-      },
-    ];
-    const after: SdkRoleGrant[] = [
-      {
-        scope: "mcp:connect",
-        selectors: [
-          { resourceKind: "mcp", resourceId: "*", disposition: "read_only" },
-        ],
-      },
-    ];
-
-    expect(removedToolKindRules(removed, after)).toEqual(["unannotated"]);
-  });
-});
-
-describe("liftedExceptions", () => {
-  const exception: SdkRoleGrant = {
-    scope: "org:blocked_admin" as never,
-    selectors: [{ resourceKind: "org", resourceId: "org-1" }],
-  };
-  const allowAdmin: SdkRoleGrant = {
-    scope: "org:admin" as never,
-    selectors: undefined,
-  };
-
-  it("reviews a lifted exception as a grant of the permission it withheld", () => {
-    expect(liftedExceptions([exception], [allowAdmin], catalogue)).toEqual([
-      {
-        scope: "org:admin",
-        selectors: [{ resourceKind: "org", resourceId: "org-1" }],
-      },
-    ]);
-  });
-
-  it("lifts nothing when the role no longer allows the permission", () => {
-    expect(liftedExceptions([exception], [], catalogue)).toEqual([]);
-  });
-
-  it("ignores removed allows", () => {
-    expect(liftedExceptions([allowAdmin], [allowAdmin], catalogue)).toEqual([]);
   });
 });
 

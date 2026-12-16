@@ -61,15 +61,8 @@ function groupSelectorsByLevel(selectors: Selector[]): Selector[][] {
   return groups;
 }
 
-/**
- * Detect the storage form of an unrestricted grant: a single selector with
- * only resource_kind + resource_id keys where resource_id is "*". The server
- * synthesizes this when a grant is created with nil selectors, so we collapse
- * it back to the unrestricted rule shape on read.
- */
-function isUnrestrictedSelectorList(selectors: Selector[]): boolean {
-  if (selectors.length !== 1) return false;
-  const s = selectors[0]!;
+/** Detect a single unrestricted wildcard selector `{ resourceKind, resourceId: "*" }`. */
+function isUnrestrictedSelector(s: Selector): boolean {
   if (s.resourceId !== "*" || !isKnownEnumValue(ResourceKind, s.resourceKind))
     return false;
   return (
@@ -78,6 +71,16 @@ function isUnrestrictedSelectorList(selectors: Selector[]): boolean {
     s.projectId == null &&
     s.serverUrl == null
   );
+}
+
+/**
+ * Detect the storage form of an unrestricted grant: a single selector with
+ * only resource_kind + resource_id keys where resource_id is "*". The server
+ * synthesizes this when a grant is created with nil selectors, so we collapse
+ * it back to the unrestricted rule shape on read.
+ */
+function isUnrestrictedSelectorList(selectors: Selector[]): boolean {
+  return selectors.length === 1 && isUnrestrictedSelector(selectors[0]!);
 }
 
 /** Convert API Role grants to rules-based RoleGrant map. */
@@ -121,8 +124,22 @@ function formGrantsFromSdk(
         selectors: null,
       });
     } else {
-      // Split selectors by hierarchy level into separate rules
-      const groups = groupSelectorsByLevel(g.selectors as Selector[]);
+      const allSelectors = g.selectors as Selector[];
+      const canCollapseWildcard = isKnownEnumValue(Scope, scope);
+      const hasWildcard =
+        canCollapseWildcard && allSelectors.some(isUnrestrictedSelector);
+      const narrowSelectors = hasWildcard
+        ? allSelectors.filter((s) => !isUnrestrictedSelector(s))
+        : allSelectors;
+      if (hasWildcard) {
+        result[baseScope]!.rules.push({
+          id: crypto.randomUUID(),
+          effect,
+          selectors: null,
+        });
+      }
+      // Split remaining selectors by hierarchy level into separate rules
+      const groups = groupSelectorsByLevel(narrowSelectors);
       for (const sels of groups) {
         const rule: ScopeRule = {
           id: crypto.randomUUID(),
@@ -175,22 +192,33 @@ export function sdkGrantsFromForm(
       }
     }
 
-    if (hasUnrestrictedAllow || allowSelectors.length > 0) {
+    if (hasUnrestrictedAllow) {
       sdkGrants.push({
         scope: grant.scope,
-        selectors: hasUnrestrictedAllow ? undefined : allowSelectors,
+        selectors: undefined,
+      });
+    }
+    if (allowSelectors.length > 0) {
+      sdkGrants.push({
+        scope: grant.scope,
+        selectors: allowSelectors,
       });
     }
 
     const blocklistScope = blocklistScopeByBase.get(grant.scope);
-    if (
-      blocklistScope &&
-      (hasUnrestrictedException || exceptionSelectors.length > 0)
-    ) {
-      sdkGrants.push({
-        scope: blocklistScope,
-        selectors: hasUnrestrictedException ? undefined : exceptionSelectors,
-      });
+    if (blocklistScope) {
+      if (hasUnrestrictedException) {
+        sdkGrants.push({
+          scope: blocklistScope,
+          selectors: undefined,
+        });
+      }
+      if (exceptionSelectors.length > 0) {
+        sdkGrants.push({
+          scope: blocklistScope,
+          selectors: exceptionSelectors,
+        });
+      }
     }
   }
 
@@ -407,8 +435,8 @@ export function applyRemoveRule(
 
   if (removed.effect === "allow" && removed.selectors !== null && !hasAllow) {
     rules = [{ id: crypto.randomUUID(), effect: "allow", selectors: null }];
-  } else if (!hasAllow) {
-    // No allows left — any remaining exceptions are orphaned, clear them too.
+  } else if (removed.effect === "allow" && !hasAllow) {
+    // No allows left after removing an allow — any remaining exceptions are orphaned.
     rules = [];
   }
 

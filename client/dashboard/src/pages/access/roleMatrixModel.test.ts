@@ -13,6 +13,7 @@ import {
   sdkGrantsFromForm,
 } from "./roleGrantTransform";
 import {
+  addPlatformScopeDeny,
   type McpRow,
   mcpAllows,
   mcpBlocks,
@@ -20,11 +21,15 @@ import {
   mcpLevelIncludes,
   mcpToolLimit,
   otherMcpRules,
+  groupPlatformAreas,
   platformAreas,
   platformBlock,
   removeOtherMcpRule,
+  removePlatformDenyRule,
   setMcpAllow,
+  setMcpBlock,
   setMcpCreate,
+  setMcpDispositionBlocked,
   setMcpRowBlocked,
   setMcpToolLimit,
   setPlatformAllow,
@@ -42,10 +47,14 @@ import {
   platformAreaBlockable,
   platformAreaDenied,
   platformLevel,
+  reconcileImpliedViewGrants,
   roleDenies,
   setMcpToolBlocked,
   setPlatformAreaDenied,
+  platformCoverage,
   setPlatformLevel,
+  viewBeyondManage,
+  unblockPlatformAreaRow,
   unblockPlatformScope,
 } from "./roleMatrixModel";
 import type { RoleGrant } from "./types";
@@ -421,7 +430,7 @@ describe("creating servers", () => {
 });
 
 describe("platform areas", () => {
-  it("groups by catalogue category, pairing View with what includes it", () => {
+  it("groups by catalogue category, splitting distinct concepts into separate cards", () => {
     const areas = platformAreas(scopes);
     expect(
       areas.map((a) => [
@@ -431,11 +440,63 @@ describe("platform areas", () => {
         a.extras.map((e) => e.slug),
       ]),
     ).toEqual([
-      ["Organization", "org:read", "org:admin", ["org:hooks_ingest"]],
+      ["Organization", "org:read", "org:admin", []],
+      ["Hook events", undefined, undefined, ["org:hooks_ingest"]],
       ["Projects", "project:read", "project:write", []],
       ["Plugins", undefined, undefined, ["plugin:write"]],
       ["Agent sessions", "chat:read", "chat:write", []],
     ]);
+  });
+
+  it("splits device agent, hook events, channels, team memory and mcp:create into their own cards and tab groups", () => {
+    const served = ListScopesResult$inboundSchema.parse(servedCatalogue).scopes;
+    const areas = platformAreas(served);
+    const groups = groupPlatformAreas(areas);
+    expect(groups.map((g) => [g.title, g.areas.map((a) => a.label)])).toEqual([
+      ["Organization", ["Organization", "Device agent", "Hook events"]],
+      [
+        "Projects",
+        [
+          "Projects",
+          "MCP servers",
+          "Environments",
+          "Skills",
+          "Plugins",
+          "Assistants",
+          "Channels",
+          "Inference",
+        ],
+      ],
+      ["Agents", ["Agents", "Workload identities"]],
+      [
+        "Other members' activity",
+        ["Agent sessions", "Tool logs", "Team memory"],
+      ],
+    ]);
+  });
+
+  it("blocks and unblocks tools by annotation on a row", () => {
+    const blocked = setMcpDispositionBlocked({}, project, "destructive", true);
+    expect(save(blocked)).toEqual([
+      {
+        scope: "mcp:blocked_connect",
+        selectors: [
+          {
+            resourceKind: "mcp",
+            resourceId: "*",
+            projectId: "p1",
+            disposition: "destructive",
+          },
+        ],
+      },
+    ]);
+    const cleared = setMcpDispositionBlocked(
+      blocked,
+      project,
+      "destructive",
+      false,
+    );
+    expect(save(cleared)).toEqual([]);
   });
 
   it("names an unknown category after itself", () => {
@@ -689,6 +750,28 @@ describe("editing without losing rules", () => {
     ).toEqual([null]);
   });
 
+  it("keeps View and Manage apart, and knows when View reaches further", () => {
+    const projects = platformAreas(scopes).find(
+      (a) => a.resourceType === "project",
+    )!;
+    const narrow = load([{ scope: "project:write", selectors: [scoped] }]);
+    expect(viewBeyondManage(narrow, projects)).toBeUndefined();
+    const wider = setPlatformAllow(narrow, "project:read", true);
+    expect(viewBeyondManage(wider, projects)).toBeNull();
+    expect(platformCoverage(wider, "project:write")).toEqual([scoped]);
+    // Manage everywhere covers any View; taking it back leaves View as it was.
+    const managed = setPlatformAllow(wider, "project:write", true);
+    expect(viewBeyondManage(managed, projects)).toBeUndefined();
+    const back = setPlatformAllow(managed, "project:write", false);
+    expect(platformCoverage(back, "project:read")).toBeNull();
+    expect(platformCoverage(back, "project:write")).toBeUndefined();
+    const same = load([
+      { scope: "project:read", selectors: [scoped] },
+      { scope: "project:write", selectors: [scoped] },
+    ]);
+    expect(viewBeyondManage(same, projects)).toBeUndefined();
+  });
+
   it("denies an area as a whole and lists it once", () => {
     const areas = platformAreas(scopes);
     const projects = areas.find((a) => a.resourceType === "project")!;
@@ -785,5 +868,170 @@ describe("gateways in the server rows", () => {
       ["Linear", "linear"],
       ["Team", "Gateway"],
     ]);
+  });
+});
+
+describe("preserving narrower grants and exclusions across broad edits", () => {
+  it("preserves a named tool exclusion across adding and removing an org-wide Connect exclusion", () => {
+    const initial = setMcpToolBlocked(
+      {},
+      github as McpRow & { kind: "server" },
+      "delete_branch",
+      true,
+    );
+    const broad = setMcpBlock(initial, all, "use", true);
+    const reloaded = load(save(broad));
+    const restored = setMcpBlock(reloaded, all, "use", false);
+    expect(mcpBlockedTools(restored, github)).toEqual(["delete_branch"]);
+  });
+
+  it("preserves a named tool grant across toggling All servers Connect on and off", () => {
+    const initial = setMcpToolLimit({}, github, {
+      kind: "tools",
+      tools: ["list_branches"],
+    });
+    const broad = setMcpAllow(initial, all, "use", true);
+    const reloaded = load(save(broad));
+    const restored = setMcpAllow(reloaded, all, "use", false);
+    expect(mcpToolLimit(restored, github)).toEqual({
+      kind: "tools",
+      tools: ["list_branches"],
+    });
+  });
+
+  it("preserves existing allows when adding an everywhere platform exclusion", () => {
+    const allowed = setPlatformAllow({}, "project:read" as Scope, true);
+    const excluded = addPlatformScopeDeny(
+      allowed,
+      "project:read" as Scope,
+      null,
+    );
+    expect(platformAllows(excluded, "project:read")).toBe(true);
+    expect(platformBlock(excluded, "project:read")).toBe("all");
+  });
+
+  it("lifts only View when unblocking an area row alongside a separate Manage exclusion", () => {
+    const areas = platformAreas(scopes);
+    const projectsArea = areas.find((a) => a.resourceType === "project")!;
+    let grants = addPlatformScopeDeny({}, "project:read" as Scope, null);
+    grants = addPlatformScopeDeny(grants, "project:write" as Scope, null);
+    const after = unblockPlatformAreaRow(grants, projectsArea);
+    expect(platformBlock(after, "project:read")).toBeNull();
+    expect(platformBlock(after, "project:write")).toBe("all");
+  });
+
+  it("splits multi-selector platform denies per target and removes only the chosen selector", () => {
+    const areas = platformAreas(scopes);
+    const grants = load([
+      {
+        scope: "project:blocked_read",
+        selectors: [
+          { resourceKind: "project", resourceId: "p1" },
+          { resourceKind: "project", resourceId: "p2" },
+        ],
+      },
+    ]);
+    const denies = roleDenies(grants, [], areas);
+    expect(denies).toHaveLength(2);
+    const first = denies[0]!;
+    expect(first.kind).toBe("rule");
+    if (first.kind === "rule") {
+      const after = removePlatformDenyRule(
+        grants,
+        first.scope.slug as Scope,
+        first.ruleIndex,
+        first.selectorIndex,
+      );
+      const remaining = roleDenies(after, [], areas);
+      expect(remaining).toHaveLength(1);
+    }
+  });
+});
+
+describe("reconcileImpliedViewGrants", () => {
+  const scopedProject = { resourceKind: "project" as const, resourceId: "p1" };
+
+  it("restores baseline View allow when Manage is toggled off and back on", () => {
+    const orgArea = platformAreas(scopes).find((a) => a.category === "org")!;
+    const baseline = load([{ scope: "org:read" }, { scope: "org:admin" }]);
+    const turnedOff = setPlatformLevel(baseline, orgArea, "view");
+    const turnedBackOn = setPlatformLevel(turnedOff, orgArea, "manage");
+    expect(turnedBackOn["org:read"]).toBeUndefined();
+
+    const reconciled = reconcileImpliedViewGrants(
+      turnedBackOn,
+      baseline,
+      scopes,
+    );
+    expect(
+      diffGrants(
+        sdkGrantsFromForm(baseline, scopes),
+        sdkGrantsFromForm(reconciled, scopes),
+      ),
+    ).toEqual({ addGrants: [], removeGrants: [] });
+  });
+
+  it("drops a newly added redundant View allow when Manage covers it and baseline lacked it", () => {
+    const baseline = load([{ scope: "project:write" }]);
+    const narrowed = setPlatformAllow(baseline, "project:write", false);
+    const withView = setPlatformAllow(narrowed, "project:read", true);
+    const restoredManage = setPlatformAllow(withView, "project:write", true);
+
+    const reconciled = reconcileImpliedViewGrants(
+      restoredManage,
+      baseline,
+      scopes,
+    );
+    expect(
+      diffGrants(
+        sdkGrantsFromForm(baseline, scopes),
+        sdkGrantsFromForm(reconciled, scopes),
+      ),
+    ).toEqual({ addGrants: [], removeGrants: [] });
+  });
+
+  it("keeps View allows that reach beyond Manage", () => {
+    const baseline = load([
+      { scope: "project:write", selectors: [scopedProject] },
+    ]);
+    const widerView = setPlatformAllow(baseline, "project:read", true);
+    const reconciled = reconcileImpliedViewGrants(widerView, baseline, scopes);
+    expect(platformCoverage(reconciled, "project:read")).toBeNull();
+  });
+
+  it("does not restore a wider baseline View allow after narrowing Manage and clearing View", () => {
+    const baseline = load([
+      { scope: "project:read" },
+      { scope: "project:write" },
+    ]);
+    const narrowed = load([
+      { scope: "project:write", selectors: [scopedProject] },
+    ]);
+    const reconciled = reconcileImpliedViewGrants(narrowed, baseline, scopes);
+    expect(platformCoverage(reconciled, "project:read")).toBeUndefined();
+  });
+
+  it("preserves View denies while reconciling View allows", () => {
+    const baseline = load([{ scope: "org:read" }, { scope: "org:admin" }]);
+    const withDeny = addPlatformScopeDeny(
+      load([{ scope: "org:admin" }]),
+      "org:read" as Scope,
+      null,
+    );
+    const reconciled = reconcileImpliedViewGrants(withDeny, baseline, scopes);
+    expect(platformAllows(reconciled, "org:read")).toBe(true);
+    expect(platformBlock(reconciled, "org:read")).toBe("all");
+  });
+
+  it("reconciles mcp:read covered by mcp:write without touching unrelated scopes", () => {
+    const baseline = load([{ scope: "mcp:read" }, { scope: "mcp:write" }]);
+    const current = load([{ scope: "mcp:write" }]);
+    const reconciled = reconcileImpliedViewGrants(current, baseline, scopes);
+    expect(
+      diffGrants(
+        sdkGrantsFromForm(baseline, scopes),
+        sdkGrantsFromForm(reconciled, scopes),
+      ),
+    ).toEqual({ addGrants: [], removeGrants: [] });
   });
 });

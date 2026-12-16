@@ -1,12 +1,10 @@
 /**
- * Pure helpers behind the review step and the assignment preview: what a
- * save or an assignment adds, and which of it is sensitive. Everything is
+ * Pure helpers behind the assignment preview: what an assignment adds, and which of it is sensitive. Everything is
  * read off the catalogue served by access.listScopes.
  */
 
 import type { Role } from "@gram/client/models/components/role.js";
 import type { RoleGrant as SdkRoleGrant } from "@gram/client/models/components/rolegrant.js";
-import type { Disposition } from "@gram/client/models/components/selector.js";
 
 import {
   isPresentableScope,
@@ -76,93 +74,6 @@ export function addedPermissions(
     });
   }
   return [...byScope.values()];
-}
-
-/** The members and agents a save adds to a role, and what they gain by it. */
-export interface NewHolders {
-  members: number;
-  agents: number;
-  /** The sensitive permissions the role gives, which every new holder gains. */
-  sensitive: AddedPermission[];
-}
-
-/** Whether a review needs the acknowledgement: something sensitive is granted. */
-export function reviewNeedsConfirmation(
-  added: AddedPermission[],
-  newHolders: NewHolders | null,
-): boolean {
-  return (
-    added.some((p) => p.sensitive) || (newHolders?.sensitive.length ?? 0) > 0
-  );
-}
-
-/**
- * Tool kinds a save stops covering on MCP Connect. A read-only rule covers
- * read-only tools added later and the tool list replacing it does not, so the
- * review has to say so.
- */
-export function removedToolKindRules(
-  removeGrants: readonly SdkRoleGrant[],
-  after: readonly SdkRoleGrant[],
-): Disposition[] {
-  const kinds = new Set<Disposition>();
-  for (const grant of removeGrants) {
-    if (grant.scope !== "mcp:connect") continue;
-    for (const selector of grant.selectors ?? []) {
-      if (!selector.disposition || namesOneTool(selector)) continue;
-      if (!connectStillCoversKind(after, selector)) {
-        kinds.add(selector.disposition);
-      }
-    }
-  }
-  return [...kinds];
-}
-
-// A tool of "*" matches every tool, so { disposition, tool: "*" } is a kind rule.
-function namesOneTool(selector: Selector): boolean {
-  return !!selector.tool && selector.tool !== "*";
-}
-
-function connectStillCoversKind(
-  after: readonly SdkRoleGrant[],
-  removed: Selector,
-): boolean {
-  return after.some((grant) => {
-    if (grant.scope !== "mcp:connect") return false;
-    const selectors = grant.selectors ?? [];
-    if (selectors.length === 0) return true;
-    return selectors.some(
-      (selector) =>
-        !namesOneTool(selector) &&
-        (!selector.disposition ||
-          selector.disposition === removed.disposition) &&
-        (selector.resourceId === removed.resourceId ||
-          selector.resourceId === "*") &&
-        (!selector.projectId || selector.projectId === removed.projectId),
-    );
-  });
-}
-
-/**
- * Exceptions a save lifts, as grants of the permission they withheld. Removing
- * a `*:blocked_*` grant from a role that still allows the scope gives the
- * scope back wherever the exception applied, so it is reviewed as an
- * addition. Exceptions on scopes the role no longer allows lift nothing.
- */
-export function liftedExceptions(
-  removeGrants: readonly SdkRoleGrant[],
-  after: readonly SdkRoleGrant[],
-  catalogue: ScopeCatalogue,
-): SdkRoleGrant[] {
-  const allowed = new Set(after.map((grant) => grant.scope as string));
-  const lifted: SdkRoleGrant[] = [];
-  for (const grant of removeGrants) {
-    const base = baseScopeOfException(catalogue, grant.scope as string);
-    if (base && allowed.has(base)) {
-      lifted.push({ ...grant, scope: base as SdkRoleGrant["scope"] });
-    }
-  }
-  return lifted;
 }
 
 function baseScopeOfException(

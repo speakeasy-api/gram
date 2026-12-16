@@ -20,6 +20,7 @@ import type {
 
 import { serverHandle, type ToolLimit } from "./mcpAccessModel";
 import type { Server, ServerGroup } from "./serverMerge";
+import { selectorIdentity } from "./roleDialogState";
 import { scopeCatalogue, scopeClosure } from "./scopeCatalogue";
 import type { ResourceType, RoleGrant, ScopeRule } from "./types";
 
@@ -67,18 +68,32 @@ function flatten(grant: RoleGrant | undefined): Flat {
 
 function unflatten(scope: Scope, flat: Flat): RoleGrant | undefined {
   const rules: ScopeRule[] = [];
-  if (flat.allowAll || flat.allow.length > 0) {
+  if (flat.allowAll) {
     rules.push({
       id: crypto.randomUUID(),
       effect: "allow",
-      selectors: flat.allowAll ? null : flat.allow,
+      selectors: null,
     });
   }
-  if (flat.denyAll || flat.deny.length > 0) {
+  if (flat.allow.length > 0) {
+    rules.push({
+      id: crypto.randomUUID(),
+      effect: "allow",
+      selectors: flat.allow,
+    });
+  }
+  if (flat.denyAll) {
     rules.push({
       id: crypto.randomUUID(),
       effect: "deny",
-      selectors: flat.denyAll ? null : flat.deny,
+      selectors: null,
+    });
+  }
+  if (flat.deny.length > 0) {
+    rules.push({
+      id: crypto.randomUUID(),
+      effect: "deny",
+      selectors: flat.deny,
     });
   }
   return rules.length > 0 ? { scope, rules } : undefined;
@@ -509,7 +524,7 @@ export function limitMcpUse(
     : setMcpToolLimit(grants, row, limit);
 }
 
-/** Take back every MCP grant and block, including other rules. */
+/** Take back every MCP grant and block, including Create and other rules. */
 export function clearMcp(
   grants: Record<string, RoleGrant>,
 ): Record<string, RoleGrant> {
@@ -518,6 +533,35 @@ export function clearMcp(
     next = withGrant(next, MCP_LEVEL_SCOPE[level], undefined);
   }
   return next;
+}
+
+/** Add or remove a block on every tool carrying a given annotation on a row. */
+export function setMcpDispositionBlocked(
+  grants: Record<string, RoleGrant>,
+  row: McpRow,
+  disposition: Disposition,
+  on: boolean,
+): Record<string, RoleGrant> {
+  return editFlat(grants, MCP_LEVEL_SCOPE.use, (flat) => {
+    const deny = flat.deny.filter(
+      (s) =>
+        !(isRowSelector(s, row) && !s.tool && s.disposition === disposition),
+    );
+    return {
+      ...flat,
+      deny: on ? [...deny, { ...rowSelector(row), disposition }] : deny,
+    };
+  });
+}
+
+/** Whether a row carries any annotation-based tool block on Connect. */
+export function mcpBlockedDispositions(
+  grants: Record<string, RoleGrant>,
+  row: McpRow,
+): Disposition[] {
+  return flatten(grants[MCP_LEVEL_SCOPE.use])
+    .deny.filter((s) => isRowSelector(s, row) && !s.tool && !!s.disposition)
+    .flatMap((s) => (s.disposition ? [s.disposition] : []));
 }
 
 // ─── Creating servers ───────────────────────────────────────────────────────
@@ -567,7 +611,7 @@ export interface OtherMcpRule {
 export function otherMcpRules(
   grants: Record<string, RoleGrant>,
   rows: McpRow[],
-  /** Rows drawn with a View cell only, such as gateways. */
+  /** Rows drawn without a Connect cell, such as gateways (View and Manage only). */
   viewOnly: ReadonlySet<string> = new Set(),
 ): OtherMcpRule[] {
   const result: OtherMcpRule[] = [];
@@ -579,7 +623,7 @@ export function otherMcpRules(
           ? isPlainRowSelector(s, row) ||
             // A denied tool has its own row under its server.
             (level === "use" && isToolBlockSelector(s, row))
-          : (level === "view" || !viewOnly.has(mcpRowKey(row))) &&
+          : (level !== "use" || !viewOnly.has(mcpRowKey(row))) &&
             cellSelectors(row, level)(s),
       );
     for (const [blocked, list] of [
@@ -639,15 +683,28 @@ export interface PlatformArea {
 const CATEGORY_COPY: Record<string, { label: string; description: string }> = {
   org: {
     label: "Organization",
-    description: "Organization settings and members",
+    description: "Organization settings, members, roles and access.",
+  },
+  device_agent: {
+    label: "Device agent",
+    description: "The agent installed on members' machines.",
+  },
+  hooks: {
+    label: "Hook events",
+    description: "AI-tool hook events and telemetry sent to a project.",
   },
   project: {
     label: "Projects",
-    description: "Projects and what they contain",
+    description: "Projects and their settings.",
+  },
+  mcp_servers: {
+    label: "MCP servers",
+    description:
+      "Adding servers. Access to each server is set under MCP access.",
   },
   environment: {
     label: "Environments",
-    description: "Variables and secrets that servers use",
+    description: "Variables and secrets that servers use.",
   },
   // The role matrix gives MCP servers their own table; the agent permission
   // editor lists them under this heading.
@@ -655,27 +712,133 @@ const CATEGORY_COPY: Record<string, { label: string; description: string }> = {
     label: "MCP servers",
     description: "MCP servers and their tools",
   },
-  skill: { label: "Skills", description: "Skills shared in a project" },
-  plugin: { label: "Plugins", description: "Plugins published in a project" },
-  assistant: { label: "Assistants", description: "Assistants in a project" },
+  skill: { label: "Skills", description: "Skills shared in a project." },
+  plugin: { label: "Plugins", description: "Plugins published in a project." },
+  assistant: { label: "Assistants", description: "Assistants in a project." },
+  channels: {
+    label: "Channels",
+    description: "Messaging between authorized instances.",
+  },
   session: {
     label: "Agent sessions",
-    description: "Other members' session transcripts",
+    description: "Other members' session transcripts.",
+  },
+  team_memory: {
+    label: "Team memory",
+    description: "The project's shared memory of sessions and memos.",
   },
   inference: {
     label: "Inference",
-    description: "Run inference in selected projects",
+    description: "Run model inference without reading transcripts.",
   },
   log: {
     label: "Tool logs",
-    description: "Tool arguments, results and prompt text",
+    description: "Tool arguments, results and prompt text.",
   },
-  agent: { label: "Agents", description: "Agents and their settings" },
+  agent: { label: "Agents", description: "Agents and their settings." },
   workload: {
     label: "Workload identities",
-    description: "Which workloads can act as which agents",
+    description: "Which workloads can act as which agents.",
   },
 };
+
+/**
+ * Per-scope card grouping overrides so distinct product concepts do not share
+ * a card (e.g., Channels separate from Projects, Device agent and Hook events
+ * separate from Organization, Team memory separate from Agent sessions, and
+ * Create MCP servers as its own card under Projects).
+ */
+const SCOPE_AREA_OVERRIDE: Record<string, string> = {
+  "device_agent:sync": "device_agent",
+  "device_agent:authorize": "device_agent",
+  "org:hooks_ingest": "hooks",
+  "channels:connect": "channels",
+  "channels:admin": "channels",
+  "channels:read_all": "channels",
+  "memory:read": "team_memory",
+  "memory:write": "team_memory",
+  "mcp:create": "mcp_servers",
+};
+
+export interface PlatformTabGroup {
+  id: string;
+  title: string;
+  description: string;
+  areas: PlatformArea[];
+}
+
+const TAB_GROUP_SPECS: {
+  id: string;
+  title: string;
+  description: string;
+  categories: readonly string[];
+}[] = [
+  {
+    id: "organization",
+    title: "Organization",
+    description: "Settings that span every project.",
+    categories: ["org", "device_agent", "hooks"],
+  },
+  {
+    id: "projects",
+    title: "Projects",
+    description:
+      "Projects and what they contain. Each can be narrowed to some projects.",
+    categories: [
+      "project",
+      "mcp_servers",
+      "environment",
+      "skill",
+      "plugin",
+      "assistant",
+      "channels",
+      "inference",
+    ],
+  },
+  {
+    id: "agents",
+    title: "Agents",
+    description: "Agents, the workloads that act as them, and their owners.",
+    categories: ["agent", "workload"],
+  },
+  {
+    id: "activity",
+    title: "Other members' activity",
+    description: "Reading what other members did. Everyone keeps their own.",
+    categories: ["session", "log", "team_memory"],
+  },
+];
+
+/**
+ * Arrange platform areas into the editor's four tabs, ordering cards within
+ * each tab to match the product grouping. Any unknown category from the server
+ * still shows up under Organization so new scopes are never dropped.
+ */
+export function groupPlatformAreas(areas: PlatformArea[]): PlatformTabGroup[] {
+  const byCategory = new Map(areas.map((area) => [area.category, area]));
+  const placed = new Set<string>();
+  const groups: PlatformTabGroup[] = TAB_GROUP_SPECS.map((spec) => {
+    const groupAreas: PlatformArea[] = [];
+    for (const category of spec.categories) {
+      const area = byCategory.get(category);
+      if (area) {
+        groupAreas.push(area);
+        placed.add(category);
+      }
+    }
+    return {
+      id: spec.id,
+      title: spec.title,
+      description: spec.description,
+      areas: groupAreas,
+    };
+  });
+  const unplaced = areas.filter((area) => !placed.has(area.category));
+  if (unplaced.length > 0) {
+    groups[0]!.areas.push(...unplaced);
+  }
+  return groups.filter((group) => group.areas.length > 0);
+}
 
 export function categoryCopy(category: string): {
   label: string;
@@ -712,16 +875,17 @@ function scopeAction(slug: string): string {
 export function platformAreas(scopes: ScopeDefinition[]): PlatformArea[] {
   const byCategory = new Map<string, ScopeDefinition[]>();
   for (const scope of scopes) {
+    const category = SCOPE_AREA_OVERRIDE[scope.slug] ?? scope.category;
     if (
       scope.visibility !== "user_visible" ||
       scope.slug.includes(":blocked_") ||
-      OWN_TABLE_CATEGORIES.has(scope.category)
+      OWN_TABLE_CATEGORIES.has(category)
     ) {
       continue;
     }
-    const inCategory = byCategory.get(scope.category) ?? [];
+    const inCategory = byCategory.get(category) ?? [];
     inCategory.push(scope);
-    byCategory.set(scope.category, inCategory);
+    byCategory.set(category, inCategory);
   }
   return [...byCategory].map(([category, inCategory]) => {
     const view = inCategory.find((s) => scopeAction(s.slug) === "read");
@@ -773,6 +937,129 @@ export function platformAllows(
   scope: string,
 ): boolean {
   return (grants[scope]?.rules ?? []).some((r) => r.effect === "allow");
+}
+
+/** Where a permission is granted: null is everywhere, undefined is nowhere. */
+export type Coverage = Selector[] | null | undefined;
+
+/** Everything the role's grants of one or more permissions add up to. */
+export function platformCoverage(
+  grants: Record<string, RoleGrant>,
+  ...scopes: string[]
+): Coverage {
+  const allows = scopes
+    .flatMap((scope) => grants[scope]?.rules ?? [])
+    .filter((r) => r.effect === "allow");
+  if (allows.length === 0) return undefined;
+  const byIdentity = new Map<string, Selector>();
+  for (const rule of allows) {
+    if (rule.selectors === null) return null;
+    for (const s of rule.selectors) byIdentity.set(selectorIdentity(s), s);
+  }
+  return [...byIdentity.values()];
+}
+
+/** Grant a permission on just these, or nowhere when empty. Blocks stay. */
+export function setPlatformSelectors(
+  grants: Record<string, RoleGrant>,
+  scope: Scope,
+  selectors: Selector[],
+): Record<string, RoleGrant> {
+  const rules = (grants[scope]?.rules ?? []).filter((r) => r.effect === "deny");
+  if (selectors.length > 0) {
+    rules.unshift({ id: crypto.randomUUID(), effect: "allow", selectors });
+  }
+  return withGrant(
+    grants,
+    scope,
+    rules.length > 0 ? { scope, rules } : undefined,
+  );
+}
+
+/** Whether `outer` already reaches everything `inner` does. */
+export function coverageIncludes(outer: Coverage, inner: Coverage): boolean {
+  if (inner === undefined || outer === null) return true;
+  if (outer === undefined || inner === null) return false;
+  const held = new Set(outer.map(selectorIdentity));
+  return inner.every((s) => held.has(selectorIdentity(s)));
+}
+
+/**
+ * Where View reaches past Manage, which already includes View wherever it
+ * applies. Undefined when Manage is off or View adds nothing to it.
+ */
+export function viewBeyondManage(
+  grants: Record<string, RoleGrant>,
+  area: PlatformArea,
+): Coverage {
+  if (!area.view || !area.manage) return undefined;
+  const manage = platformCoverage(grants, area.manage.slug);
+  if (manage === undefined) return undefined;
+  const view = platformCoverage(grants, area.view.slug);
+  return coverageIncludes(manage, view) ? undefined : view;
+}
+
+/**
+ * Reconcile View allow rules that Manage already covers against a baseline.
+ *
+ * Stored roles (such as the built-in Admin role) often hold both a View scope
+ * (e.g. `org:read`) and the Manage scope that includes it (`org:admin`).
+ * Because Manage locks View in the UI, toggling Manage off and back on drops
+ * the redundant View rule, leaving a phantom unsaved change even though every
+ * toggle matches the saved role. Conversely, adding a View rule while Manage is
+ * narrowed and then widening Manage to cover it traps a redundant View rule
+ * behind a locked control.
+ *
+ * When Manage covers every current View allow on a pair, align the View allows
+ * with the baseline when the baseline's View allows are also covered by Manage
+ * (or drop them otherwise). Denies and View grants that reach beyond Manage are
+ * never touched.
+ */
+export function reconcileImpliedViewGrants(
+  grants: Record<string, RoleGrant>,
+  baseline: Record<string, RoleGrant>,
+  scopes: ScopeDefinition[],
+): Record<string, RoleGrant> {
+  const pairs: Array<{ view: Scope; manage: Scope }> = [];
+  for (const area of platformAreas(scopes)) {
+    if (area.view && area.manage) {
+      pairs.push({
+        view: area.view.slug as Scope,
+        manage: area.manage.slug as Scope,
+      });
+    }
+  }
+  const mcpWrite = scopes.find((s) => s.slug === MCP_LEVEL_SCOPE.manage);
+  if (mcpWrite?.subScopes?.includes(MCP_LEVEL_SCOPE.view)) {
+    pairs.push({ view: MCP_LEVEL_SCOPE.view, manage: MCP_LEVEL_SCOPE.manage });
+  }
+
+  let next = grants;
+  for (const { view, manage } of pairs) {
+    const manageCov = platformCoverage(next, manage);
+    if (manageCov === undefined) continue;
+    const currentViewCov = platformCoverage(next, view);
+    if (!coverageIncludes(manageCov, currentViewCov)) continue;
+
+    const baselineAllowRules = (baseline[view]?.rules ?? []).filter(
+      (r) => r.effect === "allow",
+    );
+    const baselineCovered =
+      baselineAllowRules.length > 0 &&
+      coverageIncludes(manageCov, platformCoverage(baseline, view));
+    const currentDenies = (next[view]?.rules ?? []).filter(
+      (r) => r.effect === "deny",
+    );
+    const nextAllows = baselineCovered ? baselineAllowRules : [];
+    const nextRules = [...nextAllows, ...currentDenies];
+    if (!next[view] && nextRules.length === 0) continue;
+    next = withGrant(
+      next,
+      view,
+      nextRules.length > 0 ? { scope: view, rules: nextRules } : undefined,
+    );
+  }
+  return next;
 }
 
 /** Grant a permission everywhere, or take every grant of it back. Blocks stay. */
@@ -877,6 +1164,91 @@ export function setPlatformScopeBlocked(
     rules.length > 0 ? { scope, rules } : undefined,
   );
   return blockEverywhere(next, scope);
+}
+
+/**
+ * Add a deny rule on one platform scope, either everywhere (`selectors === null`)
+ * or on specific project selectors. Preserves any existing allows so lifting the
+ * exclusion later restores the role's original configuration.
+ */
+export function addPlatformScopeDeny(
+  grants: Record<string, RoleGrant>,
+  scope: Scope,
+  selectors: Selector[] | null,
+): Record<string, RoleGrant> {
+  const existing = grants[scope]?.rules ?? [];
+  if (selectors === null) {
+    if (existing.some(isBlockEverywhere)) return grants;
+    return withGrant(grants, scope, {
+      scope,
+      rules: [
+        ...existing,
+        { id: crypto.randomUUID(), effect: "deny", selectors: null },
+      ],
+    });
+  }
+  return withGrant(grants, scope, {
+    scope,
+    rules: [
+      ...existing,
+      { id: crypto.randomUUID(), effect: "deny", selectors },
+    ],
+  });
+}
+
+/**
+ * Remove one platform deny rule (or one selector from a multi-selector deny rule)
+ * without touching any allows or sibling deny rules.
+ */
+export function removePlatformDenyRule(
+  grants: Record<string, RoleGrant>,
+  scope: Scope,
+  ruleIndex: number,
+  selectorIndex?: number,
+): Record<string, RoleGrant> {
+  const grant = grants[scope];
+  if (!grant) return grants;
+  const target = grant.rules[ruleIndex];
+  if (!target || target.effect !== "deny") return grants;
+  let rules: ScopeRule[];
+  if (
+    selectorIndex !== undefined &&
+    target.selectors &&
+    target.selectors.length > 1
+  ) {
+    const nextSelectors = target.selectors.filter(
+      (_, i) => i !== selectorIndex,
+    );
+    rules = grant.rules.map((r, i) =>
+      i === ruleIndex ? { ...r, selectors: nextSelectors } : r,
+    );
+  } else {
+    rules = grant.rules.filter((_, i) => i !== ruleIndex);
+  }
+  return withGrant(
+    grants,
+    scope,
+    rules.length > 0 ? { scope, rules } : undefined,
+  );
+}
+
+/**
+ * Lift an area-level exclusion row without removing separate Manage exclusions
+ * when the area has a View scope.
+ */
+export function unblockPlatformAreaRow(
+  grants: Record<string, RoleGrant>,
+  area: PlatformArea,
+): Record<string, RoleGrant> {
+  let next = grants;
+  const primary = area.view ?? area.manage;
+  if (primary) {
+    next = unblockPlatformScope(next, primary.slug as Scope);
+  }
+  for (const scope of blockableExtras(area)) {
+    next = unblockPlatformScope(next, scope.slug as Scope);
+  }
+  return next;
 }
 
 function blockEverywhere(
@@ -1033,13 +1405,15 @@ export type RoleDeny =
   | { kind: "area"; key: string; area: PlatformArea }
   /** One permission blocked everywhere, where its area is not denied. */
   | { kind: "scope"; key: string; area: PlatformArea; scope: ScopeDefinition }
-  /** A block narrowed to some projects. */
+  /** A block narrowed to some projects or resources. */
   | {
       kind: "rule";
       key: string;
       area: PlatformArea;
       scope: ScopeDefinition;
       ruleIndex: number;
+      /** Index within `rule.selectors` when a saved multi-selector deny is split per target. */
+      selectorIndex?: number;
       rule: ScopeRule;
     };
 
@@ -1059,13 +1433,9 @@ export function roleDenies(
   for (const row of rows ?? []) {
     const levels = LEVELS.filter((level) => mcpBlocks(grants, row, level));
     const key = mcpRowKey(row);
-    // A row without cells for some levels lists each partial deny on its own,
-    // so lifting one does not lift the others.
-    if (
-      viewOnly.has(key) &&
-      levels.length > 0 &&
-      levels.length < LEVELS.length
-    ) {
+    // Partial row blocks list each level on its own so removing one level
+    // never lifts a sibling level's exclusion.
+    if (levels.length > 0 && levels.length < LEVELS.length) {
       for (const level of levels) {
         result.push({
           kind: "mcp-row",
@@ -1122,6 +1492,20 @@ export function roleDenies(
           });
           return;
         }
+        if (rule.selectors && rule.selectors.length > 1) {
+          rule.selectors.forEach((selector, selectorIndex) => {
+            result.push({
+              kind: "rule",
+              key: `rule:${scope.slug}:${rule.id}:${selectorIndex}`,
+              area,
+              scope,
+              ruleIndex,
+              selectorIndex,
+              rule: { ...rule, selectors: [selector] },
+            });
+          });
+          return;
+        }
         result.push({
           kind: "rule",
           key: `rule:${scope.slug}:${rule.id}`,
@@ -1136,9 +1520,9 @@ export function roleDenies(
   return result;
 }
 
-/** "1 explicit deny" / "3 explicit denies", for the list and the footer. */
-export function denyCountLabel(count: number): string {
-  return `${count} explicit ${count === 1 ? "deny" : "denies"}`;
+/** "1 exclusion" / "3 exclusions", for section summaries. */
+export function exclusionCountLabel(count: number): string {
+  return count === 1 ? "1 exclusion" : `${count} exclusions`;
 }
 
 /**

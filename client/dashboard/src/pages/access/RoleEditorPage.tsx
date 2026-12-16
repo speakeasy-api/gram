@@ -78,8 +78,7 @@ export function RoleEditorPage(): JSX.Element {
             </Page.Section.Title>
             <Page.Section.Description>
               Roles carry permissions, enabling access to different features in
-              the product. MCP access is set per project or server, and platform
-              access per area. Some of it can be narrowed to certain projects.
+              the product.
             </Page.Section.Description>
             <Page.Section.Body>
               {isLoading && roleId ? (
@@ -98,6 +97,7 @@ export function RoleEditorPage(): JSX.Element {
                 )
               ) : (
                 <CreateRoleDialog
+                  key={roleId ?? "new"}
                   open
                   presentation="page"
                   editingRole={role ?? null}

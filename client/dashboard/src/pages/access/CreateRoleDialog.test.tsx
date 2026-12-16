@@ -30,6 +30,18 @@ const mocks = vi.hoisted(() => ({
   scimEnabled: false,
   /** Projects beyond Default, which have no MCP servers. */
   extraProjects: [] as { id: string; name: string; slug: string }[],
+  /** Additional scope definitions for tests needing paired View/Manage scopes. */
+  extraScopes: [] as Array<{
+    slug: string;
+    resourceType: string;
+    category: string;
+    visibility: string;
+    label?: string;
+    description?: string;
+    sensitive?: boolean;
+    subScopes?: string[];
+    exclusionScope?: string;
+  }>,
   members: [] as {
     id: string;
     name: string;
@@ -143,6 +155,7 @@ vi.mock("@gram/client/react-query/listScopes.js", async () => {
                   // neither includes Connect.
                   subScopes: action === "write" ? ["mcp:read"] : [],
                 })),
+                ...mocks.extraScopes,
               ],
             },
     }),
@@ -153,6 +166,29 @@ vi.mock("@gram/client/react-query/createRole.js", () => ({
 }));
 vi.mock("@gram/client/react-query/updateRole.js", () => ({
   useUpdateRoleMutation: () => ({ mutate: mocks.update, isPending: false }),
+}));
+vi.mock("@gram/client/react-query/metaMcpMembers.js", () => ({
+  useMetaMcpMembers: () => ({
+    data: {
+      members: [
+        {
+          id: "mem-1",
+          mcpServerId: "server-a",
+          mcpServerName: "GitHub",
+          sortOrder: 0,
+        },
+        {
+          id: "mem-2",
+          mcpServerId: "server-b",
+          mcpServerName: "Linear",
+          sortOrder: 1,
+        },
+      ],
+    },
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
 }));
 vi.mock("./useOrgMcpServers", () => ({
   useOrgMcpServers: () => ({
@@ -176,8 +212,18 @@ vi.mock("./useServerTools", () => ({
   useServerTools: () => ({
     status: "ready",
     tools: [
-      { id: "tool-a", name: "list_issues", type: "http" },
-      { id: "tool-b", name: "delete_branch", type: "http" },
+      {
+        id: "tool-a",
+        name: "list_issues",
+        type: "http",
+        annotations: { readOnlyHint: true },
+      },
+      {
+        id: "tool-b",
+        name: "delete_branch",
+        type: "http",
+        annotations: { destructiveHint: true },
+      },
     ],
   }),
 }));
@@ -245,45 +291,78 @@ function renderEditor(
     reread: (next: Role) => result.rerender(tree(next)),
   };
 }
-// Radix menus open on pointer down, not click.
-function openMenu(name: string) {
-  fireEvent.pointerDown(screen.getByRole("button", { name }), {
-    button: 0,
-    ctrlKey: false,
+/** Switch to a top-level tab in the role editor. */
+function openSection(
+  title:
+    | "Platform Access"
+    | "MCP Access"
+    | "Credentials"
+    | "Exclusions"
+    | "Assigned to",
+) {
+  const trigger = screen.getByRole("tab", {
+    name: new RegExp(`^${title}`, "i"),
   });
+  fireEvent.mouseDown(trigger, { button: 0 });
+  fireEvent.click(trigger);
 }
-/** Unfold a project in the MCP grid; every project starts collapsed. */
+
+/** Ensure Platform access is active (all four groups render in one scroll). */
+function openPlatformTab(
+  _tab: "Organization" | "Projects" | "Agents" | "Other members' activity",
+) {
+  openSection("Platform Access");
+}
+
+/** Open the template picker dialog via "Start from another role". */
+function openTemplatePicker() {
+  fireEvent.click(
+    screen.getByRole("button", { name: "Start from another role" }),
+  );
+}
+
+/** Unfold a project in the MCP grid (opening MCP Access first). */
 function openProject(name: string) {
+  openSection("MCP Access");
   const toggle = screen
     .getAllByRole("button", { name: new RegExp(`^${name}\\b`) })
     .find((button) => button.getAttribute("aria-expanded") === "false");
   if (!toggle) throw new Error(`No collapsed project row named ${name}`);
   fireEvent.click(toggle);
 }
-/** Pick a platform area's level from its card. */
-function setLevel(area: string, level: "No access" | "View" | "Manage") {
-  openMenu(`${area} access level`);
-  fireEvent.click(screen.getByRole("menuitemradio", { name: level }));
+
+/** Toggle a single-permission platform switch on its tab. */
+function togglePlatformSwitch(
+  tab: "Organization" | "Projects" | "Agents" | "Other members' activity",
+  label: string,
+) {
+  openPlatformTab(tab);
+  fireEvent.click(screen.getByRole("switch", { name: label }));
 }
-type SubmitLabel = "Save Changes" | "Create Role";
-function reviewButtonName(label: SubmitLabel) {
-  return label === "Save Changes" ? "Save role" : "Create role";
-}
-/** Save or create a role whose save adds a permission: the review step must
- *  open, and the save goes through from there. */
-function submitReviewed(label: SubmitLabel) {
-  fireEvent.click(screen.getByRole("button", { name: label }));
+
+/** Choose in a platform row's access picker: a level, or a project to tick. */
+function chooseAccess(row: string, option: string) {
+  fireEvent.click(accessMenu(row));
+  const picker = within(screen.getByRole("dialog", { name: row }));
   fireEvent.click(
-    screen.getByRole("button", { name: reviewButtonName(label) }),
+    picker.queryByRole("radio", { name: option }) ??
+      picker.getByRole("checkbox", { name: option }),
   );
 }
-/** Save or create a role whose save adds nothing to review: the save goes
- *  through at once, and no review step opens. */
-function submitDirect(label: SubmitLabel) {
+
+function accessMenu(row: string) {
+  return screen.getByRole("button", { name: new RegExp(`^${row}: `) });
+}
+
+type SubmitLabel = "Save role" | "Create role";
+function submit(label: SubmitLabel) {
   fireEvent.click(screen.getByRole("button", { name: label }));
-  expect(
-    screen.queryByRole("button", { name: reviewButtonName(label) }),
-  ).toBeNull();
+}
+/** The lines behind the save bar's "N unsaved changes". */
+function listedChanges(): (string | null)[] {
+  fireEvent.click(screen.getByRole("button", { name: /unsaved change/ }));
+  const list = within(screen.getByRole("dialog", { name: "What changed" }));
+  return list.getAllByRole("listitem").map((li) => li.textContent);
 }
 afterEach(cleanup);
 beforeEach(() => {
@@ -291,24 +370,93 @@ beforeEach(() => {
   mocks.scopesState = "ready";
   mocks.scimEnabled = false;
   mocks.extraProjects = [];
+  mocks.extraScopes = [];
   mocks.members = [];
   // agents.list is paginated: it resolves to pages, which the dialog drains.
   mocks.list.mockResolvedValue([{ result: { items: [] } }]);
   mocks.mappings = { groups: [], attributes: [], mappings: [] };
 });
-it("splits permissions into MCP access and platform access on one page", () => {
+it("shows top-level tabs in the agreed order, and keeps counts in the tab header", () => {
   renderEditor();
-  expect(screen.getByRole("heading", { name: "MCP Access" })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Platform Access" })).toBeTruthy();
-  expect(screen.queryByRole("tab")).toBeNull();
+  const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+  expect(tabs).toEqual([
+    "Platform access",
+    "MCP access",
+    "Credentials",
+    "Exclusions",
+    "Assigned to",
+  ]);
+  expect(screen.getByText("No platform permissions")).toBeTruthy();
 });
 
-it("starts every project collapsed, Default included", () => {
+it("omits the Assigned to tab when hideAssignments is set", () => {
+  renderEditor(undefined, undefined, { hideAssignments: true });
+  expect(screen.queryByRole("tab", { name: /^Assigned to/ })).toBeNull();
+});
+
+it("shows an All servers top row for org-wide MCP grants without dumping them in Other rules", () => {
+  renderEditor({
+    ...role,
+    grants: [{ scope: "mcp:read" }],
+  });
+  openSection("MCP Access");
+  expect(screen.getByText("All servers")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "View all servers" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(screen.queryByText("Other rules")).toBeNull();
+});
+
+it("shows a quiet deleted-server notice when a stored MCP rule names a removed server", () => {
+  renderEditor({
+    ...role,
+    grants: [
+      {
+        scope: "mcp:connect",
+        selectors: [
+          {
+            resourceKind: "mcp",
+            resourceId: "server-deleted",
+            projectId: "project-a",
+          },
+        ],
+      },
+    ],
+  });
+  openSection("MCP Access");
+  expect(
+    screen.getByText("1 rule names a server that was deleted"),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  expect(
+    screen.queryByText("1 rule names a server that was deleted"),
+  ).toBeNull();
+});
+
+it("starts every project collapsed inside MCP Access, Default included", () => {
   renderEditor();
+  openSection("MCP Access");
   expect(screen.getByRole("button", { name: "Connect Default" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Connect GitHub" })).toBeNull();
   openProject("Default");
   expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
+});
+
+it("does not offer expand on a project with no servers or gateways", () => {
+  mocks.extraProjects = [
+    { id: "project-empty", name: "Empty Project", slug: "empty-project" },
+  ];
+  renderEditor();
+  openSection("MCP Access");
+  expect(screen.getByText("Empty Project")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Empty Project/ })).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: /^Default/ })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
 });
 
 describe("a long project list", () => {
@@ -316,13 +464,13 @@ describe("a long project list", () => {
     screen.queryByRole("button", { name: `Connect ${name}` });
 
   it("lists the first projects and folds the rest behind a control", () => {
-    // Default plus 14 more: 15 in all, 5 past the clip.
     mocks.extraProjects = Array.from({ length: 14 }, (_, i) => ({
       id: `project-${i + 1}`,
       name: `Project ${i + 1}`,
       slug: `project-${i + 1}`,
     }));
     renderEditor();
+    openSection("MCP Access");
     expect(projectRow("Default")).toBeTruthy();
     expect(projectRow("Project 9")).toBeTruthy();
     expect(projectRow("Project 10")).toBeNull();
@@ -345,7 +493,6 @@ describe("a long project list", () => {
       name: `Project ${i + 1}`,
       slug: `project-${i + 1}`,
     }));
-    // Project 12 sits past the clip.
     renderEditor({
       ...role,
       grants: [
@@ -357,6 +504,7 @@ describe("a long project list", () => {
         },
       ],
     });
+    openSection("MCP Access");
     expect(
       screen.getByRole("button", {
         name: "Show 5 more projects (1 with permissions)",
@@ -371,6 +519,7 @@ describe("a long project list", () => {
       slug: `project-${i + 1}`,
     }));
     renderEditor();
+    openSection("MCP Access");
     expect(projectRow("Project 9")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /more projects/ })).toBeNull();
   });
@@ -379,20 +528,11 @@ describe("a long project list", () => {
 describe("starting a new role from a template", () => {
   it("fills the editor from the chosen starting point", () => {
     renderEditor();
+    openTemplatePicker();
     fireEvent.click(screen.getByRole("button", { name: /^Team reviewer/ }));
-    expect(
-      screen.getByRole("button", { name: "Tool logs access level" })
-        .textContent,
-    ).toContain("View");
-    fireEvent.click(screen.getByRole("button", { name: "Create Role" }));
-    // Tool logs are sensitive, so the review asks for a confirmation.
-    const review = within(
-      screen.getByRole("dialog", {
-        name: "Review changes to “Team reviewer”",
-      }),
-    );
-    fireEvent.click(review.getByRole("checkbox"));
-    fireEvent.click(review.getByRole("button", { name: "Create role" }));
+    expect(screen.getByText("Started from Team reviewer")).toBeTruthy();
+    expect(accessMenu("View tool logs").textContent).toBe("All projects");
+    submit("Create role");
     expect(mocks.create.mock.calls[0]![0].request.createRoleForm).toMatchObject(
       {
         name: "Team reviewer",
@@ -405,19 +545,24 @@ describe("starting a new role from a template", () => {
     );
   });
 
-  it("stops matching the template once a permission changes", () => {
+  it("tracks changes since the chosen starting point once a permission changes", () => {
     renderEditor();
-    const blank = screen.getByRole("button", { name: /^Blank/ });
-    expect(blank.getAttribute("aria-pressed")).toBe("true");
-    setLevel("Organization", "View");
-    expect(blank.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("Started from Blank")).toBeTruthy();
+    togglePlatformSwitch("Organization", "Read organization");
+    expect(screen.getByText(/1 change since/)).toBeTruthy();
+    openTemplatePicker();
+    expect(
+      screen
+        .getByRole("button", { name: /^Blank/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
   });
 
   it("asks before a template replaces permissions set by hand", () => {
     renderEditor();
-    setLevel("Organization", "View");
+    togglePlatformSwitch("Organization", "Read organization");
+    openTemplatePicker();
     fireEvent.click(screen.getByRole("button", { name: /^Team reviewer/ }));
-    // Nothing is replaced until the person confirms.
     fireEvent.click(
       within(
         screen.getByRole("dialog", {
@@ -425,15 +570,19 @@ describe("starting a new role from a template", () => {
         }),
       ).getByRole("button", { name: "Replace permissions" }),
     );
-    expect(
-      screen.getByRole("button", { name: "Tool logs access level" })
-        .textContent,
-    ).toContain("View");
+    expect(accessMenu("View tool logs").textContent).toBe("All projects");
   });
 
-  it("offers no starting points for a role that already exists", () => {
-    renderEditor(role);
-    expect(screen.queryByText("Create from")).toBeNull();
+  it("offers Start from another role for an existing role too, with confirmation", () => {
+    renderEditor({ ...role, grants: [{ scope: "org:read" }] });
+    expect(screen.getByText("Custom permissions")).toBeTruthy();
+    openTemplatePicker();
+    fireEvent.click(screen.getByRole("button", { name: /^Team reviewer/ }));
+    expect(
+      screen.getByRole("dialog", {
+        name: "Replace this role's permissions?",
+      }),
+    ).toBeTruthy();
   });
 });
 
@@ -452,10 +601,10 @@ describe("role assignment confirmation", () => {
     fireEvent.change(screen.getByPlaceholderText("e.g., Project Manager"), {
       target: { value: "Reader" },
     });
-    setLevel("Organization", "View");
+    togglePlatformSwitch("Organization", "Read organization");
 
     const confirmation = confirmAssignment();
-    setLevel("Organization", "No access");
+    fireEvent.click(screen.getByRole("switch", { name: "Read organization" }));
 
     expect(confirmation.getAttribute("data-state")).toBe("unchecked");
   });
@@ -465,14 +614,11 @@ describe("role assignment confirmation", () => {
     fireEvent.change(screen.getByPlaceholderText("e.g., Project Manager"), {
       target: { value: "Reader" },
     });
-    setLevel("Projects", "View");
+    openPlatformTab("Projects");
+    chooseAccess("Run inference", "All projects");
 
     const confirmation = confirmAssignment();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Change where View applies" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Select project A" }));
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    chooseAccess("Run inference", "Default");
 
     expect(confirmation.getAttribute("data-state")).toBe("unchecked");
   });
@@ -500,7 +646,7 @@ describe("agent assignment", () => {
     ]);
     renderEditor();
     await waitFor(() => expect(mocks.list).toHaveBeenCalled());
-    fireEvent.click(screen.getByText("Assign Agents"));
+    openSection("Assigned to");
     expect(await screen.findByText("First agent")).toBeTruthy();
     expect(screen.getByText("Second agent")).toBeTruthy();
   });
@@ -512,7 +658,7 @@ describe("agent assignment", () => {
     // flight, so an assertion made now would pass without the fetch
     // resolving at all. Wait for the empty page to land first.
     await waitFor(() => expect(client.isFetching()).toBe(0));
-    fireEvent.click(screen.getByText("Assign Agents"));
+    openSection("Assigned to");
     expect(
       screen.getByText("No agents in this organization yet."),
     ).toBeTruthy();
@@ -523,7 +669,7 @@ describe("agent assignment", () => {
       screen.getByPlaceholderText("Describe what this role can do..."),
       { target: { value: "Updated description" } },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    submit("Save role");
     expect(mocks.update).toHaveBeenCalledOnce();
     const form = mocks.update.mock.calls[0]![0].request.updateRoleForm;
     expect(form.description).toBe("Updated description");
@@ -534,8 +680,8 @@ describe("agent assignment", () => {
     fireEvent.change(screen.getByPlaceholderText("e.g., Project Manager"), {
       target: { value: "Test role" },
     });
-    setLevel("Organization", "View");
-    submitReviewed("Create Role");
+    togglePlatformSwitch("Organization", "Read organization");
+    submit("Create role");
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(
       mocks.create.mock.calls[0]![0].request.createRoleForm,
@@ -554,7 +700,7 @@ describe("a saved name the form would not accept", () => {
       screen.getByPlaceholderText("Describe what this role can do..."),
       { target: { value: "Updated description" } },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    submit("Save role");
     const form = mocks.update.mock.calls[0]![0].request.updateRoleForm;
     expect(form).not.toHaveProperty("name");
     expect(form.description).toBe("Updated description");
@@ -568,11 +714,10 @@ describe("a saved name the form would not accept", () => {
   });
 });
 describe("while the permission catalogue is unavailable", () => {
-  // The review step reads sensitivity off the catalogue, so a save sent
-  // before it loads could add a sensitive permission unreviewed.
+  // Grants are written against the catalogue, so nothing saves before it loads.
   function createButton(): HTMLButtonElement {
     return screen.getByRole("button", {
-      name: "Create Role",
+      name: "Create role",
     }) as HTMLButtonElement;
   }
 
@@ -596,7 +741,7 @@ describe("while the permission catalogue is unavailable", () => {
     expect(createButton().disabled).toBe(true);
     expect(
       screen.getByText(
-        "Failed to load permissions, so the role can't be saved yet.",
+        "Failed to load permissions, so the role can’t be saved yet.",
       ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -606,7 +751,7 @@ describe("while the permission catalogue is unavailable", () => {
 
 describe("a role pre-filled from an access request", () => {
   function createdGrants() {
-    submitReviewed("Create Role");
+    submit("Create role");
     expect(mocks.create).toHaveBeenCalledOnce();
     return mocks.create.mock.calls[0]![0].request.createRoleForm.grants;
   }
@@ -668,19 +813,23 @@ describe("who holds the role under directory sync", () => {
 
   it("shows the groups that give out the role in place of a member picker", () => {
     renderEditor(role);
+    openSection("Assigned to");
     expect(screen.getByText("Data Analytics")).toBeTruthy();
     expect(screen.getByText("14 users")).toBeTruthy();
-    expect(screen.queryByText("Assign Members")).toBeNull();
+    expect(screen.queryByPlaceholderText("Search people")).toBeNull();
     expect(
-      screen.getByRole("link", { name: "View mapping →" }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: "Manage on IDP and SSO →" })
+        .getAttribute("href"),
     ).toBe("/org/identity");
   });
 
   it("says so when nothing gives out the role", () => {
     mocks.mappings.mappings = [];
     renderEditor(role);
+    openSection("Assigned to");
     expect(
-      screen.getByText("No directory group or attribute gives out this role"),
+      screen.getByText("No directory group gives out this role"),
     ).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "Map a group" }).getAttribute("href"),
@@ -689,77 +838,42 @@ describe("who holds the role under directory sync", () => {
 
   it("points a new role at mapping once it exists", () => {
     renderEditor();
+    openSection("Assigned to");
     expect(screen.getByRole("link", { name: "IDP and SSO" })).toBeTruthy();
-    expect(screen.queryByText("Assign Members")).toBeNull();
+    expect(screen.queryByPlaceholderText("Search people")).toBeNull();
   });
 });
 
-describe("the review step", () => {
-  it("lists what a save adds and requires confirmation for sensitive access", () => {
+describe("saving from the footer", () => {
+  it("lists each unsaved change, and as many as it counts", () => {
     renderEditor(role);
-    setLevel("Tool logs", "View");
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    expect(mocks.update).not.toHaveBeenCalled();
-
-    const review = within(
-      screen.getByRole("dialog", { name: "Review changes to “Test role”" }),
+    expect(screen.getByText("No changes")).toBeTruthy();
+    fireEvent.change(
+      screen.getByPlaceholderText("Describe what this role can do..."),
+      { target: { value: "Updated description" } },
     );
-    expect(review.getByText("View tool logs")).toBeTruthy();
-    expect(review.getByText("Sensitive")).toBeTruthy();
-    expect(review.getByText("Everywhere")).toBeTruthy();
+    togglePlatformSwitch("Organization", "Read organization");
     expect(
-      review.getByText("0 members hold this role today.", { exact: false }),
+      screen.getByRole("button", { name: "2 unsaved changes" }),
     ).toBeTruthy();
-    const save = review.getByRole("button", { name: "Save role" });
-    expect(save.getAttribute("disabled")).not.toBeNull();
+    const lines = listedChanges();
+    expect(lines).toHaveLength(2);
+    expect(lines).toContain("Description updated");
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(
-      review.getByRole("checkbox", {
-        name: /I reviewed the sensitive permissions/,
-      }),
-    );
-    fireEvent.click(save);
+  it("saves in one click, sensitive access included", () => {
+    renderEditor(role);
+    openPlatformTab("Other members' activity");
+    chooseAccess("View tool logs", "All projects");
+    submit("Save role");
     expect(mocks.update).toHaveBeenCalledOnce();
     expect(
       mocks.update.mock.calls[0]![0].request.updateRoleForm.addGrants,
     ).toEqual([{ scope: "log:read", selectors: undefined }]);
   });
 
-  it("needs no confirmation when nothing added is sensitive", () => {
-    renderEditor(role);
-    setLevel("Organization", "View");
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    const review = within(
-      screen.getByRole("dialog", { name: "Review changes to “Test role”" }),
-    );
-    expect(review.queryByRole("checkbox")).toBeNull();
-    const save = review.getByRole("button", { name: "Save role" });
-    expect(save.getAttribute("disabled")).toBeNull();
-    fireEvent.click(save);
-    expect(mocks.update).toHaveBeenCalledOnce();
-  });
-
-  it("goes back to the form without saving", () => {
-    renderEditor(role);
-    setLevel("Organization", "View");
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.queryByRole("button", { name: "Save role" })).toBeNull();
-    expect(mocks.update).not.toHaveBeenCalled();
-  });
-
-  it("skips the step when the save adds no permission", () => {
-    renderEditor(role);
-    fireEvent.change(
-      screen.getByPlaceholderText("Describe what this role can do..."),
-      { target: { value: "Updated description" } },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    expect(screen.queryByRole("button", { name: "Save role" })).toBeNull();
-    expect(mocks.update).toHaveBeenCalledOnce();
-  });
-
-  function addAda() {
+  it("saves new holders", () => {
     mocks.members = [
       {
         id: "member-1",
@@ -768,71 +882,23 @@ describe("the review step", () => {
         roleIds: [],
       },
     ];
-  }
-  function tickAda() {
-    fireEvent.click(screen.getByText("Assign Members"));
-    fireEvent.click(screen.getByText("Ada Lovelace"));
-  }
-
-  it("reviews the sensitive access new holders gain from a role that already grants it", () => {
-    // The grant diff is empty, but the member gains log:read by holding the
-    // role, which is what the audit row records; the review says so.
-    addAda();
     renderEditor({ ...role, grants: [{ scope: "log:read" }] });
-    tickAda();
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    expect(mocks.update).not.toHaveBeenCalled();
-
-    const review = within(
-      screen.getByRole("dialog", { name: "Review changes to “Test role”" }),
-    );
-    expect(
-      review.getByText("Sensitive access for 1 new member · 1"),
-    ).toBeTruthy();
-    expect(review.getByText("View tool logs")).toBeTruthy();
-    expect(review.queryByText("Added permission", { exact: false })).toBeNull();
-    const save = review.getByRole("button", { name: "Save role" });
-    expect(save.getAttribute("disabled")).not.toBeNull();
-
-    fireEvent.click(
-      review.getByRole("checkbox", {
-        name: /I reviewed the sensitive permissions/,
-      }),
-    );
-    fireEvent.click(save);
-    expect(mocks.update).toHaveBeenCalledOnce();
+    openSection("Assigned to");
+    fireEvent.click(screen.getByText("Ada Lovelace"));
+    expect(listedChanges()).toEqual(["Assign 1 member"]);
+    submit("Save role");
     const form = mocks.update.mock.calls[0]![0].request.updateRoleForm;
     expect(form.memberIds).toEqual(["member-1"]);
     expect(form.addGrants ?? []).toEqual([]);
   });
 
-  it("closes the review when the role is read again with other grants, and saves what the next review shows", () => {
-    // The roles list keeps being refreshed while the editor is open. A review
-    // opened before the role gained a grant no longer describes the save, so
-    // it closes rather than commit grants nobody reviewed; the next save is
-    // reviewed afresh and keeps the grant the role gained.
+  it("keeps grants the role gained meanwhile when it is read again before saving", () => {
     const { reread } = renderEditor(role);
-    setLevel("Tool logs", "View");
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    expect(screen.getByRole("button", { name: "Save role" })).toBeTruthy();
-
+    openPlatformTab("Other members' activity");
+    chooseAccess("View tool logs", "All projects");
     const linear = [{ resourceKind: "mcp" as const, resourceId: "server-b" }];
     reread({ ...role, grants: [{ scope: "mcp:connect", selectors: linear }] });
-    expect(screen.queryByRole("button", { name: "Save role" })).toBeNull();
-    expect(mocks.update).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    const review = within(
-      screen.getByRole("dialog", { name: "Review changes to “Test role”" }),
-    );
-    expect(review.getByText("View tool logs")).toBeTruthy();
-    fireEvent.click(
-      review.getByRole("checkbox", {
-        name: /I reviewed the sensitive permissions/,
-      }),
-    );
-    fireEvent.click(review.getByRole("button", { name: "Save role" }));
-    expect(mocks.update).toHaveBeenCalledOnce();
+    submit("Save role");
     const form = mocks.update.mock.calls[0]![0].request.updateRoleForm;
     expect(form.addGrants).toEqual([
       { scope: "log:read", selectors: undefined },
@@ -840,47 +906,205 @@ describe("the review step", () => {
     expect(form.removeGrants ?? []).toEqual([]);
   });
 
-  it("saves straight away when new holders gain nothing sensitive", () => {
-    addAda();
-    renderEditor({ ...role, grants: [{ scope: "org:read" }] });
-    tickAda();
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    expect(screen.queryByRole("button", { name: "Save role" })).toBeNull();
-    expect(mocks.update).toHaveBeenCalledOnce();
+  it("syncs toggles and footer back to No changes when toggling Manage off and back on with stored View + Manage", () => {
+    mocks.extraScopes = [
+      {
+        slug: "org:admin",
+        resourceType: "org",
+        category: "org",
+        visibility: "user_visible",
+        label: "Manage organization",
+        subScopes: ["org:read"],
+        exclusionScope: "org:blocked_admin",
+      },
+      {
+        slug: "project:write",
+        resourceType: "project",
+        category: "project",
+        visibility: "user_visible",
+        label: "Manage projects",
+        subScopes: ["project:read"],
+        exclusionScope: "project:blocked_write",
+      },
+    ];
+    renderEditor({
+      ...role,
+      grants: [
+        { scope: "org:read" },
+        { scope: "org:admin" },
+        { scope: "project:read" },
+        { scope: "project:write" },
+      ],
+    });
+    expect(screen.getByText("No changes")).toBeTruthy();
+
+    // Toggle Manage Organization off, then back on.
+    const manageOrg = screen.getByRole("switch", {
+      name: "Manage Organization",
+    });
+    const viewOrg = screen.getByRole("switch", { name: "View Organization" });
+    fireEvent.click(manageOrg);
+    expect(manageOrg.getAttribute("aria-checked")).toBe("false");
+    expect(viewOrg.getAttribute("aria-checked")).toBe("true");
     expect(
-      mocks.update.mock.calls[0]![0].request.updateRoleForm.memberIds,
-    ).toEqual(["member-1"]);
+      screen.getByRole("button", { name: "1 unsaved change" }),
+    ).toBeTruthy();
+
+    fireEvent.click(manageOrg);
+    expect(manageOrg.getAttribute("aria-checked")).toBe("true");
+    expect(viewOrg.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("No changes")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Save role" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+
+    // Clear Manage Projects and View Projects, then restore Manage Projects.
+    chooseAccess("Manage Projects", "No access");
+    chooseAccess("View Projects", "No access");
+    expect(
+      screen.getByRole("button", { name: "1 unsaved change" }),
+    ).toBeTruthy();
+    chooseAccess("Manage Projects", "All projects");
+    expect(accessMenu("Manage Projects").textContent).toBe("All projects");
+    expect(accessMenu("View Projects").textContent).toBe("All projects");
+    expect(screen.getByText("No changes")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Save role" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("resets toggles, credentials, template banner, and footer changes together on Reset", () => {
+    mocks.extraScopes = [
+      {
+        slug: "org:admin",
+        resourceType: "org",
+        category: "org",
+        visibility: "user_visible",
+        label: "Manage organization",
+        subScopes: ["org:read"],
+        exclusionScope: "org:blocked_admin",
+      },
+    ];
+    renderEditor({
+      ...role,
+      grants: [
+        { scope: "org:read" },
+        { scope: "org:admin" },
+        {
+          scope: "mcp:auth",
+          selectors: [{ resourceKind: "mcp_auth_client", resourceId: "*" }],
+        },
+      ],
+    });
+    expect(screen.getByText("Custom permissions")).toBeTruthy();
+    expect(screen.getByText("No changes")).toBeTruthy();
+
+    // Replace permissions with Blank via "Start from another role".
+    openTemplatePicker();
+    fireEvent.click(screen.getByRole("button", { name: /^Blank/ }));
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", {
+          name: "Replace this role's permissions?",
+        }),
+      ).getByRole("button", { name: "Replace permissions" }),
+    );
+
+    expect(screen.getByText("Started from Blank")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("switch", { name: "Manage Organization" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    openSection("Credentials");
+    expect(
+      screen
+        .getByRole("button", { name: "Use All credentials" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.getByRole("button", { name: /unsaved change/ })).toBeTruthy();
+
+    // Reset puts toggles, credentials, top banner, and footer back in sync.
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByText("Custom permissions")).toBeTruthy();
+    expect(screen.queryByText(/Started from Blank/)).toBeNull();
+    expect(screen.getByText("No changes")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Save role" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Use All credentials" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    openPlatformTab("Organization");
+    expect(
+      screen
+        .getByRole("switch", { name: "Manage Organization" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("clears credentials and unsaved changes when resetting a new role to Blank", () => {
+    renderEditor();
+    togglePlatformSwitch("Organization", "Read organization");
+    openSection("Credentials");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use All credentials" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "2 unsaved changes" }),
+    ).toBeTruthy();
+
+    openTemplatePicker();
+    fireEvent.click(screen.getByRole("button", { name: /^Blank/ }));
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", {
+          name: "Replace this role's permissions?",
+        }),
+      ).getByRole("button", { name: "Replace permissions" }),
+    );
+
+    expect(
+      screen
+        .getByRole("button", { name: "Use All credentials" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.getByText("No changes")).toBeTruthy();
   });
 });
 
 describe("the access grid", () => {
-  /** Render the editor with the default project, which the servers sit in,
-   *  unfolded. */
   function show(editingRole: Parameters<typeof renderEditor>[0]) {
     renderEditor(editingRole);
     openProject("Default");
   }
 
-  function savedForm(how: "reviewed" | "direct") {
-    (how === "reviewed" ? submitReviewed : submitDirect)("Save Changes");
+  function savedForm() {
+    submit("Save role");
     expect(mocks.update).toHaveBeenCalledOnce();
     return mocks.update.mock.calls[0]![0].request.updateRoleForm;
-  }
-
-  function openGateways() {
-    fireEvent.click(screen.getByRole("button", { name: /^Gateways/ }));
   }
 
   it("grants one level on one server", () => {
     show(role);
     fireEvent.click(screen.getByRole("button", { name: "Manage GitHub" }));
-    // Manage includes the levels below it, which the role does not store.
     expect(
       screen
         .getByRole("button", { name: "Connect GitHub" })
         .getAttribute("aria-pressed"),
     ).toBe("false");
-    expect(savedForm("reviewed").addGrants).toEqual([
+    expect(savedForm().addGrants).toEqual([
       {
         scope: "mcp:write",
         selectors: [{ resourceKind: "mcp", resourceId: "server-a" }],
@@ -888,7 +1112,7 @@ describe("the access grid", () => {
     ]);
   });
 
-  it("keeps Connect ticked when All tools is unticked", () => {
+  it("narrows tools by annotation and individual tools inside the server detail panel", () => {
     show({
       ...role,
       grants: [
@@ -898,47 +1122,104 @@ describe("the access grid", () => {
         },
       ],
     });
-    const allTools = () =>
-      screen.getByRole("button", { name: "All tools on GitHub" });
-    expect(allTools().getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(allTools());
-    expect(allTools().getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show details for GitHub" }),
+    );
+    // Switch from All tools to Choose; Connect stays ticked while picking tools.
+    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
     expect(
       screen
         .getByRole("button", { name: "Connect GitHub" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(screen.getByText("No tools")).toBeTruthy();
-    // The server's tools unfold, ready to be picked one by one.
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect list_issues on GitHub" }),
-    );
-    expect(screen.getByText("1 tool")).toBeTruthy();
-    // Unticking Connect itself still takes it away.
-    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-    expect(
-      screen
-        .getByRole("button", { name: "Connect GitHub" })
-        .getAttribute("aria-pressed"),
-    ).toBe("false");
+    // Tick Read-only annotation: list_issues is covered and becomes checked + disabled.
+    fireEvent.click(screen.getByRole("button", { name: "Read-only" }));
+    const listIssues = screen.getByRole("checkbox", { name: "list_issues" });
+    expect(listIssues.getAttribute("data-state")).toBe("checked");
+    expect(listIssues.hasAttribute("disabled")).toBe(true);
+    // Add delete_branch as an extra individual tool.
+    fireEvent.click(screen.getByRole("checkbox", { name: "delete_branch" }));
+    expect(screen.getByText("2 of 2 reachable")).toBeTruthy();
+
+    const form = savedForm();
+    expect(form.addGrants).toEqual([
+      {
+        scope: "mcp:connect",
+        selectors: [
+          {
+            resourceKind: "mcp",
+            resourceId: "server-a",
+            disposition: "read_only",
+          },
+          {
+            resourceKind: "mcp",
+            resourceId: "server-a",
+            tool: "delete_branch",
+          },
+        ],
+      },
+    ]);
   });
 
-  it("ticks every server and tool under a project, and lets one server be left out", () => {
+  it("switches a server's upstream credential from inside its detail panel", () => {
+    mocks.authClients = [
+      {
+        id: "cred-gh",
+        name: "gh-oauth",
+        clientType: "remote_session",
+        enabled: true,
+        servers: [{ id: "server-a", projectId: "project-a", name: "GitHub" }],
+      },
+    ];
+    try {
+      show({
+        ...role,
+        grants: [
+          {
+            scope: "mcp:connect",
+            selectors: [{ resourceKind: "mcp", resourceId: "server-a" }],
+          },
+        ],
+      });
+      // Warning icon shows on the MCP access tab when a reachable server has no usable credential.
+      expect(screen.getByLabelText("Needs attention")).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show details for GitHub" }),
+      );
+      fireEvent.click(
+        screen.getByRole("switch", { name: "Use gh-oauth on GitHub" }),
+      );
+      expect(screen.queryByLabelText("Needs attention")).toBeNull();
+      const form = savedForm();
+      expect(form.addGrants).toEqual([
+        {
+          scope: "mcp:auth",
+          selectors: [
+            {
+              resourceKind: "mcp_auth_client",
+              resourceId: "cred-gh",
+              clientType: "remote_session",
+              connectionOwner: "$represented_user",
+            },
+          ],
+        },
+      ]);
+    } finally {
+      mocks.authClients = [];
+    }
+  });
+
+  it("ticks every server under a project, and lets one server be left out", () => {
     show(role);
     const pressed = (name: string) =>
       screen.getByRole("button", { name }).getAttribute("aria-pressed");
     fireEvent.click(screen.getByRole("button", { name: "Connect Default" }));
-    // The project reaches every tool, and so does each server in it.
     expect(pressed("Connect Default")).toBe("true");
-    expect(pressed("All tools on Default")).toBe("true");
     expect(pressed("Connect GitHub")).toBe("true");
-    expect(pressed("All tools on GitHub")).toBe("true");
-    // One server can be left out: the others keep Connect.
     fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
     expect(pressed("Connect GitHub")).toBe("false");
     expect(pressed("Connect Linear")).toBe("true");
-    expect(pressed("All tools on Linear")).toBe("true");
-    expect(savedForm("reviewed").addGrants).toEqual([
+    expect(savedForm().addGrants).toEqual([
       {
         scope: "mcp:connect",
         selectors: [{ resourceKind: "mcp", resourceId: "server-b" }],
@@ -966,47 +1247,43 @@ describe("the access grid", () => {
     ).toBe("false");
   });
 
-  it("denies a server from its row menu, once acknowledged", () => {
-    show({
+  it("adds an annotation exclusion from the Exclusions section once acknowledged", () => {
+    renderEditor({
       ...role,
       grants: [
         {
           scope: "mcp:connect",
-          selectors: [
-            { resourceKind: "mcp", resourceId: "server-a" },
-            { resourceKind: "mcp", resourceId: "server-b" },
-          ],
+          selectors: [{ resourceKind: "mcp", resourceId: "server-a" }],
         },
       ],
     });
-    openMenu("More for Linear");
-    fireEvent.click(screen.getByRole("menuitem", { name: /Deny explicitly/ }));
-    const dialog = within(
-      screen.getByRole("dialog", { name: "Deny MCP access for this role" }),
-    );
-    const add = dialog.getByRole("button", { name: "Add deny" });
-    expect(add.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(dialog.getByRole("checkbox"));
-    fireEvent.click(add);
-    expect(
-      within(screen.getByRole("region", { name: "Explicit denies" })).getByText(
-        "MCP access",
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("1 explicit deny · overrides every other grant"),
-    ).toBeTruthy();
-    const form = savedForm("direct");
-    const linear = [{ resourceKind: "mcp", resourceId: "server-b" }];
-    expect(form.addGrants).toEqual(
-      expect.arrayContaining([
-        { scope: "mcp:blocked_connect", selectors: linear },
-        { scope: "mcp:blocked_read", selectors: linear },
-        { scope: "mcp:blocked_write", selectors: linear },
-      ]),
-    );
-    expect(form.removeGrants).toEqual([
-      { scope: "mcp:connect", selectors: linear },
+    openSection("Exclusions");
+    fireEvent.click(screen.getByRole("button", { name: "Add exclusion" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Add exclusion" }));
+    // Destructive tools on Every server is preselected by default.
+    const submit = sheet.getByRole("button", { name: "Add exclusion" });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(sheet.getByRole("checkbox"));
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(submit);
+
+    const table = within(screen.getByRole("table", { name: "Exclusions" }));
+    expect(table.getByText("Destructive tools")).toBeTruthy();
+    expect(table.getByText("every server")).toBeTruthy();
+    expect(screen.getByText("1 exclusion")).toBeTruthy();
+
+    const form = savedForm();
+    expect(form.addGrants).toEqual([
+      {
+        scope: "mcp:blocked_connect",
+        selectors: [
+          {
+            resourceKind: "mcp",
+            resourceId: "*",
+            disposition: "destructive",
+          },
+        ],
+      },
     ]);
   });
 
@@ -1029,7 +1306,7 @@ describe("the access grid", () => {
     fireEvent.change(screen.getByDisplayValue("Original description"), {
       target: { value: "New description" },
     });
-    const form = savedForm("direct");
+    const form = savedForm();
     expect(form.addGrants ?? []).toEqual([]);
     expect(form.removeGrants ?? []).toEqual([]);
   });
@@ -1084,7 +1361,6 @@ describe("the access grid", () => {
         },
       ],
     });
-    // Manage includes View, but connecting is a separate permission.
     expect(
       screen
         .getByRole("button", { name: "View GitHub" })
@@ -1093,15 +1369,9 @@ describe("the access grid", () => {
     const use = screen.getByRole("button", { name: "Connect GitHub" });
     expect(use.getAttribute("aria-pressed")).toBe("false");
     expect(use.getAttribute("aria-disabled")).toBe("false");
-    // Neither does it reach the server's tools.
-    expect(
-      screen
-        .getByRole("button", { name: "All tools on GitHub" })
-        .getAttribute("aria-pressed"),
-    ).toBe("false");
   });
 
-  it("offers a gateway View only, with no tools or credentials", () => {
+  it("shows gateways with Per server Connect, View and Manage, and lists combined servers when opened", () => {
     show({
       ...role,
       grants: [
@@ -1109,29 +1379,51 @@ describe("the access grid", () => {
           scope: "mcp:read",
           selectors: [{ resourceKind: "mcp", resourceId: "gateway-a" }],
         },
+        {
+          scope: "mcp:connect",
+          selectors: [{ resourceKind: "mcp", resourceId: "server-a" }],
+        },
       ],
     });
-    // Gateways fold in their own group, apart from the project's servers.
-    expect(
-      screen.queryByRole("button", { name: "View Team gateway" }),
-    ).toBeNull();
-    openGateways();
+    expect(screen.getByText("Per server")).toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "View Team gateway" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(
+      screen
+        .getByRole("button", { name: "Manage Team gateway" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(
       screen.queryByRole("button", { name: "Connect Team gateway" }),
     ).toBeNull();
+
+    // Open the gateway row to inspect combined servers and reachability.
+    fireEvent.click(screen.getByRole("button", { name: /^Team\s+Gateway/ }));
+    expect(screen.getByText("Servers it combines")).toBeTruthy();
+    expect(screen.getByText("Reachable")).toBeTruthy();
+    expect(screen.getByText("No Connect")).toBeTruthy();
+  });
+
+  it("filters MCP rows between All, Servers, and Gateways", () => {
+    show(role);
+    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Manage Team gateway" }),
-    ).toBeNull();
+      screen.getByRole("button", { name: "View Team gateway" }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Gateways" }));
+    expect(screen.queryByRole("button", { name: "Connect GitHub" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "All tools on Team gateway" }),
-    ).toBeNull();
+      screen.getByRole("button", { name: "View Team gateway" }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Servers" }));
+    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Show tools of Team" }),
+      screen.queryByRole("button", { name: "View Team gateway" }),
     ).toBeNull();
   });
 
@@ -1147,8 +1439,6 @@ describe("the access grid", () => {
         },
       ],
     });
-    openGateways();
-    // Connect is checked on member servers, so the gateway has no Connect cell.
     expect(
       screen.queryByRole("button", { name: "Connect Team gateway" }),
     ).toBeNull();
@@ -1159,8 +1449,8 @@ describe("the access grid", () => {
     expect(remove.isConnected).toBe(false);
   });
 
-  it("lists each partial deny on a gateway on its own", () => {
-    show({
+  it("lists each partial exclusion on a gateway on its own in the Exclusions section", () => {
+    renderEditor({
       ...role,
       grants: [
         {
@@ -1173,21 +1463,21 @@ describe("the access grid", () => {
         },
       ],
     });
+    openSection("Exclusions");
     const manage = screen.getByRole("button", {
-      name: "Remove deny: MCP access · Manage on Team gateway",
+      name: "Remove exclusion: MCP access · Manage on Team gateway",
     });
     fireEvent.click(manage);
     expect(manage.isConnected).toBe(false);
     expect(
       screen.getByRole("button", {
-        name: "Remove deny: MCP access · View on Team gateway",
+        name: "Remove exclusion: MCP access · View on Team gateway",
       }),
     ).toBeTruthy();
   });
 
   it("keeps a gateway's View when Manage on every server is narrowed", () => {
     show({ ...role, grants: [{ scope: "mcp:write" }] });
-    openGateways();
     fireEvent.click(screen.getByRole("button", { name: "Manage GitHub" }));
     expect(
       screen
@@ -1208,11 +1498,9 @@ describe("the access grid", () => {
         },
       ],
     });
-    // View passes down to the project's servers, where it can be unticked.
     const view = screen.getByRole("button", { name: "View GitHub" });
     expect(view.getAttribute("aria-pressed")).toBe("true");
     expect(view.getAttribute("aria-disabled")).toBe("false");
-    // View does not include Connect, so Connect stays off and can be granted.
     const use = screen.getByRole("button", { name: "Connect GitHub" });
     expect(use.getAttribute("aria-pressed")).toBe("false");
     expect(use.getAttribute("aria-disabled")).toBe("false");
@@ -1233,10 +1521,8 @@ describe("the access grid", () => {
         ],
       })),
     });
-    // Splitting View alone would leave it granted through Manage.
     const view = screen.getByRole("button", { name: "View GitHub" });
     expect(view.getAttribute("aria-disabled")).toBe("true");
-    // Manage is what gives both, and it can be unticked.
     expect(
       screen
         .getByRole("button", { name: "Manage GitHub" })
@@ -1249,7 +1535,6 @@ describe("the access grid", () => {
       ...role,
       grants: [{ scope: "mcp:connect" }],
     });
-    // Connect on every server shows on each server, and can be unticked.
     fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
     expect(
       screen
@@ -1261,7 +1546,7 @@ describe("the access grid", () => {
         .getByRole("button", { name: "Connect Linear" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
-    const form = savedForm("reviewed");
+    const form = savedForm();
     expect(form.removeGrants).toEqual([{ scope: "mcp:connect" }]);
     expect(form.addGrants).toEqual([
       {
@@ -1272,16 +1557,15 @@ describe("the access grid", () => {
   });
 });
 
-it("names the inference project selector for its permission, not View", () => {
+it("grants a permission on ticked projects, in place", () => {
   renderEditor();
-  fireEvent.click(screen.getByRole("checkbox", { name: "Run inference" }));
-  expect(
-    screen.queryByRole("button", { name: "Change where View applies" }),
-  ).toBeNull();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Change where Run inference applies" }),
-  );
-  expect(screen.getByRole("button", { name: "Select project A" })).toBeTruthy();
+  openPlatformTab("Projects");
+  expect(accessMenu("Run inference").textContent).toBe("No access");
+  chooseAccess("Run inference", "Default");
+  expect(accessMenu("Run inference").textContent).toBe("Default");
+  // Unticking the last project takes the permission away.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Default" }));
+  expect(accessMenu("Run inference").textContent).toBe("No access");
 });
 
 describe("a role read again while the editor is open", () => {
@@ -1311,8 +1595,8 @@ describe("a role read again while the editor is open", () => {
     { resourceKind: "mcp", resourceId: "server-b" },
   ];
 
-  /** The use cell of one credentials row, named by what the row covers. */
   function credential(label: string) {
+    openSection("Credentials");
     return screen.getByRole("button", {
       name: (name) =>
         name === `Use ${label}` || name === `Use ${label}, blocked`,
@@ -1332,22 +1616,18 @@ describe("a role read again while the editor is open", () => {
       target: { value: "Renamed role" },
     });
   }
-  function savedForm(how: "reviewed" | "direct") {
-    (how === "reviewed" ? submitReviewed : submitDirect)("Save Changes");
+  function savedForm() {
+    submit("Save role");
     expect(mocks.update).toHaveBeenCalledOnce();
     return mocks.update.mock.calls[0]![0].request.updateRoleForm;
   }
 
   it("does not revoke a credential rule the role gained while the editor was open", () => {
-    // The editor filled in from a read with no credential rules, and the role
-    // gained one before the person renamed it. A save works out what to take
-    // off the role from what the form holds, so renaming must not revoke a
-    // credential nobody here touched.
     const { reread } = renderEditor(role);
     reread({ ...role, grants: [personalAuth] });
 
     rename();
-    const form = savedForm("direct");
+    const form = savedForm();
     expect(form.name).toBe("Renamed role");
     expect(form.removeGrants ?? []).toEqual([]);
     expect(form.addGrants ?? []).toEqual([]);
@@ -1363,7 +1643,7 @@ describe("a role read again while the editor is open", () => {
   it("keeps a credential rule the editor started with", () => {
     renderEditor({ ...role, grants: [personalAuth] });
     rename();
-    const form = savedForm("direct");
+    const form = savedForm();
     expect(form.removeGrants ?? []).toEqual([]);
     expect(form.addGrants ?? []).toEqual([]);
   });
@@ -1373,7 +1653,7 @@ describe("a role read again while the editor is open", () => {
     reread({ ...role, grants: [personalAuth, blockedAuth] });
 
     rename();
-    const form = savedForm("direct");
+    const form = savedForm();
     expect(form.removeGrants ?? []).toEqual([]);
     expect(form.addGrants ?? []).toEqual([]);
   });
@@ -1390,7 +1670,7 @@ describe("a role read again while the editor is open", () => {
     reread({ ...role, grants: [{ scope: "mcp:connect", selectors: linear }] });
 
     rename();
-    const form = savedForm("direct");
+    const form = savedForm();
     expect(form.removeGrants ?? []).toEqual([]);
     expect(form.addGrants ?? []).toEqual([]);
   });
@@ -1414,8 +1694,7 @@ describe("a role read again while the editor is open", () => {
     expect(chosen("Each person's own account")).toBe("Can use");
     expect(chosen("Service account")).toBe("Blocked");
 
-    // Giving a credential is reviewed like a permission.
-    const form = savedForm("reviewed");
+    const form = savedForm();
     expect(form.addGrants).toEqual([personalAuth]);
     expect(form.removeGrants ?? []).toEqual([]);
   });
@@ -1436,12 +1715,12 @@ describe("a role read again while the editor is open", () => {
     ];
     try {
       renderEditor({ ...role, grants: [allAuth] });
+      openSection("Credentials");
       fireEvent.click(screen.getByRole("button", { name: /^Service account/ }));
       expect(chosen("Reporting bot")).toBe("Can use");
       toggleCredential("Reporting bot");
 
-      // Taking access away needs no review.
-      const form = savedForm("direct");
+      const form = savedForm();
       expect(form.removeGrants).toEqual([allAuth]);
       const added = (form.addGrants ?? []).flatMap(
         (grant: Grant) => grant.selectors ?? [],
@@ -1459,11 +1738,9 @@ describe("a role read again while the editor is open", () => {
   });
 
   it("takes away the stored rule the person switched off", () => {
-    // Turning a credential off is an explicit edit, and its removal has to
-    // name the selector the role stores so the server matches it.
     renderEditor({ ...role, grants: [personalAuth] });
     toggleCredential("Each person's own account");
-    const form = savedForm("direct");
+    const form = savedForm();
     expect(form.removeGrants).toEqual([personalAuth]);
     expect(form.addGrants ?? []).toEqual([]);
   });
@@ -1486,7 +1763,7 @@ describe("a role read again while the editor is open", () => {
       ],
     });
 
-    const form = savedForm("direct");
+    const form = savedForm();
     expect(form.removeGrants).toEqual([
       { scope: "mcp:connect", selectors: github },
     ]);
@@ -1504,7 +1781,7 @@ describe("a role read again while the editor is open", () => {
     });
     expect(
       screen
-        .getByRole("button", { name: "Save Changes" })
+        .getByRole("button", { name: "Save role" })
         .getAttribute("disabled"),
     ).not.toBeNull();
   });
@@ -1519,6 +1796,7 @@ describe("connection activity", () => {
 
   it("says Manage MCP servers shows everyone's connection activity", () => {
     renderEditor(role);
+    openSection("MCP Access");
     expect(
       screen.getByLabelText(/^Manage: /).getAttribute("aria-label"),
     ).toContain(sentences["mcp:write"]);
@@ -1526,9 +1804,11 @@ describe("connection activity", () => {
 
   it("says View tool logs shows everyone's connection activity", () => {
     renderEditor(role);
-    openMenu("Tool logs access level");
+    openPlatformTab("Other members' activity");
     expect(
-      screen.getByRole("menuitemradio", { name: "View" }).textContent,
+      screen
+        .getByLabelText(/^About View tool logs: /)
+        .getAttribute("aria-label"),
     ).toContain(sentences["log:read"]);
   });
 });

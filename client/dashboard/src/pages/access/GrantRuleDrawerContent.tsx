@@ -445,14 +445,16 @@ export function GrantRuleDrawerContent({
       {!isDenyProp && isPanelAllowed("all") && (
         <ScopeOption
           label={
-            resourceType === "inference"
+            resourceType === "inference" || scope === "mcp:create"
               ? "All projects"
               : allScopeLabel(projectSelectable, projectFiltered)
           }
           description={
             resourceType === "inference"
               ? "Run inference in every project"
-              : allScopeDescription(projectSelectable, projectFiltered)
+              : scope === "mcp:create"
+                ? "Create MCP servers in every project"
+                : allScopeDescription(projectSelectable, projectFiltered)
           }
           selected={activePanel === "all"}
           onClick={() => switchPanel("all")}

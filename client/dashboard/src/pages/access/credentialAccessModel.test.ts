@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  allowCredentialInProject,
   blockCredentialRow,
+  credentialAccessSource,
   type CredentialRef,
   credentialRowState,
   type CredentialRule,
@@ -12,7 +14,9 @@ import {
   otherCredentialRules,
   rebaseCredentialRules,
   REPRESENTED_USER,
+  revokeCredentialInProject,
   revokeCredentialRow,
+  serverCredentials,
   splitCredentialRow,
 } from "./credentialAccessModel";
 
@@ -285,5 +289,37 @@ describe("forward compatibility", () => {
       future,
     ]);
     expect(credentialUsable(rules, future, "p1")).toBe("allowed");
+  });
+
+  it("scopes shared credential access to one project without authorizing other projects", () => {
+    const shared: CredentialRef = {
+      id: "shared-1",
+      name: "Shared",
+      clientType: "service_account",
+      enabled: true,
+      servers: [
+        { id: "srv-a", projectId: "p1" },
+        { id: "srv-b", projectId: "p2" },
+      ],
+    };
+    const row = {
+      kind: "client" as const,
+      clientId: shared.id,
+      clientType: shared.clientType,
+    };
+    const added = allowCredentialInProject([], row, "p1");
+    expect(credentialUsable(added, shared, "p1")).toBe("allowed");
+    expect(credentialUsable(added, shared, "p2")).toBe("none");
+    expect(credentialAccessSource(added, shared, "p1")).toEqual({
+      kind: "project-client",
+    });
+    const removed = revokeCredentialInProject(added, row, "p1");
+    expect(credentialUsable(removed, shared, "p1")).toBe("none");
+  });
+
+  it("matches serverCredentials across multiple physical and grant IDs", () => {
+    expect(
+      serverCredentials(clients, ["toolset-id", "srv-1"]).map((c) => c.id),
+    ).toEqual(["oauth-a", "sa-a"]);
   });
 });

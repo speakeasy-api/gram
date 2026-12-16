@@ -253,6 +253,96 @@ export function allowCredentialRow(
   return withRule(rules, row, "mcp:auth");
 }
 
+function projectClientSelector(
+  row: Extract<CredentialRow, { kind: "client" }>,
+  projectId: string,
+): CredentialSelector {
+  return { ...tierSelector(row, "mcp:auth"), projectId };
+}
+
+/** Allow one credential only inside a single project (used when a credential is shared across projects). */
+export function allowCredentialInProject(
+  rules: CredentialRule[],
+  row: Extract<CredentialRow, { kind: "client" }>,
+  projectId: string,
+): CredentialRule[] {
+  const next: CredentialRule = {
+    scope: "mcp:auth",
+    selector: projectClientSelector(row, projectId),
+  };
+  const key = credentialRuleKey(next);
+  if (rules.some((r) => credentialRuleKey(r) === key)) return rules;
+  return [...rules, next];
+}
+
+/** Remove an exact project-scoped allow for one credential. */
+export function revokeCredentialInProject(
+  rules: CredentialRule[],
+  row: Extract<CredentialRow, { kind: "client" }>,
+  projectId: string,
+): CredentialRule[] {
+  const key = credentialRuleKey({
+    scope: "mcp:auth",
+    selector: projectClientSelector(row, projectId),
+  });
+  return rules.filter((r) => credentialRuleKey(r) !== key);
+}
+
+/**
+ * How a credential is allowed or blocked for a server in `projectId`, so a
+ * server detail panel can edit only the rule that actually governs access.
+ */
+export function credentialAccessSource(
+  rules: CredentialRule[],
+  client: CredentialRef,
+  projectId: string,
+):
+  | { kind: "blocked" }
+  | { kind: "none" }
+  | { kind: "project-client" }
+  | { kind: "tier"; from: CredentialRow }
+  | { kind: "custom"; rule: CredentialRule } {
+  const status = credentialUsable(rules, client, projectId);
+  if (status === "blocked") return { kind: "blocked" };
+  if (status === "none") return { kind: "none" };
+  const credRow: Extract<CredentialRow, { kind: "client" }> = {
+    kind: "client",
+    clientId: client.id,
+    clientType: client.clientType,
+  };
+  const tier = credentialRowState(rules, credRow);
+  const projectKey = credentialRuleKey({
+    scope: "mcp:auth",
+    selector: projectClientSelector(credRow, projectId),
+  });
+  const matchingCustom = rules.filter(
+    (r) =>
+      r.scope === "mcp:auth" &&
+      credentialTierKey(r.selector) === null &&
+      matches(r.selector, client, projectId),
+  );
+  const nonProjectCustom = matchingCustom.find(
+    (r) => credentialRuleKey(r) !== projectKey,
+  );
+  if (tier.state === "on") {
+    return nonProjectCustom
+      ? { kind: "custom", rule: nonProjectCustom }
+      : { kind: "tier", from: credRow };
+  }
+  if (tier.state === "inherited" && tier.from) {
+    return nonProjectCustom
+      ? { kind: "custom", rule: nonProjectCustom }
+      : { kind: "tier", from: tier.from };
+  }
+  if (nonProjectCustom) {
+    return { kind: "custom", rule: nonProjectCustom };
+  }
+  if (matchingCustom.some((r) => credentialRuleKey(r) === projectKey)) {
+    return { kind: "project-client" };
+  }
+  return { kind: "none" };
+}
+
 /**
  * Takes the row's own allow away. A row allowed only from a wider row is
  * narrowed instead: the wider rule is split, one tier at a time, so that
@@ -420,14 +510,16 @@ export function credentialUsable(
     : "none";
 }
 
-/** The turned-on credentials a server offers. */
+/** The turned-on credentials a server offers, matching any of its physical/grant IDs. */
 export function serverCredentials(
   clients: CredentialRef[],
-  serverId: string,
+  serverId: string | readonly string[],
 ): CredentialRef[] {
+  const ids = typeof serverId === "string" ? [serverId] : serverId;
   return clients.filter(
     (client) =>
-      client.enabled && client.servers.some((server) => server.id === serverId),
+      client.enabled &&
+      client.servers.some((server) => ids.includes(server.id)),
   );
 }
 
@@ -531,41 +623,6 @@ export function credentialChangeLines(
       .filter((r) => r.scope === "mcp:auth")
       .map((r) => line(r, "No longer allowed")),
   ];
-}
-
-/**
- * Whether going from `stored` to `next` lets the holder use anything they
- * could not before. Splitting a rule adds narrower allows, but they only
- * restate what the wider one gave, so a split alone gives nothing new.
- */
-export function credentialChangesGiveAccess(
-  stored: CredentialRule[],
-  next: CredentialRule[],
-  clients: CredentialRef[],
-): boolean {
-  const { add, remove } = credentialRuleChanges(stored, next);
-  if (remove.some((rule) => rule.scope === "mcp:blocked_auth")) return true;
-  const byId = new Map(clients.map((client) => [client.id, client]));
-  return add.some((rule) => {
-    if (rule.scope !== "mcp:auth") return false;
-    const key = credentialTierKey(rule.selector);
-    if (key === null) return true;
-    let row: CredentialRow;
-    if (key === "all") row = { kind: "all" };
-    else if (key.startsWith("type:")) {
-      row = { kind: "type", clientType: key.slice("type:".length) };
-    } else {
-      const client = byId.get(key.slice("client:".length));
-      if (!client) return true;
-      row = {
-        kind: "client",
-        clientId: client.id,
-        clientType: client.clientType,
-      };
-    }
-    const before = credentialRowState(stored, row).state;
-    return before !== "on" && before !== "inherited";
-  });
 }
 
 /** Who holds the rules, for the words around them. */

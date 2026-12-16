@@ -4,7 +4,6 @@ import { invalidateAllResourceAudience } from "@gram/client/react-query/resource
 import { AnyField } from "@/components/moon/any-field";
 import { Input } from "@/components/moon/input";
 import { InputField } from "@/components/moon/input-field";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/Avatar";
 
 import { Checkbox } from "@/components/ui/Checkbox";
 import {
@@ -23,6 +22,7 @@ import { useSdkClient } from "@/contexts/Sdk";
 import { collectPageItems } from "@/components/sessions/collectPageItems";
 import type { Role } from "@gram/client/models/components/role.js";
 import { useCreateRoleMutation } from "@gram/client/react-query/createRole.js";
+import { useDirectoryRoleMappings } from "@gram/client/react-query/directoryRoleMappings.js";
 import {
   invalidateAllMembers,
   useMembers,
@@ -32,22 +32,10 @@ import { invalidateAllRoles } from "@gram/client/react-query/roles.js";
 import type { ListRolesResult } from "@gram/client/models/components/listrolesresult.js";
 import { useListScopes } from "@gram/client/react-query/listScopes.js";
 import { useUpdateRoleMutation } from "@gram/client/react-query/updateRole.js";
-import { CredentialAccessTable } from "./CredentialAccessTable";
-import { ReviewGrantsStep } from "./ReviewGrantsStep";
 import {
-  addedPermissions,
-  liftedExceptions,
-  removedToolKindRules,
-  reviewNeedsConfirmation,
-  type AddedPermission,
-  type NewHolders,
-} from "./reviewGrants";
-import { scopeCatalogue } from "./scopeCatalogue";
-import {
-  type CredentialChangeLine,
   credentialChangeLines,
-  credentialChangesGiveAccess,
   type CredentialRule,
+  credentialRuleChanges,
   credentialRulesKey,
   rebaseCredentialRules,
 } from "./credentialAccessModel";
@@ -60,36 +48,32 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Ban, Bot, Check, ChevronRight } from "lucide-react";
+import { ArrowLeft, Check, Info } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import {
-  getSelectableMembers,
-  isMemberLockedToRole,
-  membersWithRole,
-} from "./changeRoleState";
+import { getSelectableMembers, membersWithRole } from "./changeRoleState";
+import { roleDirectorySources } from "./directorySourcesForRole";
 import { GrantRuleDrawerContent } from "./GrantRuleDrawerContent";
 import { RoleAccessMatrix } from "./RoleAccessMatrix";
+import { RoleAssignedToTab } from "./RoleAssignedToTab";
 import {
-  denyCountLabel,
   mcpRowViews,
   platformAreas,
+  reconcileImpliedViewGrants,
   roleDenies,
   viewOnlyRows,
 } from "./roleMatrixModel";
+import { buildRoleReadback } from "./roleReadbackModel";
+import { RoleChangesPopover } from "./RoleChangesPopover";
 import { RoleTemplatePicker } from "./RoleTemplatePicker";
 import { roleTemplates, type RoleTemplate } from "./roleTemplates";
 import { useOrgMcpServers } from "./useOrgMcpServers";
 
 const CREDENTIALS_SECTION_ID = "role-upstream-credentials";
-import { RoleDirectorySources } from "./RoleDirectorySources";
 import type {
   RoleGrant as SdkRoleGrant,
   Scope,
 } from "@gram/client/models/components/rolegrant.js";
-import type {
-  Disposition,
-  Selector,
-} from "@gram/client/models/components/selector.js";
+import type { Selector } from "@gram/client/models/components/selector.js";
 import type { ActivePanel, ResourceType, RoleGrant, ScopeRule } from "./types";
 import {
   isProjectFilteredResourceType,
@@ -103,7 +87,6 @@ import {
   roleNameProblem,
 } from "./roleDialogState";
 import {
-  applyRemoveRule,
   diffGrants,
   grantsFromRole,
   rebaseFormGrants,
@@ -290,7 +273,6 @@ export function CreateRoleDialog({
   const [initialMembers, setInitialMembers] = useState<Set<string>>(new Set());
   const [selectedAgents, setSelectedAgents] = useState<Set<string>>(new Set());
   const [initialAgents, setInitialAgents] = useState<Set<string>>(new Set());
-  const [showAgents, setShowAgents] = useState(false);
   const [initialName, setInitialName] = useState("");
   const [initialDescription, setInitialDescription] = useState("");
   const [initialGrants, setInitialGrants] = useState<Record<string, RoleGrant>>(
@@ -307,25 +289,23 @@ export function CreateRoleDialog({
   const [template, setTemplate] = useState<string | null>(
     defaultScopes && defaultScopes.length > 0 ? null : "blank",
   );
-  const [showMembers, setShowMembers] = useState(false);
+  const [startedFromLabel, setStartedFromLabel] = useState<string | null>(
+    !isEditing && !(defaultScopes && defaultScopes.length > 0) ? "Blank" : null,
+  );
+  const [startedFromGrants, setStartedFromGrants] = useState<
+    Record<string, RoleGrant>
+  >({});
+  const [startedFromCredentialRules, setStartedFromCredentialRules] = useState<
+    CredentialRule[]
+  >(() => credentialRulesFromRole(undefined));
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [activeMatrixTab, setActiveMatrixTab] = useState<string>("platform");
   const [assignmentConfirmed, setAssignmentConfirmed] = useState(false);
   const [initialized, setInitialized] = useState(false);
 
   // ─── Rule editor state ────────────────────────────────────────
-  type DialogStep = "form" | "rule-editor" | "review";
+  type DialogStep = "form" | "rule-editor";
   const [dialogStep, setDialogStep] = useState<DialogStep>("form");
-  // What the pending save adds, shown for review before it goes through. The
-  // save commits the grants that were reviewed, not the form as it stands
-  // when the review is confirmed.
-  const [review, setReview] = useState<{
-    grants: SdkRoleGrant[];
-    credentials: CredentialRule[];
-    credentialChanges: CredentialChangeLine[];
-    added: AddedPermission[];
-    removedKinds: Disposition[];
-    newHolders: NewHolders | null;
-    confirmed: boolean;
-  } | null>(null);
   const [editingScopeSlug, setEditingScopeSlug] = useState<Scope | null>(null);
   const [editingRuleIndex, setEditingRuleIndex] = useState<number>(-1);
   const [draftRule, setDraftRule] = useState<ScopeRule | null>(null);
@@ -366,10 +346,6 @@ export function CreateRoleDialog({
   // Everything below reads the catalogue, so the save stays disabled until it
   // has loaded; a failed fetch says why rather than leaving the button dead.
   const scopeDefinitions = scopesData?.scopes;
-  const catalogue = useMemo(
-    () => scopeCatalogue(scopeDefinitions),
-    [scopeDefinitions],
-  );
   const userVisibleScopeDefinitions = useMemo(
     () =>
       (scopeDefinitions ?? []).filter(
@@ -382,12 +358,6 @@ export function CreateRoleDialog({
 
   const mcpInventory = useOrgMcpServers(open, { includeGateways: true });
   const authClients = useAllAuthClients({ enabled: open });
-  // The server whose credentials the credentials table is narrowed to, after
-  // its cell in the server grid was clicked.
-  const [credentialServer, setCredentialServer] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
 
   const projectList = useMemo(
     () =>
@@ -509,10 +479,6 @@ export function CreateRoleDialog({
         invalidateAllResourceAudience(queryClient),
         invalidateAllMembers(queryClient),
       ]);
-      // The review step is done with once the save lands, whether the
-      // editor closes or stays open on its page.
-      setReview(null);
-      setDialogStep("form");
       const saved = submitted.current;
       // A save the server accepted can still leave a permission as it was, so
       // check what it stored before saying it saved. The form keeps the
@@ -547,7 +513,13 @@ export function CreateRoleDialog({
         setInitialMembers(saved.members);
         setInitialAgents(saved.agents);
         setSavedCredentialRules(storedCredentialRules);
-        if (allStored) toast.success("Role saved");
+        if (allStored) {
+          setTemplate(null);
+          setStartedFromLabel(null);
+          setStartedFromGrants({});
+          setStartedFromCredentialRules(credentialRulesFromRole(undefined));
+          toast.success("Role saved");
+        }
         return;
       }
       if (allStored) handleClose();
@@ -555,6 +527,21 @@ export function CreateRoleDialog({
   });
 
   const isMutating = createRole.isPending || updateRole.isPending;
+
+  // Align implied View allows covered by Manage with the baseline so toggling
+  // a Manage switch off and back on (e.g. on Admin) does not leave phantom
+  // unsaved changes when every control matches the saved role.
+  const reconciledGrants = useMemo(
+    () =>
+      scopeDefinitions
+        ? reconcileImpliedViewGrants(
+            grants,
+            isEditing ? initialGrants : {},
+            scopeDefinitions,
+          )
+        : grants,
+    [grants, isEditing, initialGrants, scopeDefinitions],
+  );
 
   const saveDisabled =
     !scopeDefinitions ||
@@ -568,7 +555,7 @@ export function CreateRoleDialog({
         credentialRulesKey(savedCredentialRules),
       name,
       description,
-      grants,
+      grants: reconciledGrants,
       selectedMembers,
       selectedAgents,
       initial: {
@@ -604,7 +591,11 @@ export function CreateRoleDialog({
     null,
   );
   const pickTemplate = (next: RoleTemplate) => {
-    if (template === null && Object.keys(grants).length > 0) {
+    setTemplatePickerOpen(false);
+    if (
+      (isEditing || template === null) &&
+      (Object.keys(grants).length > 0 || credentialRules.length > 0)
+    ) {
       setPendingTemplate(next);
       return;
     }
@@ -613,37 +604,36 @@ export function CreateRoleDialog({
 
   const applyTemplate = (next: RoleTemplate) => {
     const previous = templates.find((t) => t.key === template);
+    const nextGrants = next.grants();
+    if (isEditing) {
+      // Risk policy grants live outside the role editor; replacing permissions
+      // from a template must leave them intact.
+      for (const [scope, grant] of Object.entries(initialGrants)) {
+        if (scope.startsWith("risk_policy:")) {
+          nextGrants[scope] = grant;
+        }
+      }
+    }
+    const nextCredentials = next.credentialRules();
     setAssignmentConfirmed(false);
-    setGrants(next.grants());
+    setGrants(nextGrants);
+    setCredentialRules(nextCredentials);
     setTemplate(next.key);
+    setStartedFromLabel(next.label);
+    setStartedFromGrants(nextGrants);
+    setStartedFromCredentialRules(nextCredentials);
     setMatrixEpoch((epoch) => epoch + 1);
     // A name the person typed stays; one a template put there follows it.
-    if (name.trim() === "" || name === previous?.name) setName(next.name);
+    if (!isEditing && (name.trim() === "" || name === previous?.name)) {
+      setName(next.name);
+    }
   };
 
-  // Every deny the role stores, counted for the footer: a deny set far up
-  // the page is still in view where the role is saved.
-  const denyCount = useMemo(() => {
-    const views = mcpRowViews(mcpInventory.groups, projectList);
-    return roleDenies(
-      grants,
-      mcpInventory.settled ? views.map((v) => v.row) : null,
-      platformAreas(userVisibleScopeDefinitions),
-      viewOnlyRows(views),
-    ).length;
-  }, [grants, mcpInventory, projectList, userVisibleScopeDefinitions]);
-
-  const mcpDenyUncounted =
-    !mcpInventory.settled &&
-    ["mcp:connect", "mcp:read", "mcp:write"].some((scope) =>
-      (grants[scope]?.rules ?? []).some((rule) => rule.effect === "deny"),
-    );
-
+  const sameSet = (a: Set<string>, b: Set<string>) =>
+    a.size === b.size && [...a].every((id) => b.has(id));
   const credentialsChanged =
     credentialRulesKey(credentialRules) !==
     credentialRulesKey(savedCredentialRules);
-  const sameSet = (a: Set<string>, b: Set<string>) =>
-    a.size === b.size && [...a].every((id) => b.has(id));
   // Whether an existing role differs from what is stored, so it can be put
   // back in one step.
   const canReset =
@@ -651,7 +641,8 @@ export function CreateRoleDialog({
     initialized &&
     (name !== initialName ||
       description !== initialDescription ||
-      grantKeysStringFn(grants) !== grantKeysStringFn(initialGrants) ||
+      grantKeysStringFn(reconciledGrants) !==
+        grantKeysStringFn(initialGrants) ||
       credentialsChanged ||
       !sameSet(selectedMembers, initialMembers) ||
       !sameSet(selectedAgents, initialAgents));
@@ -662,6 +653,10 @@ export function CreateRoleDialog({
     setCredentialRules(savedCredentialRules);
     setSelectedMembers(new Set(initialMembers));
     setSelectedAgents(new Set(initialAgents));
+    setTemplate(null);
+    setStartedFromLabel(null);
+    setStartedFromGrants({});
+    setStartedFromCredentialRules(credentialRulesFromRole(undefined));
     setAssignmentConfirmed(false);
     setMatrixEpoch((epoch) => epoch + 1);
   };
@@ -717,23 +712,9 @@ export function CreateRoleDialog({
           };
           let rules = [...grant.rules];
           if (editingRuleIndex >= 0 && editingRuleIndex < rules.length) {
-            // Editing existing rule — replace in place
-            const originalRule = grant.rules[editingRuleIndex];
+            // Editing existing rule — replace in place. Standing exclusions
+            // live independently and stay intact when an allow's scope changes.
             rules[editingRuleIndex] = draftRule;
-            // Allow changed: clear exceptions scoped to the old allow.
-            const toSortedJSON = (s: Selector[] | null | undefined) =>
-              JSON.stringify(
-                [...(s ?? [])].sort((a, b) =>
-                  JSON.stringify(a).localeCompare(JSON.stringify(b)),
-                ),
-              );
-            if (
-              draftRule.effect === "allow" &&
-              toSortedJSON(originalRule?.selectors) !==
-                toSortedJSON(draftRule.selectors)
-            ) {
-              rules = rules.filter((r) => r.effect !== "deny");
-            }
           } else if (draftRule.effect === "deny") {
             // One exception per scope: replace any existing exception.
             rules = rules.filter((r) => r.effect !== "deny");
@@ -754,21 +735,6 @@ export function CreateRoleDialog({
       setEditingRuleIndex(-1);
       setDraftRule(null);
     }, 300);
-  };
-
-  const removeRule = (scopeSlug: string, ruleIndex: number) => {
-    updateGrants((prev) => {
-      const grant = prev[scopeSlug];
-      if (!grant) return prev;
-      const result = applyRemoveRule(grant, ruleIndex);
-      const next = { ...prev };
-      if (result === null) {
-        delete next[scopeSlug];
-      } else {
-        next[scopeSlug] = result;
-      }
-      return next;
-    });
   };
 
   // ─── Group operations ─────────────────────────────────────────
@@ -814,118 +780,313 @@ export function CreateRoleDialog({
 
   // The grants the form holds now, in the shape the save sends.
   const pendingGrants = useMemo(
-    () => (scopeDefinitions ? sdkGrantsFromForm(grants, scopeDefinitions) : []),
-    [grants, scopeDefinitions],
+    () =>
+      scopeDefinitions
+        ? sdkGrantsFromForm(reconciledGrants, scopeDefinitions)
+        : [],
+    [reconciledGrants, scopeDefinitions],
   );
 
-  // A review is of the grants as they were when it opened. The form follows
-  // the role as it is read again, so if the grants change while the review is
-  // open, what was reviewed is no longer what would be saved: the review
-  // closes, and the next save opens a fresh one.
-  if (
-    review &&
-    dialogStep === "review" &&
-    (JSON.stringify(pendingGrants) !== JSON.stringify(review.grants) ||
-      credentialRulesKey(credentialRules) !==
-        credentialRulesKey(review.credentials))
-  ) {
-    setReview(null);
-    setDialogStep("form");
-  }
-
-  // A save that adds a permission, or adds holders to a role that grants
-  // sensitive access, goes through the review step first; the confirmation
-  // there is required only when something sensitive is among what it gives.
-  const handleSubmit = () => {
-    if (!scopeDefinitions) return;
-
-    if (dialogStep === "review") {
-      if (review) commitSave(review.grants, review.credentials);
-      return;
-    }
-
-    const sdkGrants = pendingGrants;
-    let addGrants = sdkGrants;
-    let removedKinds: Disposition[] = [];
-    let newHolders: NewHolders | null = null;
+  // Number of unsaved edits shown in the sticky save bar.
+  const unsavedChangeCount = useMemo(() => {
+    if (!scopeDefinitions) return 0;
+    if (isEditing && !initialized) return 0;
+    let count = 0;
     if (isEditing) {
-      const changes = diffGrants(
-        sdkGrantsFromForm(storedGrants ?? {}, scopeDefinitions),
-        sdkGrants,
+      if (name !== initialName) count += 1;
+      if (description !== initialDescription) count += 1;
+      const grantDiff = diffGrants(
+        sdkGrantsFromForm(initialGrants, scopeDefinitions),
+        pendingGrants,
       );
-      // Lifting an exception gives the permission back where it applied,
-      // so it is reviewed like an addition.
-      addGrants = [
-        ...changes.addGrants,
-        ...liftedExceptions(changes.removeGrants, sdkGrants, catalogue),
-      ];
-      removedKinds = removedToolKindRules(changes.removeGrants, sdkGrants);
-      // Whoever the save adds to the role gains everything it grants, as
-      // the save leaves it. A new role's grants are all additions already.
-      const members = [...selectedMembers].filter(
-        (id) => !initialMembers.has(id),
-      ).length;
-      const agents = [...selectedAgents].filter(
-        (id) => !initialAgents.has(id),
-      ).length;
-      if (members + agents > 0) {
-        const sensitive = addedPermissions(sdkGrants, catalogue).filter(
-          (p) => p.sensitive,
-        );
-        if (sensitive.length > 0) newHolders = { members, agents, sensitive };
+      count += grantDiff.addGrants.length + grantDiff.removeGrants.length;
+      const credDiff = credentialRuleChanges(
+        savedCredentialRules,
+        credentialRules,
+      );
+      count += credDiff.add.length + credDiff.remove.length;
+      for (const id of selectedMembers) {
+        if (!initialMembers.has(id)) count += 1;
       }
+      for (const id of initialMembers) {
+        if (!selectedMembers.has(id)) count += 1;
+      }
+      for (const id of selectedAgents) {
+        if (!initialAgents.has(id)) count += 1;
+      }
+      for (const id of initialAgents) {
+        if (!selectedAgents.has(id)) count += 1;
+      }
+      return count;
     }
-    const added = addedPermissions(addGrants, catalogue);
-    const credentialChanges = credentialChangeLines(
-      credentialRulesFromRole(editingRole ?? undefined),
+    if (name.trim()) count += 1;
+    if (description.trim()) count += 1;
+    count += pendingGrants.length;
+    count += credentialRules.length;
+    count += selectedMembers.size;
+    count += selectedAgents.size;
+    return count;
+  }, [
+    scopeDefinitions,
+    isEditing,
+    initialized,
+    name,
+    initialName,
+    description,
+    initialDescription,
+    initialGrants,
+    pendingGrants,
+    savedCredentialRules,
+    credentialRules,
+    selectedMembers,
+    initialMembers,
+    selectedAgents,
+    initialAgents,
+  ]);
+
+  const changesSinceTemplate = useMemo(() => {
+    if (!scopeDefinitions || !startedFromLabel) return 0;
+    const compared = reconcileImpliedViewGrants(
+      grants,
+      startedFromGrants,
+      scopeDefinitions,
+    );
+    const d = diffGrants(
+      sdkGrantsFromForm(startedFromGrants, scopeDefinitions),
+      sdkGrantsFromForm(compared, scopeDefinitions),
+    );
+    const c = credentialRuleChanges(
+      startedFromCredentialRules,
+      credentialRules,
+    );
+    return (
+      d.addGrants.length +
+      d.removeGrants.length +
+      c.add.length +
+      c.remove.length
+    );
+  }, [
+    scopeDefinitions,
+    startedFromLabel,
+    startedFromGrants,
+    startedFromCredentialRules,
+    grants,
+    credentialRules,
+  ]);
+
+  const readbackAreas = useMemo(
+    () => platformAreas(userVisibleScopeDefinitions),
+    [userVisibleScopeDefinitions],
+  );
+  const readbackRowViews = useMemo(
+    () => mcpRowViews(mcpInventory.groups, projectList),
+    [mcpInventory.groups, projectList],
+  );
+  const readbackViewOnly = useMemo(
+    () => viewOnlyRows(readbackRowViews),
+    [readbackRowViews],
+  );
+  const readbackDenies = useMemo(
+    () =>
+      roleDenies(
+        grants,
+        mcpInventory.settled ? readbackRowViews.map((v) => v.row) : null,
+        readbackAreas,
+        readbackViewOnly,
+      ),
+    [
+      grants,
+      mcpInventory.settled,
+      readbackRowViews,
+      readbackAreas,
+      readbackViewOnly,
+    ],
+  );
+  const baselineReadbackDenies = useMemo(
+    () =>
+      isEditing
+        ? roleDenies(
+            initialGrants,
+            mcpInventory.settled ? readbackRowViews.map((v) => v.row) : null,
+            readbackAreas,
+            readbackViewOnly,
+          )
+        : [],
+    [
+      isEditing,
+      initialGrants,
+      mcpInventory.settled,
+      readbackRowViews,
+      readbackAreas,
+      readbackViewOnly,
+    ],
+  );
+
+  const liveCredentialChangeLines = useMemo(() => {
+    const lines = credentialChangeLines(
+      isEditing ? savedCredentialRules : credentialRulesFromRole(undefined),
       credentialRules,
       new Map((authClients.data ?? []).map((c) => [c.id, c])),
       new Map(projectList.map((p) => [p.id, p.name])),
     );
-    // A credential change that gives access is reviewed like a permission.
-    const credentialsGiven = credentialChangesGiveAccess(
-      credentialRulesFromRole(editingRole ?? undefined),
-      credentialRules,
-      authClients.data ?? [],
-    );
-    if (
-      added.length > 0 ||
-      removedKinds.length > 0 ||
-      newHolders ||
-      credentialsGiven
-    ) {
-      setReview({
-        grants: sdkGrants,
-        credentials: credentialRules,
-        credentialChanges,
-        added,
-        removedKinds,
-        newHolders,
-        confirmed: false,
-      });
-      setDialogStep("review");
-      return;
+    return lines.map((line) => ({
+      text: `${line.verb} ${line.what}`,
+      kind: (line.verb === "Can use" || line.verb === "Block lifted"
+        ? "add"
+        : "remove") as "add" | "remove",
+    }));
+  }, [
+    isEditing,
+    savedCredentialRules,
+    credentialRules,
+    authClients.data,
+    projectList,
+  ]);
+
+  const liveMetadataChanges = useMemo(() => {
+    const lines: string[] = [];
+    if (isEditing) {
+      if (!isSystemRole && name !== initialName) {
+        lines.push(`Name changed to "${name.trim()}"`);
+      }
+      if (!isSystemRole && description !== initialDescription) {
+        lines.push("Description updated");
+      }
+      const addedM = [...selectedMembers].filter(
+        (id) => !initialMembers.has(id),
+      ).length;
+      const removedM = [...initialMembers].filter(
+        (id) => !selectedMembers.has(id),
+      ).length;
+      const addedA = [...selectedAgents].filter(
+        (id) => !initialAgents.has(id),
+      ).length;
+      const removedA = [...initialAgents].filter(
+        (id) => !selectedAgents.has(id),
+      ).length;
+      if (addedM > 0) {
+        lines.push(`Assign ${addedM} ${addedM === 1 ? "member" : "members"}`);
+      }
+      if (removedM > 0) {
+        lines.push(
+          `Remove ${removedM} ${removedM === 1 ? "member" : "members"}`,
+        );
+      }
+      if (addedA > 0) {
+        lines.push(`Assign ${addedA} ${addedA === 1 ? "agent" : "agents"}`);
+      }
+      if (removedA > 0) {
+        lines.push(`Remove ${removedA} ${removedA === 1 ? "agent" : "agents"}`);
+      }
+    } else {
+      if (name.trim()) lines.push(`Name set to "${name.trim()}"`);
+      if (description.trim()) lines.push("Description added");
+      if (selectedMembers.size > 0) {
+        lines.push(
+          `Assign ${selectedMembers.size} ${selectedMembers.size === 1 ? "member" : "members"}`,
+        );
+      }
+      if (selectedAgents.size > 0) {
+        lines.push(
+          `Assign ${selectedAgents.size} ${selectedAgents.size === 1 ? "agent" : "agents"}`,
+        );
+      }
     }
-    commitSave(sdkGrants, credentialRules);
-  };
+    return lines;
+  }, [
+    isEditing,
+    isSystemRole,
+    name,
+    initialName,
+    description,
+    initialDescription,
+    selectedMembers,
+    initialMembers,
+    selectedAgents,
+    initialAgents,
+  ]);
 
-  const needsReviewConfirmation =
-    !!review && reviewNeedsConfirmation(review.added, review.newHolders);
-  const holdersNote = editingRole
-    ? `${editingRole.memberCount} ${editingRole.memberCount === 1 ? "member holds" : "members hold"} this role today.`
-    : selectedMembers.size > 0
-      ? `It will be assigned to ${selectedMembers.size} ${selectedMembers.size === 1 ? "member" : "members"}.`
-      : undefined;
+  const roleReadback = useMemo(
+    () =>
+      buildRoleReadback({
+        grants: reconciledGrants,
+        baselineGrants: isEditing ? initialGrants : {},
+        credentialRules,
+        areas: readbackAreas,
+        rowViews: readbackRowViews,
+        projects: projectList,
+        clients: authClients.data ?? null,
+        denies: readbackDenies,
+        baselineDenies: baselineReadbackDenies,
+        metadataChanges: liveMetadataChanges,
+        credentialChangeLines: liveCredentialChangeLines,
+      }),
+    [
+      reconciledGrants,
+      isEditing,
+      initialGrants,
+      credentialRules,
+      readbackAreas,
+      readbackRowViews,
+      projectList,
+      authClients.data,
+      readbackDenies,
+      baselineReadbackDenies,
+      liveMetadataChanges,
+      liveCredentialChangeLines,
+    ],
+  );
 
-  const closeReview = () => {
-    setReview(null);
-    setDialogStep("form");
-  };
+  // The number in the footer is the length of the list it opens. An edit the
+  // list has no line for still counts as something to save.
+  const changeCount = roleReadback.changes.length || unsavedChangeCount;
 
-  const commitSave = (
-    sdkGrants: SdkRoleGrant[],
-    credentials: CredentialRule[],
-  ) => {
+  const effectiveMemberCount = isEditing
+    ? Math.max(editingRole?.memberCount ?? 0, selectedMembers.size)
+    : selectedMembers.size;
+
+  const directoryMappingsQuery = useDirectoryRoleMappings(
+    undefined,
+    undefined,
+    {
+      enabled:
+        open && !hideAssignments && !!organization.scimEnabled && !!editingRole,
+      throwOnError: false,
+    },
+  );
+  const directorySourcesList = useMemo(
+    () =>
+      editingRole && directoryMappingsQuery.data
+        ? roleDirectorySources(
+            directoryMappingsQuery.data,
+            members,
+            editingRole,
+          )
+        : [],
+    [editingRole, directoryMappingsQuery.data, members],
+  );
+  const assignedTabCount = useMemo(() => {
+    const agentPart = `${selectedAgents.size} ${selectedAgents.size === 1 ? "agent" : "agents"}`;
+    if (organization.scimEnabled) {
+      const groupCount = directorySourcesList.length;
+      const groupPart =
+        groupCount === 0
+          ? "No groups"
+          : `${groupCount} ${groupCount === 1 ? "group" : "groups"}`;
+      return `${groupPart} · ${agentPart}`;
+    }
+    const peoplePart = `${selectedMembers.size} ${selectedMembers.size === 1 ? "person" : "people"}`;
+    return `${peoplePart} · ${agentPart}`;
+  }, [
+    organization.scimEnabled,
+    directorySourcesList.length,
+    selectedMembers.size,
+    selectedAgents.size,
+  ]);
+
+  const handleSubmit = () => {
+    const sdkGrants = pendingGrants;
+    const credentials = credentialRules;
     if (!scopeDefinitions) return;
 
     if (isEditing) {
@@ -951,7 +1112,7 @@ export function CreateRoleDialog({
         credentialRules: credentials,
         name,
         description,
-        formGrants: grants,
+        formGrants: reconciledGrants,
         grants: sdkGrants,
         members: new Set(selectedMembers),
         agents: new Set(selectedAgents),
@@ -1015,21 +1176,22 @@ export function CreateRoleDialog({
     setGrants({});
     setCredentialRules(credentialRulesFromRole(undefined));
     setSavedCredentialRules(credentialRulesFromRole(undefined));
-    setCredentialServer(null);
     setSelectedMembers(new Set());
     setInitialMembers(new Set());
     setSelectedAgents(new Set());
     setInitialAgents(new Set());
-    setShowAgents(false);
     setInitialName("");
     setInitialDescription("");
     setInitialGrants({});
-    setShowMembers(false);
     setTemplate("blank");
+    setStartedFromLabel(!isEditing ? "Blank" : null);
+    setStartedFromGrants({});
+    setStartedFromCredentialRules(credentialRulesFromRole(undefined));
+    setTemplatePickerOpen(false);
+    setActiveMatrixTab("platform");
     setAssignmentConfirmed(false);
     setInitialized(false);
     setDialogStep("form");
-    setReview(null);
     setEditingScopeSlug(null);
     setEditingRuleIndex(-1);
     setDraftRule(null);
@@ -1083,8 +1245,7 @@ export function CreateRoleDialog({
                   <ArrowLeft className="h-4 w-4" />
                 </button>
                 <span>
-                  {editingRuleIndex >= 0 ? "Edit" : "Create"}{" "}
-                  {draftRule?.effect === "allow" ? "allow" : "exception"} rule
+                  {editingRuleIndex >= 0 ? "Edit" : "Create"} exception rule
                 </span>
               </div>
             ) : isEditing ? (
@@ -1095,9 +1256,8 @@ export function CreateRoleDialog({
           </Title>
           {dialogStep === "rule-editor" && draftRule && (
             <Description className="text-muted-foreground mr-5 ml-7 line-clamp-2 text-xs">
-              {draftRule.effect === "allow"
-                ? "Choose which resources this role can access. Start broad — you can add exceptions later to restrict specific items."
-                : "Exclude specific resources that the allow rule would otherwise permit."}
+              Exclude specific resources that the allow rule would otherwise
+              permit.
             </Description>
           )}
         </Header>
@@ -1114,338 +1274,211 @@ export function CreateRoleDialog({
           {/* ─── Panel 1: Role form ─── */}
           <div
             className={cn(
-              "w-full shrink-0 space-y-4 overflow-y-auto",
+              "w-full shrink-0 overflow-y-auto",
               // On a page the surrounding layout already sets the gutter;
               // adding the sheet's would indent the form past the title.
-              isPage ? "pt-2" : "px-4 pt-3",
+              isPage ? "space-y-6 pt-2" : "space-y-4 px-4 pt-3",
             )}
           >
-            <div
-              className={cn("grid gap-4", isPage && "md:grid-cols-[2fr_3fr]")}
-            >
-              <InputField
-                label="Name"
-                placeholder="e.g., Project Manager"
-                required
-                autoFocus
-                disabled={editingRole?.isSystem}
-                value={name}
-                // Only a new or changed name is checked. A saved one, such as a
-                // system role's or one imported from the directory, was
-                // accepted already, and an error on it would have no fix.
-                error={
-                  editingRole && name === initialName
-                    ? undefined
-                    : (roleNameProblem(name) ?? undefined)
-                }
-                onChange={(e) => setName(e.target.value)}
-              />
+            <>
+              <div
+                className={cn("grid gap-4", isPage && "md:grid-cols-[2fr_3fr]")}
+              >
+                <InputField
+                  label="Name"
+                  placeholder="e.g., Project Manager"
+                  required
+                  autoFocus
+                  disabled={editingRole?.isSystem}
+                  value={name}
+                  // Only a new or changed name is checked. A saved one, such as a
+                  // system role's or one imported from the directory, was
+                  // accepted already, and an error on it would have no fix.
+                  error={
+                    editingRole && name === initialName
+                      ? undefined
+                      : (roleNameProblem(name) ?? undefined)
+                  }
+                  onChange={(e) => setName(e.target.value)}
+                />
 
-              <AnyField
-                label="Description"
-                // Beside the name on a page, the field matches it: one line,
-                // and no "optional" tag to push its label off the name's. A
-                // description that already has line breaks keeps the
-                // textarea, since a one-line input would strip them.
-                optionality={isPage ? "hidden" : "visible"}
-                render={(props) =>
-                  isPage && !description.includes("\n") ? (
-                    <Input
-                      {...props}
-                      disabled={editingRole?.isSystem}
-                      placeholder="Describe what this role can do..."
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                    />
+                <AnyField
+                  label="Description"
+                  // Beside the name on a page, the field matches it: one line,
+                  // and no "optional" tag to push its label off the name's. A
+                  // description that already has line breaks keeps the
+                  // textarea, since a one-line input would strip them.
+                  optionality={isPage ? "hidden" : "visible"}
+                  render={(props) =>
+                    isPage && !description.includes("\n") ? (
+                      <Input
+                        {...props}
+                        disabled={editingRole?.isSystem}
+                        placeholder="Describe what this role can do..."
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                      />
+                    ) : (
+                      <textarea
+                        {...props}
+                        rows={2}
+                        disabled={editingRole?.isSystem}
+                        placeholder="Describe what this role can do..."
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        className="border-input placeholder:text-muted-foreground focus-visible:ring-ring flex w-full resize-none border bg-transparent px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                      />
+                    )
+                  }
+                />
+              </div>
+
+              {isSystemRole && (
+                // Quieter than a banner: the fields it describes are right
+                // above it, and already visibly disabled.
+                <Text muted small>
+                  Built-in role. Speakeasy manages its name and description; its
+                  permissions are yours to change.
+                </Text>
+              )}
+
+              <div className="border-border bg-muted/30 flex flex-wrap items-center gap-3 border px-4 py-3">
+                <Info
+                  aria-hidden="true"
+                  className="text-muted-foreground size-4 shrink-0"
+                />
+                <div className="min-w-0 flex-1 text-sm">
+                  {startedFromLabel ? (
+                    <>
+                      <span className="font-medium">
+                        Started from {startedFromLabel}
+                      </span>
+                      {changesSinceTemplate > 0 && (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {changesSinceTemplate}{" "}
+                          {changesSinceTemplate === 1 ? "change" : "changes"}{" "}
+                          since
+                        </span>
+                      )}
+                    </>
                   ) : (
-                    <textarea
-                      {...props}
-                      rows={2}
-                      disabled={editingRole?.isSystem}
-                      placeholder="Describe what this role can do..."
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      className="border-input placeholder:text-muted-foreground focus-visible:ring-ring flex w-full resize-none border bg-transparent px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    />
-                  )
-                }
-              />
-            </div>
-
-            {isSystemRole && (
-              // Quieter than a banner: the fields it describes are right
-              // above it, and already visibly disabled.
-              <Text muted small>
-                Built-in role. Speakeasy manages its name and description; its
-                permissions are yours to change.
-              </Text>
-            )}
-
-            {!isEditing && (
-              <RoleTemplatePicker
-                templates={templates}
-                selected={template}
-                onPick={pickTemplate}
-              />
-            )}
-            <ConfirmDialog
-              open={!!pendingTemplate}
-              onOpenChange={(open) => {
-                if (!open) setPendingTemplate(null);
-              }}
-              title="Replace this role's permissions?"
-              description={`Starting from ${pendingTemplate?.label ?? "a template"} replaces the permissions you have set so far. Name, members and agents stay.`}
-              confirmLabel="Replace permissions"
-              confirmVariant="primary"
-              onConfirm={() => {
-                if (pendingTemplate) applyTemplate(pendingTemplate);
-                setPendingTemplate(null);
-              }}
-            />
-
-            {/* ─── Permissions ─── */}
-            <RoleAccessMatrix
-              key={matrixEpoch}
-              grants={grants}
-              onChange={updateGrants}
-              scopes={userVisibleScopeDefinitions}
-              projects={projectList}
-              inventory={mcpInventory}
-              // An existing role's grants replace the form once they load, so
-              // the grid waits for them rather than take edits that would be
-              // overwritten.
-              loading={isEditing && !initialized}
-              markAgentIneligible={selectedAgents.size > 0}
-              memberCount={selectedMembers.size}
-              onEditRule={openRuleEditor}
-              onRemoveRule={removeRule}
-              credentials={{
-                rules: credentialRules,
-                clients: authClients.data ?? null,
-                onShow: (server) => {
-                  setCredentialServer(server);
-                  document
-                    .getElementById(CREDENTIALS_SECTION_ID)
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                },
-              }}
-            />
-            <CredentialAccessTable
-              holder="role"
-              sectionId={CREDENTIALS_SECTION_ID}
-              rules={credentialRules}
-              onChange={(next) => {
-                setAssignmentConfirmed(false);
-                setCredentialRules(next);
-              }}
-              clients={authClients.data ?? null}
-              clientsError={authClients.isError}
-              onRetry={() => void authClients.refetch()}
-              projects={projectList}
-              serverFilter={credentialServer}
-              onClearServerFilter={() => setCredentialServer(null)}
-              disabled={isEditing && !initialized}
-            />
-
-            {/* ─── Who holds the role ───────────────────────────────
-                Under directory sync the directory decides, so the editor
-                shows the groups and attributes that give the role out in
-                place of a member picker. */}
-            {!hideAssignments && organization.scimEnabled && (
-              <RoleDirectorySources role={editingRole ?? undefined} />
-            )}
-            {!hideAssignments && !organization.scimEnabled && (
-              <div className="border-border border-t pt-4">
-                <button
+                    <>
+                      <span className="font-medium">Custom permissions</span>
+                      {changeCount > 0 && (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {changeCount}{" "}
+                          {changeCount === 1 ? "change" : "changes"} since
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+                <Button
                   type="button"
-                  onClick={() => setShowMembers(!showMembers)}
-                  className="flex w-full items-center gap-1 text-left"
+                  variant="tertiary"
+                  size="sm"
+                  onClick={() => setTemplatePickerOpen(true)}
                 >
-                  <ChevronRight
-                    className={cn(
-                      "h-4 w-4 transition-transform",
-                      showMembers && "rotate-90",
-                    )}
-                  />
-                  <Text variant="body" className="font-medium">
-                    Assign Members
-                  </Text>
-                  <Text variant="body" className="text-muted-foreground ml-1">
-                    {`(optional, ${selectedMembers.size} selected)`}
-                  </Text>
-                </button>
+                  <Button.Text>Start from another role</Button.Text>
+                </Button>
+              </div>
 
-                {showMembers && (
-                  <div className="border-border divide-border divide-y border mt-3">
-                    {/* Select-all header */}
-                    {(() => {
-                      const selectableMembers = getSelectableMembers(
-                        members,
-                        isEditing,
-                        editingRole?.id,
-                      );
-                      const allSelected =
-                        selectableMembers.length > 0 &&
-                        selectableMembers.every((m) =>
-                          selectedMembers.has(m.id),
-                        );
-                      const someSelected =
-                        !allSelected &&
-                        selectableMembers.some((m) =>
-                          selectedMembers.has(m.id),
-                        );
-                      return (
-                        <label className="bg-muted/60 flex cursor-pointer items-center gap-3 px-3 py-2">
-                          <Checkbox
-                            checked={
-                              allSelected
-                                ? true
-                                : someSelected
-                                  ? "indeterminate"
-                                  : false
-                            }
-                            onCheckedChange={() => toggleAllMembers()}
-                          />
-                          <Text
-                            variant="body"
-                            className="text-muted-foreground text-sm font-medium"
-                          >
-                            Select all
-                          </Text>
-                        </label>
-                      );
-                    })()}
-                    {members.map((member) => {
-                      const alreadyHasRole = isMemberLockedToRole(
-                        isEditing,
-                        editingRole?.id,
-                        member.roleIds,
-                      );
-                      return (
-                        <label
-                          key={member.id}
-                          className={cn(
-                            "hover:bg-muted/50 flex cursor-pointer items-center gap-3 px-3 py-2.5",
-                            alreadyHasRole && "cursor-default opacity-50",
-                          )}
-                        >
-                          <Checkbox
-                            checked={
-                              alreadyHasRole || selectedMembers.has(member.id)
-                            }
-                            disabled={alreadyHasRole}
-                            onCheckedChange={() => {
-                              void (!alreadyHasRole && toggleMember(member.id));
+              <Dialog
+                open={templatePickerOpen}
+                onOpenChange={setTemplatePickerOpen}
+              >
+                <Dialog.Content className="sm:max-w-3xl">
+                  <Dialog.Header>
+                    <Dialog.Title>Start from another role</Dialog.Title>
+                    <Dialog.Description>
+                      Pick a starting point to copy its permissions into this
+                      editor. Name, members and agents stay as they are.
+                    </Dialog.Description>
+                  </Dialog.Header>
+                  <RoleTemplatePicker
+                    templates={templates}
+                    selected={template}
+                    onPick={pickTemplate}
+                  />
+                </Dialog.Content>
+              </Dialog>
+              <ConfirmDialog
+                open={!!pendingTemplate}
+                onOpenChange={(open) => {
+                  if (!open) setPendingTemplate(null);
+                }}
+                title="Replace this role's permissions?"
+                description={`Starting from ${pendingTemplate?.label ?? "a template"} replaces the permissions you have set so far. Name, members and agents stay.`}
+                confirmLabel="Replace permissions"
+                confirmVariant="primary"
+                onConfirm={() => {
+                  if (pendingTemplate) applyTemplate(pendingTemplate);
+                  setPendingTemplate(null);
+                }}
+              />
+
+              {/* ─── Permissions & Assignments ─── */}
+              <RoleAccessMatrix
+                key={matrixEpoch}
+                grants={grants}
+                onChange={updateGrants}
+                scopes={userVisibleScopeDefinitions}
+                projects={projectList}
+                inventory={mcpInventory}
+                // An existing role's grants replace the form once they load, so
+                // the grid waits for them rather than take edits that would be
+                // overwritten.
+                loading={isEditing && !initialized}
+                markAgentIneligible={selectedAgents.size > 0}
+                memberCount={effectiveMemberCount}
+                activeTab={activeMatrixTab}
+                onActiveTabChange={setActiveMatrixTab}
+                onEditRule={openRuleEditor}
+                credentials={{
+                  sectionId: CREDENTIALS_SECTION_ID,
+                  rules: credentialRules,
+                  onChange: (next) => {
+                    setAssignmentConfirmed(false);
+                    setTemplate(null);
+                    setCredentialRules(next);
+                  },
+                  clients: authClients.data ?? null,
+                  clientsError: authClients.isError,
+                  onRetry: () => void authClients.refetch(),
+                  disabled: isEditing && !initialized,
+                }}
+                assignedTab={
+                  hideAssignments
+                    ? undefined
+                    : {
+                        count: assignedTabCount,
+                        content: (
+                          <RoleAssignedToTab
+                            scimEnabled={!!organization.scimEnabled}
+                            editingRole={editingRole ?? null}
+                            isEditing={isEditing}
+                            members={members}
+                            selectedMembers={selectedMembers}
+                            onToggleMember={toggleMember}
+                            onToggleAllMembers={toggleAllMembers}
+                            agents={agents}
+                            selectedAgents={selectedAgents}
+                            onToggleAgent={toggleAgent}
+                            directorySources={{
+                              sources: directorySourcesList,
+                              isPending: directoryMappingsQuery.isPending,
+                              isError: directoryMappingsQuery.isError,
+                              onRetry: () =>
+                                void directoryMappingsQuery.refetch(),
                             }}
                           />
-                          <Avatar className="h-7 w-7">
-                            {member.photoUrl && (
-                              <AvatarImage
-                                src={member.photoUrl}
-                                alt={member.name}
-                              />
-                            )}
-                            <AvatarFallback className="text-xs">
-                              {member.name
-                                .split(" ")
-                                .map((n) => n[0])
-                                .join("")
-                                .toUpperCase()
-                                .slice(0, 2)}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <Text
-                              variant="body"
-                              className="text-sm font-medium"
-                            >
-                              {member.name}
-                            </Text>
-                            <Text
-                              variant="body"
-                              className="text-muted-foreground text-xs"
-                            >
-                              {member.email}
-                            </Text>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ─── Assign Agents ─────────────────────────────────────
-                Not gated on SCIM: a directory syncs people, never agents,
-                so this is the only place an agent's roles are decided. */}
-            {!hideAssignments && (
-              <div className="border-border border-t pt-4">
-                <button
-                  type="button"
-                  onClick={() => setShowAgents(!showAgents)}
-                  className="flex w-full items-center gap-1 text-left"
-                >
-                  <ChevronRight
-                    className={cn(
-                      "h-4 w-4 transition-transform",
-                      showAgents && "rotate-90",
-                    )}
-                  />
-                  <Text variant="body" className="font-medium">
-                    Assign Agents
-                  </Text>
-                  <Text variant="body" className="text-muted-foreground ml-1">
-                    (optional, {selectedAgents.size} selected)
-                  </Text>
-                </button>
-
-                {showAgents && (
-                  <div className="border-border divide-border mt-3 divide-y border">
-                    {agents.length === 0 ? (
-                      <div className="px-3 py-6 text-center">
-                        <Text muted small>
-                          No agents in this organization yet.
-                        </Text>
-                      </div>
-                    ) : (
-                      agents.map((agent) => (
-                        <label
-                          key={agent.id}
-                          className="hover:bg-muted/50 flex cursor-pointer items-center gap-3 px-3 py-2.5"
-                        >
-                          <Checkbox
-                            checked={selectedAgents.has(agent.id)}
-                            onCheckedChange={() => toggleAgent(agent.id)}
-                          />
-                          <Avatar className="h-7 w-7">
-                            <AvatarFallback className="text-xs">
-                              <Bot className="h-3.5 w-3.5" />
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <Text
-                              variant="body"
-                              className="text-sm font-medium"
-                            >
-                              {agent.name}
-                            </Text>
-                            <Text
-                              variant="body"
-                              className="text-muted-foreground text-xs"
-                            >
-                              {agent.lifecycle === "active"
-                                ? "Agent"
-                                : `Agent \u00b7 ${agent.lifecycle}`}
-                            </Text>
-                          </div>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+                        ),
+                      }
+                }
+              />
+            </>
           </div>
 
           {/* ─── Panel 2: Rule editor ─── */}
@@ -1455,14 +1488,8 @@ export function CreateRoleDialog({
           <RuleEditorFrame
             isPage={isPage}
             open={dialogStep === "rule-editor"}
-            title={`${editingRuleIndex >= 0 ? "Edit" : "Create"} ${
-              draftRule?.effect === "allow" ? "allow" : "exception"
-            } rule`}
-            description={
-              draftRule?.effect === "allow"
-                ? "Choose which resources this role can access. Start broad — you can add exceptions later to restrict specific items."
-                : "Exclude specific resources that the allow rule would otherwise permit."
-            }
+            title={`${editingRuleIndex >= 0 ? "Edit" : "Create"} exception rule`}
+            description="Exclude specific resources that the allow rule would otherwise permit."
             onDone={saveAndCloseRuleEditor}
             onDismiss={discardRuleEditor}
           >
@@ -1486,7 +1513,11 @@ export function CreateRoleDialog({
                   }
                   isDeny={draftRule.effect === "deny"}
                   allowedPanels={
-                    draftRule.effect === "deny" ? denyAllowedPanels : undefined
+                    draftRule.effect === "deny"
+                      ? denyAllowedPanels
+                      : editingScopeSlug === "mcp:create"
+                        ? ["all", "projects"]
+                        : undefined
                   }
                   // An exception can subtract from anything the permission
                   // allows, so the picker is offered every allow rule's
@@ -1516,80 +1547,11 @@ export function CreateRoleDialog({
         </Footer>
       )}
 
-      {/* The review step is a modal over the form in both presentations, so
-          the form's footer stays where it is underneath. */}
-      <Dialog
-        open={dialogStep === "review"}
-        onOpenChange={(open) => {
-          if (!open) closeReview();
-        }}
-      >
-        <Dialog.Content className="sm:max-w-lg">
-          <Dialog.Header>
-            <Dialog.Title>
-              Review changes to &ldquo;{name.trim() || "this role"}&rdquo;
-            </Dialog.Title>
-            <Dialog.Description>
-              {review && review.added.length > 0
-                ? "These permissions are added when the role is saved."
-                : review && review.removedKinds.length > 0
-                  ? "These tool kind rules are removed when the role is saved."
-                  : review && review.credentialChanges.length > 0
-                    ? "These credential changes apply when the role is saved."
-                    : "The members and agents added to this role gain its sensitive permissions when it is saved."}
-            </Dialog.Description>
-          </Dialog.Header>
-          {review && (
-            <ReviewGrantsStep
-              added={review.added}
-              removedKinds={review.removedKinds}
-              credentialChanges={review.credentialChanges}
-              newHolders={review.newHolders}
-              holdersNote={holdersNote}
-              confirmed={review.confirmed}
-              onConfirmedChange={(confirmed) =>
-                setReview({ ...review, confirmed })
-              }
-            />
-          )}
-          <Dialog.Footer>
-            <Button variant="secondary" onClick={closeReview}>
-              Back
-            </Button>
-            <Button
-              onClick={handleSubmit}
-              disabled={
-                isMutating ||
-                !review ||
-                (needsReviewConfirmation && !review.confirmed)
-              }
-            >
-              {isMutating && (
-                <Button.LeftIcon>
-                  <Spinner className="mr-0" />
-                </Button.LeftIcon>
-              )}
-              <Button.Text>
-                {isMutating
-                  ? isEditing
-                    ? "Saving…"
-                    : "Creating…"
-                  : isEditing
-                    ? "Save role"
-                    : "Create role"}
-              </Button.Text>
-            </Button>
-          </Dialog.Footer>
-        </Dialog.Content>
-      </Dialog>
-
       {(dialogStep !== "rule-editor" || isPage) && (
         <Footer
-          // On a page the bar stays in view while the role scrolls under
-          // it, so the denies it counts and Save are always at hand.
           className={cn(
             "border-border flex-col border-t",
-            isPage && "bg-card sticky bottom-0 z-10 mt-6 py-3",
+            isPage && "bg-card sticky bottom-0 z-30 -mx-8 mt-6 px-8 py-3",
           )}
         >
           {confirmAssignmentFor && !isEditing && (
@@ -1611,7 +1573,8 @@ export function CreateRoleDialog({
           {scopesError && (
             <div className="flex items-center justify-between gap-3 self-stretch">
               <Text variant="body" className="text-destructive text-sm">
-                Failed to load permissions, so the role can't be saved yet.
+                Failed to load permissions, so the role can&rsquo;t be saved
+                yet.
               </Text>
               <Button
                 variant="secondary"
@@ -1622,42 +1585,45 @@ export function CreateRoleDialog({
               </Button>
             </div>
           )}
-          <div className="flex flex-wrap items-center justify-end gap-2 self-stretch">
-            {(denyCount > 0 || mcpDenyUncounted) && (
-              <span className="text-destructive mr-auto flex items-center gap-2 text-sm">
-                <Ban aria-hidden="true" className="size-4" />
-                {/* Until the servers are listed the MCP denies cannot be
-                    told apart, so no number is better than a low one. */}
-                {mcpDenyUncounted
-                  ? "Explicit denies"
-                  : denyCountLabel(denyCount)}{" "}
-                · overrides every other grant
-              </span>
+          <div className="flex flex-wrap items-center gap-3 self-stretch">
+            {changeCount > 0 ? (
+              <RoleChangesPopover
+                readback={roleReadback}
+                count={changeCount}
+                isEditing={isEditing}
+                memberCount={effectiveMemberCount}
+              />
+            ) : (
+              <Text muted small>
+                No changes
+              </Text>
             )}
-            {canReset && (
-              <Button variant="tertiary" onClick={resetToSaved}>
-                Reset
-              </Button>
-            )}
-            <Button variant="secondary" onClick={handleClose}>
-              Cancel
-            </Button>
-            <Button onClick={handleSubmit} disabled={saveDisabled}>
-              {isMutating && (
-                <Button.LeftIcon>
-                  <Spinner className="mr-0" />
-                </Button.LeftIcon>
+            <div className="ml-auto flex items-center gap-2">
+              {canReset && (
+                <Button variant="tertiary" size="sm" onClick={resetToSaved}>
+                  <Button.Text>Reset</Button.Text>
+                </Button>
               )}
-              <Button.Text>
-                {isMutating
-                  ? isEditing
-                    ? "Saving\u2026"
-                    : "Creating\u2026"
-                  : isEditing
-                    ? "Save Changes"
-                    : "Create Role"}
-              </Button.Text>
-            </Button>
+              <Button variant="secondary" onClick={handleClose}>
+                <Button.Text>Cancel</Button.Text>
+              </Button>
+              <Button onClick={handleSubmit} disabled={saveDisabled}>
+                {isMutating && (
+                  <Button.LeftIcon>
+                    <Spinner className="mr-0" />
+                  </Button.LeftIcon>
+                )}
+                <Button.Text>
+                  {isEditing
+                    ? isMutating
+                      ? "Saving…"
+                      : "Save role"
+                    : isMutating
+                      ? "Creating…"
+                      : "Create role"}
+                </Button.Text>
+              </Button>
+            </div>
           </div>
         </Footer>
       )}

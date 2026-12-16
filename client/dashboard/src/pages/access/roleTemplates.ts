@@ -7,6 +7,8 @@ import type { Role } from "@gram/client/models/components/role.js";
 import type { Scope } from "@gram/client/models/components/rolegrant.js";
 import type { ScopeDefinition } from "@gram/client/models/components/scopedefinition.js";
 
+import type { CredentialRule } from "./credentialAccessModel";
+import { credentialRulesFromRole } from "./roleCredentialRules";
 import { grantsFromRole } from "./roleGrantTransform";
 import type { RoleGrant } from "./types";
 
@@ -23,6 +25,8 @@ export interface RoleTemplate {
   name: string;
   /** Builds the grants afresh, so two uses never share rule ids. */
   grants: () => Record<string, RoleGrant>;
+  /** Builds the outbound credential rules matching this starting point. */
+  credentialRules: () => CredentialRule[];
 }
 
 /** Presets the dashboard defines: each grants its permissions everywhere. */
@@ -109,6 +113,7 @@ export function roleTemplates(
       system: false,
       name: "",
       grants: () => ({}),
+      credentialRules: () => credentialRulesFromRole(undefined),
     },
   ];
   // Without the catalogue a role's blocks cannot be told from its grants, so
@@ -124,7 +129,14 @@ export function roleTemplates(
       hint,
       system: true,
       name: `${role.name} copy`,
-      grants: () => grantsFromRole(role, scopes),
+      grants: () => {
+        const copied = grantsFromRole(role, scopes);
+        for (const key of Object.keys(copied)) {
+          if (key.startsWith("risk_policy:")) delete copied[key];
+        }
+        return copied;
+      },
+      credentialRules: () => credentialRulesFromRole(role),
     });
   }
   for (const preset of PRESETS) {
@@ -137,6 +149,7 @@ export function roleTemplates(
       system: false,
       name: preset.label,
       grants: () => everywhere(slugs),
+      credentialRules: () => credentialRulesFromRole(undefined),
     });
   }
   return templates;
