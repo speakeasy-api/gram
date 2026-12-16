@@ -217,9 +217,9 @@ func intakeIssue(row repo.RegistryPromotionCandidate) (linear.Issue, error) {
 	if public.DocsSlug != "" {
 		fmt.Fprintf(&b, "\nUse the setup guide slug `%s`.\n", mdCell(public.DocsSlug))
 		if row.DocsAttempts > 0 || row.DocsQueuedAt.Valid {
-			b.WriteString("Promotion is keeping ownership of this guide. Do not start another guide, even if there is no visible draft yet. Link to the guide once it is live.\n")
+			b.WriteString("Promotion is keeping ownership of this guide. Do not start another guide, even if there is no visible draft yet. Link the entry to the guide's published URL as step 8 of the skill describes, even while the guide PR is open.\n")
 		} else {
-			b.WriteString("Check `mcp-setup-docs` for a published guide, an active request issue, or an open pull request for this slug. Reuse published or active work and link to the guide once it is live. Closed requests and closed, unmerged pull requests do not block a new guide. If nothing is published or active, the guide is yours to write. Even if the catalogue entry already exists, track the guide until publication. If reused work is abandoned, reopen the task and finish the guide.\n")
+			b.WriteString("Check `mcp-setup-docs` for a published guide, an active request issue, or an open pull request for this slug. Reuse published or active work, and link the entry to the guide's published URL as step 8 of the skill describes, even while the guide PR is open. Closed requests and closed, unmerged pull requests do not block a new guide. If nothing is published or active, the guide is yours to write. Even if the catalogue entry already exists, track the guide until publication. If reused work is abandoned, reopen the task and finish the guide.\n")
 		}
 	}
 	issueTitle := "Add " + title + " to the MCP catalogue"

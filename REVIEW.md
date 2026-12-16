@@ -154,6 +154,15 @@ The demo seed (`server/internal/demoseed/`) populates the shared demo org (`app.
 - Do not flag internal-only or admin-only data, backend plumbing no page renders, cosmetic UI changes, renames, or data the existing seed already covers.
 - When the seed changes, check that ids, users and emails come from `demoseed.Spec`, that nothing hardcodes a demo identifier, and that `seed/demo/PAGES.md` is updated.
 
+### MCP Catalogue Setup Guide Links
+
+A catalogue entry (`server/internal/mcpregistry/catalogue/entries/`) and its setup guide in `speakeasy-api/mcp-setup-docs` are usually separate PRs that ship together, the guide PR first. The entry's `documentationUrl` is `https://www.speakeasy.com/docs/ai-control-plane/guides/<slug>`, which returns 404 until the guide PR merges and the docs site rebuilds. See `.agents/skills/authoring-catalogue-entries/SKILL.md` step 8.
+
+- Do not report a 404 on that URL when the PR description links an `mcp-setup-docs` PR that adds `guides/<slug>/` and is open, or merged within the last hour while the docs site rebuilds. Review the guide in that PR instead of the live URL.
+- Compare the whole `documentationUrl` with the URL for the linked guide's directory, not just the slug: a wrong host or path stays broken after the guide publishes.
+- Do flag it when no guide PR is linked and the URL 404s, when the URL doesn't match the linked guide's directory, when the linked guide PR closed without merging, or when the guide PR merged more than an hour ago and the URL still 404s.
+- The `mcp-setup-docs/go` version in `go.mod` is bumped automatically on release. A catalogue PR does not need to wait for it.
+
 ---
 
 ## PostgreSQL / Database
