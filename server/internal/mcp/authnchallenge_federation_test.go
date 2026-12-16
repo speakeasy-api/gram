@@ -356,6 +356,7 @@ type federationLoginFixture struct {
 	resolver                           *mockIdentityResolver
 	organizationID, otherOrg           string
 	clientID, issuerID, remoteIssuerID uuid.UUID
+	toolsetID                          uuid.UUID
 	toolsetSlug, downstreamClientID    string
 }
 
@@ -412,7 +413,7 @@ func newFederationLoginFixture(t *testing.T, memberAllowed bool, offline ...bool
 	// AIM-75: NULL directory link resolves only an existing same-org human.
 	err = directoryrepo.New(ti.conn).ClearOrganizationDirectoryUserLinksFixture(ctx, ac.ActiveOrganizationID)
 	require.NoError(t, err)
-	return ctx, &federationLoginFixture{ti: ti, provider: provider, otherProviderCalls: &otherProviderCalls, otherProviderURL: otherProvider.URL, resolver: resolver, organizationID: ac.ActiveOrganizationID, otherOrg: otherOrg, clientID: client.ID, issuerID: issuer.ID, remoteIssuerID: remote.ID, toolsetSlug: toolset.McpSlug.String, downstreamClientID: downstream.ClientID}
+	return ctx, &federationLoginFixture{ti: ti, provider: provider, otherProviderCalls: &otherProviderCalls, otherProviderURL: otherProvider.URL, resolver: resolver, organizationID: ac.ActiveOrganizationID, otherOrg: otherOrg, clientID: client.ID, issuerID: issuer.ID, remoteIssuerID: remote.ID, toolsetID: toolset.ID, toolsetSlug: toolset.McpSlug.String, downstreamClientID: downstream.ClientID}
 }
 
 // begin checks the bootstrap-to-browser transition, PKCE, and cookie security.

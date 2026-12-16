@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -19,6 +20,7 @@ import (
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
+	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -35,8 +37,10 @@ const testAuthenticationHostURL = "https://auth.example.com"
 // authenticationHostHarness is the authentication host middleware in front of
 // a next handler that records whether a request fell through to the main mux.
 type authenticationHostHarness struct {
-	handler       http.Handler
-	passedThrough *bool
+	handler            http.Handler
+	passedThrough      *atomic.Bool
+	authenticationHost *mcp.AuthenticationHost
+	serverURL          string
 }
 
 func newAuthenticationHostHarness(t *testing.T, ti *testInstance) authenticationHostHarness {
@@ -46,12 +50,19 @@ func newAuthenticationHostHarness(t *testing.T, ti *testInstance) authentication
 	require.NoError(t, err)
 	mcp.AttachAuthenticationHost(authenticationHost, ti.service.Service)
 
-	passed := false
+	var passed atomic.Bool
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		passed = true
+		passed.Store(true)
 		w.WriteHeader(http.StatusTeapot)
 	})
-	return authenticationHostHarness{handler: authenticationHost.Middleware(next), passedThrough: &passed}
+	return authenticationHostHarness{handler: authenticationHost.Middleware(next), passedThrough: &passed, authenticationHost: authenticationHost, serverURL: ti.serverURL.String()}
+}
+
+// withCORS puts the production CORS middleware in front of the harness, above
+// the authentication host as the server mounts it.
+func (h authenticationHostHarness) withCORS() authenticationHostHarness {
+	h.handler = middleware.CORSMiddleware("prod", h.serverURL, nil, nil, middleware.WithAuthenticationHost(h.authenticationHost.Matches))(h.handler)
+	return h
 }
 
 func (h authenticationHostHarness) serve(t *testing.T, method, host, path string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
@@ -171,7 +182,7 @@ func TestAuthenticationHost_AuthenticationHostAudienceAccepted(t *testing.T) {
 	form.Set("resource", mcpHostRoot(ti, slug))
 	w := harness.serve(t, http.MethodPost, "auth.example.com", "/mcp/"+slug+"/token", form)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.False(t, *harness.passedThrough)
+	require.False(t, harness.passedThrough.Load())
 	require.Equal(t, authIssuer, accessTokenClaims(t, w.Body.Bytes())["iss"])
 
 	// The issuer stays the other half of the accepted pair.
@@ -226,7 +237,7 @@ func TestAuthenticationHost_IssuerNotOptedInIsNotServed(t *testing.T) {
 	}
 	w = harness.serve(t, http.MethodGet, "auth.example.com", "/mcp/"+slug+"/authorize?"+authorize.Encode(), nil)
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-	require.False(t, *harness.passedThrough)
+	require.False(t, harness.passedThrough.Load())
 }
 
 // On the authentication host the accepted audiences are exactly the issuer and
@@ -410,7 +421,7 @@ func TestAuthenticationHost_NonAuthorizationServerRoutesNotFound(t *testing.T) {
 		w := harness.serve(t, route.method, "auth.example.com", route.path, nil)
 		require.Equal(t, http.StatusNotFound, w.Code, "%s %s", route.method, route.path)
 	}
-	require.False(t, *harness.passedThrough)
+	require.False(t, harness.passedThrough.Load())
 }
 
 // An issuer that has not opted in keeps its authorization server metadata on
@@ -874,11 +885,15 @@ func TestAuthenticationHost_ToggleClosesInFlightFlows(t *testing.T) {
 // first response, start, came from the authentication host, with the IdP
 // callback on the platform host. The callback binds its own cookie and hands
 // the browser to the consent page at consentURL, which must recognise the
-// initiating browser before and after the login.
-func completeAuthenticationHostFederatedLogin(t *testing.T, ctx context.Context, f *federationLoginFixture, harness authenticationHostHarness, start *httptest.ResponseRecorder, consentURL string) {
+// initiating browser before and after the login. The authentication host
+// serves through the production CORS middleware, and the rendered consent page
+// refuses framing and carries no CORS policy. It returns the rendered consent
+// page's URL and the initiating browser's cookie.
+func completeAuthenticationHostFederatedLogin(t *testing.T, ctx context.Context, f *federationLoginFixture, harness authenticationHostHarness, start *httptest.ResponseRecorder, consentURL string) (*url.URL, *http.Cookie) {
 	t.Helper()
 
 	ti, provider := f.ti, f.provider
+	harness = harness.withCORS()
 	callbackURL := ti.serverURL.String() + f.callbackPath()
 	require.Equal(t, http.StatusFound, start.Code, start.Body.String())
 	bootstrap, err := url.Parse(start.Header().Get("Location"))
@@ -929,27 +944,82 @@ func completeAuthenticationHostFederatedLogin(t *testing.T, ctx context.Context,
 
 	page := httptest.NewRequestWithContext(ctx, http.MethodGet, connect.RequestURI(), nil)
 	page.AddCookie(originCookies[0])
-	rendered := harness.serveRequest("auth.example.com", page)
-	require.Equal(t, http.StatusOK, rendered.Code, rendered.Body.String())
+	page.Header.Set("Origin", "https://client.example")
+	requireUnframeableConsentPage(t, harness.serveRequest("auth.example.com", page))
+	return connect, originCookies[0]
 }
 
-// federatedAuthorizeQuery is the inbound client's authorization request in
-// the federated login tests.
-func federatedAuthorizeQuery(f *federationLoginFixture) url.Values {
-	return url.Values{"response_type": {"code"}, "client_id": {f.downstreamClientID}, "redirect_uri": {"http://127.0.0.1/callback"}, "state": {"downstream-state"}, "code_challenge": {"downstream-pkce"}, "code_challenge_method": {"S256"}}
+// decideAuthenticationHostFederatedConsent posts the consent decision on the
+// page at consent, returned by completeAuthenticationHostFederatedLogin, and
+// requires it to return to the federated client's redirectURI under issuer. An approval first grants the person mcp:connect on the MCP server.
+func decideAuthenticationHostFederatedConsent(t *testing.T, ctx context.Context, f *federationLoginFixture, harness authenticationHostHarness, consent *url.URL, cookie *http.Cookie, issuer, redirectURI, action string) {
+	t.Helper()
+
+	stored, err := f.ti.authnChallengeCache.Get(ctx, "authnChallenge:"+consent.Query().Get(oauthwire.ParamState))
+	require.NoError(t, err)
+	require.NotNil(t, stored.Subject, "the federated login resolves the person")
+	if action == "approve" {
+		seedPrincipalMCPConnectGrant(t, ctx, f.ti, f.organizationID, urn.NewPrincipal(urn.PrincipalTypeUser, stored.Subject.ID), f.toolsetID)
+	}
+	form := url.Values{oauthwire.ParamState: {stored.ID}, "csrf_token": {stored.CSRFToken}, "action": {action}}
+	decided := harness.withCORS().serve(t, http.MethodPost, "auth.example.com", consent.Path, form, cookie)
+	require.Equal(t, http.StatusSeeOther, decided.Code, decided.Body.String())
+	requireNoCORS(t, decided)
+	location, err := url.Parse(decided.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "downstream-state", location.Query().Get(oauthwire.ParamState))
+	require.Equal(t, issuer, location.Query().Get("iss"))
+	if action == "approve" {
+		require.NotEmpty(t, location.Query().Get(oauthwire.ParamCode))
+	} else {
+		require.Equal(t, oautherr.CodeAccessDenied, location.Query().Get(oauthwire.ParamError))
+	}
+	location.RawQuery = ""
+	require.Equal(t, redirectURI, location.String())
+}
+
+// federatedRedirectURIs are the native client redirect URIs a federated
+// login's consent decision must return to: a loopback interface and an
+// authority-less private-use URI scheme.
+var federatedRedirectURIs = []string{"http://127.0.0.1/callback", "com.example.client:/oauth/callback"}
+
+// federatedAuthorizeQuery is the authorization request of a client registered
+// with the fixture's issuer for redirectURI, in the federated login tests.
+func federatedAuthorizeQuery(t *testing.T, ctx context.Context, f *federationLoginFixture, redirectURI string) url.Values {
+	t.Helper()
+
+	client, err := usersessions_repo.New(f.ti.conn).CreateUserSessionClient(ctx, usersessions_repo.CreateUserSessionClientParams{
+		UserSessionIssuerID:     f.issuerID,
+		ClientID:                "federated-client-" + uuid.NewString(),
+		ClientName:              "federated native client",
+		RedirectUris:            []string{redirectURI},
+		TokenEndpointAuthMethod: oauthwire.AuthMethodNone,
+	})
+	require.NoError(t, err)
+	return url.Values{"response_type": {"code"}, "client_id": {client.ClientID}, "redirect_uri": {redirectURI}, "state": {"downstream-state"}, "code_challenge": {"downstream-pkce"}, "code_challenge_method": {"S256"}}
 }
 
 // Federated login started on the authentication host binds the browser there,
-// for an MCP server whose issuer opts in to it.
+// for an MCP server whose issuer opts in to it, and either consent decision
+// returns to the client.
 func TestAuthenticationHost_FederatedLoginBindsBrowserOnAuthenticationHost(t *testing.T) {
 	t.Parallel()
 
-	ctx, f := newFederationLoginFixture(t, true)
-	useAuthenticationHost(t, ctx, f.ti, f.organizationID, f.issuerID)
-	harness := newAuthenticationHostHarness(t, f.ti)
+	for _, redirectURI := range federatedRedirectURIs {
+		for _, action := range []string{"approve", "deny"} {
+			t.Run(action+"/"+redirectURI, func(t *testing.T) {
+				t.Parallel()
 
-	start := harness.serve(t, http.MethodGet, "auth.example.com", "/mcp/"+f.toolsetSlug+"/authorize?"+federatedAuthorizeQuery(f).Encode(), nil)
-	completeAuthenticationHostFederatedLogin(t, ctx, f, harness, start, testAuthenticationHostURL+"/mcp/"+f.toolsetSlug+"/connect")
+				ctx, f := newFederationLoginFixture(t, true)
+				useAuthenticationHost(t, ctx, f.ti, f.organizationID, f.issuerID)
+				harness := newAuthenticationHostHarness(t, f.ti)
+
+				start := harness.withCORS().serve(t, http.MethodGet, "auth.example.com", "/mcp/"+f.toolsetSlug+"/authorize?"+federatedAuthorizeQuery(t, ctx, f, redirectURI).Encode(), nil)
+				consent, cookie := completeAuthenticationHostFederatedLogin(t, ctx, f, harness, start, testAuthenticationHostURL+"/mcp/"+f.toolsetSlug+"/connect")
+				decideAuthenticationHostFederatedConsent(t, ctx, f, harness, consent, cookie, testAuthenticationHostURL+"/mcp/"+f.toolsetSlug, redirectURI, action)
+			})
+		}
+	}
 }
 
 // The dashboard starts first-party connects on the platform host. For an
@@ -977,19 +1047,29 @@ func TestAuthenticationHost_FederatedFirstPartyConnectMovesToAuthenticationHost(
 }
 
 // Federated login through a shared authorization server on the authentication
-// host binds the browser there.
+// host binds the browser there, and either consent decision returns to the
+// client.
 func TestAuthenticationHost_SharedFederatedLoginBindsBrowserOnAuthenticationHost(t *testing.T) {
 	t.Parallel()
 
-	ctx, f := newFederationLoginFixture(t, true)
-	harness := newAuthenticationHostHarness(t, f.ti)
-	issuerURL := authenticationHostSharedIssuerURL(f.issuerID.String())
-	setIssuerMode(t, ctx, f.ti, f.issuerID, string(authserver.ModeShared), issuerURL)
+	for _, redirectURI := range federatedRedirectURIs {
+		for _, action := range []string{"approve", "deny"} {
+			t.Run(action+"/"+redirectURI, func(t *testing.T) {
+				t.Parallel()
 
-	query := federatedAuthorizeQuery(f)
-	query.Set("resource", mcpHostRoot(f.ti, f.toolsetSlug))
-	start := harness.serve(t, http.MethodGet, "auth.example.com", "/oauth/usi/"+f.issuerID.String()+"/authorize?"+query.Encode(), nil)
-	completeAuthenticationHostFederatedLogin(t, ctx, f, harness, start, issuerURL+"/connect")
+				ctx, f := newFederationLoginFixture(t, true)
+				harness := newAuthenticationHostHarness(t, f.ti)
+				issuerURL := authenticationHostSharedIssuerURL(f.issuerID.String())
+				setIssuerMode(t, ctx, f.ti, f.issuerID, string(authserver.ModeShared), issuerURL)
+
+				query := federatedAuthorizeQuery(t, ctx, f, redirectURI)
+				query.Set("resource", mcpHostRoot(f.ti, f.toolsetSlug))
+				start := harness.withCORS().serve(t, http.MethodGet, "auth.example.com", "/oauth/usi/"+f.issuerID.String()+"/authorize?"+query.Encode(), nil)
+				consent, cookie := completeAuthenticationHostFederatedLogin(t, ctx, f, harness, start, issuerURL+"/connect")
+				decideAuthenticationHostFederatedConsent(t, ctx, f, harness, consent, cookie, issuerURL, redirectURI, action)
+			})
+		}
+	}
 }
 
 // An authorization request for an issuer that opts in to the authentication
@@ -1020,7 +1100,7 @@ func TestAuthenticationHost_OtherHostsPassThrough(t *testing.T) {
 
 	w := harness.serve(t, http.MethodPost, "0.0.0.0", "/mcp/some-slug/token", url.Values{})
 	require.Equal(t, http.StatusTeapot, w.Code)
-	require.True(t, *harness.passedThrough)
+	require.True(t, harness.passedThrough.Load())
 }
 
 func TestNewAuthenticationHost_Disabled(t *testing.T) {
@@ -1066,4 +1146,27 @@ func TestNewAuthenticationHost_InvalidURLsRefused(t *testing.T) {
 	require.NoError(t, err)
 	_, err = mcp.NewAuthenticationHost("http://127.0.0.1:8080", localServerURL, "local")
 	require.NoError(t, err)
+}
+
+// The authentication host serves no MCP transport, so a POST to a path the
+// "gateway" endpoint shares with the organization gateway's URL is that
+// endpoint's own route alone. Without such an endpoint, it answers as the
+// route does for any unknown endpoint, never as an organization gateway whose
+// slug is the route name.
+func TestAuthenticationHost_ShadowedGatewayRoutesNeverServeTransport(t *testing.T) {
+	t.Parallel()
+
+	for _, route := range []string{"token", "register", "revoke", "connect"} {
+		t.Run(route, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, ti := newTestMCPService(t)
+			harness := newAuthenticationHostHarness(t, ti)
+
+			w := harness.serveRequest("auth.example.com", httptest.NewRequestWithContext(ctx, http.MethodPost, "/mcp/gateway/"+route, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)))
+			require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+			require.NotContains(t, w.Body.String(), `"jsonrpc"`, "an MCP transport error means the request reached an organization gateway")
+			require.False(t, harness.passedThrough.Load())
+		})
+	}
 }

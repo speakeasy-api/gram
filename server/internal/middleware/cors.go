@@ -15,15 +15,41 @@ var mcpOpenAccessControlRoutes = []string{
 	"/openapi.yaml",
 }
 
+// CORSOption configures CORSMiddleware.
+type CORSOption func(*corsOptions)
+
+type corsOptions struct {
+	// onAuthenticationHost reports whether a request is addressed to the
+	// authentication host. Nil when WithAuthenticationHost is not given.
+	onAuthenticationHost func(*http.Request) bool
+}
+
+// WithAuthenticationHost gives the authentication host its own CORS policy.
+// matches reports whether a request is addressed to it. The host serves OAuth
+// authorization servers alone, so its public metadata, token, registration and
+// revocation endpoints are readable from any origin without credentials, and
+// every other route on it receives no CORS policy.
+func WithAuthenticationHost(matches func(*http.Request) bool) CORSOption {
+	return func(options *corsOptions) {
+		options.onAuthenticationHost = matches
+	}
+}
+
 // CORSMiddleware sets the CORS headers. platformOrigins are the origins of the
 // extra platform hosts (GRAM_PLATFORM_HOSTS); a request from one of them gets
 // its own origin back, so the dashboard served there can call custom-domain MCP
 // endpoints. Every other request keeps serverURL.
-func CORSMiddleware(env string, serverURL string, platformOrigins []string, chatSessionValidator ChatSessionValidator) func(next http.Handler) http.Handler {
+func CORSMiddleware(env string, serverURL string, platformOrigins []string, chatSessionValidator ChatSessionValidator, opts ...CORSOption) func(next http.Handler) http.Handler {
+	options := corsOptions{onAuthenticationHost: nil}
+	for _, opt := range opts {
+		opt(&options)
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			path := channelsClassificationPath(r)
-			if isChannelsEndpoint(path, "mcp") {
+			onAuthenticationHost := options.onAuthenticationHost != nil && options.onAuthenticationHost(r)
+			if !onAuthenticationHost && isChannelsEndpoint(path, "mcp") {
 				// Channels MCP authenticates with bearer tokens, never cookies.
 				// Keep this exact: the dashboard API needs credentialed CORS.
 				w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -39,14 +65,32 @@ func CORSMiddleware(env string, serverURL string, platformOrigins []string, chat
 				return
 			}
 
-			if method, shared := sharedOAuthCORSMethod(path); shared {
-				// OAuth browser navigation and unknown shared routes receive no
+			// The authentication host serves OAuth alone, so it never falls
+			// through to the platform policy below.
+			method, oauth := sharedOAuthCORSMethod(path)
+			if onAuthenticationHost {
+				method, oauth = authenticationHostOAuthCORSMethod(path), true
+				// The host routes on method as well as path, so a request for
+				// another method reaches another handler that must not become
+				// readable cross-origin.
+				if method != requestedCORSMethod(r) {
+					method = ""
+				}
+			}
+			if oauth {
+				// OAuth browser navigation and unknown OAuth routes receive no
 				// CORS policy. Public endpoints never inherit platform credentials.
 				if method != "" {
 					w.Header().Set("Access-Control-Allow-Origin", "*")
 					w.Header().Del("Access-Control-Allow-Credentials")
 					w.Header().Set("Access-Control-Allow-Methods", method)
-					w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+					allowHeaders := "Content-Type, Authorization"
+					if method == http.MethodGet {
+						// MCP clients send their protocol version on metadata
+						// discovery, so its preflight must allow the header.
+						allowHeaders += ", MCP-Protocol-Version"
+					}
+					w.Header().Set("Access-Control-Allow-Headers", allowHeaders)
 					// Retry-After is not CORS-safelisted, and the token and
 					// registration endpoints send it with a 429.
 					w.Header().Set("Access-Control-Expose-Headers", "Retry-After, x-trace-id")
@@ -128,4 +172,13 @@ func allowedPlatformOrigin(w http.ResponseWriter, r *http.Request, serverURL str
 		return serverURL
 	}
 	return origin
+}
+
+// requestedCORSMethod is the method a request asks CORS approval for: the
+// Access-Control-Request-Method of a preflight, otherwise its own method.
+func requestedCORSMethod(r *http.Request) string {
+	if r.Method == http.MethodOptions {
+		return r.Header.Get("Access-Control-Request-Method")
+	}
+	return r.Method
 }

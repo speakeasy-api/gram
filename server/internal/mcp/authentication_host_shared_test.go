@@ -66,7 +66,7 @@ func TestAuthenticationHostSharedAuthorizationServer_WorkloadGrantBindsResource(
 			}
 			w := harness.serve(t, http.MethodPost, "auth.example.com", "/oauth/usi/"+f.fx.target.UserSessionIssuerID.String()+"/token", form)
 			f.requireWorkloadSession(t, w, issuerURL)
-			require.False(t, *harness.passedThrough)
+			require.False(t, harness.passedThrough.Load())
 
 			claims := accessTokenClaims(t, w.Body.Bytes())
 			require.Equal(t, []any{f.resource}, claims["aud"])
@@ -90,7 +90,7 @@ func TestAuthenticationHostSharedAuthorizationServer_WorkloadGrantWithoutResourc
 	}
 	w := harness.serve(t, http.MethodPost, "auth.example.com", "/oauth/usi/"+f.fx.target.UserSessionIssuerID.String()+"/token", form)
 	f.requireWorkloadSession(t, w, issuerURL)
-	require.False(t, *harness.passedThrough)
+	require.False(t, harness.passedThrough.Load())
 
 	claims := accessTokenClaims(t, w.Body.Bytes())
 	require.Equal(t, []any{urn.NewUserSessionIssuerMCPServers(f.fx.target.UserSessionIssuerID).String()}, claims["aud"])
@@ -301,7 +301,7 @@ func TestAuthenticationHostSharedAuthorizationServer_BrowserSignIn(t *testing.T)
 		oauthwire.ParamClientID:     {f.client.ClientID},
 	})
 	require.Equal(t, http.StatusOK, refreshed.Code, refreshed.Body.String())
-	require.False(t, *harness.passedThrough)
+	require.False(t, harness.passedThrough.Load())
 }
 
 // Dynamic client registration on the authentication host registers the client

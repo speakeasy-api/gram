@@ -260,9 +260,13 @@ func attachOrganizationGateway(mux goahttp.Muxer, service *Service, metadataServ
 // organization issuer that opts in to it announces as the gateway's
 // authorization server.
 func attachOrganizationGatewayAuthenticationHost(host *AuthenticationHost, service *Service) {
-	gatewayPost := oops.MCPErrHandle(service.logger, service.ServeOrganizationGateway)
+	// The authentication host serves no MCP transport, so a shadowed path
+	// names the "gateway" endpoint's own route alone and never falls back to
+	// an organization gateway whose slug is the route name. Without that
+	// endpoint, the route answers as it does for any unknown endpoint.
 	for _, route := range service.shadowedEndpointPostRoutes() {
-		host.Handle(http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route, gatewayPost))
+		route.selectsEndpoint = func(*http.Request) bool { return true }
+		host.Handle(http.MethodPost, "/"+mcproute.OrganizationGateway.String()+"/"+route.name, service.shadowedEndpointHandler(route, http.NotFoundHandler()))
 	}
 	for _, route := range service.organizationGatewayOAuthRoutes() {
 		if route.onAuthenticationHost {

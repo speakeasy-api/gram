@@ -5,13 +5,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
+	"github.com/speakeasy-api/gram/server/internal/middleware"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
 )
 
@@ -109,5 +113,111 @@ func TestRedirectToAuthorizationServer(t *testing.T) {
 			require.Equal(t, tc.wantRedirectTarget != "", redirected)
 			require.Equal(t, tc.wantRedirectTarget, w.Header().Get("Location"))
 		})
+	}
+}
+
+// routeParamPattern matches a chi route parameter, with or without a regular
+// expression.
+var routeParamPattern = regexp.MustCompile(`\{[^}]+\}`)
+
+// authenticationHostRouteCORS is the CORS decision for every route the
+// authentication host mounts, keyed by method and chi pattern: the method a
+// public route is readable with from any origin, or "" for a route that gets
+// no CORS policy.
+func authenticationHostRouteCORS() map[string]string {
+	routes := map[string]string{
+		http.MethodGet + " /mcp/consent-page-{hash}.js":  "",
+		http.MethodGet + " /mcp/consent-tools-{hash}.js": "",
+		http.MethodGet + " /mcp/consent-fonts/{file}":    "",
+	}
+	authorizationServer := func(metadata []string, base string, firstParty bool) {
+		for _, path := range metadata {
+			routes[http.MethodGet+" "+path] = http.MethodGet
+		}
+		for _, endpoint := range []string{"/register", "/token", "/revoke"} {
+			routes[http.MethodPost+" "+base+endpoint] = http.MethodPost
+		}
+		for _, route := range []string{
+			http.MethodGet + " " + base + "/authorize",
+			http.MethodGet + " " + base + "/connect",
+			http.MethodPost + " " + base + "/connect",
+			http.MethodPost + " " + base + "/connect/remote-session",
+			http.MethodPost + " " + base + "/connect/mcp",
+			http.MethodDelete + " " + base + "/connect/mcp",
+		} {
+			routes[route] = ""
+		}
+		if firstParty {
+			routes[http.MethodGet+" "+base+"/connect/first-party"] = ""
+		}
+	}
+	authorizationServer([]string{wellknown.OAuthAuthorizationServerPath + PublicServerRoute}, PublicServerRoute, true)
+	authorizationServer([]string{wellknown.OAuthAuthorizationServerPath + OrganizationGatewayRoute}, OrganizationGatewayRoute, true)
+	authorizationServer([]string{wellknown.OAuthAuthorizationServerPath + ProjectGatewayRoute}, ProjectGatewayRoute, true)
+	authorizationServer([]string{
+		wellknown.OAuthAuthorizationServerPath + sharedAuthorizationServerPattern,
+		sharedAuthorizationServerPattern + wellknown.OAuthAuthorizationServerPath,
+	}, sharedAuthorizationServerPattern, false)
+
+	// An endpoint whose slug is "gateway" shares these paths with the
+	// organization gateway's routes.
+	shadowed := "/" + mcproute.OrganizationGateway.String()
+	for _, endpoint := range []string{"/register", "/token", "/revoke"} {
+		routes[http.MethodPost+" "+shadowed+endpoint] = http.MethodPost
+	}
+	routes[http.MethodPost+" "+shadowed+"/connect"] = ""
+	return routes
+}
+
+// Every route mounted on the authentication host has an explicit CORS
+// decision, and gets it. Walking the host's own router means a route added to
+// it without a decision fails here, as does a decision for a route the host no
+// longer mounts.
+func TestAuthenticationHostRoutesCORS(t *testing.T) {
+	t.Parallel()
+
+	serverURL, err := url.Parse("https://gram.example")
+	require.NoError(t, err)
+	host, err := NewAuthenticationHost("https://id.gram.example", serverURL, "test")
+	require.NoError(t, err)
+	AttachAuthenticationHost(host, browserTestService(t))
+	handler := middleware.CORSMiddleware("prod", serverURL.String(), nil, nil, middleware.WithAuthenticationHost(host.Matches))(host.Middleware(http.NotFoundHandler()))
+
+	expected := authenticationHostRouteCORS()
+	mounted := make(map[string]bool, len(expected))
+	err = chi.Walk(host.router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		key := method + " " + route
+		mounted[key] = true
+		public, ok := expected[key]
+		if !ok {
+			t.Errorf("route %s has no CORS decision", key)
+			return nil
+		}
+		path := routeParamPattern.ReplaceAllString(route, "example")
+
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "https://id.gram.example"+path, nil)
+			req.Header.Set("Origin", "https://client.example")
+			req.Header.Set("Access-Control-Request-Method", method)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusNoContent, w.Code)
+			require.Empty(t, w.Header().Get("Access-Control-Allow-Credentials"))
+			if public != "" {
+				require.Equal(t, "*", w.Header().Get("Access-Control-Allow-Origin"))
+				require.Equal(t, public, w.Header().Get("Access-Control-Allow-Methods"))
+			} else {
+				require.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
+				require.Empty(t, w.Header().Get("Access-Control-Allow-Methods"))
+			}
+		})
+		return nil
+	})
+	require.NoError(t, err)
+	for key := range expected {
+		require.True(t, mounted[key], "route %s has a CORS decision but is not mounted", key)
 	}
 }
