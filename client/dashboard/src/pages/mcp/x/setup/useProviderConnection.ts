@@ -75,7 +75,10 @@ import { invalidateAllUserSessionIssuers } from "@gram/client/react-query/userSe
 import { invalidateAllRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
 
 const usesAutomaticRegistration = (provider: State["provider"]) =>
-  provider === "clay" || provider === "greenhouse" || provider === "airtable";
+  provider === "clay" ||
+  provider === "greenhouse" ||
+  provider === "airtable" ||
+  provider === "hackerrank";
 
 const sameScopes = (
   left: readonly string[] | undefined,
@@ -122,6 +125,13 @@ function recoveryFor(result: {
 }
 
 const providers = {
+  hackerrank: {
+    name: "HackerRank",
+    issuer: "https://www.hackerrank.com/work/oauth/mcp",
+    authorizationEndpoint:
+      "https://www.hackerrank.com/work/oauth/mcp/authorize",
+    tokenEndpoint: "https://www.hackerrank.com/work/oauth/mcp/token",
+  },
   airtable: {
     name: "Airtable",
     issuer: "https://airtable.com/oauth2/v1",
@@ -182,6 +192,7 @@ function selectedProviderConnection(
     case "salesforce":
       return salesforceConnection(values);
     case "airtable":
+    case "hackerrank":
     case "github":
     case "slack":
     case "clay":
@@ -232,6 +243,7 @@ function providerOAuthConfig(
         tokenEndpoint: "https://snowflake.invalid/oauth/token-request",
       };
     case "airtable":
+    case "hackerrank":
     case "github":
     case "slack":
     case "clay":
@@ -259,6 +271,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
     case "github":
     case "clay":
       return [];
+    case "hackerrank":
+      return ["mcp:hrw"];
     case "greenhouse":
       return ["greenhouse:mcp_client"];
     case "lattice":
@@ -280,6 +294,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "lattice":
     case "clay":
     case "greenhouse":
+    case "hackerrank":
       return ["none"];
     case "github":
     case "slack":
@@ -307,6 +322,7 @@ function sourceValues(
         instanceUrl: source.instanceUrl ?? "",
       };
     case "airtable":
+    case "hackerrank":
     case "github":
     case "slack":
     case "clay":
@@ -525,14 +541,14 @@ export function useProviderConnection(
     generation.current++;
     setToolCount(null);
     cancelPopup();
-    setPhase(preparing ? "saving" : "idle");
+    setPhase(activeSave.current === null ? "idle" : "saving");
     dispatch({
       type: "connection",
       saved: false,
       authorized: false,
       tested: false,
     });
-  }, [targetKey, preparing, dispatch, loadConfiguration, cancelPopup]);
+  }, [targetKey, dispatch, loadConfiguration, cancelPopup]);
   useEffect(() => {
     if (!status.isSuccess) return;
     const fingerprint = JSON.stringify(
@@ -1104,7 +1120,9 @@ export function useProviderConnection(
             ? airtableCimd
               ? "This Airtable credential uses a Client ID Metadata Document (CIMD), which Airtable may reject. In Settings, open Sign-in > Credentials, turn off this CIMD credential, and turn on a matching DCR credential or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR). Then return to Setup."
               : "Airtable registration is not ready. In Settings, open Sign-in > Credentials and turn on a matching DCR credential, or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR), then return to Setup."
-            : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
+            : providerKey === "hackerrank"
+              ? "HackerRank automatic registration is not ready. Open identity settings and turn on the matching HackerRank credential, or add one with Dynamic Client Registration (DCR), then return to Setup."
+              : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
       fail("save", message, "settings");
       return;
     }
@@ -1112,6 +1130,7 @@ export function useProviderConnection(
     if (s.saved && !s.values.clientId && !s.values.clientSecret) {
       if (usesAutomaticRegistration(providerKey)) {
         let current;
+        setPhase("saving");
         try {
           current = await sdk.mcpServers.get({ id: server.id });
         } catch {
@@ -1121,6 +1140,8 @@ export function useProviderConnection(
               `Couldn’t check ${name} server availability. Select Continue to try again.`,
             );
           return;
+        } finally {
+          if (generation.current === run) setPhase("idle");
         }
         if (generation.current !== run) return;
         if (current.visibility === "disabled") {
@@ -1522,7 +1543,9 @@ export function useProviderConnection(
     }
     if (
       s.step === "credentials" ||
-      ((providerKey === "clay" || providerKey === "airtable") &&
+      ((providerKey === "clay" ||
+        providerKey === "airtable" ||
+        providerKey === "hackerrank") &&
         s.step === "access") ||
       (providerKey === "greenhouse" && s.step === "client")
     )

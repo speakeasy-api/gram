@@ -2934,6 +2934,91 @@ describe("Airtable DCR recovery", () => {
   });
 });
 
+describe("HackerRank automatic registration", () => {
+  function setCredential() {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://www.hackerrank.com/work/oauth/mcp",
+          remoteSessionClientId: "hackerrank-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [{ enabled: true, remoteSessionClientId: "hackerrank-client" }],
+    });
+    mocks.client.mockResolvedValue({
+      id: "hackerrank-client",
+      clientId: "registered-client",
+      tokenEndpointAuthMethod: "none",
+      scope: ["mcp:hrw"],
+    });
+  }
+
+  it("requires an admin to enable the server before offering sign-in", async () => {
+    mocks.server.mockResolvedValue({ ...server, visibility: "disabled" });
+    setCredential();
+    const { result } = mount("hackerrank", { step: "access" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("availability"));
+
+    expect(result.current.state.step).toBe("access");
+    expect(result.current.error).toMatch(/set Availability to Enabled/);
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("blocks Back while checking server availability", async () => {
+    let resolveAvailability!: (value: typeof server) => void;
+    mocks.server.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAvailability = resolve;
+        }),
+    );
+    setCredential();
+    const { result } = mount("hackerrank", { step: "access" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.pending).toBe("save"));
+    act(() => result.current.dispatch({ type: "back" }));
+    expect(result.current.state.step).toBe("access");
+
+    await act(async () => resolveAvailability(server));
+    await waitFor(() => expect(result.current.state.step).toBe("test"));
+    expect(result.current.pending).toBeNull();
+  });
+
+  it("clears a stale availability check when the server target refreshes", async () => {
+    let resolveAvailability!: (value: typeof server) => void;
+    mocks.server.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAvailability = resolve;
+        }),
+    );
+    setCredential();
+    const mounted = mount("hackerrank", { step: "access" });
+
+    await waitFor(() => expect(mounted.result.current.state.saved).toBe(true));
+    act(() => mounted.result.current.next());
+    await waitFor(() => expect(mounted.result.current.pending).toBe("save"));
+
+    mounted.rerender({
+      mcpServer: { ...server, updatedAt: new Date("2026-12-16T06:00:00Z") },
+    });
+    await waitFor(() => expect(mounted.result.current.pending).toBeNull());
+    expect(mounted.result.current.state.step).toBe("access");
+
+    await act(async () => resolveAvailability(server));
+    expect(mounted.result.current.state.step).toBe("access");
+    expect(mounted.result.current.pending).toBeNull();
+  });
+});
+
 describe("Clay automatic registration", () => {
   it("hydrates and reuses a matching configured credential without committing a new client", async () => {
     mocks.associations.mockResolvedValue({

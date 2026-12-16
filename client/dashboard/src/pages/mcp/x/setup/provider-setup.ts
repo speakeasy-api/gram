@@ -39,6 +39,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     bamboohr: ["com.bamboohr/mcp"],
     netsuite: ["com.netsuite/mcp"],
     airtable: ["com.airtable/mcp"],
+    hackerrank: ["com.hackerrank/mcp"],
   };
 
 /** The guided setup that serves a catalogue entry, if any. */
@@ -101,6 +102,8 @@ export function setupProviderForUrl(
       return "github";
     if (url.origin === "https://mcp.airtable.com" && path === "/mcp")
       return "airtable";
+    if (url.origin === "https://www.hackerrank.com" && path === "/work/mcp")
+      return "hackerrank";
     if (url.origin === "https://api.clay.com" && url.pathname === "/v3/mcp")
       return "clay";
     if (url.origin === "https://mcp.greenhouse.io" && url.pathname === "/mcp")

@@ -604,6 +604,7 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
 
 const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   airtable: "Airtable",
+  hackerrank: "HackerRank",
   clay: "Clay",
   greenhouse: "Greenhouse",
   slack: "Slack",

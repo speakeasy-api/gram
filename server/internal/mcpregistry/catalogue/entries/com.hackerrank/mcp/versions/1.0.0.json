@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "com.hackerrank/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "HackerRank's hosted MCP server for candidates, tests, interviews, and audit logs.",
+    "remotes": [
+      {
+        "url": "https://www.hackerrank.com/work/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "HackerRank",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.hackerrank.com"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/hackerrank",
+      "supportsDcr": true
+    }
+  }
+}

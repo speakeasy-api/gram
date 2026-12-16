@@ -7,13 +7,19 @@ import { Button } from "@/components/ui/Button";
 import { names, ready } from "./state";
 import { Correction } from "./shared";
 const usesAutomaticRegistration = (provider: string) =>
-  provider === "clay" || provider === "greenhouse" || provider === "airtable";
+  provider === "clay" ||
+  provider === "greenhouse" ||
+  provider === "airtable" ||
+  provider === "hackerrank";
 
 function LiveConnectionError() {
   const { s, live } = useSetup();
   return (
     <>
       <p>{live.error}</p>
+      {live.errorStep === "signin" && (
+        <p>Select Try again on the {names[s.provider]} sign-in row.</p>
+      )}
       {s.provider === "github" && (
         <>
           <Correction step="credentials">Review credentials</Correction>
@@ -50,6 +56,18 @@ function LiveConnectionError() {
               Open organization ↗
             </a>
           </details>
+        </>
+      )}
+      {s.provider === "hackerrank" && (
+        <>
+          <Correction step="access">Review HackerRank access</Correction>
+          <p>
+            Ask your HackerRank account manager to confirm that MCP is enabled
+            for your account, then{" "}
+            {live.recovery === "signin"
+              ? "sign in again and retry the connection test."
+              : "retry the connection test."}
+          </p>
         </>
       )}
       {s.provider === "airtable" && (

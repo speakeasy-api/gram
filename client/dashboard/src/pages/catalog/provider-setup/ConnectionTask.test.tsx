@@ -72,9 +72,47 @@ describe("connection action errors", () => {
         errorStep === "signin" ? "Slack sign-in" : "Connection test",
       );
       expect(screen.getAllByText("Try this action again.")).toHaveLength(1);
+      const signInRecovery = screen.queryByText(
+        "Select Try again on the Slack sign-in row.",
+      );
+      if (errorStep === "signin") expect(signInRecovery).toBeDefined();
+      else expect(signInRecovery).toBeNull();
     },
   );
 });
+
+it.each([
+  [undefined, /retry the connection test\./i, /sign in again/i],
+  ["signin", /sign in again and retry the connection test\./i, null],
+] as const)(
+  "matches HackerRank recovery guidance to the available action (%s)",
+  (recovery, expected, absent) => {
+    const dispatch = vi.fn<() => void>();
+    render(
+      <SetupContext
+        value={{
+          s: {
+            ...initialState("hackerrank"),
+            step: "test",
+            saved: true,
+            authorized: true,
+          },
+          dispatch,
+          live: connectionFixture(dispatch, {
+            error: "Couldn’t connect HackerRank.",
+            errorStep: "test",
+            recovery,
+          }),
+        }}
+      >
+        <ConnectionTask />
+      </SetupContext>,
+    );
+
+    expect(screen.getByText(expected)).toBeDefined();
+    if (absent) expect(screen.queryByText(absent)).toBeNull();
+  },
+);
 
 it("offers sign-in again when the backend requires authorization", async () => {
   const { default: userEvent } = await import("@testing-library/user-event");

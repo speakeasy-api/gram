@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  hackerrank: {
+    introduction:
+      "We’ll confirm that HackerRank has enabled MCP access, sign in, and test the connection.",
+    requirements:
+      "You’ll need a HackerRank for Work account on an eligible plan and an account manager who can enable this limited-availability feature. Self-service subscription plans are not eligible.",
+  },
   netsuite: {
     introduction:
       "We’ll prepare NetSuite MCP Standard Tools, identify your account, create a public OAuth integration, and test the connection.",
@@ -135,6 +141,7 @@ export function taskTitle(s: State): string {
       "lattice",
       "bamboohr",
       "airtable",
+      "hackerrank",
       "netsuite",
     ].includes(s.provider)
   )

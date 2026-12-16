@@ -28,7 +28,8 @@ export type Provider =
   | "greenhouse"
   | "lattice"
   | "bamboohr"
-  | "airtable";
+  | "airtable"
+  | "hackerrank";
 export const names = {
   slack: "Slack",
   github: "GitHub",
@@ -41,6 +42,7 @@ export const names = {
   lattice: "Lattice",
   bamboohr: "BambooHR",
   airtable: "Airtable",
+  hackerrank: "HackerRank",
 };
 const defaultValues = {
   org: "",
@@ -133,6 +135,12 @@ export function steps(s: State): { id: string; title: string }[] {
     return [
       { id: "begin", title: "Setup plan" },
       { id: "access", title: "Allow the integration" },
+      { id: "test", title: "Connect and test" },
+    ];
+  if (s.provider === "hackerrank")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Confirm MCP access" },
       { id: "test", title: "Connect and test" },
     ];
   if (s.provider === "clay")

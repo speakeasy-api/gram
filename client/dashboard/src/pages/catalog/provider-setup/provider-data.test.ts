@@ -10,6 +10,14 @@ describe("guided setup titles", () => {
     );
   });
 
+  it("uses the HackerRank access-step title", () => {
+    const access = { ...initialState("hackerrank"), step: "access" };
+    expect(taskTitle(access)).toBe("Confirm MCP access");
+    expect(taskTitle({ ...access, returnToTest: true })).toBe(
+      "Confirm MCP access",
+    );
+  });
+
   describe("Clay setup copy", () => {
     it("uses the current guided-step title", () => {
       expect(taskTitle({ ...initialState("clay"), step: "access" })).toBe(

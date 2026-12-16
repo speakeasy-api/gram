@@ -914,6 +914,25 @@ describe("guided setup by catalogue entry", () => {
   });
 });
 
+describe("HackerRank guided setup routing", () => {
+  it("matches the catalogue entry and only the official endpoint", () => {
+    expect(setupProviderForEntry("com.hackerrank/mcp")).toBe("hackerrank");
+    expect(setupProviderForUrl("https://www.hackerrank.com/work/mcp")).toBe(
+      "hackerrank",
+    );
+    expect(setupProviderForUrl("https://www.hackerrank.com/work/mcp/")).toBe(
+      "hackerrank",
+    );
+    for (const url of [
+      "https://www.hackerrank.com/work/other",
+      "https://www.hackerrank.com/work/mcp?x=1",
+      "http://www.hackerrank.com/work/mcp",
+      "https://evil.example/work/mcp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
+  });
+});
+
 describe("Airtable guided setup routing", () => {
   it("matches the Add flow entry and only the official endpoint", () => {
     expect(setupProviderForEntry("com.airtable/mcp")).toBe("airtable");
