@@ -37,9 +37,14 @@ func (tp *ToolProxy) ReadResource(
 		attr.DeploymentID(plan.Descriptor.DeploymentID),
 		attr.ToolCallSource(string(tp.source)),
 	))
+	// callerCtx is the caller's context before the shutdown drain wraps it.
+	// Releasing the drain cancels the wrapped context before this deferred
+	// check runs, so only callerCtx tells whether the client went away.
+	callerCtx := ctx
 	defer func() {
-		// A read abandoned for shutdown is a deploy, not a resource failure.
-		if err != nil && !errors.Is(err, shutdowndrain.ErrInterrupted) {
+		// A read abandoned for shutdown is a deploy, and a read its client
+		// abandoned is a client timeout; neither is a resource failure.
+		if err != nil && !errors.Is(err, shutdowndrain.ErrInterrupted) && !clientCanceled(callerCtx) {
 			span.SetStatus(codes.Error, err.Error())
 		}
 		span.End()

@@ -192,9 +192,14 @@ func (tp *ToolProxy) Do(
 		attr.DeploymentID(plan.Descriptor.DeploymentID),
 		attr.ToolCallSource(string(tp.source)),
 	))
+	// callerCtx is the caller's context before the shutdown drain wraps it.
+	// Releasing the drain cancels the wrapped context before this deferred
+	// check runs, so only callerCtx tells whether the client went away.
+	callerCtx := ctx
 	defer func() {
-		// A call abandoned for shutdown is a deploy, not a tool failure.
-		if err != nil && !oops.IsClientFault(err) && !errors.Is(err, shutdowndrain.ErrInterrupted) {
+		// A call abandoned for shutdown is a deploy, and a call its client
+		// abandoned is a client timeout; neither is a tool failure.
+		if err != nil && !oops.IsClientFault(err) && !errors.Is(err, shutdowndrain.ErrInterrupted) && !clientCanceled(callerCtx) {
 			span.SetStatus(codes.Error, err.Error())
 		}
 		span.End()
@@ -1218,6 +1223,9 @@ func reverseProxyRequest(ctx context.Context, opts ReverseProxyOptions) error {
 			captureResponseStatusCode(opts, http.StatusServiceUnavailable)
 			return shutdownInterrupt("execute request", err)
 		}
+		if clientCanceled(ctx) {
+			return oops.E(oops.CodeGatewayError, err, "failed to execute request").LogInfo(ctx, opts.Logger)
+		}
 		span.SetStatus(codes.Error, err.Error())
 		return oops.E(oops.CodeGatewayError, err, "failed to execute request").LogError(ctx, opts.Logger)
 	}
@@ -1281,7 +1289,11 @@ func reverseProxyRequest(ctx context.Context, opts ReverseProxyOptions) error {
 			if n > 0 {
 				streamedBytes += int64(n)
 				if _, writeErr := opts.Writer.Write(buf[:n]); writeErr != nil {
-					opts.Logger.ErrorContext(ctx, "client write failed", attr.SlogError(writeErr))
+					if clientCanceled(ctx) {
+						opts.Logger.InfoContext(ctx, "client write failed", attr.SlogError(writeErr))
+					} else {
+						opts.Logger.ErrorContext(ctx, "client write failed", attr.SlogError(writeErr))
+					}
 					break
 				}
 				if canFlush {
@@ -1305,8 +1317,12 @@ func reverseProxyRequest(ctx context.Context, opts ReverseProxyOptions) error {
 				captureResponseStatusCode(opts, http.StatusServiceUnavailable)
 				return shutdownInterrupt("read upstream stream", streamErr)
 			}
-			span.SetStatus(codes.Error, streamErr.Error())
-			opts.Logger.ErrorContext(ctx, "upstream read failed", attr.SlogError(streamErr))
+			if clientCanceled(ctx) {
+				opts.Logger.InfoContext(ctx, "upstream read failed", attr.SlogError(streamErr))
+			} else {
+				span.SetStatus(codes.Error, streamErr.Error())
+				opts.Logger.ErrorContext(ctx, "upstream read failed", attr.SlogError(streamErr))
+			}
 		}
 	} else {
 		var body io.Reader = resp.Body
@@ -1339,8 +1355,12 @@ func reverseProxyRequest(ctx context.Context, opts ReverseProxyOptions) error {
 				captureResponseStatusCode(opts, http.StatusServiceUnavailable)
 				return shutdownInterrupt("copy response body", err)
 			}
-			span.SetStatus(codes.Error, err.Error())
-			opts.Logger.ErrorContext(ctx, "failed to copy response body", attr.SlogError(err))
+			if clientCanceled(ctx) {
+				opts.Logger.InfoContext(ctx, "failed to copy response body", attr.SlogError(err))
+			} else {
+				span.SetStatus(codes.Error, err.Error())
+				opts.Logger.ErrorContext(ctx, "failed to copy response body", attr.SlogError(err))
+			}
 		}
 	}
 
@@ -1357,6 +1377,22 @@ func reverseProxyRequest(ctx context.Context, opts ReverseProxyOptions) error {
 	captureResponseStatusCode(opts, finalStatusCode)
 
 	return nil
+}
+
+// clientCanceled reports whether the caller abandoned the call under ctx. When
+// an MCP client gives up on a slow tool and disconnects, net/http cancels the
+// request context, and the proxied request fails with whatever error the
+// transport surfaces at that moment: context.Canceled, an HTTP/2 stream
+// cancellation, or a broken pipe on the client write. The context is the
+// reliable signal, so the error itself is not inspected. Such a failure is not
+// a gateway fault: it is logged at info level and does not mark spans as
+// errored, like [oops.ShareableError.LogError] but keyed only on the context.
+// A deadline, including the
+// gateway's own outbound timeout, is not a cancellation and keeps full error
+// severity. The shutdown drain also cancels ctx, so callers that treat a
+// shutdown differently check [shutdowndrain.Interrupted] first.
+func clientCanceled(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.Canceled)
 }
 
 // captureResponseStatusCode reports statusCode to the caller when it asked
