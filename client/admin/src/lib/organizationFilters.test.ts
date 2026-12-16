@@ -23,7 +23,7 @@ describe("organization status", () => {
       expect(search).toEqual({
         type: ["pro"],
         trial: ["running"],
-        disabledStatus: status === "all" ? undefined : status,
+        disabledStatus: status === "active" ? undefined : status,
       });
       expect(search).not.toHaveProperty("disabled");
       expect(search).not.toHaveProperty("disabledOnly");
@@ -57,13 +57,18 @@ describe("organization status", () => {
     expect(
       filtersToSearch({ ...NO_FILTERS, disabled: ["active", "disabled"] })
         .disabledStatus,
-    ).toBeUndefined();
+    ).toBe("all");
     expect(statusParams(filtersToSearch(NO_FILTERS))).toEqual({
       disabled_status: "all",
     });
     expect(
       statusSelection({ disabledOnly: false, disabled: ["active"] }),
     ).toEqual([]);
+  });
+
+  it("defaults to active only when the URL names no status", () => {
+    expect(statusSelection({})).toEqual(["active"]);
+    expect(statusParams({})).toEqual({ disabled_status: "active" });
   });
 });
 

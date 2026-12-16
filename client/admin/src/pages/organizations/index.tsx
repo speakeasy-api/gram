@@ -82,7 +82,11 @@ type Pager = { filters: string; page: number };
 export function OrganizationsList(): JSX.Element {
   const search = useSearch({ from: ROUTE_ID });
   const navigate = useNavigate({ from: ROUTE_ID });
-  const direction = search.dir ?? "desc";
+  // Account tier by default, enterprise first. Created is the one column the
+  // operator can sort on, and choosing it writes sort=created_at to the URL.
+  const sortByCreated = search.sort === "created_at";
+  const sort = sortByCreated ? "created_at" : "account_tier";
+  const direction = search.dir ?? (sortByCreated ? "desc" : "asc");
   const openOrganization = useOpenOrganization();
 
   // Column visibility is deliberately not in the URL. It is a per-operator
@@ -127,7 +131,7 @@ export function OrganizationsList(): JSX.Element {
   //
   // Every value arrives validated, so nothing is normalised a second time here.
   const listParams: ListOrganizationsParams = {
-    sort: "created_at",
+    sort,
     direction,
     q: search.q,
     account_types: search.type,
@@ -202,7 +206,7 @@ export function OrganizationsList(): JSX.Element {
       search: (prev) => ({
         ...prev,
         sort: "created_at",
-        dir: direction === "desc" ? "asc" : "desc",
+        dir: sortByCreated && direction === "desc" ? "asc" : "desc",
       }),
     });
   };
@@ -516,7 +520,8 @@ export function OrganizationsList(): JSX.Element {
                                   header.column.columnDef.meta?.headClassName
                                 }
                                 aria-sort={
-                                  header.column.id === "created_at"
+                                  header.column.id === "created_at" &&
+                                  sortByCreated
                                     ? direction === "asc"
                                       ? "ascending"
                                       : "descending"
@@ -530,10 +535,13 @@ export function OrganizationsList(): JSX.Element {
                                     className="inline-flex items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
                                     onClick={toggleCreatedSort}
                                   >
-                                    Created{" "}
-                                    <span aria-hidden="true">
-                                      {direction === "asc" ? "↑" : "↓"}
-                                    </span>
+                                    Created
+                                    {sortByCreated && (
+                                      <span aria-hidden="true">
+                                        {" "}
+                                        {direction === "asc" ? "↑" : "↓"}
+                                      </span>
+                                    )}
                                   </button>
                                 ) : (
                                   <FlexRender header={header} />

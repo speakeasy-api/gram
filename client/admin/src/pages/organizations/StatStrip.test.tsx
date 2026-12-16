@@ -295,7 +295,9 @@ describe("organizations stat strip navigation", () => {
     // spelled out, because an absent status filter is not "no filter": the
     // server reads it as active only.
     await waitFor(() => {
-      expect(currentSearch(router)).toBe('?type=["payg","enterprise"]');
+      expect(currentSearch(router)).toBe(
+        '?type=["payg","enterprise"]&disabledStatus=all',
+      );
     });
     await waitFor(() => {
       expect(lastListParams().account_types).toEqual(["payg", "enterprise"]);
@@ -325,7 +327,9 @@ describe("organizations stat strip navigation", () => {
     // The figure counts `ending_soon` over every organization, so the list it
     // opens has to ask for both statuses to reach the same rows.
     await waitFor(() => {
-      expect(currentSearch(router)).toBe('?trial=["ending_soon"]');
+      expect(currentSearch(router)).toBe(
+        '?disabledStatus=all&trial=["ending_soon"]',
+      );
     });
     await waitFor(() => {
       expect(lastListParams().trial_states).toEqual(["ending_soon"]);

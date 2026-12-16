@@ -27,8 +27,8 @@ const DISABLED: DisabledState = "disabled";
 // would have written for the same choice.
 const CUSTOMER_ACCOUNT_TYPES: AccountType[] = ["payg", "enterprise"];
 
-// The correction two of these cells carry: an absent status filter means active
-// only, and every figure here counts the disabled organizations too.
+// The correction two of these cells carry: the list shows active organizations
+// by default, and every figure here counts the disabled organizations too.
 const EVERY_STATUS: DisabledState[] = [...DISABLED_STATES];
 
 // A digit that turns out to be wrong is worse than a dash, and which filter a

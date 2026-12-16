@@ -249,12 +249,15 @@ export type FilterSearch = MemberRange &
     internalStatus?: "all" | InternalState;
   };
 
-/** New navigations only write the canonical status, omitting All. */
+/**
+ * New navigations only write the canonical status, omitting the default
+ * (Active). All has to be written, or the link would read as Active.
+ */
 export function filtersToSearch(filters: FilterSelection): MemberRange &
   CreatedSelection & {
     type?: string[];
     trial?: TrialState[];
-    disabledStatus?: DisabledState;
+    disabledStatus?: "all" | "disabled";
     whitelisted?: WhitelistState;
     internalStatus?: InternalState;
   } {
@@ -266,7 +269,7 @@ export function filtersToSearch(filters: FilterSelection): MemberRange &
     createdPreset: filters.createdPreset,
     type: accountTypes(filters.type),
     trial: trialStates(filters.trial),
-    disabledStatus: status?.length === 1 ? status[0] : undefined,
+    disabledStatus: canonicalStatus(status),
     whitelisted: whitelistState(filters.whitelisted),
     internalStatus: internal?.length === 1 ? internal[0] : undefined,
   };
@@ -295,7 +298,22 @@ export function whitelistParams(search: FilterSearch): {
   return { whitelisted: state === "yes" ? "true" : "false" };
 }
 
-/** A valid canonical status wins, including explicit All. */
+/**
+ * The URL form of a chosen status: Active is the default and is never written,
+ * and an empty or full set is All.
+ */
+export function canonicalStatus(
+  status: DisabledState[] | undefined,
+): "all" | "disabled" | undefined {
+  if (status?.length !== 1) return "all";
+  return status[0] === "disabled" ? "disabled" : undefined;
+}
+
+/**
+ * A valid canonical status wins, including explicit All. With no status at
+ * all the list shows active organizations only: disabled ones are rarely what
+ * an operator is looking for.
+ */
 export function statusSelection(search: FilterSearch): string[] {
   if (search.disabledStatus === "all") return [];
   if (
@@ -306,7 +324,8 @@ export function statusSelection(search: FilterSearch): string[] {
   }
   if (search.disabledOnly === true) return ["disabled"];
   if (search.disabledOnly === false) return [];
-  return search.disabled?.length === 1 ? search.disabled : [];
+  if (search.disabled === undefined) return ["active"];
+  return search.disabled.length === 1 ? search.disabled : [];
 }
 
 /** Translate status at the API boundary. */

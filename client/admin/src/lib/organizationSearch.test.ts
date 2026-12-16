@@ -13,7 +13,7 @@ vi.mock("@/pages/organizations/index", () => {
 // value below is the whole object the route sees.
 describe("organizationsSearchSchema", () => {
   const cases: [string, Record<string, unknown>, OrganizationsSearch][] = [
-    ["defaults to unrestricted", {}, {}],
+    ["defaults to active only", {}, {}],
     [
       "reads internal only",
       { internalStatus: "internal" },
@@ -28,9 +28,9 @@ describe("organizationsSearchSchema", () => {
     ["invalid internal status is dropped", { internalStatus: "yes" }, {}],
     ["array internal status is dropped", { internalStatus: ["internal"] }, {}],
     [
-      "reads canonical active",
+      "canonical active is the default and absent",
       { disabledStatus: "active" },
-      { disabledStatus: "active" },
+      {},
     ],
     [
       "reads canonical disabled",
@@ -40,15 +40,23 @@ describe("organizationsSearchSchema", () => {
     [
       "canonical all overrides old restrictions",
       { disabledStatus: "all", disabledOnly: true, disabled: "active" },
-      {},
+      { disabledStatus: "all" },
     ],
     [
       "canonical active overrides binary",
       { disabledStatus: "active", disabledOnly: true },
-      { disabledStatus: "active" },
+      {},
     ],
-    ["invalid canonical falls back to all", { disabledStatus: "invalid" }, {}],
-    ["array canonical falls back to all", { disabledStatus: ["active"] }, {}],
+    [
+      "invalid canonical falls back to active",
+      { disabledStatus: "invalid" },
+      {},
+    ],
+    [
+      "array canonical falls back to active",
+      { disabledStatus: ["active"] },
+      {},
+    ],
     [
       "invalid canonical permits legacy translation",
       { disabledStatus: "invalid", disabledOnly: true },
@@ -64,26 +72,26 @@ describe("organizationsSearchSchema", () => {
       { disabledOnly: "true" },
       { disabledStatus: "disabled" },
     ],
-    ["canonicalizes false", { disabledOnly: false }, {}],
-    ["canonicalizes handwritten false", { disabledOnly: "false" }, {}],
+    ["canonicalizes false", { disabledOnly: false }, { disabledStatus: "all" }],
+    [
+      "canonicalizes handwritten false",
+      { disabledOnly: "false" },
+      { disabledStatus: "all" },
+    ],
     ["rejects invalid boolean", { disabledOnly: "yes" }, {}],
     ["rejects numeric boolean", { disabledOnly: 1 }, {}],
     ["rejects array boolean", { disabledOnly: [true] }, {}],
     [
       "new false overrides legacy active",
       { disabledOnly: false, disabled: "active" },
-      {},
+      { disabledStatus: "all" },
     ],
     [
       "new true overrides legacy active",
       { disabledOnly: true, disabled: "active" },
       { disabledStatus: "disabled" },
     ],
-    [
-      "preserves legacy active bookmark",
-      { disabled: "active" },
-      { disabledStatus: "active" },
-    ],
+    ["preserves legacy active bookmark", { disabled: "active" }, {}],
     ["reads whitelisted yes", { whitelisted: "yes" }, { whitelisted: "yes" }],
     ["reads whitelisted no", { whitelisted: "no" }, { whitelisted: "no" }],
     [
@@ -138,7 +146,7 @@ describe("organizationsSearchSchema", () => {
     [
       "reads the flag this list used to carry as both statuses",
       { disabled: true },
-      {},
+      { disabledStatus: "all" },
     ],
     ["drops a status outside the two", { disabled: ["retired"] }, {}],
     ["reads an all-digit term the router coerced", { q: 123 }, { q: "123" }],

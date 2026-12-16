@@ -511,12 +511,13 @@ afterEach(() => {
 });
 
 describe("organizations list", () => {
-  it("shows only Filters when idle and focuses the first field", async () => {
+  it("shows only Filters and the default status when idle and focuses the first field", async () => {
     await renderRouteTree(routeTree);
     const trigger = filterTrigger();
     expect(trigger.textContent).toBe("Filters");
+    // Active is the default, and its chip says the disabled ones are hidden.
     expect(trigger.parentElement?.textContent).toBe(
-      "FiltersBulk disableCreate organization",
+      "FiltersStatus: ActiveBulk disableCreate organization",
     );
     for (const name of [
       "Type",
@@ -531,7 +532,7 @@ describe("organizations list", () => {
     }
     expect(
       screen.queryByRole("button", {
-        name: /^Clear (Type|Trial|Organization Status|created|minimum|maximum)/,
+        name: /^Clear (Type|Trial|Organization Status Disabled|created|minimum|maximum)/,
       }),
     ).toBeNull();
     await openFilters("Type");
@@ -548,7 +549,8 @@ describe("organizations list", () => {
   it.each([
     ["Clear Type pro", "type", ["enterprise"]],
     [`Clear Trial ${TRIAL_LABELS.running}`, "trial", ["expired"]],
-    ["Clear Organization Status Disabled", "disabledStatus", undefined],
+    // Clearing a status chip lifts the restriction, not back to Active.
+    ["Clear Organization Status Disabled", "disabledStatus", "all"],
     ["Clear Whitelist", "whitelisted", undefined],
     ["Clear minimum members", "minMembers", undefined],
     ["Clear maximum members", "maxMembers", undefined],
@@ -597,13 +599,26 @@ describe("organizations list", () => {
     },
   );
 
+  it("sorts by account tier by default, enterprise first", async () => {
+    await renderRouteTree(routeTree, { initialPath: "/organizations" });
+    const created = await screen.findByRole("button", { name: "Created" });
+    await waitFor(() =>
+      expect(lastListParams()).toMatchObject({
+        sort: "account_tier",
+        direction: "asc",
+      }),
+    );
+    expect(created.closest("th")?.hasAttribute("aria-sort")).toBe(false);
+    expect(created.textContent).toBe("Created");
+  });
+
   it("sorts only Created, resets paging, and restores direction on reload", async () => {
     mocks.listOrganizations.mockResolvedValue({
       organizations: ORGS,
       total: 101,
     });
     const { router } = await renderRouteTree(routeTree, {
-      initialPath: "/organizations",
+      initialPath: "/organizations?sort=created_at",
     });
     const created = await screen.findByRole("button", { name: "Created" });
     await waitFor(() =>
@@ -973,7 +988,7 @@ describe("organizations list", () => {
       expect(lastListParams().account_types).toBeUndefined();
     });
     expect(lastListParams().disabled_status).toBe("all");
-    expect(currentSearch(router)).not.toContain("disabled");
+    expect(currentSearch(router)).toContain("disabledStatus=all");
     // The term is not a filter this sheet holds. An operator who cleared the
     // filters has not asked to type it again.
     expect(lastListParams().q).toBe("acme");
@@ -1159,6 +1174,7 @@ describe("organizations list", () => {
           q: "org_exact_id",
           type: ["pro"],
           trial: ["running"],
+          disabledStatus: "all",
           dir: "asc",
         }),
       });
@@ -1174,7 +1190,12 @@ describe("organizations list", () => {
       await waitFor(() =>
         expect(lastListParams().disabled_status).toBe(status),
       );
-      expect(currentSearch(router)).toContain(`disabledStatus=${status}`);
+      // Active is the default, so only Disabled is written.
+      if (status === "active") {
+        expect(currentSearch(router)).not.toContain("disabledStatus");
+      } else {
+        expect(currentSearch(router)).toContain(`disabledStatus=${status}`);
+      }
       expect(screen.getByText(`Status: ${label}`)).toBeTruthy();
       expect(
         screen.getByRole("button", {
@@ -1405,7 +1426,7 @@ describe("organizations list", () => {
       "WorkOS",
       "Disabled",
       "Trial",
-      "Created ↓",
+      "Created",
       "Actions",
     ]);
     expect(
@@ -1705,7 +1726,7 @@ describe("organizations list peek", () => {
       "WorkOS",
       "Disabled",
       "Trial",
-      "Created ↓",
+      "Created",
       "Actions",
     ]);
   });
@@ -1805,7 +1826,7 @@ describe("organizations list peek", () => {
       "WorkOS",
       "Disabled",
       "Trial",
-      "Created ↓",
+      "Created",
       "Actions",
     ]);
   });
@@ -4678,7 +4699,7 @@ describe("member range filters", () => {
     async (cleared) => {
       await renderRouteTree(routeTree, {
         initialPath:
-          "/organizations?q=fixture&type=pro&trial=running&disabledStatus=disabled&dir=asc",
+          "/organizations?q=fixture&type=pro&trial=running&disabledStatus=disabled&sort=created_at&dir=asc",
       });
       await openFilters("Members");
       fireEvent.change(filterQueries().getByRole("textbox", { name: "Min" }), {

@@ -11,6 +11,7 @@ import {
   DISABLED_STATES,
   trialStates,
   statusSelection,
+  canonicalStatus,
   whitelistState,
   type DisabledState,
   type WhitelistState,
@@ -29,8 +30,8 @@ import { type TrialState } from "@/lib/gramAdminApi";
  *
  * A param is absent from the URL whenever it holds its default. That keeps a
  * shared link down to what the operator actually changed, and it is why every
- * field is optional. Empty sets and disabledStatus=all are absent; the API
- * mapping sends disabled_status=all for unrestricted views.
+ * field is optional. Empty sets and disabledStatus=active are absent: the
+ * status defaults to Active, so an unrestricted view writes disabledStatus=all.
  */
 export type OrganizationsSearch = {
   q?: string;
@@ -41,7 +42,7 @@ export type OrganizationsSearch = {
   maxMembers?: string;
   type?: string[];
   trial?: TrialState[];
-  disabledStatus?: DisabledState;
+  disabledStatus?: "all" | "disabled";
   whitelisted?: WhitelistState;
   internalStatus?: InternalState;
   /** Read-only aliases are cleared after validation and never written. */
@@ -102,14 +103,18 @@ export function organizationsSearchSchema(
   const explicit =
     only === true || only === false || only === "true" || only === "false";
   const canonical = search["disabledStatus"];
-  const disabledStatus = statusSelection({
-    disabledStatus:
-      canonical === "all" || canonical === "active" || canonical === "disabled"
-        ? canonical
-        : undefined,
-    disabledOnly: explicit ? only === true || only === "true" : undefined,
-    disabled: statuses(search["disabled"]),
-  })[0] as DisabledState | undefined;
+  const disabledStatus = canonicalStatus(
+    statusSelection({
+      disabledStatus:
+        canonical === "all" ||
+        canonical === "active" ||
+        canonical === "disabled"
+          ? canonical
+          : undefined,
+      disabledOnly: explicit ? only === true || only === "true" : undefined,
+      disabled: statuses(search["disabled"]),
+    }) as DisabledState[],
+  );
   const internal = search["internalStatus"];
   return {
     ...memberRange(search),
