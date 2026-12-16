@@ -78,6 +78,8 @@ import (
 )
 
 type platformMCPConfig struct {
+	AuditLogs platformmcp.CustomerAuditReader
+
 	// AICatalog is the process-wide AI client catalog store.
 	AICatalog *aivendors.Store
 
@@ -980,6 +982,7 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 	platformReader := platformmcp.NewPostgresReader(config.Logger, config.DB).
 		WithCustomDomainTargetSuffix(config.CustomDomainTargetSuffix).
 		WithCodeModeAvailability(config.CodeModeAvailable).
+		WithAuditLogs(config.AuditLogs).
 		WithOrganizationGatewayListing(config.OrganizationGatewayListing).
 		WithFunctionsDisabled(config.FunctionsDisabled).
 		WithXAAReadiness(oktaresourceconnections.NewService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, config.AuditLogger, config.FeatureFlags), newPlatformMCPOktaSignIn(config), config.FeatureFlags).

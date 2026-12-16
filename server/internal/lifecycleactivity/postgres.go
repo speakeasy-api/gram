@@ -99,6 +99,7 @@ func (s *auditSource) Read(ctx context.Context, window Window) (Observation, err
 		ProjectID:              uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 		CursorSeq:              pgtype.Int8{Int64: 0, Valid: false},
 		ActorID:                pgtype.Text{String: "", Valid: false},
+		ActorType:              pgtype.Text{String: "", Valid: false},
 		Action:                 pgtype.Text{String: "", Valid: false},
 		SubjectType:            pgtype.Text{String: "", Valid: false},
 		SubjectID:              pgtype.Text{String: "", Valid: false},

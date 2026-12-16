@@ -234,6 +234,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 		"Do not volunteer an ID either. The exceptions are: when a name matches more than one plugin, assistant, or skill, show the IDs because they distinguish the candidates; and in the external Platform MCP session-handoff chooser, show each session_id because explicit selection and confirmation require it.",
 		"Keep the words that collide apart. \"Connect\" is linking an MCP server to its OAuth provider; \"add to a plugin\" is plugin membership; do not call either one attaching. Say an MCP server was \"added to the project\" rather than \"registered\", so it is not mistaken for OAuth dynamic client registration. When a diagnosis blames the calling MCP client, say \"the app making the calls\", never bare \"client\".",
 		"# Rules",
+		"Audit history is separate from Event Feed and Tool Logs; use list_audit_log_entries for who-changed-what questions.",
 		"Write tools with a confirmed field preview first. Make the first call with confirmed:false, even when the user has already said yes, and show the user what the preview says will change. Do not ask for approval in prose before that call: the preview is what the user approves. Send confirmed:true only after the user approves that preview, with the same inputs and any preview token, version or idempotency key the preview asks for. Wherever a rule below says to get explicit confirmation before a write, it means approval of that preview. A write with no confirmed field, or one whose confirmed field accepts only true, has no preview: state the exact change, and call it once the user has explicitly asked for that change.",
 		"For Shadow AI, list_shadow_ai_inventory shows observed tools and gateway decisions; list_ai_scan_library shows what device agents probe for, not what they found. On the external Platform MCP, organization administrators can inspect_shadow_ai_detection with an exact inventory target_id for canonical users and per-device signals, versions and first/last seen times. Follow next_cursor as after_email for more users and disclose device/evidence truncation; detections do not prove current use. Managed assistants do not have these organization-wide reads: direct people to the dashboard rather than reconstructing users or device evidence.",
 		sessionHandoffSelectionInstructions,
@@ -301,9 +302,12 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 
 	reg := newRegistrar(server)
 	reg.instructions = instructions
+	var auditLogs CustomerAuditReader
 	if postgresReader, ok := reader.(*PostgresReader); ok {
+		auditLogs = postgresReader.auditLogs
 		reg.withProjects(&RegistrationStore{db: postgresReader.db, icons: nil})
 	}
+	registerAuditLogTools(reg, auditLogs)
 
 	registerAssistantIdentityTool(reg, assistantIdentity)
 	registerSignalTools(reg, signalAuthoring)

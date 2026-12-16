@@ -107,6 +107,7 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 			Valid: false,
 		},
 		ActorID:                conv.PtrToPGTextEmpty(payload.ActorID),
+		ActorType:              pgtype.Text{String: "", Valid: false},
 		Action:                 conv.PtrToPGTextEmpty(payload.Action),
 		SubjectType:            conv.PtrToPGTextEmpty(payload.SubjectType),
 		SubjectID:              conv.PtrToPGTextEmpty(payload.SubjectID),
@@ -153,6 +154,10 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 		return nil, oops.E(oops.CodeUnexpected, err, "error listing audit logs").LogError(ctx, s.logger)
 	}
 
+	return s.customerPage(ctx, authCtx.ActiveOrganizationID, authCtx.UserID, params.ActorID.Valid, category, rows)
+}
+
+func (s *Service) customerPage(ctx context.Context, organizationID, viewerID string, filterByActor bool, category audit.Category, rows []repo.ListAuditLogsRow) (*gen.ListAuditLogsResult, error) {
 	pageRows := rows[:min(len(rows), listAuditLogsPageSize)]
 	logs := make([]*gen.AuditLog, 0, len(pageRows))
 	for _, row := range pageRows {
@@ -176,7 +181,7 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 			actorIDs = append(actorIDs, log.ActorID)
 		}
 	}
-	speakeasyActors, err := s.speakeasyActorIDs(ctx, authCtx.ActiveOrganizationID, actorIDs)
+	speakeasyActors, err := s.speakeasyActorIDs(ctx, organizationID, actorIDs)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "error resolving audit actor identities").LogError(ctx, s.logger)
 	}
@@ -194,7 +199,6 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 			return nil, oops.E(oops.CodeUnexpected, err, "error resolving demo audit actor identities").LogError(ctx, s.logger)
 		}
 	}
-	filterByActor := payload.ActorID != nil && *payload.ActorID != ""
 	filteredLogs := make([]*gen.AuditLog, 0, len(logs))
 	for _, log := range logs {
 		isAdminActor := audit.IsStaffAdminSurface(audit.Surface(log.ActingSurface))
@@ -206,7 +210,7 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 		if isAdminActor {
 			log.ActorID = ""
 		}
-		if isDemoOrg && !isAdminActor && isOtherDemoVisitor(log.ActorType, log.ActorID, authCtx.UserID, demoMembers) {
+		if isDemoOrg && !isAdminActor && isOtherDemoVisitor(log.ActorType, log.ActorID, viewerID, demoMembers) {
 			if filterByActor {
 				continue
 			}
@@ -218,7 +222,7 @@ func (s *Service) List(ctx context.Context, payload *gen.ListPayload) (*gen.List
 			}
 		}
 		if isDemoOrg {
-			if owner := chatSessionOwnerID(log); owner != "" && isOtherDemoVisitor("user", owner, authCtx.UserID, demoMembers) {
+			if owner := chatSessionOwnerID(log); owner != "" && isOtherDemoVisitor("user", owner, viewerID, demoMembers) {
 				log.SubjectSlug = nil
 			}
 		}

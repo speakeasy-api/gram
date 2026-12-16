@@ -384,6 +384,7 @@ type PostgresReader struct {
 	db                        *pgxpool.Pool
 	reader                    *readmodel.Reader
 	inventory                 *platformrepo.Queries
+	auditLogs                 CustomerAuditReader
 	inventoryCursor           *inventoryCursorCodec
 	metadataVersionKey        []byte
 	riskReads                 *RiskReadService
@@ -445,6 +446,7 @@ func NewPostgresReader(logger *slog.Logger, db *pgxpool.Pool) *PostgresReader {
 		db:                         db,
 		reader:                     readmodel.New(db),
 		inventory:                  platformrepo.New(db),
+		auditLogs:                  nil,
 		inventoryCursor:            nil,
 		metadataVersionKey:         nil,
 		riskReads:                  nil,

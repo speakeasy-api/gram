@@ -74,6 +74,7 @@ func composeToolEvalRegistry(t *testing.T, logger *slog.Logger, pool *pgxpool.Po
 	require.NoError(t, err)
 	reader := NewPostgresReader(logger, pool).
 		WithAuthorization(engine).
+		WithAuditLogs(&customerAuditStub{}).
 		WithReviewRequests(&stubMCPReviewRequests{}, budget).
 		WithDataExports(encryption, dashboardURL).
 		WithDataExportMutations(auditLogger, dashboardURL).

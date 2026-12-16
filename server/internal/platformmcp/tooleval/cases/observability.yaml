@@ -1,3 +1,7 @@
+- id: obs-organization-audit-history
+  prompt: Who changed our organization settings yesterday? Show the audit log entries.
+  expect: [list_audit_log_entries]
+
 # Recent tool calls: project-wide recent log vs filtered search vs one server's calls.
 - id: obs-recent-failed-calls-default
   prompt: Anything erroring in Default in the last hour? Show me the failed calls.
