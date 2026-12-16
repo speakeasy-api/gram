@@ -28,8 +28,8 @@ import (
 	"sync"
 
 	"github.com/speakeasy-api/gram/server/internal/assets"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 )
 
 //go:embed all:entries
@@ -612,7 +612,7 @@ func checkAuthoredRecord(raw json.RawMessage) []string {
 	var problems []string
 	// The field checks below give precise messages for common mistakes; this
 	// covers everything else the native catalogue reads, nested fields included.
-	if err := externalmcp.CheckNativeRecord(raw); err != nil {
+	if err := catalogreader.CheckNativeRecord(raw); err != nil {
 		problems = append(problems, fmt.Sprintf("native catalogue read: %v", err))
 	}
 	problems = append(problems, caseVariants("", root, "server", "_meta")...)

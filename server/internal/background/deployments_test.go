@@ -17,7 +17,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	backgroundactivities "github.com/speakeasy-api/gram/server/internal/background/activities"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	tenv "github.com/speakeasy-api/gram/server/internal/temporal"
 )
 
@@ -130,7 +130,7 @@ func TestProcessDeploymentWorkflowUnsupportedSourceFailsWithoutRetry(t *testing.
 			env.RegisterActivityWithOptions(func(context.Context, uuid.UUID, uuid.UUID) error { return nil }, activity.RegisterOptions{Name: "ValidateDeployment"})
 			env.RegisterActivityWithOptions(func(context.Context, uuid.UUID, uuid.UUID) error {
 				attempts++
-				return temporal.NewNonRetryableApplicationError("unsupported catalog source", "unsupported_catalog_source", externalmcp.ErrUnsupportedCatalogSource)
+				return temporal.NewNonRetryableApplicationError("unsupported catalog source", "unsupported_catalog_source", catalogreader.ErrUnsupportedCatalogSource)
 			}, activity.RegisterOptions{Name: "ProcessDeployment"})
 			env.RegisterActivityWithOptions(func(context.Context, uuid.UUID, uuid.UUID) error { return nil }, activity.RegisterOptions{Name: "ProvisionFunctionsAccess"})
 			env.RegisterActivityWithOptions(func(context.Context, backgroundactivities.DeployFunctionRunnersRequest) error { return nil }, activity.RegisterOptions{Name: "DeployFunctionRunners"})

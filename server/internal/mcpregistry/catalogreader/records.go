@@ -1,10 +1,8 @@
-package externalmcp
+package catalogreader
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
@@ -12,17 +10,10 @@ import (
 
 	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	externalmcptypes "github.com/speakeasy-api/gram/server/internal/externalmcp/repo/types"
+	catalogtypes "github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader/repo/types"
 )
 
-// RegistryReader is the narrow, normalized registry contract consumed by both
-// dashboard and Platform MCP catalogue projections.
-type RegistryReader interface {
-	ListServers(ctx context.Context, registry Registry, params ListServersParams) (ListServersResult, error)
-	GetServerDetails(ctx context.Context, registry Registry, serverName string, allowedRemoteURLs []string) (*ServerDetails, error)
-}
-
-// Registry represents an MCP registry endpoint.
+// Registry is the catalogue namespace a read projects its entries into.
 type Registry struct {
 	ID  uuid.UUID
 	URL string
@@ -31,21 +22,6 @@ type Registry struct {
 // ListServersParams contains optional parameters for listing servers.
 type ListServersParams struct {
 	Search *string
-}
-
-// readBoundedBodyWithLimit reads a response body up to limit bytes, reporting
-// an oversized body as a size error rather than a decode failure on truncated
-// JSON.
-func readBoundedBodyWithLimit(body io.Reader, limit int64) ([]byte, error) {
-	// Read one byte past the cap so an oversized body is detected as such.
-	data, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if err != nil {
-		return nil, fmt.Errorf("read response body: %w", err)
-	}
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("response body exceeded the %d-byte limit", limit)
-	}
-	return data, nil
 }
 
 // ListServersResult is the result of a ListServers call.
@@ -389,7 +365,7 @@ type ServerDetails struct {
 	Description   string
 	Version       string
 	RemoteURL     string
-	TransportType externalmcptypes.TransportType
+	TransportType catalogtypes.TransportType
 	Headers       []RemoteHeader
 	Variables     map[string]RemoteVariable
 }
@@ -429,7 +405,7 @@ func projectServerDetails(record serverDetailsEntry, allowedRemoteURLs []string)
 	}
 	remote := record.Server.Remotes[selected]
 	details.RemoteURL = remote.URL
-	details.TransportType = externalmcptypes.TransportType(remote.Type)
+	details.TransportType = catalogtypes.TransportType(remote.Type)
 	details.Headers = remote.Headers
 	details.Variables = remote.Variables
 	details.SupportsDCR, details.SupportsCIMD, details.AuthSetup = projectCatalogAuth(record.Meta.Catalog)

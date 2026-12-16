@@ -38,7 +38,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations"
 	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
@@ -47,6 +46,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval"
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints"
 	"github.com/speakeasy-api/gram/server/internal/mcpfeedback"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
@@ -136,7 +136,7 @@ type platformMCPConfig struct {
 	UpstreamTokens         *upstreamtokens.Tokens
 	Identity               *identity.Resolver
 	Sessions               *sessions.Manager
-	Catalog                *externalmcp.CatalogService
+	Catalog                *catalogreader.Service
 	GuardianPolicy         *guardian.Policy
 	RemoteChallengeManager *remotesessions.ChallengeManager
 	IdentityCommitter      *remotesessions.IdentityCommitter
@@ -633,29 +633,18 @@ func newPlatformMCPConnectionMutations(config platformMCPConfig) *platformmcp.MC
 	return service.WithCustomDomainReconcile(platformMCPReconcileCustomDomains(config))
 }
 
-func loadBrowserPlatformMCPCatalogDescriptors(ctx context.Context, catalog *externalmcp.CatalogService) ([]platformmcp.RegistryCatalogSource, error) {
+func loadBrowserPlatformMCPCatalogDescriptors(ctx context.Context, catalog *catalogreader.Service) ([]platformmcp.RegistryCatalogSource, error) {
 	if catalog == nil {
 		return nil, errors.New("shared MCP catalogue service is not configured")
 	}
-	sources, err := catalog.Sources(ctx)
+	source, err := catalog.Selected(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list reviewed MCP catalogue sources for Platform MCP: %w", err)
+		return nil, fmt.Errorf("select MCP catalogue source for Platform MCP: %w", err)
 	}
-	result := make([]platformmcp.RegistryCatalogSource, 0, len(sources))
-	for _, source := range sources {
-		reader, err := catalog.ReaderFor(source)
-		if err != nil {
-			return nil, fmt.Errorf("resolve reviewed MCP catalogue source %q: %w", source.SourceKey, err)
-		}
-		// Keep the source sequence from CatalogService, which is ordered by
-		// operator-defined priority and source key; grouping through a map would
-		// discard that deterministic composition order.
-		result = append(result, platformmcp.RegistryCatalogSource{
-			Client:      reader,
-			Descriptors: []platformmcp.CatalogDescriptor{platformmcp.BrowserCatalogDescriptor(source.Registry)},
-		})
-	}
-	return result, nil
+	return []platformmcp.RegistryCatalogSource{{
+		Client:      catalog.Native(),
+		Descriptors: []platformmcp.CatalogDescriptor{platformmcp.BrowserCatalogDescriptor(source.Registry)},
+	}}, nil
 }
 
 // newPlatformMCPOktaSignIn reads Okta sign-in setup for get_xaa_readiness.

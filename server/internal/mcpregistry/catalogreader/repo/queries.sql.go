@@ -53,32 +53,16 @@ SELECT
   id,
   name,
   url,
-  source_type,
-  auth_profile,
-  enabled,
-  certification_state,
-  certification_version,
-  priority,
-  source_key,
-  created_at,
-  updated_at
+  enabled
 FROM mcp_registries
 WHERE id = $1 AND deleted IS FALSE
 `
 
 type GetMCPRegistryByIDRow struct {
-	ID                   uuid.UUID
-	Name                 string
-	Url                  string
-	SourceType           pgtype.Text
-	AuthProfile          pgtype.Text
-	Enabled              pgtype.Bool
-	CertificationState   pgtype.Text
-	CertificationVersion pgtype.Text
-	Priority             pgtype.Int4
-	SourceKey            pgtype.Text
-	CreatedAt            pgtype.Timestamptz
-	UpdatedAt            pgtype.Timestamptz
+	ID      uuid.UUID
+	Name    string
+	Url     string
+	Enabled pgtype.Bool
 }
 
 func (q *Queries) GetMCPRegistryByID(ctx context.Context, id uuid.UUID) (GetMCPRegistryByIDRow, error) {
@@ -88,88 +72,13 @@ func (q *Queries) GetMCPRegistryByID(ctx context.Context, id uuid.UUID) (GetMCPR
 		&i.ID,
 		&i.Name,
 		&i.Url,
-		&i.SourceType,
-		&i.AuthProfile,
 		&i.Enabled,
-		&i.CertificationState,
-		&i.CertificationVersion,
-		&i.Priority,
-		&i.SourceKey,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const listMCPRegistries = `-- name: ListMCPRegistries :many
-SELECT
-  id,
-  name,
-  url,
-  source_type,
-  auth_profile,
-  enabled,
-  certification_state,
-  certification_version,
-  priority,
-  source_key,
-  created_at,
-  updated_at
-FROM mcp_registries
-WHERE deleted IS FALSE
-ORDER BY name ASC
-`
-
-type ListMCPRegistriesRow struct {
-	ID                   uuid.UUID
-	Name                 string
-	Url                  string
-	SourceType           pgtype.Text
-	AuthProfile          pgtype.Text
-	Enabled              pgtype.Bool
-	CertificationState   pgtype.Text
-	CertificationVersion pgtype.Text
-	Priority             pgtype.Int4
-	SourceKey            pgtype.Text
-	CreatedAt            pgtype.Timestamptz
-	UpdatedAt            pgtype.Timestamptz
-}
-
-func (q *Queries) ListMCPRegistries(ctx context.Context) ([]ListMCPRegistriesRow, error) {
-	rows, err := q.db.Query(ctx, listMCPRegistries)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListMCPRegistriesRow
-	for rows.Next() {
-		var i ListMCPRegistriesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Url,
-			&i.SourceType,
-			&i.AuthProfile,
-			&i.Enabled,
-			&i.CertificationState,
-			&i.CertificationVersion,
-			&i.Priority,
-			&i.SourceKey,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const nativeCatalogRegistryMatches = `-- name: NativeCatalogRegistryMatches :one
-SELECT url = $1::text AND source_type = 'native_v1' AND auth_profile = 'none' AND source_key = 'speakeasy' AS valid
+SELECT url = $1::text AS valid
 FROM mcp_registries
 WHERE id = $2
 `
@@ -179,9 +88,9 @@ type NativeCatalogRegistryMatchesParams struct {
 	ID  uuid.UUID
 }
 
-func (q *Queries) NativeCatalogRegistryMatches(ctx context.Context, arg NativeCatalogRegistryMatchesParams) (pgtype.Bool, error) {
+func (q *Queries) NativeCatalogRegistryMatches(ctx context.Context, arg NativeCatalogRegistryMatchesParams) (bool, error) {
 	row := q.db.QueryRow(ctx, nativeCatalogRegistryMatches, arg.Url, arg.ID)
-	var valid pgtype.Bool
+	var valid bool
 	err := row.Scan(&valid)
 	return valid, err
 }

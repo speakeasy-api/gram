@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
-	externalmcptypes "github.com/speakeasy-api/gram/server/internal/externalmcp/repo/types"
+	catalogtypes "github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader/repo/types"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
@@ -128,7 +128,7 @@ func TestPlatformUsageMetricsSkipsKeptToolsetIDs(t *testing.T) {
 	for _, toolset := range []toolsetsrepo.Toolset{public, private} {
 		remote, err := remotemcprepo.New(db).CreateServer(t.Context(), remotemcprepo.CreateServerParams{
 			ID: uuid.New(), ProjectID: project.ID, Name: pgtype.Text{}, Slug: pgtype.Text{},
-			TransportType: string(externalmcptypes.TransportTypeStreamableHTTP), Url: "https://remote.example.test/mcp",
+			TransportType: string(catalogtypes.TransportTypeStreamableHTTP), Url: "https://remote.example.test/mcp",
 		})
 		require.NoError(t, err)
 		_, err = mcpserversrepo.New(db).CreateMCPServer(t.Context(), mcpserversrepo.CreateMCPServerParams{
@@ -211,7 +211,7 @@ func createRemoteServer(t *testing.T, db *pgxpool.Pool, projectID uuid.UUID) {
 
 	remote, err := remotemcprepo.New(db).CreateServer(t.Context(), remotemcprepo.CreateServerParams{
 		ID: uuid.New(), ProjectID: projectID, Name: pgtype.Text{}, Slug: pgtype.Text{},
-		TransportType: string(externalmcptypes.TransportTypeStreamableHTTP), Url: "https://remote.example.test/mcp",
+		TransportType: string(catalogtypes.TransportTypeStreamableHTTP), Url: "https://remote.example.test/mcp",
 	})
 	require.NoError(t, err)
 	_, err = mcpserversrepo.New(db).CreateMCPServer(t.Context(), mcpserversrepo.CreateMCPServerParams{

@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/speakeasy-api/gram/server/gen/types"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
-	externalmcptypes "github.com/speakeasy-api/gram/server/internal/externalmcp/repo/types"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
+	catalogtypes "github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader/repo/types"
 )
 
 var (
@@ -29,7 +29,7 @@ var (
 // reviewed descriptors keep pinning both values for a narrower provider contract.
 type CatalogDescriptor struct {
 	ProviderKey      string
-	Registry         externalmcp.Registry
+	Registry         catalogreader.Registry
 	CanonicalRef     string
 	AllowedRemoteURL string
 	SetupIntent      string
@@ -96,16 +96,16 @@ type Catalog interface {
 }
 
 type RegistryCatalogSource struct {
-	// Client is constructed by server composition and shared by the
-	// browser-catalogue registries. It is never chosen from Platform MCP input. Every source is
-	// strict: search fails closed rather than presenting a partial reviewed catalog.
-	Client      externalmcp.RegistryReader
+	// Client is the native catalogue reader from server composition. It is
+	// never chosen from Platform MCP input. Every source is strict: search fails
+	// closed rather than presenting a partial reviewed catalog.
+	Client      *catalogreader.NativeReader
 	Descriptors []CatalogDescriptor
 }
 
 type registryCatalogDescriptor struct {
 	CatalogDescriptor
-	client externalmcp.RegistryReader
+	client *catalogreader.NativeReader
 }
 
 type RegistryCatalog struct {
@@ -115,7 +115,7 @@ type RegistryCatalog struct {
 type RegistryCatalogSourceLoader func(ctx context.Context) ([]RegistryCatalogSource, error)
 
 type DynamicRegistryCatalog struct {
-	identity    *externalmcp.CatalogService
+	identity    *catalogreader.Service
 	loadSources RegistryCatalogSourceLoader
 }
 
@@ -156,7 +156,7 @@ func (c *DynamicRegistryCatalog) current(ctx context.Context) (*RegistryCatalog,
 // BrowserCatalogDescriptor maps one configured browser-catalogue registry to a
 // stable opaque Platform MCP source identity. The registry row and its endpoint
 // remain server-owned; callers only receive this identity after a search result.
-func BrowserCatalogDescriptor(registry externalmcp.Registry) CatalogDescriptor {
+func BrowserCatalogDescriptor(registry catalogreader.Registry) CatalogDescriptor {
 	return CatalogDescriptor{
 		ProviderKey: "browser-catalog-registry-" + registry.ID.String(),
 		Registry:    registry,
@@ -211,7 +211,7 @@ func (c *RegistryCatalog) Search(ctx context.Context, query string) ([]CatalogCa
 
 	candidates := make([]CatalogCandidate, 0, len(c.descriptors))
 	for _, source := range c.descriptors {
-		result, err := source.client.ListServers(ctx, source.Registry, externalmcp.ListServersParams{Search: &query})
+		result, err := source.client.ListServers(ctx, source.Registry, catalogreader.ListServersParams{Search: &query})
 		if err != nil {
 			return nil, fmt.Errorf("list platform mcp catalog: %w", err)
 		}
@@ -242,7 +242,7 @@ func (c *RegistryCatalog) Inspect(ctx context.Context, providerKey, catalogRef s
 	}
 	descriptor := source.CatalogDescriptor
 
-	entries, err := source.client.ListServers(ctx, descriptor.Registry, externalmcp.ListServersParams{Search: &catalogRef})
+	entries, err := source.client.ListServers(ctx, descriptor.Registry, catalogreader.ListServersParams{Search: &catalogRef})
 	if err != nil {
 		return CatalogDetails{}, fmt.Errorf("find platform mcp catalog candidate: %w", err)
 	}
@@ -272,8 +272,8 @@ func (c *RegistryCatalog) Inspect(ctx context.Context, providerKey, catalogRef s
 	return projectCatalogDetails(descriptor, catalogRef, details)
 }
 
-func projectCatalogDetails(descriptor CatalogDescriptor, catalogRef string, details *externalmcp.ServerDetails) (CatalogDetails, error) {
-	if details.RemoteURL == "" || !validCatalogRemoteTemplate(details.RemoteURL) || details.TransportType != externalmcptypes.TransportTypeStreamableHTTP {
+func projectCatalogDetails(descriptor CatalogDescriptor, catalogRef string, details *catalogreader.ServerDetails) (CatalogDetails, error) {
+	if details.RemoteURL == "" || !validCatalogRemoteTemplate(details.RemoteURL) || details.TransportType != catalogtypes.TransportTypeStreamableHTTP {
 		return CatalogDetails{}, ErrCatalogRejected
 	}
 	configuration := catalogConfiguration(details.Headers, details.Variables)
@@ -338,7 +338,7 @@ func hasUnresolvedRemoteTemplate(rawURL string) bool {
 	return strings.ContainsAny(rawURL, "{}")
 }
 
-func catalogConfiguration(headers []externalmcp.RemoteHeader, variables map[string]externalmcp.RemoteVariable) []CatalogConfigurationField {
+func catalogConfiguration(headers []catalogreader.RemoteHeader, variables map[string]catalogreader.RemoteVariable) []CatalogConfigurationField {
 	fields := make([]CatalogConfigurationField, 0, len(headers)+len(variables))
 	for _, header := range headers {
 		if header.Name == "" {
@@ -437,7 +437,7 @@ func catalogCandidateRemoteURLs(descriptor CatalogDescriptor, entry *types.Exter
 
 // WithIdentityService keeps continuation independent of the currently selected
 // source. Only callers with an authorized receipt or registration use this path.
-func (c *DynamicRegistryCatalog) WithIdentityService(service *externalmcp.CatalogService) *DynamicRegistryCatalog {
+func (c *DynamicRegistryCatalog) WithIdentityService(service *catalogreader.Service) *DynamicRegistryCatalog {
 	c.identity = service
 	return c
 }
@@ -458,13 +458,9 @@ func (c *DynamicRegistryCatalog) InspectIdentity(ctx context.Context, providerKe
 	if err != nil {
 		return CatalogDetails{}, fmt.Errorf("resolve retained catalog source: %w", err)
 	}
-	reader, err := c.identity.ReaderFor(source)
-	if err != nil {
-		return CatalogDetails{}, fmt.Errorf("resolve retained catalog reader: %w", err)
-	}
 	// Persistence authorized this exact identity before entry lookup. Published
 	// discovery membership is required only for new inspection/admission.
-	details, err := reader.GetServerDetails(ctx, source.Registry, catalogRef, nil)
+	details, err := c.identity.Native().GetServerDetails(ctx, source.Registry, catalogRef, nil)
 	if err != nil {
 		return CatalogDetails{}, fmt.Errorf("inspect retained platform mcp catalog candidate: %w", err)
 	}

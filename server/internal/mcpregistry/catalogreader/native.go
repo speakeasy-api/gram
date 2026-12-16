@@ -1,4 +1,4 @@
-package externalmcp
+package catalogreader
 
 import (
 	"context"
@@ -20,18 +20,17 @@ type nativeRegistrySource interface {
 	GetByName(context.Context, string) (mcpregistry.Entry, error)
 }
 
-type NativeRegistryReader struct{ source nativeRegistrySource }
+type NativeReader struct{ source nativeRegistrySource }
 
-var _ RegistryReader = (*NativeRegistryReader)(nil)
 var _ nativeRegistrySource = (*mcpregistry.Service)(nil)
 
-// NewNativeRegistryReader reads the local catalog without HTTP. The Registry
+// NewNativeReader reads the local catalog without HTTP. The Registry
 // supplied to each read owns the namespace; entry IDs are never registry IDs.
-func NewNativeRegistryReader(source nativeRegistrySource) *NativeRegistryReader {
-	return &NativeRegistryReader{source: source}
+func NewNativeReader(source nativeRegistrySource) *NativeReader {
+	return &NativeReader{source: source}
 }
 
-func (r *NativeRegistryReader) ListServers(ctx context.Context, registry Registry, params ListServersParams) (ListServersResult, error) {
+func (r *NativeReader) ListServers(ctx context.Context, registry Registry, params ListServersParams) (ListServersResult, error) {
 	var result ListServersResult
 	opts := mcpregistry.DiscoveryOptions{Search: "", Version: "", IncludeDeleted: false, UpdatedSince: nil, Cursor: "", Limit: 100}
 	// Apply the same name/title/description search as the existing reader after
@@ -59,7 +58,7 @@ func (r *NativeRegistryReader) ListServers(ctx context.Context, registry Registr
 	return result, nil
 }
 
-func (r *NativeRegistryReader) GetServerDetails(ctx context.Context, _ Registry, name string, allowedRemoteURLs []string) (*ServerDetails, error) {
+func (r *NativeReader) GetServerDetails(ctx context.Context, _ Registry, name string, allowedRemoteURLs []string) (*ServerDetails, error) {
 	entry, err := r.source.GetByName(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("lookup native registry server: %w", err)
@@ -130,7 +129,7 @@ func decodeNativeDetailsRecord(raw json.RawMessage) (serverDetailsEntry, error) 
 // ListEvidenceServers is an internal approval-only read, never public discovery.
 // The caller first resolves the research project's organization-selected source.
 // Retained eligible records may inform URL evidence without being installable.
-func (r *NativeRegistryReader) ListEvidenceServers(ctx context.Context, registry Registry) (ListServersResult, error) {
+func (r *NativeReader) ListEvidenceServers(ctx context.Context, registry Registry) (ListServersResult, error) {
 	source, ok := r.source.(interface {
 		List(context.Context, mcpregistry.ListOptions) (mcpregistry.Page, error)
 	})

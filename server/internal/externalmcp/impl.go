@@ -2,7 +2,6 @@ package externalmcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,6 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -35,7 +35,7 @@ type Service struct {
 	db      *pgxpool.Pool
 	auth    *auth.Auth
 	authz   *authz.Engine
-	catalog *CatalogService
+	catalog *catalogreader.Service
 	// callbackOrigins resolves new-client redirect URIs shown in setup guides.
 	callbackOrigins remotesessions.CallbackOrigins
 }
@@ -43,7 +43,7 @@ type Service struct {
 var _ gen.Service = (*Service)(nil)
 var _ gen.Auther = (*Service)(nil)
 
-func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, sessions *sessions.Manager, catalog *CatalogService, authzEngine *authz.Engine, callbackOrigin *url.URL) *Service {
+func NewService(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, sessions *sessions.Manager, catalog *catalogreader.Service, authzEngine *authz.Engine, callbackOrigin *url.URL) *Service {
 	logger = logger.With(attr.SlogComponent("external_mcp"))
 
 	return &Service{
@@ -94,7 +94,7 @@ func (s *Service) ListCatalog(ctx context.Context, payload *gen.ListCatalogPaylo
 	}
 	servers, err := s.catalog.List(ctx, payload.Search, registryID)
 	if err != nil {
-		if errors.Is(err, ErrCatalogSourceNotFound) || errors.Is(err, ErrCatalogSourceDisabled) {
+		if errors.Is(err, catalogreader.ErrCatalogSourceNotFound) || errors.Is(err, catalogreader.ErrCatalogSourceDisabled) {
 			return nil, oops.C(oops.CodeNotFound)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "list reviewed catalogue").LogError(ctx, s.logger)
@@ -129,32 +129,13 @@ func (s *Service) GetServerDetails(ctx context.Context, payload *gen.GetServerDe
 	if s.catalog == nil {
 		return nil, oops.E(oops.CodeUnexpected, nil, "catalogue service is not configured").LogError(ctx, s.logger)
 	}
-	// Authorize the source through the same reviewed admission boundary as
-	// listCatalog, while retaining the dashboard's existing full-detail shape.
-	source, err := s.catalog.Source(ctx, registryID)
+	// Admit the source through the same boundary as listCatalog, while keeping
+	// the dashboard's full-detail shape.
+	details, err := s.catalog.DashboardDetails(ctx, registryID, payload.ServerSpecifier)
 	if err != nil {
-		if errors.Is(err, ErrCatalogSourceNotFound) || errors.Is(err, ErrCatalogSourceDisabled) {
+		if errors.Is(err, catalogreader.ErrCatalogSourceNotFound) || errors.Is(err, catalogreader.ErrCatalogSourceDisabled) {
 			return nil, oops.C(oops.CodeNotFound)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "resolve reviewed catalogue source").LogError(ctx, s.logger)
-	}
-	reader, err := s.catalog.ReaderFor(source)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "resolve catalogue source adapter").LogError(ctx, s.logger)
-	}
-
-	var details *serverDetailsResult
-	if native, ok := reader.(*NativeRegistryReader); ok {
-		entry, lookupErr := native.discoveryEntry(ctx, payload.ServerSpecifier)
-		if lookupErr != nil {
-			err = lookupErr
-		} else {
-			details, err = decodeDashboardDetails(entry.Data)
-		}
-	} else {
-		err = ErrUnknownRegistrySource
-	}
-	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "failed to fetch server details from registry").LogError(ctx, s.logger)
 	}
 
@@ -204,58 +185,5 @@ func (s *Service) GetSetupDocs(ctx context.Context, payload *gen.GetSetupDocsPay
 
 	return &gen.GetSetupDocsResult{
 		Guides: resolveSetupGuides(registrySpecifier, serverURL, callbackURL),
-	}, nil
-}
-
-// serverDetailsResult contains all details fetched from the registry for a server.
-type serverDetailsResult struct {
-	Title       *string
-	IconURL     *string
-	Meta        map[string]any
-	Name        string
-	Description string
-	Version     string
-	Remotes     []*types.ExternalMCPRemote
-}
-
-func decodeDashboardDetails(body []byte) (*serverDetailsResult, error) {
-	var enrichment struct {
-		Server struct {
-			Title *string `json:"title"`
-			Icons []struct {
-				Src string `json:"src"`
-			} `json:"icons"`
-		} `json:"server"`
-		Meta map[string]any `json:"_meta"`
-	}
-	if err := json.Unmarshal(body, &enrichment); err != nil {
-		return nil, fmt.Errorf("decode detail enrichment: %w", err)
-	}
-	var icon *string
-	if len(enrichment.Server.Icons) > 0 {
-		icon = &enrichment.Server.Icons[0].Src
-	}
-
-	var serverResp serverDetailsEntry
-	if err := json.Unmarshal(body, &serverResp); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-
-	var remotes []*types.ExternalMCPRemote
-	for _, r := range serverResp.Server.Remotes {
-		remotes = append(remotes, &types.ExternalMCPRemote{
-			URL: r.URL, TransportType: r.Type,
-			Headers:   toExternalMCPRemoteHeaders(r.Headers),
-			Variables: toExternalMCPRemoteVariables(r.Variables),
-		})
-	}
-	// Tool declarations carried in _meta pass through as opaque metadata and are
-	// not interpreted. Live discovery is separate.
-	return &serverDetailsResult{
-		Title: enrichment.Server.Title, IconURL: icon, Meta: enrichment.Meta,
-		Name:        serverResp.Server.Name,
-		Description: serverResp.Server.Description,
-		Version:     serverResp.Server.Version,
-		Remotes:     remotes,
 	}, nil
 }

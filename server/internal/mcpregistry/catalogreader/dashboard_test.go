@@ -1,4 +1,4 @@
-package externalmcp
+package catalogreader
 
 import (
 	"encoding/json"

@@ -1,35 +1,9 @@
--- name: ListMCPRegistries :many
-SELECT
-  id,
-  name,
-  url,
-  source_type,
-  auth_profile,
-  enabled,
-  certification_state,
-  certification_version,
-  priority,
-  source_key,
-  created_at,
-  updated_at
-FROM mcp_registries
-WHERE deleted IS FALSE
-ORDER BY name ASC;
-
 -- name: GetMCPRegistryByID :one
 SELECT
   id,
   name,
   url,
-  source_type,
-  auth_profile,
-  enabled,
-  certification_state,
-  certification_version,
-  priority,
-  source_key,
-  created_at,
-  updated_at
+  enabled
 FROM mcp_registries
 WHERE id = @id AND deleted IS FALSE;
 
@@ -52,6 +26,6 @@ VALUES (@id, 'Speakeasy', @url, 'native_v1', 'none', true, 'certified', 'speakea
 ON CONFLICT (id) DO NOTHING;
 
 -- name: NativeCatalogRegistryMatches :one
-SELECT url = @url::text AND source_type = 'native_v1' AND auth_profile = 'none' AND source_key = 'speakeasy' AS valid
+SELECT url = @url::text AS valid
 FROM mcp_registries
 WHERE id = @id;

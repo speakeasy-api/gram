@@ -1,4 +1,4 @@
-package externalmcp
+package catalogreader
 
 import (
 	"context"
@@ -41,7 +41,7 @@ func TestNativeList(t *testing.T) {
 	source := &nativeTestSource{pages: []mcpregistry.DiscoveryPage{{NextCursor: "next"}, {Records: []json.RawMessage{json.RawMessage(nativeRecord)}}}}
 	registry := Registry{ID: uuid.New()}
 	search := "Native"
-	result, err := NewNativeRegistryReader(source).ListServers(t.Context(), registry, ListServersParams{Search: &search})
+	result, err := NewNativeReader(source).ListServers(t.Context(), registry, ListServersParams{Search: &search})
 	require.NoError(t, err)
 	require.Len(t, result.Servers, 1)
 	row := result.Servers[0]
@@ -104,7 +104,7 @@ func TestNativeListSupportsDcr(t *testing.T) {
 			raw, err := json.Marshal(record)
 			require.NoError(t, err)
 			source := &nativeTestSource{pages: []mcpregistry.DiscoveryPage{{Records: []json.RawMessage{raw}}}}
-			result, err := NewNativeRegistryReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{})
+			result, err := NewNativeReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{})
 			require.NoError(t, err)
 			require.Len(t, result.Servers, 1)
 			require.Equal(t, tc.want, result.Servers[0].SupportsDcr)
@@ -142,7 +142,7 @@ func TestNativeDetailsRetainedRemoteSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			source := &nativeTestSource{entry: mcpregistry.Entry{ID: uuid.New(), Data: json.RawMessage(nativeRecord), Published: false}}
-			details, err := NewNativeRegistryReader(source).GetServerDetails(t.Context(), Registry{ID: uuid.New()}, "io.example/native", tc.allowed)
+			details, err := NewNativeReader(source).GetServerDetails(t.Context(), Registry{ID: uuid.New()}, "io.example/native", tc.allowed)
 			require.NoError(t, err)
 			require.Equal(t, "io.example/native", source.name)
 			require.Equal(t, tc.url, details.RemoteURL)
@@ -157,7 +157,7 @@ func TestNativeDetailsRetainedRemoteSelection(t *testing.T) {
 func TestNativeErrors(t *testing.T) {
 	t.Parallel()
 	source := &nativeTestSource{err: mcpregistry.ErrNotFound}
-	reader := NewNativeRegistryReader(source)
+	reader := NewNativeReader(source)
 	_, err := reader.GetServerDetails(t.Context(), Registry{}, "missing", nil)
 	require.ErrorIs(t, err, mcpregistry.ErrNotFound)
 	source.err = errors.New("unavailable")
@@ -174,7 +174,7 @@ func TestNativeListIgnoresStaleLegacyLifecycle(t *testing.T) {
 	raw := strings.Replace(nativeRecord, `"status":"deprecated"`, `"status":"active"`, 1)
 	raw = strings.Replace(raw, `"com.pulsemcp/server-version":{`, `"com.pulsemcp/server-version":{"status":"deleted",`, 1)
 	source := &nativeTestSource{pages: []mcpregistry.DiscoveryPage{{Records: []json.RawMessage{json.RawMessage(raw)}}}}
-	result, err := NewNativeRegistryReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{})
+	result, err := NewNativeReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{})
 	require.NoError(t, err)
 	require.Len(t, result.Servers, 1)
 	require.Equal(t, "deleted", nativeTestMap(t, nativeTestMap(t, result.Servers[0].Meta)["com.pulsemcp/server-version"])["status"])
@@ -194,7 +194,7 @@ func TestNativeListPrunesToolsPreservingMetadata(t *testing.T) {
 	require.NoError(t, err)
 	original := string(raw)
 	source := &nativeTestSource{pages: []mcpregistry.DiscoveryPage{{Records: []json.RawMessage{raw}}}}
-	result, err := NewNativeRegistryReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{})
+	result, err := NewNativeReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{})
 	require.NoError(t, err)
 	require.Len(t, result.Servers, 1)
 	require.JSONEq(t, original, string(raw), "listing must not modify the stored record")
@@ -224,7 +224,7 @@ func TestNativeListSearch(t *testing.T) {
 		t.Run(tc.search, func(t *testing.T) {
 			t.Parallel()
 			source := &nativeTestSource{pages: []mcpregistry.DiscoveryPage{{Records: []json.RawMessage{json.RawMessage(nativeRecord)}}}}
-			result, err := NewNativeRegistryReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{Search: &tc.search})
+			result, err := NewNativeReader(source).ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{Search: &tc.search})
 			require.NoError(t, err)
 			require.Len(t, result.Servers, tc.count)
 		})
@@ -285,7 +285,7 @@ func TestNativeListEvidenceServers(t *testing.T) {
 			t.Parallel()
 			source := &nativeEvidenceTestSource{nativeTestSource: nativeTestSource{entry: mcpregistry.Entry{Data: json.RawMessage(tc.data)}, err: tc.lookupErr}, evidencePages: tc.pages, listErr: tc.listErr}
 			registry := Registry{ID: uuid.New()}
-			result, err := NewNativeRegistryReader(source).ListEvidenceServers(t.Context(), registry)
+			result, err := NewNativeReader(source).ListEvidenceServers(t.Context(), registry)
 			if tc.errorPrefix != "" {
 				require.ErrorIs(t, err, sourceErr)
 				require.ErrorContains(t, err, tc.errorPrefix)
@@ -349,7 +349,7 @@ func TestNativeSparsePublication(t *testing.T) {
 			t.Parallel()
 			raw := json.RawMessage(`{"server":{"name":"io.example/sparse","description":"Reviewed server","version":"1.0.0","remotes":[{"type":"streamable-http","url":"https://example.com/mcp"}]},"_meta":{"com.speakeasy.ai/catalog":` + catalog + `,"com.speakeasy.ai/registry":{"publishedAt":"2026-10-01T00:00:00Z"}}}`)
 			source := &nativeTestSource{pages: []mcpregistry.DiscoveryPage{{Records: []json.RawMessage{raw}}}, entry: mcpregistry.Entry{Data: raw}}
-			reader := NewNativeRegistryReader(source)
+			reader := NewNativeReader(source)
 			list, err := reader.ListServers(t.Context(), Registry{ID: uuid.New()}, ListServersParams{})
 			require.NoError(t, err)
 			require.Len(t, list.Servers, 1)

@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/gen/types"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -33,78 +33,64 @@ func (o *lookupOrganizations) GetOrganizationMetadata(_ context.Context, id stri
 
 type lookupCatalog struct {
 	org, slug string
-	selected  externalmcp.CatalogSource
-	reader    externalmcp.RegistryReader
+	selected  catalogreader.CatalogSource
+	reader    *lookupReader
 	err       error
 }
 
-func (c *lookupCatalog) SelectedSource(_ context.Context, org, slug string) (externalmcp.CatalogSource, error) {
+func (c *lookupCatalog) SelectedSource(_ context.Context, org, slug string) (catalogreader.CatalogSource, error) {
 	c.org = org
 	c.slug = slug
 	return c.selected, c.err
 }
-func (c *lookupCatalog) ReaderFor(s externalmcp.CatalogSource) (externalmcp.RegistryReader, error) {
+func (c *lookupCatalog) EvidenceServers(_ context.Context, s catalogreader.CatalogSource) (catalogreader.ListServersResult, error) {
 	if s.Registry.ID != c.selected.Registry.ID {
 		panic("unselected source")
 	}
-	return c.reader, nil
+	c.reader.calls = append(c.reader.calls, s.Registry.ID)
+	return c.reader.result, c.reader.err
 }
 
 type lookupReader struct {
 	calls  []uuid.UUID
 	err    error
-	result externalmcp.ListServersResult
+	result catalogreader.ListServersResult
 }
 
-func (r *lookupReader) ListServers(_ context.Context, s externalmcp.Registry, _ externalmcp.ListServersParams) (externalmcp.ListServersResult, error) {
-	r.calls = append(r.calls, s.ID)
-	return r.result, r.err
-}
-func (r *lookupReader) GetServerDetails(_ context.Context, _ externalmcp.Registry, _ string, _ []string) (*externalmcp.ServerDetails, error) {
-	return nil, errors.New("catalog lookup must not fetch server details")
-}
 func TestLookupSelectedSourceAndTrustedOrganization(t *testing.T) {
 	t.Parallel()
-	for _, native := range []bool{false, true} {
-		t.Run(map[bool]string{false: "off", true: "on"}[native], func(t *testing.T) {
-			t.Parallel()
-			selected := uuid.New()
-			if native {
-				selected = externalmcp.NativeCatalogRegistryID
-			}
-			reader := &lookupReader{}
-			catalogs := &lookupCatalog{selected: externalmcp.CatalogSource{Registry: externalmcp.Registry{ID: selected}}, reader: reader}
-			projects := &lookupProjects{}
-			orgs := &lookupOrganizations{}
-			source := &Source{logger: testenv.NewLogger(t), projects: projects, organizations: orgs, catalog: catalogs}
-			projectID := uuid.New()
-			match, err := source.Lookup(t.Context(), projectID, "https://example.com/mcp")
-			require.NoError(t, err)
-			require.Nil(t, match)
-			require.Equal(t, projectID, projects.id)
-			require.Equal(t, "trusted-org", orgs.id)
-			require.Equal(t, "trusted-org", catalogs.org)
-			require.Equal(t, "trusted-slug", catalogs.slug)
-			require.Equal(t, []uuid.UUID{selected}, reader.calls)
-			reader.err = errors.New("selected read failed")
-			_, err = source.Lookup(t.Context(), projectID, "https://example.com/mcp")
-			require.ErrorContains(t, err, "selected read failed")
-			require.Len(t, reader.calls, 2)
-			projects.err = errors.New("project unavailable")
-			_, err = source.Lookup(t.Context(), projectID, "https://example.com/mcp")
-			require.ErrorContains(t, err, "project unavailable")
-			require.Len(t, reader.calls, 2)
-		})
-	}
+	selected := catalogreader.NativeCatalogRegistryID
+	reader := &lookupReader{}
+	catalogs := &lookupCatalog{selected: catalogreader.CatalogSource{Registry: catalogreader.Registry{ID: selected}}, reader: reader}
+	projects := &lookupProjects{}
+	orgs := &lookupOrganizations{}
+	source := &Source{logger: testenv.NewLogger(t), projects: projects, organizations: orgs, catalog: catalogs}
+	projectID := uuid.New()
+	match, err := source.Lookup(t.Context(), projectID, "https://example.com/mcp")
+	require.NoError(t, err)
+	require.Nil(t, match)
+	require.Equal(t, projectID, projects.id)
+	require.Equal(t, "trusted-org", orgs.id)
+	require.Equal(t, "trusted-org", catalogs.org)
+	require.Equal(t, "trusted-slug", catalogs.slug)
+	require.Equal(t, []uuid.UUID{selected}, reader.calls)
+	reader.err = errors.New("selected read failed")
+	_, err = source.Lookup(t.Context(), projectID, "https://example.com/mcp")
+	require.ErrorContains(t, err, "selected read failed")
+	require.Len(t, reader.calls, 2)
+	projects.err = errors.New("project unavailable")
+	_, err = source.Lookup(t.Context(), projectID, "https://example.com/mcp")
+	require.ErrorContains(t, err, "project unavailable")
+	require.Len(t, reader.calls, 2)
 }
 
 func TestLookupMatchKeepsProvenance(t *testing.T) {
 	t.Parallel()
-	reader := &lookupReader{result: externalmcp.ListServersResult{Servers: []*types.ExternalMCPServerEntry{
+	reader := &lookupReader{result: catalogreader.ListServersResult{Servers: []*types.ExternalMCPServerEntry{
 		{RegistrySpecifier: "wrong", Remotes: []*types.ExternalMCPRemote{{URL: "https://example.com/other"}}},
 		{RegistrySpecifier: "matched", Meta: nil, Remotes: []*types.ExternalMCPRemote{{URL: "https://example.com/mcp"}}},
 	}}}
-	catalogs := &lookupCatalog{selected: externalmcp.CatalogSource{Registry: externalmcp.Registry{ID: uuid.New()}, SourceKey: "selected-key", Name: "Selected display"}, reader: reader}
+	catalogs := &lookupCatalog{selected: catalogreader.CatalogSource{Registry: catalogreader.Registry{ID: uuid.New()}, Name: "Selected display"}, reader: reader}
 	source := &Source{logger: testenv.NewLogger(t), projects: &lookupProjects{}, organizations: &lookupOrganizations{}, catalog: catalogs}
 	match, err := source.Lookup(t.Context(), uuid.New(), "https://example.com/mcp")
 	require.NoError(t, err)
@@ -121,43 +107,16 @@ func TestLookupMatchKeepsProvenance(t *testing.T) {
 	require.Len(t, reader.calls, 1)
 }
 
-// The selected native reader can supply retained evidence without listing it publicly.
-type retainedLookupReader struct {
-	lookupReader
-	retainedCalls int
-}
-
-func (r *retainedLookupReader) ListEvidenceServers(_ context.Context, source externalmcp.Registry) (externalmcp.ListServersResult, error) {
-	r.retainedCalls++
-	return r.result, nil
-}
-func TestLookupUsesSelectedRetainedEvidenceReader(t *testing.T) {
-	t.Parallel()
-	reader := &retainedLookupReader{lookupReader: lookupReader{result: externalmcp.ListServersResult{Servers: []*types.ExternalMCPServerEntry{{RegistrySpecifier: "retained", Remotes: []*types.ExternalMCPRemote{{URL: "https://example.com/mcp"}}}}}}}
-	catalogs := &lookupCatalog{selected: externalmcp.CatalogSource{Registry: externalmcp.Registry{ID: externalmcp.NativeCatalogRegistryID}, Name: "Speakeasy", SourceKey: "speakeasy"}, reader: reader}
-	source := &Source{logger: testenv.NewLogger(t), projects: &lookupProjects{}, organizations: &lookupOrganizations{}, catalog: catalogs}
-	match, err := source.Lookup(t.Context(), uuid.New(), "https://example.com/mcp")
-	require.NoError(t, err)
-	require.Equal(t, "retained", match.Specifier)
-	require.Equal(t, "Speakeasy", match.Registry)
-	require.Equal(t, 1, reader.retainedCalls)
-	require.Empty(t, reader.calls)
-	catalogs.err = errors.New("selected source unavailable")
-	_, err = source.Lookup(t.Context(), uuid.New(), "https://example.com/mcp")
-	require.Error(t, err)
-	require.Equal(t, 1, reader.retainedCalls)
-}
-
 func TestLookupPreservesNativeLifecycleIgnoringLatest(t *testing.T) {
 	t.Parallel()
 	for _, latest := range []bool{false, true} {
 		t.Run(map[bool]string{false: "not latest", true: "latest"}[latest], func(t *testing.T) {
 			t.Parallel()
-			reader := &lookupReader{result: externalmcp.ListServersResult{Servers: []*types.ExternalMCPServerEntry{{
+			reader := &lookupReader{result: catalogreader.ListServersResult{Servers: []*types.ExternalMCPServerEntry{{
 				RegistrySpecifier: "matched", Remotes: []*types.ExternalMCPRemote{{URL: "https://example.com/mcp"}},
 				Meta: map[string]any{"io.modelcontextprotocol.registry/official": map[string]any{"status": "deprecated", "isLatest": latest}},
 			}}}}
-			catalogs := &lookupCatalog{selected: externalmcp.CatalogSource{Registry: externalmcp.Registry{ID: externalmcp.NativeCatalogRegistryID}, Name: "Speakeasy"}, reader: reader}
+			catalogs := &lookupCatalog{selected: catalogreader.CatalogSource{Registry: catalogreader.Registry{ID: catalogreader.NativeCatalogRegistryID}, Name: "Speakeasy"}, reader: reader}
 			source := &Source{logger: testenv.NewLogger(t), projects: &lookupProjects{}, organizations: &lookupOrganizations{}, catalog: catalogs}
 			match, err := source.Lookup(t.Context(), uuid.New(), "https://example.com/mcp")
 			require.NoError(t, err)

@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval/provenance"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	projectrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp"
@@ -32,10 +32,10 @@ type Match struct {
 	Provenance provenance.Provenance
 }
 
-// Catalog selects exactly one organization catalog and its reviewed reader.
+// Catalog selects the organization's catalog and lists its retained evidence.
 type Catalog interface {
-	SelectedSource(context.Context, string, string) (externalmcp.CatalogSource, error)
-	ReaderFor(externalmcp.CatalogSource) (externalmcp.RegistryReader, error)
+	SelectedSource(context.Context, string, string) (catalogreader.CatalogSource, error)
+	EvidenceServers(context.Context, catalogreader.CatalogSource) (catalogreader.ListServersResult, error)
 }
 type projectReader interface {
 	GetProjectByID(context.Context, uuid.UUID) (projectrepo.Project, error)
@@ -83,18 +83,7 @@ func (s *Source) Lookup(ctx context.Context, projectID uuid.UUID, serverURL stri
 	if err != nil {
 		return nil, fmt.Errorf("select evidence catalog: %w", err)
 	}
-	reader, err := s.catalog.ReaderFor(source)
-	if err != nil {
-		return nil, fmt.Errorf("resolve evidence catalog reader: %w", err)
-	}
-	var result externalmcp.ListServersResult
-	if retained, ok := reader.(interface {
-		ListEvidenceServers(context.Context, externalmcp.Registry) (externalmcp.ListServersResult, error)
-	}); ok {
-		result, err = retained.ListEvidenceServers(ctx, source.Registry)
-	} else {
-		result, err = reader.ListServers(ctx, source.Registry, externalmcp.ListServersParams{Search: nil})
-	}
+	result, err := s.catalog.EvidenceServers(ctx, source)
 	if err != nil {
 		return nil, fmt.Errorf("list catalog servers: %w", err)
 	}

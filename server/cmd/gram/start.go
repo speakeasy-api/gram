@@ -115,6 +115,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpmetadata"
 	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/mcpriskscan"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
@@ -1928,7 +1929,7 @@ func newStartCommand() *cli.Command {
 			templates.Attach(mux, templates.NewService(logger, tracerProvider, db, sessionManager, toolsetsSvc, authzEngine, auditLogger))
 			assetsService := assets.NewService(logger, tracerProvider, guardianPolicy, db, sessionManager, chatSessionsManager, assetStorage, c.String(usersessions.JWTSigningKeyFlag), authzEngine, auditLogger, functionsAvailable, riskFingerprinter)
 			assets.Attach(mux, assetsService)
-			if err := externalmcp.EnsureNativeCatalogSource(ctx, db); err != nil {
+			if err := catalogreader.EnsureNativeCatalogSource(ctx, db); err != nil {
 				return fmt.Errorf("ensure native catalog source: %w", err)
 			}
 			catalogValidator, err := mcpregistry.LoadValidator()
@@ -1941,7 +1942,7 @@ func newStartCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("load mcp catalogue secret slots: %w", err)
 			}
-			mcpCatalog := externalmcp.NewCatalogService(db, externalmcp.NewNativeRegistryReader(mcpregistry.New(db, catalogValidator).WithAssetBaseURL(siteURL).WithSecretSlots(catalogueSecrets)))
+			mcpCatalog := catalogreader.New(db, catalogreader.NewNativeReader(mcpregistry.New(db, catalogValidator).WithAssetBaseURL(siteURL).WithSecretSlots(catalogueSecrets)))
 			deploymentsService := deployments.NewService(logger, tracerProvider, db, temporalEnv, sessionManager, assetStorage, posthogClient, siteURL, authzEngine, auditLogger, functionsAvailable)
 			deployments.Attach(mux, deploymentsService)
 			keys.Attach(mux, keys.NewService(logger, tracerProvider, db, sessionManager, c.String("environment"), authzEngine, auditLogger))

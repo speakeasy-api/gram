@@ -505,6 +505,8 @@ linters:
           deny:
             - pkg: "github.com/speakeasy-api/gram/server/internal/externalmcp"
               desc: Move helpers that need externalmcp to a per-domain test package.
+            - pkg: "github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
+              desc: Move helpers that need catalogreader to a per-domain test package.
             - pkg: "github.com/speakeasy-api/gram/server/internal/functions"
               desc: Move helpers that need functions to internal/functionstest.
             - pkg: "github.com/speakeasy-api/gram/server/internal/assets"

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/gen/types"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 )
 
 func TestEntryHasAllowedStreamableHTTPRemote(t *testing.T) {
@@ -153,7 +153,7 @@ func TestBrowserCatalogProviderKeyRequiresValidRegistryUUID(t *testing.T) {
 func TestBrowserCatalogDescriptorUsesRegistryScopedOpaqueIdentity(t *testing.T) {
 	t.Parallel()
 
-	registry := externalmcp.Registry{ID: uuid.MustParse("7e966bfa-4df0-43ef-a54c-9c8c2e5f1b0d"), URL: "https://catalogue.example.test"}
+	registry := catalogreader.Registry{ID: uuid.MustParse("7e966bfa-4df0-43ef-a54c-9c8c2e5f1b0d"), URL: "https://catalogue.example.test"}
 	descriptor := BrowserCatalogDescriptor(registry)
 
 	require.Equal(t, registry, descriptor.Registry)
@@ -187,7 +187,7 @@ func TestCatalogCandidateFromEntryUsesConfiguredIdentity(t *testing.T) {
 
 func TestCatalogUnknownToolEvidenceIsOmitted(t *testing.T) {
 	t.Parallel()
-	details, err := projectCatalogDetails(CatalogDescriptor{}, "example/mcp", &externalmcp.ServerDetails{
+	details, err := projectCatalogDetails(CatalogDescriptor{}, "example/mcp", &catalogreader.ServerDetails{
 		RemoteURL: "https://example.test/mcp", TransportType: "streamable-http",
 	})
 	require.NoError(t, err)
@@ -208,7 +208,7 @@ func TestCatalogDetailsNameTheServerByItsTitle(t *testing.T) {
 		{title: "  ", want: "app.linear/mcp"},
 		{title: "", want: "app.linear/mcp"},
 	} {
-		details, err := projectCatalogDetails(CatalogDescriptor{}, "app.linear/mcp", &externalmcp.ServerDetails{
+		details, err := projectCatalogDetails(CatalogDescriptor{}, "app.linear/mcp", &catalogreader.ServerDetails{
 			Name: "app.linear/mcp", Title: tc.title, RemoteURL: "https://mcp.linear.app/mcp", TransportType: "streamable-http",
 		})
 		require.NoError(t, err)

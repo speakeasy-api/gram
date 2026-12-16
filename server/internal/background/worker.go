@@ -48,7 +48,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations/devicecredentials"
 	"github.com/speakeasy-api/gram/server/internal/email"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/functions"
 	"github.com/speakeasy-api/gram/server/internal/functions/runnerkeys"
@@ -57,6 +56,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	"github.com/speakeasy-api/gram/server/internal/openrouterkeys"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
@@ -202,7 +202,7 @@ type WorkerOptions struct {
 	FunctionsDeployer functions.Deployer
 	FunctionsVersion  functions.RunnerVersion
 	RagService        *rag.ToolsetVectorStore
-	MCPCatalog        *externalmcp.CatalogService
+	MCPCatalog        *catalogreader.Service
 	TelemetryLogger   *telemetry.Logger
 	ClickhouseConn    clickhouse.Conn
 	// MeterReadConn uses the least-privilege ClickHouse reader for billing summaries.
@@ -313,7 +313,7 @@ func ForDeploymentProcessing(
 		AssetStorage:                   assetStorage,
 		FunctionsDeployer:              deployer,
 		FunctionsVersion:               "local", // Test deployers don't use baked versions
-		MCPCatalog:                     externalmcp.NewCatalogService(db, externalmcp.NewNativeRegistryReader(mcpregistry.New(db, validator))),
+		MCPCatalog:                     catalogreader.New(db, catalogreader.NewNativeReader(mcpregistry.New(db, validator))),
 		AuditLogger:                    auditLogger,
 		RemoteSessionAssertionSigner:   nil,
 		Connections:                    nil,

@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 )
 
@@ -57,23 +57,18 @@ func newRetainedCatalogFixture(t *testing.T) (*DynamicRegistryCatalog, *retained
 	legacyID := uuid.New()
 	err = testrepo.New(conn).InsertRetainedLegacyCatalogSourceFixture(ctx, legacyID)
 	require.NoError(t, err)
-	require.NoError(t, externalmcp.EnsureNativeCatalogSource(ctx, conn))
+	require.NoError(t, catalogreader.EnsureNativeCatalogSource(ctx, conn))
 	native := &retainedCatalogRecord{published: true, data: json.RawMessage(`{"server":{"name":"reviewed/mcp","description":"Native retained record","version":"1.0.0","remotes":[{"type":"streamable-http","url":"https://native.test/{region}/mcp","headers":[{"name":"Authorization","isRequired":true,"isSecret":true}],"variables":{"region":{"default":"us","isRequired":true,"choices":["us","eu"]}}}]}}`)}
-	identity := externalmcp.NewCatalogService(conn, externalmcp.NewNativeRegistryReader(native))
+	identity := catalogreader.New(conn, catalogreader.NewNativeReader(native))
 	nativeSource, err := identity.SelectedSource(ctx, "organization", "organization")
 	require.NoError(t, err)
-	require.Equal(t, "speakeasy", nativeSource.SourceKey)
 	require.Equal(t, "Speakeasy", nativeSource.Name)
 	catalog := NewDynamicRegistryCatalogSources(func(ctx context.Context) ([]RegistryCatalogSource, error) {
 		source, err := identity.SelectedSource(ctx, "organization", "organization")
 		if err != nil {
 			return nil, fmt.Errorf("select catalog source: %w", err)
 		}
-		reader, err := identity.ReaderFor(source)
-		if err != nil {
-			return nil, fmt.Errorf("resolve catalog reader: %w", err)
-		}
-		return []RegistryCatalogSource{{Client: reader, Descriptors: []CatalogDescriptor{BrowserCatalogDescriptor(source.Registry)}}}, nil
+		return []RegistryCatalogSource{{Client: identity.Native(), Descriptors: []CatalogDescriptor{BrowserCatalogDescriptor(source.Registry)}}}, nil
 	}).WithIdentityService(identity)
 	return catalog, native, legacyID
 }
@@ -91,14 +86,14 @@ func TestCatalogRetiredSourceRejected(t *testing.T) {
 	_, err = catalog.Inspect(ctx, key, "reviewed/mcp")
 	require.ErrorIs(t, err, ErrCatalogRejected)
 	_, err = catalog.InspectIdentity(ctx, key, "reviewed/mcp")
-	require.ErrorIs(t, err, externalmcp.ErrUnsupportedCatalogSource)
+	require.ErrorIs(t, err, catalogreader.ErrUnsupportedCatalogSource)
 }
 
 func TestCatalogRetainedUnpublishedIdentity(t *testing.T) {
 	t.Parallel()
 	catalog, native, _ := newRetainedCatalogFixture(t)
 	ctx := t.Context()
-	key := "browser-catalog-registry-" + externalmcp.NativeCatalogRegistryID.String()
+	key := "browser-catalog-registry-" + catalogreader.NativeCatalogRegistryID.String()
 	before, err := catalog.Inspect(ctx, key, "reviewed/mcp")
 	require.NoError(t, err)
 	native.published = false

@@ -40,7 +40,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/deviceagentversions"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/environments"
-	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/functions"
 	"github.com/speakeasy-api/gram/server/internal/identityproviderconnections"
@@ -52,6 +51,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	mcpmetadata_repo "github.com/speakeasy-api/gram/server/internal/mcpmetadata/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -745,7 +745,7 @@ func newWorkerCommand() *cli.Command {
 
 			ragService := rag.NewToolsetVectorStore(logger, tracerProvider, db, completionsClient)
 
-			if err := externalmcp.EnsureNativeCatalogSource(ctx, db); err != nil {
+			if err := catalogreader.EnsureNativeCatalogSource(ctx, db); err != nil {
 				return fmt.Errorf("ensure native catalog source: %w", err)
 			}
 			catalogValidator, err := mcpregistry.LoadValidator()
@@ -756,7 +756,7 @@ func newWorkerCommand() *cli.Command {
 			if err != nil {
 				return fmt.Errorf("load mcp catalogue secret slots: %w", err)
 			}
-			mcpCatalog := externalmcp.NewCatalogService(db, externalmcp.NewNativeRegistryReader(mcpregistry.New(db, catalogValidator).WithSecretSlots(catalogueSecrets)))
+			mcpCatalog := catalogreader.New(db, catalogreader.NewNativeReader(mcpregistry.New(db, catalogValidator).WithSecretSlots(catalogueSecrets)))
 
 			serverURL, err := url.Parse(c.String("server-url"))
 			if err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogreader"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
@@ -79,7 +80,7 @@ func newTestExternalMCPService(t *testing.T) (context.Context, *testInstance) {
 
 	validator, err := mcpregistry.LoadValidator()
 	require.NoError(t, err)
-	catalog := externalmcp.NewCatalogService(conn, externalmcp.NewNativeRegistryReader(mcpregistry.New(conn, validator)))
+	catalog := catalogreader.New(conn, catalogreader.NewNativeReader(mcpregistry.New(conn, validator)))
 	svc := externalmcp.NewService(logger, tracerProvider, conn, sessionManager, catalog, authzEngine, serverURL)
 
 	return ctx, &testInstance{
