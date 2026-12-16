@@ -235,8 +235,11 @@ func agentSessionID(ctx context.Context, sessionID string) string {
 	if agent, ok := deviceagenttoken.EffectiveAgent(ctx); ok {
 		return agent.String() + ":" + sessionID
 	}
-	if strings.HasPrefix(sessionID, string(urn.PrincipalTypeAgent)+":") {
-		return "user:" + sessionID
+	// Match canonicalSessionID's normalization before reserving the namespace
+	// used to associate agent skill observations with captured sessions.
+	normalized := strings.TrimSpace(sessionID)
+	if strings.HasPrefix(normalized, string(urn.PrincipalTypeAgent)+":") {
+		return "user:" + normalized
 	}
 	return sessionID
 }

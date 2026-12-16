@@ -167,3 +167,15 @@ VALUES (@id, @project_id, @organization_id, @risk_policy_id,
         @confidence, @tags, @created_at,
         @excluded_at, @excluded_exclusion_id,
         @false_positive_at, @false_positive_reason);
+
+-- name: RiskInsertSkillFinding :exec
+INSERT INTO risk_results (id, project_id, organization_id, risk_policy_id,
+                          risk_policy_version, skill_version_id, source, found,
+                          rule_id, description, confidence)
+SELECT @id, p.project_id, p.organization_id, p.id, p.version, sv.id,
+       'prompt_injection', true, 'prompt_injection',
+       'The skill asks the agent to override trusted instructions.', 0.95
+FROM risk_policies p
+JOIN skills s ON s.project_id = p.project_id
+JOIN skill_versions sv ON sv.skill_id = s.id
+WHERE p.project_id = @project_id AND p.id = @policy_id AND sv.id = @version_id;

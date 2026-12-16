@@ -67,7 +67,7 @@ import { AccountTypeBadge } from "@/components/account-type-badge";
 import { personalAccountEmail } from "@/components/observe/account-display-utils";
 import { AgentProviderIcon } from "@/components/agent-providers/AgentProviderIcon";
 import { useRBAC } from "@/hooks/useRBAC";
-import { useIsPlatformAdmin, useSession } from "@/contexts/Auth";
+import { useIsPlatformAdmin, useProject, useSession } from "@/contexts/Auth";
 import {
   isOwnScopeSession,
   useOwnedAgentIds,
@@ -1279,6 +1279,8 @@ function ChatDetailPanel({
   const { user } = useSession();
   const isPlatformAdmin = useIsPlatformAdmin();
   const { hasScope } = useRBAC();
+  const { id: projectId } = useProject();
+  const canReadSkills = hasScope("skill:read", projectId);
   const canManageChat = isPlatformAdmin || hasScope("org:admin");
   // Risk findings are an org-admin resource (risk.results.list is org-admin
   // gated). Only admins get the risk-windowed "Risky only" view + its data.
@@ -1340,7 +1342,7 @@ function ChatDetailPanel({
   // Always load the latest page for chat-level enrichment (cost, agent usage,
   // source) — the risk-only load omits it. Risk views additionally load the
   // server-windowed findings and render those instead of the latest page.
-  const transcript = useChatTranscript(chatId, true);
+  const transcript = useChatTranscript(chatId, true, canReadSkills);
   const riskTranscript = useWindowedTranscript(chatId, riskWindowed, {
     riskOnly: true,
   });
@@ -1891,6 +1893,11 @@ function ChatDetailPanel({
   }
 
   const error = logsError as Error | null;
+  const skillFindings = canReadSkills
+    ? chat.skillFindings?.filter(({ skillId }) =>
+        hasScope("skill:read", [projectId, skillId]),
+      )
+    : undefined;
   const pinned = Boolean(chat.pinned);
   const summary = localSummary ?? chat.summary;
   const summaryGeneratedAt = localSummaryGeneratedAt ?? chat.summaryGeneratedAt;
@@ -1979,6 +1986,46 @@ function ChatDetailPanel({
         onSetView={setView}
         onClose={onClose}
       />
+
+      {canReadSkills && chat.skillFindingsUnavailable && (
+        <p
+          role="status"
+          className="text-muted-foreground border-b px-4 py-2 text-sm"
+        >
+          Skill scan findings are temporarily unavailable.
+        </p>
+      )}
+      {skillFindings && skillFindings.length > 0 && (
+        <details
+          key={`skill-findings-${chatId}`}
+          className="border-destructive/30 bg-destructive/5 max-h-[30vh] shrink-0 overflow-y-auto border-b px-4 py-2 text-sm"
+        >
+          <summary className="text-destructive cursor-pointer font-medium">
+            Possible prompt injection in skills reported for this session (
+            {skillFindings.length}{" "}
+            {skillFindings.length === 1 ? "finding" : "findings"})
+          </summary>
+          <p className="text-muted-foreground pt-2 text-xs">
+            These scans apply to skill versions, not transcript messages.
+            Session and user details from local hooks can be self-reported.
+          </p>
+          <ul className="divide-border divide-y">
+            {skillFindings.map((finding) => (
+              <li
+                key={JSON.stringify(finding)}
+                className="space-y-1 py-2 break-words"
+              >
+                <strong>{finding.skillName}</strong>
+                <div className="text-muted-foreground text-xs">
+                  Version {finding.skillVersionId} · {finding.ruleId} ·{" "}
+                  {Math.round(finding.confidence * 100)}% confidence
+                </div>
+                <p>{finding.description}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <SessionSummarySection
         key={chatId}

@@ -368,7 +368,7 @@ chat.getWorkUnitsTrend | session+project | project:read (project slug), chat:rea
 chat.listChats | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read
 chat.listSessionLinks | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read
 chat.listSources | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read
-chat.loadChat | session+project, chat_sessions_token, key(producer)+project | project:read (project slug), agent:write, chat:read, chat:write
+chat.loadChat | session+project, chat_sessions_token, key(producer)+project | project:read (project slug), agent:write, chat:read, chat:write, skill:read
 chat.loadChatOverview | session+project, chat_sessions_token, key(producer)+project | project:read (project slug), agent:write, chat:read, chat:write
 chat.setPinned | session+project | project:read (project slug), agent:write, chat:read, chat:write
 chat.submitFeedback | session+project, chat_sessions_token | project:read (project slug), agent:write, chat:read, chat:write

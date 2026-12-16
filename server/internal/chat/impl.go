@@ -1374,6 +1374,58 @@ func (s *Service) LoadChatOverview(ctx context.Context, payload *gen.LoadChatOve
 	return chats[0], nil
 }
 
+// Skill findings are independent of transcript matches. A session may have
+// used an older version, or multiple versions, of the same skill.
+func (s *Service) chatSkillFindings(ctx context.Context, chat repo.GetChatRow) ([]*gen.ChatSkillFinding, error) {
+	ctx = authz.WithoutChallenges(ctx)
+	projectRead := authz.Skills(authz.ProjectIDOf(chat.ProjectID)).Read()
+	if err := s.authz.Require(ctx, projectRead); err != nil {
+		return nil, nil
+	}
+	// Older hooks stored only a UUIDv5 chat ID for non-UUID session IDs.
+	// Consider the actor's native IDs in that case and verify the derivation
+	// before returning any findings. Bound the optional lookup on large histories.
+	sessionID := chat.ID.String()
+	legacy := chat.ID.Version() == 5
+	if external := chat.ExternalChatID.String; external != "" && SessionIDToChatID(external) == chat.ID {
+		sessionID = external
+		legacy = false
+	}
+	// hooks.agentSessionID reserves this prefix for the authenticated agent.
+	var agentPrefix string
+	if chat.AgentID.Valid {
+		agentPrefix = urn.NewPrincipal(urn.PrincipalTypeAgent, chat.AgentID.UUID.String()).String() + ":"
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	rows, err := s.repo.ListChatSkillFindings(lookupCtx, repo.ListChatSkillFindingsParams{
+		ProjectID: chat.ProjectID, SessionID: sessionID, LegacySession: legacy,
+		AssistantSessionID: chat.ID.String(), AgentPrefix: agentPrefix,
+		UserID: chat.UserID.String, ExternalUserID: chat.ExternalUserID.String,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list session skill findings: %w", err)
+	}
+	var findings []*gen.ChatSkillFinding
+	allowed := make(map[uuid.UUID]bool)
+	for _, row := range rows {
+		if SessionIDToChatID(row.SessionID) != chat.ID {
+			continue
+		}
+		if _, checked := allowed[row.SkillID]; !checked {
+			allowed[row.SkillID] = s.authz.Require(ctx, authz.Either(projectRead, authz.Skill(authz.SkillIDOf(row.SkillID)).Read())) == nil
+		}
+		if !allowed[row.SkillID] {
+			continue
+		}
+		findings = append(findings, &gen.ChatSkillFinding{
+			SkillID: row.SkillID.String(), SkillName: row.SkillName, SkillVersionID: row.SkillVersionID.String(),
+			RuleID: row.RuleID, Description: row.Description, Confidence: row.Confidence,
+		})
+	}
+	return findings, nil
+}
+
 func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*gen.Chat, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	if !ok || authCtx == nil || authCtx.ProjectID == nil {
@@ -1774,7 +1826,19 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		channel = channels[0]
 	}
 	pinned := chat.PinnedAt.Valid
+	var skillFindings []*gen.ChatSkillFinding
+	var skillFindingsUnavailable *bool
+	if authCtx.SessionID != nil && authCtx.ExternalUserID == "" && payload.BeforeSeq == nil && payload.AfterSeq == nil && !searchContinuation {
+		skillFindings, err = s.chatSkillFindings(ctx, chat)
+		if err != nil {
+			s.logger.WarnContext(ctx, "load session skill findings", attr.SlogError(err))
+			skillFindingsUnavailable = new(true)
+		}
+	}
 	result := &gen.Chat{
+		SkillFindings:            skillFindings,
+		SkillFindingsUnavailable: skillFindingsUnavailable,
+
 		SlackTeamID:          conv.PtrEmpty(channel.SlackTeamID),
 		SlackChannelID:       conv.PtrEmpty(channel.SlackChannelID),
 		SlackChannelName:     conv.PtrEmpty(channel.SlackChannelName),

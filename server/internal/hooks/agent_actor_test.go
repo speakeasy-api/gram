@@ -560,6 +560,7 @@ func TestAgentSessionID_ReservesAgentPrefix(t *testing.T) {
 
 	spoofed := actor.String() + ":x"
 	require.Equal(t, "user:"+spoofed, agentSessionID(ctx, spoofed), "a human's agent:-prefixed id is escaped")
+	require.Equal(t, "user:"+spoofed, agentSessionID(ctx, " "+spoofed+" "), "the stored session ID uses the same reserved namespace")
 	require.NotEqual(t, agentSessionID(agentCtx, "x"), agentSessionID(ctx, spoofed))
 }
 

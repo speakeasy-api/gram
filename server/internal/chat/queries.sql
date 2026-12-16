@@ -2219,3 +2219,48 @@ VALUES (
 ON CONFLICT (chat_id, external_message_id) WHERE external_message_id IS NOT NULL
 DO NOTHING
 RETURNING id;
+
+-- name: ListChatSkillFindings :many
+-- Use the same active policies as ListSkillVersionPromptInjectionFindings,
+-- but keep observations of archived versions in historical sessions. Bind
+-- client-provided session IDs to their actor as in skill efficacy scoring.
+SELECT DISTINCT
+  so.session_id::text AS session_id,
+  s.id AS skill_id,
+  s.name AS skill_name,
+  sv.id AS skill_version_id,
+  COALESCE(rr.rule_id, 'prompt_injection')::text AS rule_id,
+  COALESCE(rr.description, 'Detected a prompt injection attempt.')::text AS description,
+  COALESCE(rr.confidence, 0)::double precision AS confidence
+FROM risk_results rr
+JOIN skill_versions sv ON sv.id = rr.skill_version_id
+JOIN skills s ON s.id = sv.skill_id
+JOIN risk_policies rp
+  ON rp.id = rr.risk_policy_id
+  AND rp.project_id = s.project_id
+  AND rp.enabled IS TRUE
+  AND rp.deleted IS FALSE
+  AND rr.risk_policy_version = rp.version
+JOIN skill_observations so
+  ON so.project_id = s.project_id
+  AND so.skill_version_id = sv.id
+  AND so.reconciled_at IS NOT NULL
+  AND so.reconcile_error_code IS NULL
+WHERE s.project_id = @project_id
+  AND so.session_id <> ''
+  AND (so.session_id = @session_id::text OR @legacy_session::boolean)
+  AND (
+    (so.provider = 'assistant' AND so.session_id = @assistant_session_id::text)
+    -- Agent-key hooks have no human actor. Only accept the reserved
+    -- namespace of the agent linked to this chat, never an arbitrary ID.
+    OR (@agent_prefix::text <> '' AND starts_with(so.session_id, @agent_prefix::text)
+        AND COALESCE(so.user_id, '') = '' AND COALESCE(so.user_email, '') = '')
+    OR (so.user_id <> '' AND so.user_id = @user_id::text)
+    OR (COALESCE(so.user_id, '') = '' AND so.user_email <> '' AND so.user_email = @external_user_id::text)
+  )
+  AND rr.project_id = s.project_id
+  AND rr.source = 'prompt_injection'
+  AND rr.found IS TRUE
+  AND rr.excluded_at IS NULL
+  AND rr.false_positive_at IS NULL
+ORDER BY 3, 4, 5, 6, 7 DESC;

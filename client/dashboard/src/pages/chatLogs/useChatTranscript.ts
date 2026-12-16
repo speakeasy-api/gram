@@ -48,11 +48,12 @@ export interface ChatTranscript {
 export function useChatTranscript(
   chatId: string,
   enabled: boolean,
+  canReadSkills = false,
 ): ChatTranscript {
   const client = useSdkClient();
 
   const query = useInfiniteQuery({
-    queryKey: ["chat", chatId, "transcript"],
+    queryKey: ["chat", chatId, "transcript", canReadSkills],
     enabled,
     initialPageParam: { dir: "start" } as Cursor,
     queryFn: ({ pageParam }) => {

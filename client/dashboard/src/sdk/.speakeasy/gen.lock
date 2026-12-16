@@ -1128,6 +1128,7 @@ trackedFiles:
   src/models/components/chatoverview.ts: {}
   src/models/components/chatparticipant.ts: {}
   src/models/components/chatsessionlink.ts: {}
+  src/models/components/chatskillfinding.ts: {}
   src/models/components/chatsummary.ts: {}
   src/models/components/chattotals.ts: {}
   src/models/components/chatusersessioncount.ts: {}

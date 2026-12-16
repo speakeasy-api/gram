@@ -3746,6 +3746,25 @@ func unmarshalWorkUnitsTrendBucketResponseBodyToChatWorkUnitsTrendBucket(v *Work
 	return res
 }
 
+// unmarshalChatSkillFindingResponseBodyToChatChatSkillFinding builds a value
+// of type *chat.ChatSkillFinding from a value of type
+// *ChatSkillFindingResponseBody.
+func unmarshalChatSkillFindingResponseBodyToChatChatSkillFinding(v *ChatSkillFindingResponseBody) *chat.ChatSkillFinding {
+	if v == nil {
+		return nil
+	}
+	res := &chat.ChatSkillFinding{
+		SkillID:        *v.SkillID,
+		SkillName:      *v.SkillName,
+		SkillVersionID: *v.SkillVersionID,
+		RuleID:         *v.RuleID,
+		Description:    *v.Description,
+		Confidence:     *v.Confidence,
+	}
+
+	return res
+}
+
 // unmarshalChatMessageResponseBodyToChatChatMessage builds a value of type
 // *chat.ChatMessage from a value of type *ChatMessageResponseBody.
 func unmarshalChatMessageResponseBodyToChatChatMessage(v *ChatMessageResponseBody) *chat.ChatMessage {

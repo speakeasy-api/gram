@@ -17,6 +17,10 @@ import {
   ChatParticipant,
   ChatParticipant$inboundSchema,
 } from "./chatparticipant.js";
+import {
+  ChatSkillFinding,
+  ChatSkillFinding$inboundSchema,
+} from "./chatskillfinding.js";
 import { ChatTotals, ChatTotals$inboundSchema } from "./chattotals.js";
 import { RiskSegment, RiskSegment$inboundSchema } from "./risksegment.js";
 
@@ -135,6 +139,14 @@ export type Chat = {
    */
   scannedMessages?: number | undefined;
   /**
+   * Active prompt injection findings on observed skill versions on the initial dashboard page, when the viewer can read skills.
+   */
+  skillFindings?: Array<ChatSkillFinding> | undefined;
+  /**
+   * True when the session's skill findings could not be loaded.
+   */
+  skillFindingsUnavailable?: boolean | undefined;
+  /**
    * Observed Slack channel associated with this session.
    */
   slackChannelId?: string | undefined;
@@ -238,6 +250,8 @@ export const Chat$inboundSchema: z.ZodMiniType<Chat, unknown> = z.pipe(
     risk_segments: z.optional(z.array(RiskSegment$inboundSchema)),
     scan_has_more: z.optional(z.boolean()),
     scanned_messages: z.optional(z.int()),
+    skill_findings: z.optional(z.array(ChatSkillFinding$inboundSchema)),
+    skill_findings_unavailable: z.optional(z.boolean()),
     slack_channel_id: z.optional(z.string()),
     slack_channel_name: z.optional(z.string()),
     slack_team_id: z.optional(z.string()),
@@ -286,6 +300,8 @@ export const Chat$inboundSchema: z.ZodMiniType<Chat, unknown> = z.pipe(
       "risk_segments": "riskSegments",
       "scan_has_more": "scanHasMore",
       "scanned_messages": "scannedMessages",
+      "skill_findings": "skillFindings",
+      "skill_findings_unavailable": "skillFindingsUnavailable",
       "slack_channel_id": "slackChannelId",
       "slack_channel_name": "slackChannelName",
       "slack_team_id": "slackTeamId",

@@ -121,6 +121,11 @@ type AssistantSessionSummary struct {
 
 // Chat is the result type of the chat service loadChat method.
 type Chat struct {
+	// Active prompt injection findings on observed skill versions on the initial
+	// dashboard page, when the viewer can read skills.
+	SkillFindings []*ChatSkillFinding
+	// True when the session's skill findings could not be loaded.
+	SkillFindingsUnavailable *bool
 	// The list of messages in the chat for the returned generation, ordered oldest
 	// to newest by `seq`.
 	Messages []*ChatMessage
@@ -431,6 +436,21 @@ type ChatSessionLink struct {
 	DeviceHostname *string
 	// When the move was recorded.
 	CreatedAt string
+}
+
+type ChatSkillFinding struct {
+	// The observed skill ID.
+	SkillID string
+	// Registry name of the observed skill.
+	SkillName string
+	// The observed skill version ID.
+	SkillVersionID string
+	// The prompt injection rule that matched.
+	RuleID string
+	// The scan finding for the observed version.
+	Description string
+	// The detector's confidence in the finding.
+	Confidence float64
 }
 
 // Trace-entry counts across the entire returned generation, independent of

@@ -404,3 +404,33 @@ func (q *Queries) RiskInsertSessionQuarantine(ctx context.Context, arg RiskInser
 	)
 	return err
 }
+
+const riskInsertSkillFinding = `-- name: RiskInsertSkillFinding :exec
+INSERT INTO risk_results (id, project_id, organization_id, risk_policy_id,
+                          risk_policy_version, skill_version_id, source, found,
+                          rule_id, description, confidence)
+SELECT $1, p.project_id, p.organization_id, p.id, p.version, sv.id,
+       'prompt_injection', true, 'prompt_injection',
+       'The skill asks the agent to override trusted instructions.', 0.95
+FROM risk_policies p
+JOIN skills s ON s.project_id = p.project_id
+JOIN skill_versions sv ON sv.skill_id = s.id
+WHERE p.project_id = $2 AND p.id = $3 AND sv.id = $4
+`
+
+type RiskInsertSkillFindingParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	PolicyID  uuid.UUID
+	VersionID uuid.UUID
+}
+
+func (q *Queries) RiskInsertSkillFinding(ctx context.Context, arg RiskInsertSkillFindingParams) error {
+	_, err := q.db.Exec(ctx, riskInsertSkillFinding,
+		arg.ID,
+		arg.ProjectID,
+		arg.PolicyID,
+		arg.VersionID,
+	)
+	return err
+}

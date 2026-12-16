@@ -178,6 +178,11 @@ type LoadChatOverviewResponseBody struct {
 // LoadChatResponseBody is the type of the "chat" service "loadChat" endpoint
 // HTTP response body.
 type LoadChatResponseBody struct {
+	// Active prompt injection findings on observed skill versions on the initial
+	// dashboard page, when the viewer can read skills.
+	SkillFindings []*ChatSkillFindingResponseBody `form:"skill_findings,omitempty" json:"skill_findings,omitempty" xml:"skill_findings,omitempty"`
+	// True when the session's skill findings could not be loaded.
+	SkillFindingsUnavailable *bool `form:"skill_findings_unavailable,omitempty" json:"skill_findings_unavailable,omitempty" xml:"skill_findings_unavailable,omitempty"`
 	// The list of messages in the chat for the returned generation, ordered oldest
 	// to newest by `seq`.
 	Messages []*ChatMessageResponseBody `form:"messages,omitempty" json:"messages,omitempty" xml:"messages,omitempty"`
@@ -3216,6 +3221,22 @@ type WorkUnitsTrendBucketResponseBody struct {
 	TokensPerUnit *float64 `form:"tokens_per_unit,omitempty" json:"tokens_per_unit,omitempty" xml:"tokens_per_unit,omitempty"`
 }
 
+// ChatSkillFindingResponseBody is used to define fields on response body types.
+type ChatSkillFindingResponseBody struct {
+	// The observed skill ID.
+	SkillID *string `form:"skill_id,omitempty" json:"skill_id,omitempty" xml:"skill_id,omitempty"`
+	// Registry name of the observed skill.
+	SkillName *string `form:"skill_name,omitempty" json:"skill_name,omitempty" xml:"skill_name,omitempty"`
+	// The observed skill version ID.
+	SkillVersionID *string `form:"skill_version_id,omitempty" json:"skill_version_id,omitempty" xml:"skill_version_id,omitempty"`
+	// The prompt injection rule that matched.
+	RuleID *string `form:"rule_id,omitempty" json:"rule_id,omitempty" xml:"rule_id,omitempty"`
+	// The scan finding for the observed version.
+	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
+	// The detector's confidence in the finding.
+	Confidence *float64 `form:"confidence,omitempty" json:"confidence,omitempty" xml:"confidence,omitempty"`
+}
+
 // ChatMessageResponseBody is used to define fields on response body types.
 type ChatMessageResponseBody struct {
 	// The ID of the message
@@ -4177,44 +4198,55 @@ func NewLoadChatOverviewGatewayError(body *LoadChatOverviewGatewayErrorResponseB
 // HTTP "OK" response.
 func NewLoadChatChatOK(body *LoadChatResponseBody) *chat.Chat {
 	v := &chat.Chat{
-		Generation:           *body.Generation,
-		MaxGeneration:        *body.MaxGeneration,
-		HasMoreBefore:        *body.HasMoreBefore,
-		HasMoreAfter:         *body.HasMoreAfter,
-		ScanHasMore:          body.ScanHasMore,
-		NextScanCursor:       body.NextScanCursor,
-		ScannedMessages:      body.ScannedMessages,
-		WorkUnitsReport:      body.WorkUnitsReport,
-		SlackTeamID:          body.SlackTeamID,
-		SlackChannelID:       body.SlackChannelID,
-		SlackChannelName:     body.SlackChannelName,
-		ID:                   *body.ID,
-		Title:                *body.Title,
-		UserID:               body.UserID,
-		ExternalUserID:       body.ExternalUserID,
-		AssistantID:          body.AssistantID,
-		AssistantName:        body.AssistantName,
-		AssistantAgentID:     body.AssistantAgentID,
-		AgentID:              body.AgentID,
-		AgentName:            body.AgentName,
-		NumMessages:          *body.NumMessages,
-		Source:               body.Source,
-		OriginatingClient:    body.OriginatingClient,
-		LitellmProxied:       body.LitellmProxied,
-		CreatedAt:            *body.CreatedAt,
-		UpdatedAt:            *body.UpdatedAt,
-		TotalInputTokens:     body.TotalInputTokens,
-		TotalOutputTokens:    body.TotalOutputTokens,
-		TotalTokens:          body.TotalTokens,
-		TotalCost:            body.TotalCost,
-		LastMessageTimestamp: *body.LastMessageTimestamp,
-		RiskFindingsCount:    body.RiskFindingsCount,
-		WorkUnits:            body.WorkUnits,
-		AccountType:          body.AccountType,
-		AccountEmail:         body.AccountEmail,
-		Pinned:               body.Pinned,
-		Summary:              body.Summary,
-		SummaryGeneratedAt:   body.SummaryGeneratedAt,
+		SkillFindingsUnavailable: body.SkillFindingsUnavailable,
+		Generation:               *body.Generation,
+		MaxGeneration:            *body.MaxGeneration,
+		HasMoreBefore:            *body.HasMoreBefore,
+		HasMoreAfter:             *body.HasMoreAfter,
+		ScanHasMore:              body.ScanHasMore,
+		NextScanCursor:           body.NextScanCursor,
+		ScannedMessages:          body.ScannedMessages,
+		WorkUnitsReport:          body.WorkUnitsReport,
+		SlackTeamID:              body.SlackTeamID,
+		SlackChannelID:           body.SlackChannelID,
+		SlackChannelName:         body.SlackChannelName,
+		ID:                       *body.ID,
+		Title:                    *body.Title,
+		UserID:                   body.UserID,
+		ExternalUserID:           body.ExternalUserID,
+		AssistantID:              body.AssistantID,
+		AssistantName:            body.AssistantName,
+		AssistantAgentID:         body.AssistantAgentID,
+		AgentID:                  body.AgentID,
+		AgentName:                body.AgentName,
+		NumMessages:              *body.NumMessages,
+		Source:                   body.Source,
+		OriginatingClient:        body.OriginatingClient,
+		LitellmProxied:           body.LitellmProxied,
+		CreatedAt:                *body.CreatedAt,
+		UpdatedAt:                *body.UpdatedAt,
+		TotalInputTokens:         body.TotalInputTokens,
+		TotalOutputTokens:        body.TotalOutputTokens,
+		TotalTokens:              body.TotalTokens,
+		TotalCost:                body.TotalCost,
+		LastMessageTimestamp:     *body.LastMessageTimestamp,
+		RiskFindingsCount:        body.RiskFindingsCount,
+		WorkUnits:                body.WorkUnits,
+		AccountType:              body.AccountType,
+		AccountEmail:             body.AccountEmail,
+		Pinned:                   body.Pinned,
+		Summary:                  body.Summary,
+		SummaryGeneratedAt:       body.SummaryGeneratedAt,
+	}
+	if body.SkillFindings != nil {
+		v.SkillFindings = make([]*chat.ChatSkillFinding, len(body.SkillFindings))
+		for i, val := range body.SkillFindings {
+			if val == nil {
+				v.SkillFindings[i] = nil
+				continue
+			}
+			v.SkillFindings[i] = unmarshalChatSkillFindingResponseBodyToChatChatSkillFinding(val)
+		}
 	}
 	v.Messages = make([]*chat.ChatMessage, len(body.Messages))
 	for i, val := range body.Messages {
@@ -6151,6 +6183,13 @@ func ValidateLoadChatResponseBody(body *LoadChatResponseBody) (err error) {
 	}
 	if body.LastMessageTimestamp == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("last_message_timestamp", "body"))
+	}
+	for _, e := range body.SkillFindings {
+		if e != nil {
+			if err2 := ValidateChatSkillFindingResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
 	}
 	for _, e := range body.Messages {
 		if e != nil {
@@ -10001,6 +10040,30 @@ func ValidateWorkUnitsTrendBucketResponseBody(body *WorkUnitsTrendBucketResponse
 	}
 	if body.Timestamp != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.timestamp", *body.Timestamp, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateChatSkillFindingResponseBody runs the validations defined on
+// ChatSkillFindingResponseBody
+func ValidateChatSkillFindingResponseBody(body *ChatSkillFindingResponseBody) (err error) {
+	if body.SkillID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skill_id", "body"))
+	}
+	if body.SkillName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skill_name", "body"))
+	}
+	if body.SkillVersionID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skill_version_id", "body"))
+	}
+	if body.RuleID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("rule_id", "body"))
+	}
+	if body.Description == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("description", "body"))
+	}
+	if body.Confidence == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("confidence", "body"))
 	}
 	return
 }

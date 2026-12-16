@@ -43,6 +43,13 @@ func (s *seeder) seedRiskAndChats(ctx context.Context) error {
 	if err := s.seedRiskPolicies(ctx); err != nil {
 		return err
 	}
+	// Older runbook sessions show a warning; sessions on v2 stay clear.
+	if err := s.q.RiskInsertSkillFinding(ctx, repo.RiskInsertSkillFindingParams{
+		ID: s.det("risk-skill-runbook-v1"), ProjectID: s.projectID(),
+		PolicyID: s.policyPI(), VersionID: s.skillVersionID(3),
+	}); err != nil {
+		return fmt.Errorf("insert demo skill finding: %w", err)
+	}
 	return s.seedRiskChats(ctx)
 }
 

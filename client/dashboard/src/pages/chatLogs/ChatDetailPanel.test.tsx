@@ -14,6 +14,7 @@ import { ChatDetailSheet } from "./ChatDetailPanel";
 
 const state = vi.hoisted(() => ({
   chat: undefined as Chat | undefined,
+  canReadSkills: true,
   searchMessages: [] as ChatMessage[],
   searchError: false,
   searchScanFailed: false,
@@ -130,7 +131,7 @@ vi.mock("@gram/client/react-query/summarizeChat.js", () => ({
 
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({
-    hasScope: () => false,
+    hasScope: (scope: string) => scope === "skill:read" && state.canReadSkills,
     hasAnyScope: () => false,
     hasAllScopes: () => false,
     isLoading: false,
@@ -267,6 +268,70 @@ describe("ChatDetailSheet session actor", () => {
   afterEach(() => {
     cleanup();
     state.chat = undefined;
+    state.canReadSkills = true;
+  });
+
+  it("shows findings for observed skill versions outside the transcript", () => {
+    renderPanel(
+      makeChat({
+        skillFindings: [
+          {
+            skillId: "skill-1",
+            skillName: "runbook",
+            skillVersionId: "version-1",
+            ruleId: "prompt_injection",
+            description: "Attempts to override instructions.",
+            confidence: 0.95,
+          },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByText(/Possible prompt injection in skills/));
+    expect(screen.getByText("runbook")).toBeDefined();
+    expect(screen.getByText(/can be self-reported/)).toBeDefined();
+    expect(
+      screen.getByText(/Version version-1 · prompt_injection · 95% confidence/),
+    ).toBeDefined();
+    expect(
+      screen.getByText("Attempts to override instructions."),
+    ).toBeDefined();
+  });
+
+  it("keeps the transcript available when the skill lookup fails", () => {
+    renderPanel(makeChat({ skillFindingsUnavailable: true }));
+    expect(
+      screen.getByText(/Skill scan findings are temporarily unavailable/),
+    ).toBeDefined();
+    expect(screen.getByText("Assistant", { selector: "span" })).toBeDefined();
+  });
+
+  it("hides cached findings when the viewer loses skill access", () => {
+    state.canReadSkills = false;
+    renderPanel(
+      makeChat({
+        skillFindings: [
+          {
+            skillId: "skill-1",
+            skillName: "runbook",
+            skillVersionId: "version-1",
+            ruleId: "prompt_injection",
+            description: "Attempts to override instructions.",
+            confidence: 0.95,
+          },
+        ],
+      }),
+    );
+    expect(
+      screen.queryByText(/Possible prompt injection in skills/),
+    ).toBeNull();
+    expect(screen.queryByText("runbook")).toBeNull();
+  });
+
+  it("omits the warning without skill findings", () => {
+    renderPanel(makeChat({ skillFindings: [] }));
+    expect(
+      screen.queryByText(/Possible prompt injection in skills/),
+    ).toBeNull();
   });
 
   it("shows the full chat id with a copy button at the top", () => {
@@ -363,6 +428,7 @@ describe("ChatDetailSheet tool calls without log:read", () => {
   afterEach(() => {
     cleanup();
     state.chat = undefined;
+    state.canReadSkills = true;
   });
 
   /**
@@ -393,6 +459,7 @@ describe("ChatDetailSheet session cost", () => {
   afterEach(() => {
     cleanup();
     state.chat = undefined;
+    state.canReadSkills = true;
   });
 
   it("shows unknown cost, not $0, for a session that used tokens but reports no cost", () => {
@@ -426,6 +493,7 @@ describe("ChatDetailSheet search", () => {
   afterEach(() => {
     cleanup();
     state.chat = undefined;
+    state.canReadSkills = true;
     state.searchMessages = [];
     state.searchError = false;
     state.searchScanFailed = false;

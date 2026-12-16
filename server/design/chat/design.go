@@ -726,8 +726,20 @@ var ChatParticipant = Type("ChatParticipant", func() {
 	Required("provider", "provider_user_id")
 })
 
+var ChatSkillFinding = Type("ChatSkillFinding", func() {
+	Attribute("skill_id", String, "The observed skill ID.")
+	Attribute("skill_name", String, "Registry name of the observed skill.")
+	Attribute("skill_version_id", String, "The observed skill version ID.")
+	Attribute("rule_id", String, "The prompt injection rule that matched.")
+	Attribute("description", String, "The scan finding for the observed version.")
+	Attribute("confidence", Float64, "The detector's confidence in the finding.")
+	Required("skill_id", "skill_name", "skill_version_id", "rule_id", "description", "confidence")
+})
+
 var Chat = Type("Chat", func() {
 	Extend(ChatOverview)
+	Attribute("skill_findings", ArrayOf(ChatSkillFinding), "Active prompt injection findings on observed skill versions on the initial dashboard page, when the viewer can read skills.")
+	Attribute("skill_findings_unavailable", Boolean, "True when the session's skill findings could not be loaded.")
 	Attribute("messages", ArrayOf(ChatMessage), "The list of messages in the chat for the returned generation, ordered oldest to newest by `seq`.")
 	Attribute("content_parts", ArrayOf(ChatContentPart), "Non-turn content attached to this chat, such as prompt attachments.")
 	Attribute("generation", Int, "The generation that this response's messages belong to. A generation is an immutable snapshot of the transcript; a new one is opened on compaction or message edits, while normal turns append to the current one.")

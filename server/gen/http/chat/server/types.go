@@ -179,6 +179,11 @@ type LoadChatOverviewResponseBody struct {
 // LoadChatResponseBody is the type of the "chat" service "loadChat" endpoint
 // HTTP response body.
 type LoadChatResponseBody struct {
+	// Active prompt injection findings on observed skill versions on the initial
+	// dashboard page, when the viewer can read skills.
+	SkillFindings []*ChatSkillFindingResponseBody `form:"skill_findings,omitempty" json:"skill_findings,omitempty" xml:"skill_findings,omitempty"`
+	// True when the session's skill findings could not be loaded.
+	SkillFindingsUnavailable *bool `form:"skill_findings_unavailable,omitempty" json:"skill_findings_unavailable,omitempty" xml:"skill_findings_unavailable,omitempty"`
 	// The list of messages in the chat for the returned generation, ordered oldest
 	// to newest by `seq`.
 	Messages []*ChatMessageResponseBody `form:"messages" json:"messages" xml:"messages"`
@@ -3217,6 +3222,22 @@ type WorkUnitsTrendBucketResponseBody struct {
 	TokensPerUnit *float64 `form:"tokens_per_unit,omitempty" json:"tokens_per_unit,omitempty" xml:"tokens_per_unit,omitempty"`
 }
 
+// ChatSkillFindingResponseBody is used to define fields on response body types.
+type ChatSkillFindingResponseBody struct {
+	// The observed skill ID.
+	SkillID string `form:"skill_id" json:"skill_id" xml:"skill_id"`
+	// Registry name of the observed skill.
+	SkillName string `form:"skill_name" json:"skill_name" xml:"skill_name"`
+	// The observed skill version ID.
+	SkillVersionID string `form:"skill_version_id" json:"skill_version_id" xml:"skill_version_id"`
+	// The prompt injection rule that matched.
+	RuleID string `form:"rule_id" json:"rule_id" xml:"rule_id"`
+	// The scan finding for the observed version.
+	Description string `form:"description" json:"description" xml:"description"`
+	// The detector's confidence in the finding.
+	Confidence float64 `form:"confidence" json:"confidence" xml:"confidence"`
+}
+
 // ChatMessageResponseBody is used to define fields on response body types.
 type ChatMessageResponseBody struct {
 	// The ID of the message
@@ -3527,44 +3548,55 @@ func NewLoadChatOverviewResponseBody(res *chat.ChatOverview) *LoadChatOverviewRe
 // "loadChat" endpoint of the "chat" service.
 func NewLoadChatResponseBody(res *chat.Chat) *LoadChatResponseBody {
 	body := &LoadChatResponseBody{
-		Generation:           res.Generation,
-		MaxGeneration:        res.MaxGeneration,
-		HasMoreBefore:        res.HasMoreBefore,
-		HasMoreAfter:         res.HasMoreAfter,
-		ScanHasMore:          res.ScanHasMore,
-		NextScanCursor:       res.NextScanCursor,
-		ScannedMessages:      res.ScannedMessages,
-		WorkUnitsReport:      res.WorkUnitsReport,
-		SlackTeamID:          res.SlackTeamID,
-		SlackChannelID:       res.SlackChannelID,
-		SlackChannelName:     res.SlackChannelName,
-		ID:                   res.ID,
-		Title:                res.Title,
-		UserID:               res.UserID,
-		ExternalUserID:       res.ExternalUserID,
-		AssistantID:          res.AssistantID,
-		AssistantName:        res.AssistantName,
-		AssistantAgentID:     res.AssistantAgentID,
-		AgentID:              res.AgentID,
-		AgentName:            res.AgentName,
-		NumMessages:          res.NumMessages,
-		Source:               res.Source,
-		OriginatingClient:    res.OriginatingClient,
-		LitellmProxied:       res.LitellmProxied,
-		CreatedAt:            res.CreatedAt,
-		UpdatedAt:            res.UpdatedAt,
-		TotalInputTokens:     res.TotalInputTokens,
-		TotalOutputTokens:    res.TotalOutputTokens,
-		TotalTokens:          res.TotalTokens,
-		TotalCost:            res.TotalCost,
-		LastMessageTimestamp: res.LastMessageTimestamp,
-		RiskFindingsCount:    res.RiskFindingsCount,
-		WorkUnits:            res.WorkUnits,
-		AccountType:          res.AccountType,
-		AccountEmail:         res.AccountEmail,
-		Pinned:               res.Pinned,
-		Summary:              res.Summary,
-		SummaryGeneratedAt:   res.SummaryGeneratedAt,
+		SkillFindingsUnavailable: res.SkillFindingsUnavailable,
+		Generation:               res.Generation,
+		MaxGeneration:            res.MaxGeneration,
+		HasMoreBefore:            res.HasMoreBefore,
+		HasMoreAfter:             res.HasMoreAfter,
+		ScanHasMore:              res.ScanHasMore,
+		NextScanCursor:           res.NextScanCursor,
+		ScannedMessages:          res.ScannedMessages,
+		WorkUnitsReport:          res.WorkUnitsReport,
+		SlackTeamID:              res.SlackTeamID,
+		SlackChannelID:           res.SlackChannelID,
+		SlackChannelName:         res.SlackChannelName,
+		ID:                       res.ID,
+		Title:                    res.Title,
+		UserID:                   res.UserID,
+		ExternalUserID:           res.ExternalUserID,
+		AssistantID:              res.AssistantID,
+		AssistantName:            res.AssistantName,
+		AssistantAgentID:         res.AssistantAgentID,
+		AgentID:                  res.AgentID,
+		AgentName:                res.AgentName,
+		NumMessages:              res.NumMessages,
+		Source:                   res.Source,
+		OriginatingClient:        res.OriginatingClient,
+		LitellmProxied:           res.LitellmProxied,
+		CreatedAt:                res.CreatedAt,
+		UpdatedAt:                res.UpdatedAt,
+		TotalInputTokens:         res.TotalInputTokens,
+		TotalOutputTokens:        res.TotalOutputTokens,
+		TotalTokens:              res.TotalTokens,
+		TotalCost:                res.TotalCost,
+		LastMessageTimestamp:     res.LastMessageTimestamp,
+		RiskFindingsCount:        res.RiskFindingsCount,
+		WorkUnits:                res.WorkUnits,
+		AccountType:              res.AccountType,
+		AccountEmail:             res.AccountEmail,
+		Pinned:                   res.Pinned,
+		Summary:                  res.Summary,
+		SummaryGeneratedAt:       res.SummaryGeneratedAt,
+	}
+	if res.SkillFindings != nil {
+		body.SkillFindings = make([]*ChatSkillFindingResponseBody, len(res.SkillFindings))
+		for i, val := range res.SkillFindings {
+			if val == nil {
+				body.SkillFindings[i] = nil
+				continue
+			}
+			body.SkillFindings[i] = marshalChatChatSkillFindingToChatSkillFindingResponseBody(val)
+		}
 	}
 	if res.Messages != nil {
 		body.Messages = make([]*ChatMessageResponseBody, len(res.Messages))

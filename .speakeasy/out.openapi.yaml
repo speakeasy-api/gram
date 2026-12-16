@@ -96189,6 +96189,14 @@ components:
           type: integer
           description: 'Present only when `query` was requested: how many messages of the generation the search has scanned so far, for progress against `totals.total`.'
           format: int64
+        skill_findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatSkillFinding'
+          description: Active prompt injection findings on observed skill versions on the initial dashboard page, when the viewer can read skills.
+        skill_findings_unavailable:
+          type: boolean
+          description: True when the session's skill findings could not be loaded.
         slack_channel_id:
           type: string
           description: Observed Slack channel associated with this session.
@@ -96565,6 +96573,35 @@ components:
         - kind
         - target_harness
         - created_at
+    ChatSkillFinding:
+      type: object
+      properties:
+        confidence:
+          type: number
+          description: The detector's confidence in the finding.
+          format: double
+        description:
+          type: string
+          description: The scan finding for the observed version.
+        rule_id:
+          type: string
+          description: The prompt injection rule that matched.
+        skill_id:
+          type: string
+          description: The observed skill ID.
+        skill_name:
+          type: string
+          description: Registry name of the observed skill.
+        skill_version_id:
+          type: string
+          description: The observed skill version ID.
+      required:
+        - skill_id
+        - skill_name
+        - skill_version_id
+        - rule_id
+        - description
+        - confidence
     ChatSummary:
       type: object
       properties:
