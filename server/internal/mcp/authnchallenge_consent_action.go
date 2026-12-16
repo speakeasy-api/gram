@@ -559,12 +559,14 @@ func (s *Service) buildRemoteConnectURL(
 	case stage == signInStageSubject:
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return "", false, oops.E(oops.CodeUnexpected, err, "stamp consent subject context").LogError(ctx, logger)
-	case stage == signInStageServer && errors.Is(err, remotesessions.ErrTypedAuthorizationDenied):
-		t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
-		return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, err, "connection is not authorized for this server").LogWarn(ctx, logger), remotesessions.TypedAuthorizationReason(err)))
+	// ErrTypedAuthorizationChanged wraps ErrTypedAuthorizationDenied, so a
+	// stale selection must be matched first.
 	case stage == signInStageServer && errors.Is(err, remotesessions.ErrTypedAuthorizationChanged):
 		t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
 		return "", false, oops.E(oops.CodeConflict, err, "server Authorization Server configuration changed; refresh and try again").LogWarn(ctx, logger)
+	case stage == signInStageServer && errors.Is(err, remotesessions.ErrTypedAuthorizationDenied):
+		t.Refuse(ctx, remotesessions.TypedAuthorizationHappened(err))
+		return "", false, fmt.Errorf("start remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeForbidden, err, "connection is not authorized for this server").LogWarn(ctx, logger), remotesessions.TypedAuthorizationReason(err)))
 	case stage == signInStageServer:
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return "", false, oops.E(oops.CodeUnexpected, err, "select Authorization Server for sign-in").LogError(ctx, logger)
@@ -616,6 +618,12 @@ func (s *Service) buildRemoteConnectURL(
 		return "", false, oops.E(oops.CodeUnexpected, err, "derive client resource for the Authorization Server").LogError(ctx, logger)
 	}
 
+	consentServer := focusServer
+	if challengeState.CodeReconnect.catalogPending() {
+		// Provider callbacks must return to the full catalog review, not a
+		// focused connect page. This does not change the selected server.
+		consentServer = ""
+	}
 	parent := remotesessions.ParentChallenge{
 		TypedAuthorization:  typedAuthorization,
 		HostedPlacement:     hostedPlacement,
@@ -632,7 +640,7 @@ func (s *Service) buildRemoteConnectURL(
 		ResourceMcpServerID: resourceMember.serverID,
 		FinalRedirectURI:    "",
 		ConsentURL:          consentURL,
-		ConsentServer:       focusServer,
+		ConsentServer:       consentServer,
 		Resource:            clientResource,
 		Authority:           challengeState.Endpoint.Authority,
 		BrowserCookieID:     "",

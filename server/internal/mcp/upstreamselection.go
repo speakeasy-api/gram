@@ -878,8 +878,8 @@ func (s *Service) applyMemberAuthClient(ctx context.Context, organizationID stri
 		return
 	case authClientGap:
 		credential := memberCredentialError{&metaMemberError{message: "This server's authentication needs setup or a new sign-in."}}
-		// Only a missing choice is fixed by connecting the member on its own
-		// page, and only once its sign-in is set up. Other gaps link nothing:
+		// A missing choice can be recovered only after its sign-in is set up.
+		// Other gaps link nothing:
 		// an ambiguous choice needs the person to reconnect the gateway and
 		// pick one, and the rest need an administrator.
 		if res.reason == authClientReasonMissingChoice {
@@ -1042,7 +1042,7 @@ func (s *Service) callFailureMessage(ctx context.Context, logger *slog.Logger, g
 		message, _ := s.refuseCatalogConsentCall(ctx, logger, gate, member, consent, true)
 		return message
 	}
-	return memberErrorMessage(err)
+	return s.memberChoiceFailureMessage(ctx, gate, member, err)
 }
 
 // memberFailureMessage is what a describe of a failed member reads.
@@ -1053,7 +1053,7 @@ func (s *Service) memberFailureMessage(ctx context.Context, logger *slog.Logger,
 	}
 	stale, ok := errors.AsType[memberStaleChoiceError](err)
 	if !ok {
-		return memberErrorMessage(err)
+		return s.memberChoiceFailureMessage(ctx, gate, member, err)
 	}
 	s.noteStaleChoiceCall(ctx, logger, gate, member, stale)
 	message, _ := s.staleChoiceMessage(ctx, logger, gate, member)

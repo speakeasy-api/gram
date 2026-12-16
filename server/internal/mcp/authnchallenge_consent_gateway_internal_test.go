@@ -353,6 +353,15 @@ func TestConsentTemplate_GatewayServerPageHasNoApproval(t *testing.T) {
 	page = renderGatewayConsent(t, firstParty)
 	require.Contains(t, page, "Go back to your AI client and try again")
 	require.NotContains(t, page, "consent-approve-button")
+
+	for _, initialRecovery := range []bool{true, false} {
+		firstParty.FirstParty = initialRecovery
+		firstParty.CatalogApprovalPending = true
+		page = renderGatewayConsent(t, firstParty)
+		require.Contains(t, page, "finish reviewing and approving gateway access before retrying")
+		require.NotContains(t, page, "nothing else to approve")
+		require.NotContains(t, page, "Go back to your AI client and try again")
+	}
 }
 
 // A server the identity provider is still being checked for is a sign-in

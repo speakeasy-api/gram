@@ -14,7 +14,7 @@ import (
 )
 
 // CodeReconnectBinding binds an outbound sign-in to the user and member that
-// requested it through code mode. A catalog binding scopes successful consent
+// requested it through a gateway. A catalog binding scopes successful consent
 // to the requesting connection, without issuing a new inbound session.
 type CodeReconnectBinding struct {
 	UserID          string    `json:"user_id"`
@@ -29,6 +29,16 @@ type CodeReconnectBinding struct {
 	CatalogComplete bool      `json:"catalog_complete,omitempty"`
 	// CatalogCanceled marks a completed review the person canceled, which changed no tools.
 	CatalogCanceled bool `json:"catalog_canceled,omitempty" msgpack:",omitempty"`
+}
+
+// Recovery links and their browser flows reserve UUIDv7 for attribution.
+// Code Mode uses UUIDv4. Both work with older challenge readers and their
+// byte-for-byte compare-and-swap without adding a field to the cached state.
+func reconnectConnectionApp(id string) mcpconnectionattempts.App {
+	if parsed, err := uuid.Parse(id); err == nil && parsed.Version() == 7 {
+		return mcpconnectionattempts.AppRecoveryLink
+	}
+	return mcpconnectionattempts.AppCodeMode
 }
 
 func (b *CodeReconnectBinding) catalogPending() bool {
@@ -104,7 +114,7 @@ func (s *Service) codeReconnectTicket(r *http.Request, endpoint *ResolvedMcpEndp
 	b := state.CodeReconnect
 	if b == nil || !b.Ticket || b.UserID == "" || b.Server == "" || b.ServerID == uuid.Nil || !time.Now().Before(b.ExpiresAt) {
 		if b != nil && b.Ticket && b.expired(time.Now()) && !claim {
-			s.recordTicketExpired(r, endpoint, state, mcpconnectionattempts.AppCodeMode)
+			s.recordTicketExpired(r, endpoint, state, reconnectConnectionApp(id))
 		}
 		return nil, oops.E(oops.CodeBadRequest, errCodeReconnectTicketInvalid, "invalid or expired connection request")
 	}

@@ -177,7 +177,8 @@ func TestConnectionStatusHTML_ShortLabels(t *testing.T) {
 	t.Parallel()
 
 	require.Equal(t, 2, strings.Count(ConnectionStatusHTML, `state.textContent = "Connected";`), "ready and verified-at-consent rows")
-	require.Contains(t, ConnectionStatusHTML, `state.textContent = "Needs Sign-In";`)
+	require.Contains(t, ConnectionStatusHTML, `state.textContent = needsProvider ? s.detail : "Needs Sign-In";`)
+	require.Contains(t, ConnectionStatusHTML, `needsProvider ? "Sign in to provider" : "Connect and approve"`)
 	require.NotContains(t, ConnectionStatusHTML, "No sign-in needed")
 	require.NotContains(t, ConnectionStatusHTML, `"Hidden by you · "`)
 }
@@ -277,4 +278,26 @@ func TestConnectionStatusResult_JSONShape(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"connectUrl":"`+link+`","audience":"agent_editors","servers":[{"slug":"linear","status":"error","detail":"needs re-authentication","reconnect":true},{"slug":"weather","status":"not_connected"}]}`, string(agent))
+}
+
+func TestConnectionStatusText_UsesOnlyTheAffectedRowsRecoveryURL(t *testing.T) {
+	t.Parallel()
+	const genericURL = "https://example.test/connect"
+	const recoveryURL = "https://example.test/connect/first-party?code_reconnect=ticket"
+	result := ConnectionStatusResult{ConnectURL: genericURL, Servers: []ConnectionStatusServer{
+		{Slug: "browser-review", Status: SignInNeedsConsent, Detail: "Connect and approve this server.", ConnectURL: recoveryURL},
+	}}
+	text := result.Text()
+	require.Contains(t, text, "Open "+recoveryURL)
+	require.NotContains(t, text, "reauthorize")
+	require.NotContains(t, text, "Open "+genericURL+" ")
+
+	result.Servers = append(result.Servers, ConnectionStatusServer{Slug: "app-review", Status: SignInNeedsConsent, Detail: "Choose a connection."})
+	text = result.Text()
+	require.Equal(t, 1, strings.Count(text, recoveryURL))
+	require.Contains(t, text, "Reconnect this gateway in your AI app to review access")
+	require.NotContains(t, text, "Open "+genericURL+" ")
+
+	require.Contains(t, ConnectionStatusHTML, `if (s.connectUrl && !agent)`)
+	require.Contains(t, ConnectionStatusHTML, `request("ui/open-link", { url: s.connectUrl })`)
 }

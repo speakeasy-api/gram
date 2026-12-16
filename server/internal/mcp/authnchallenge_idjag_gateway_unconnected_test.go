@@ -205,13 +205,18 @@ func TestIDJAGGatewaySessionSkipsUnconnectedMember(t *testing.T) {
 	text, isError = metaToolResultText(t, executeMetaTool(t, f.ti, slug, bearer, "unconnected--ping"))
 	require.True(t, isError)
 	require.Contains(t, text, "/mcp/"+slug+"/connect/first-party?server=unconnected")
+	require.Contains(t, text, "This does not update the current session. Then reconnect the gateway in your AI app")
+	status := callConnectionStatus(t, f.ti, ctx, slug, bearer)
+	require.Contains(t, status.text, "/mcp/"+slug+"/connect/first-party?server=unconnected")
+	require.Contains(t, status.text, "Then reconnect the gateway in your AI app")
 
 	// Connecting does not give the old session a choice for the member;
 	// another exchange picks the connection up.
 	f.connect(t, ctx, unconnected, "token-unconnected", unconnectedUpstream.url)
 	text, isError = metaToolResultText(t, executeMetaTool(t, f.ti, slug, bearer, "unconnected--ping"))
 	require.True(t, isError, "the session issued before connecting records no choice for the member: %s", text)
-	require.Contains(t, text, "needs to sign in to this gateway again")
+	require.Contains(t, text, "Reconnect this gateway in your AI app to reauthorize it")
+	require.NotContains(t, text, "/connect/first-party")
 	require.False(t, f.recordsChoice(t, ctx, slug, bearer, unconnectedID), "calling the member records no choice for it either")
 	unconnectedUpstream.requireNeverCarried(t, "Bearer token-unconnected", "the old session never reaches the member")
 
@@ -270,7 +275,7 @@ func TestIDJAGGatewayNamedUnconnectedChoiceRecordsNoSubstitute(t *testing.T) {
 	memberID := seedMetaMemberWithUpstream(t, ctx, f.ti.conn, f.projectID, meta.ID, "Two clients", "two-clients", 0, upstream.url)
 	ready, _ := f.personalClient(t, ctx, memberID)
 	f.connect(t, ctx, ready, "token-ready", upstream.url)
-	_, named := f.personalClient(t, ctx, memberID)
+	registration, named := f.personalClient(t, ctx, memberID)
 
 	status, body := f.exchange(t, ctx, slug, url.Values{"upstream_auth_client": {memberID.String() + ":" + named.String()}})
 	require.Equal(t, http.StatusOK, status, body)
@@ -282,7 +287,55 @@ func TestIDJAGGatewayNamedUnconnectedChoiceRecordsNoSubstitute(t *testing.T) {
 
 	text, isError := metaToolResultText(t, executeMetaTool(t, f.ti, slug, token.AccessToken, "two-clients--ping"))
 	require.True(t, isError, text)
+	require.Contains(t, text, "If the connection you want is not signed in")
+	require.Contains(t, text, "/mcp/"+slug+"/connect/first-party?server=two-clients")
 	upstream.requireNeverCarried(t, "Bearer token-ready", "the ready credential is never substituted for the named one")
+
+	issuer := clientRemoteIssuerID(t, ctx, f.ti.conn, f.projectID, f.orgID, registration)
+	issuers := remotesessionsrepo.New(f.ti.conn)
+	params := remotesessionsrepo.UpdateRemoteSessionIssuerParams{
+		AuthorizationEndpoint: conv.ToPGText(""), ID: issuer, ProjectID: conv.ToNullUUID(f.projectID),
+	}
+	cleared, err := issuers.UpdateRemoteSessionIssuer(ctx, params)
+	require.NoError(t, err)
+	require.False(t, cleared.AuthorizationEndpoint.Valid)
+	text, isError = metaToolResultText(t, executeMetaTool(t, f.ti, slug, token.AccessToken, "two-clients--ping"))
+	require.True(t, isError, text)
+	require.Contains(t, text, "If the connection you want is not set up, ask your administrator")
+	require.NotContains(t, text, "/connect/first-party")
+	connectionStatus := callConnectionStatus(t, f.ti, ctx, slug, token.AccessToken)
+	require.Contains(t, connectionStatus.text, "If the connection you want is not set up, ask your administrator")
+	require.NotContains(t, connectionStatus.text, "/connect/first-party")
+	params.AuthorizationEndpoint = conv.ToPGText(cleared.Issuer + "/authorize")
+	_, err = issuers.UpdateRemoteSessionIssuer(ctx, params)
+	require.NoError(t, err)
+
+	f.connect(t, ctx, registration, "token-named", upstream.url)
+	status, body = f.exchange(t, ctx, slug, url.Values{"upstream_auth_client": {memberID.String() + ":" + named.String()}})
+	require.Equal(t, http.StatusOK, status, body)
+	require.NoError(t, json.Unmarshal([]byte(body), &token))
+	require.True(t, f.recordsChoice(t, ctx, slug, token.AccessToken, memberID))
+	text, isError = metaToolResultText(t, executeMetaTool(t, f.ti, slug, token.AccessToken, "two-clients--ping"))
+	require.False(t, isError, text)
+	upstream.requireToolCallAuth(t, "Bearer token-named", "a fresh exchange uses the requested credential")
+
+	// A configured EMA sibling is ready for ID-JAG without a browser session.
+	emaRegistration := createConsentRemoteClient(t, ctx, f.ti.conn, f.projectID, f.orgID, "ema-"+uuid.NewString()[:8], "")
+	ema := seedServerAuthOffer(t, ctx, f.ti.conn, f.orgID, f.projectID, memberID, emaRegistration, authz.AuthClientTypeEMA)
+	seedPrincipalGrant(t, ctx, f.ti, f.orgID, urn.NewPrincipal(urn.PrincipalTypeUser, f.subject.ID), authz.ScopeMCPAuth, ema.String())
+	shared := seedServerAuthOffer(t, ctx, f.ti.conn, f.orgID, f.projectID, memberID, uuid.Nil, authz.AuthClientTypeServiceAccount)
+	seedPrincipalGrant(t, ctx, f.ti, f.orgID, urn.NewPrincipal(urn.PrincipalTypeUser, f.subject.ID), authz.ScopeMCPAuth, shared.String())
+	status, body = f.exchange(t, ctx, slug, url.Values{"upstream_auth_client": {memberID.String() + ":" + shared.String()}})
+	require.Equal(t, http.StatusOK, status, body)
+	require.NoError(t, json.Unmarshal([]byte(body), &token))
+	require.False(t, f.recordsChoice(t, ctx, slug, token.AccessToken, memberID))
+	text, isError = metaToolResultText(t, executeMetaTool(t, f.ti, slug, token.AccessToken, "two-clients--ping"))
+	require.True(t, isError, text)
+	require.Contains(t, text, "If the connection you want is not set up, ask your administrator")
+	require.NotContains(t, text, "/connect/first-party")
+	connectionStatus = callConnectionStatus(t, f.ti, ctx, slug, token.AccessToken)
+	require.Contains(t, connectionStatus.text, "If the connection you want is not set up, ask your administrator")
+	require.NotContains(t, connectionStatus.text, "/connect/first-party")
 }
 
 // A single server is refused until the person connects through the linked page, which needs no browser session.
@@ -502,6 +555,30 @@ func TestIDJAGSingleServerConnectLinkWording(t *testing.T) {
 			require.Equal(t, detail, rec.RequireEnded(mcpconnectionattempts.StepInboundToken, mcpconnectionattempts.CodeInvalidRemoteSession).SubReason)
 		})
 	}
+}
+
+func TestIDJAGGatewaySignInThatCannotStartNeedsAdministrator(t *testing.T) {
+	t.Parallel()
+	ctx, f := newIDJAGGatewayFixture(t)
+	slug := "id-jag-gateway-no-authorize-" + uuid.NewString()[:8]
+	gateway := createMetaMcpEndpoint(t, ctx, f.ti.conn, f.projectID, f.orgID, slug, f.issuerID)
+	upstream := newRecordingUpstream(t, "ping")
+	memberID := seedMetaMemberWithUpstream(t, ctx, f.ti.conn, f.projectID, gateway.ID, "Provider", "provider", 0, upstream.url)
+	registration, _ := f.personalClient(t, ctx, memberID)
+	issuer := clientRemoteIssuerID(t, ctx, f.ti.conn, f.projectID, f.orgID, registration)
+	_, err := remotesessionsrepo.New(f.ti.conn).UpdateRemoteSessionIssuer(ctx, remotesessionsrepo.UpdateRemoteSessionIssuerParams{
+		AuthorizationEndpoint: conv.ToPGText(""), ID: issuer, ProjectID: conv.ToNullUUID(f.projectID),
+	})
+	require.NoError(t, err)
+
+	bearer := f.accessToken(t, ctx, slug)
+	text, isError := metaToolResultText(t, executeMetaTool(t, f.ti, slug, bearer, "provider--ping"))
+	require.True(t, isError, text)
+	require.Contains(t, text, "ask your administrator to finish setting up sign-in")
+	require.NotContains(t, text, "/connect/first-party")
+	status := callConnectionStatus(t, f.ti, ctx, slug, bearer)
+	require.Contains(t, status.text, "ask your administrator to finish setting up sign-in")
+	require.NotContains(t, status.text, "/connect/first-party")
 }
 
 // A personal credential whose sign-in can't start is the administrator's to fix, as the connect page would find.

@@ -54,6 +54,9 @@ const (
 	SignInVerifiedAtConsent = "verified_at_consent"
 	// SignInNeedsConsent reports a configuration change requiring new approval.
 	SignInNeedsConsent = "needs_consent"
+
+	// SignInNeedsProvider offers outbound sign-in before a fresh gateway exchange.
+	SignInNeedsProvider = "needs_provider"
 	// SignInConnected: the caller holds a credential that routes to the member.
 	SignInConnected = "connected"
 	// SignInNotConnected: the member is bound to a sign-in provider and the
@@ -77,6 +80,10 @@ type ConnectionStatusServer struct {
 	Name   string `json:"name,omitempty"`
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
+
+	// ConnectURL is a member-specific browser flow. The status distinguishes
+	// approval on this grant from outbound sign-in before a fresh exchange.
+	ConnectURL string `json:"connectUrl,omitempty"`
 
 	// Reconnect marks a row that opening ConnectURL fixes when the result's
 	// Audience is not the caller: on an agent gateway, a server the agent's
@@ -172,7 +179,13 @@ func (r ConnectionStatusResult) Text() string {
 		switch s.Status {
 		case SignInVerifiedAtConsent:
 			fmt.Fprintf(&b, "- %s: verified at consent (%s)\n", label, s.Detail)
+		case SignInNeedsProvider:
+			fmt.Fprintf(&b, "- %s: %s Open %s to sign in to its Authorization Server.\n", label, s.Detail, s.ConnectURL)
 		case SignInNeedsConsent:
+			if s.ConnectURL != "" && r.Audience == ConnectionStatusAudienceCaller {
+				fmt.Fprintf(&b, "- %s: %s Open %s in a browser, then call %s again to refresh.\n", label, s.Detail, s.ConnectURL, ToolConnectionStatus)
+				continue
+			}
 			needsConsent = true
 			fmt.Fprintf(&b, "- %s: new consent required (%s)\n", label, s.Detail)
 		case SignInConnected:

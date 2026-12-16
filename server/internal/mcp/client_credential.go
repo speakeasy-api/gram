@@ -243,12 +243,9 @@ func linkedMemberOutage(member metaMember, err error, connectURL string) error {
 	return newMemberUnavailableError(fmt.Sprintf("server %q can't renew its sign-in right now. %s If it keeps happening, ask your administrator to contact Speakeasy support", member.slug, retry), err)
 }
 
-// withMemberConnectLink adds the member's connect page to a missing choice or
-// a connection outage.
+// withMemberConnectLink adds the member's connect page to an unreadable sign-in
+// or connection outage. It cannot recover a missing gateway choice.
 func withMemberConnectLink(err error, member metaMember, connectURL string) error {
-	if _, ok := errors.AsType[memberChoiceGapError](err); ok && connectURL != "" {
-		return memberCredentialError{&metaMemberError{message: fmt.Sprintf("server %q has no connection chosen for this session. Ask the user to open %s to connect it. If it is already connected, the app needs to sign in to this gateway again to use it", member.slug, connectURL)}}
-	}
 	if unreadable, ok := errors.AsType[memberSignInUnreadableError](err); ok && connectURL != "" {
 		return newMemberSignInUnreadableError(member, reconnectAskUser(connectURL), unreadable.cause)
 	}
@@ -263,6 +260,34 @@ func withMemberConnectLink(err error, member metaMember, connectURL string) erro
 type memberChoiceGapError struct{ memberCredentialError }
 
 func (e memberChoiceGapError) Unwrap() error { return e.memberCredentialError }
+
+const memberChoiceReauthorize = "Reconnect this gateway in your AI app to reauthorize it and choose a connection for this server."
+const memberChoiceProviderInstructions = "If the connection you want is not signed in, sign in to that connection first. This does not update the current session. Then reconnect the gateway in your AI app to start a fresh sign-in before retrying."
+
+const memberChoiceNeedsSetup = "If the connection you want is not set up, ask your administrator to finish setting up sign-in. Then reconnect the gateway in your AI app to start a fresh sign-in."
+
+func (s *Service) memberChoiceFailureMessage(ctx context.Context, gate *metaGateContext, member metaMember, err error) string {
+	if _, missing := errors.AsType[memberChoiceGapError](err); missing && gate.caller.kind == gatewayCallerPerson {
+		// Code Mode hands this credential error to tools.connect rather than
+		// including an unused one-time link in the dispatch failure.
+		if _, code := ctx.Value(metaCodeInvocationKey{}).(*metaCodeInvocation); !code {
+			if link := s.memberChoiceRecoveryURL(ctx, gate, member); link != "" {
+				return fmt.Sprintf("server %q has no connection chosen for this session. Ask the user to open %s to connect and approve it, then retry.", member.slug, link)
+			}
+			if link, needsSetup := s.memberChoiceInitialSignIn(ctx, gate, member); link != "" {
+				detail := memberChoiceProviderInstructions
+				if needsSetup {
+					detail += " " + memberChoiceNeedsSetup
+				}
+				return fmt.Sprintf("server %q has no connection chosen for this session. %s Open %s to sign in to its Authorization Server.", member.slug, detail, link)
+			} else if needsSetup {
+				return fmt.Sprintf("server %q has no connection chosen for this session. %s", member.slug, memberChoiceNeedsSetup)
+			}
+		}
+		return fmt.Sprintf("server %q has no connection chosen for this session. %s", member.slug, memberChoiceReauthorize)
+	}
+	return memberErrorMessage(err)
+}
 
 // subjectConnectedClients returns the clients that do not hold their outbound
 // credential for themselves, leaving clients untouched. The consent and

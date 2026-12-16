@@ -99,7 +99,7 @@ func (s *Service) markReconnectReviewReady(r *http.Request, grant remotesessions
 		return err
 	}
 	if _, _, err := s.loadReconnectConnection(r.Context(), usersessionsrepo.New(s.db), endpoint, state, time.Now()); err != nil {
-		t := s.connections.Track(connectionScope(endpoint, mcpconnectionattempts.AppCodeMode), mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.FromRequest(r))
+		t := s.connections.Track(connectionScope(endpoint, reconnectConnectionApp(state.FlowID)), mcpconnectionattempts.StepProviderSignIn, mcpconnectionattempts.FromRequest(r))
 		defer t.Finish(r.Context())
 		s.refuseReconnect(r, s.logger, t, attempt, err)
 		return err

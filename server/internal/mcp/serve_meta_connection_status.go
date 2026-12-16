@@ -52,12 +52,13 @@ func (s *Service) handleMetaConnectionStatusCall(
 	if gate.catalog != nil {
 		for _, member := range gate.unapprovedMembers {
 			servers = append(servers, metamcp.ConnectionStatusServer{
-				Slug:      member.slug,
-				Name:      member.name,
-				Status:    metamcp.SignInNeedsConsent,
-				Detail:    gate.catalog.notApprovedMessage(member.serverID),
-				Reconnect: false,
-				Outage:    nil,
+				Slug:       member.slug,
+				Name:       member.name,
+				Status:     metamcp.SignInNeedsConsent,
+				Detail:     gate.catalog.notApprovedMessage(member.serverID),
+				ConnectURL: "",
+				Reconnect:  false,
+				Outage:     nil,
 			})
 		}
 	}
@@ -72,12 +73,13 @@ func (s *Service) handleMetaConnectionStatusCall(
 			}
 		}
 		servers = append(servers, metamcp.ConnectionStatusServer{
-			Slug:      member.slug,
-			Name:      member.name,
-			Status:    metamcp.SignInHidden,
-			Detail:    detail,
-			Reconnect: false,
-			Outage:    nil,
+			Slug:       member.slug,
+			Name:       member.name,
+			Status:     metamcp.SignInHidden,
+			Detail:     detail,
+			ConnectURL: "",
+			Reconnect:  false,
+			Outage:     nil,
 		})
 	}
 
@@ -156,7 +158,7 @@ const agentDetailNeedsReauth = "needs re-authentication"
 
 // signInRow is a member's connection_status row, named by the caller.
 func signInRow(status, detail string, outage *metamcp.ConnectionStatusOutage) metamcp.ConnectionStatusServer {
-	return metamcp.ConnectionStatusServer{Slug: "", Name: "", Status: status, Detail: detail, Reconnect: false, Outage: outage}
+	return metamcp.ConnectionStatusServer{Slug: "", Name: "", Status: status, Detail: detail, ConnectURL: "", Reconnect: false, Outage: outage}
 }
 
 // agentDetailConfiguredOnServer is the row detail of an agent's member that
@@ -193,6 +195,9 @@ func (s *Service) memberSignInStatus(ctx context.Context, logger *slog.Logger, g
 				return signInRow(metamcp.SignInActionRequired, approval.message, nil)
 			}
 			return signInRow(metamcp.SignInNeedsConsent, approval.message, nil)
+		}
+		if row, ok := s.memberChoiceStatus(ctx, gate, member, approval.err); ok {
+			return row
 		}
 		if gate.catalogRef.Mode == toolfilter.CatalogModeCached {
 			if approval.err != nil {
@@ -236,6 +241,9 @@ func (s *Service) memberSignInStatus(ctx context.Context, logger *slog.Logger, g
 		}
 		tokens, err := s.resolveMemberTokens(ctx, gate, member)
 		if err != nil {
+			if row, ok := s.memberChoiceStatus(ctx, gate, member, err); ok {
+				return row
+			}
 			switch {
 			case errors.Is(err, remotesessions.ErrClientCredentialMisconfigured), errors.Is(err, remotesessions.ErrClientCredentialUnavailable),
 				errors.Is(err, remotesessions.ErrStoredSignInUnreadable), errors.Is(err, remotesessions.ErrRemoteSessionUnavailable):
@@ -266,11 +274,10 @@ func (s *Service) memberSignInStatus(ctx context.Context, logger *slog.Logger, g
 		if _, stale := errors.AsType[memberStaleChoiceError](err); stale {
 			return s.staleMemberStatus(ctx, logger, gate, member)
 		}
+		if row, ok := s.memberChoiceStatus(ctx, gate, member, err); ok {
+			return row
+		}
 		if gate.caller.kind == gatewayCallerPerson && gate.connectURL != "" && member.authClient != nil && member.authClient.outcome == authClientGap {
-			// Routing adds a link to this error, so inspect the original gap.
-			if _, missingChoice := errors.AsType[memberChoiceGapError](member.upstreamUnavailable); missingChoice {
-				return signInRow(metamcp.SignInNeedsConsent, "Choose a connection for this server when you sign in to the gateway.", nil)
-			}
 			switch member.authClient.reason {
 			case authClientReasonAmbiguous, authClientReasonUnmapped, authClientReasonClientGone, authClientReasonClientDeleted, authClientReasonClientDisabled, authClientReasonUnassociated, authClientReasonRegistration, authClientReasonDetached:
 				if canReview != nil && canReview(ctx, member.serverID) {
@@ -301,6 +308,30 @@ func (s *Service) memberSignInStatus(ctx context.Context, logger *slog.Logger, g
 		return notConnectedRow(gate, dial.oauthSignIn)
 	}
 	return signInRow(metamcp.SignInNotRequired, "", nil)
+}
+
+// memberChoiceStatus offers only a flow that can update this gateway connection.
+func (s *Service) memberChoiceStatus(ctx context.Context, gate *metaGateContext, member metaMember, err error) (metamcp.ConnectionStatusServer, bool) {
+	if _, missing := errors.AsType[memberChoiceGapError](err); !missing || gate.caller.kind != gatewayCallerPerson {
+		var row metamcp.ConnectionStatusServer
+		return row, false
+	}
+	row := signInRow(metamcp.SignInNeedsConsent, memberChoiceReauthorize, nil)
+	if link := s.memberChoiceRecoveryURL(ctx, gate, member); link != "" {
+		row.ConnectURL = link
+		row.Detail = "Connect and approve this server for this gateway session."
+	} else if link, needsSetup := s.memberChoiceInitialSignIn(ctx, gate, member); link != "" {
+		row.Status = metamcp.SignInNeedsProvider
+		row.ConnectURL = link
+		row.Detail = memberChoiceProviderInstructions
+		if needsSetup {
+			row.Detail += " " + memberChoiceNeedsSetup
+		}
+	} else if needsSetup {
+		row.Status = metamcp.SignInActionRequired
+		row.Detail = memberChoiceNeedsSetup
+	}
+	return row, true
 }
 
 // assignedHostedToken cannot select an issuer sibling or a resource-qualified

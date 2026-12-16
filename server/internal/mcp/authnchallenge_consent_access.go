@@ -261,7 +261,9 @@ func consentFocus(endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, r *h
 	if state.CodeReconnect.reviewReady() {
 		focus = ""
 	}
-	if state.CodeReconnect == nil && r.URL.Query().Has("server") {
+	// A reconnect pins focus to its bound server until catalog review, where
+	// the page links each server's own connect page.
+	if (state.CodeReconnect == nil || state.CodeReconnect.reviewReady()) && r.URL.Query().Has("server") {
 		focus = r.URL.Query().Get("server")
 	}
 	return focus

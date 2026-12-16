@@ -359,7 +359,7 @@ func (s *Service) dispatchMetaMemberTool(ctx context.Context, logger *slog.Logge
 	if err := s.validateCatalogMember(ctx, gate, member, catalogCheckRecorded); err != nil {
 		if _, ok := errors.AsType[*metaMemberError](err); ok {
 			message := s.callFailureMessage(ctx, logger, gate, member, err)
-			attempt.fail(metaMemberErrorStatus(err), message)
+			attempt.fail(metaMemberErrorStatus(err), memberTelemetryFailureMessage(err, message))
 			return marshalMetaMemberFailure(ctx, logger, req.ID, err, message)
 		}
 		if denied, ok := errors.AsType[*oops.ShareableError](err); ok && (denied.Code == oops.CodeForbidden || denied.Code == oops.CodeNotFound) {
@@ -395,9 +395,10 @@ func (s *Service) dispatchMetaMemberTool(ctx context.Context, logger *slog.Logge
 		if failure, ok := errors.AsType[memberConnectionError](err); ok {
 			s.recordMemberFailure(ctx, gate, member, uuid.Nil, failure.code)
 		}
-		if memberErr, ok := errors.AsType[*metaMemberError](err); ok {
-			attempt.fail(metaMemberErrorStatus(err), memberErr.message)
-			return marshalMetaToolError(ctx, logger, req.ID, memberErr.message)
+		if _, ok := errors.AsType[*metaMemberError](err); ok {
+			message := s.memberChoiceFailureMessage(ctx, gate, member, err)
+			attempt.fail(metaMemberErrorStatus(err), memberTelemetryFailureMessage(err, message))
+			return marshalMetaToolError(ctx, logger, req.ID, message)
 		}
 		return nil, err
 	}

@@ -915,6 +915,9 @@
             {{else if .Gateway.Focus.NotSetUp}}{{.Gateway.Focus.Name}} signs people in through a service that isn't set up on this gateway yet, so it can't be connected here. Ask an administrator to set up sign-in for it.
             {{else if .Gateway.Focus.AddressNotice}}{{.Gateway.Focus.AddressNotice}}
             {{else if .Gateway.Focus.ConnectionUnavailable}}{{.Gateway.Focus.Name}}'s sign-in has expired and hasn't been renewed. Try again shortly.
+            {{else if .CatalogApprovalPending}}
+            {{if .Gateway.Focus.NeedsSignIn}}After signing in, finish reviewing and approving gateway access before retrying in your AI client.
+            {{else}}Return to the gateway review and approve access before retrying in your AI client.{{end}}
             {{else if .Gateway.Focus.NeedsSignIn}}Connecting is all {{.Gateway.Focus.Name}} needs. As soon as a service above is connected, it works through this gateway, with nothing else to approve.
             {{if .FirstParty}}Go back to your AI client and try again. You can close this tab.{{else}}Go back to all servers to finish giving the client access.{{end}}{{else}}{{.Gateway.Focus.Name}} needs no sign-in, so it works through this gateway with nothing to connect.{{end}}
           </p>

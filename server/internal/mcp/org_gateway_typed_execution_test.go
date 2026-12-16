@@ -127,7 +127,8 @@ func testOrganizationGatewayTypedPersonalConsentExecution(t *testing.T, clientTy
 		// though this viewer already has an OAuth connection.
 		status := statusFor(mintOrganizationGatewayBearerWithPolicy(t, ctx, ti, fx, metamcp.DiscoveryModeProgressive))
 		require.Equal(t, metamcp.SignInNeedsConsent, status.Status)
-		require.Contains(t, status.Detail, "Choose a connection")
+		require.Contains(t, status.Detail, "Reconnect this gateway in your AI app to reauthorize it and choose a connection")
+		require.Empty(t, status.ConnectURL, "the browser-only connect flow cannot update this grant")
 	}
 	approveAndCall := func() {
 		t.Helper()

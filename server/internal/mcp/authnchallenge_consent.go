@@ -263,7 +263,8 @@ type consentApprovalError struct {
 
 // consentTemplateData is the field set the consent template renders against.
 type consentTemplateData struct {
-	CatalogChanges *catalogChanges
+	CatalogChanges         *catalogChanges
+	CatalogApprovalPending bool
 	// GatewayDefaultMode labels the gateway default when choosing discovery.
 	GatewayDefaultMode string
 	// CodeModeUnavailable explains a stored code choice that is currently served as Progressive.
@@ -820,7 +821,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 	// services it shows are those of one server, on that server's connect
 	// page. A first-party connect opened for a server lands on its page, and
 	// an explicit server parameter (empty for the gateway's own page) wins,
-	// except code reconnect always pins focus to its bound server.
+	// except the initial reconnect always pins focus to its bound server.
 	var gateway *gatewayConsentView
 	focusServer := ""
 	if endpoint.MetaMcpServerID.Valid {
@@ -1111,7 +1112,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		}
 	}
 	var changes *catalogChanges
-	if catalogReview && approvalError == nil {
+	if catalogReview && showToolsIsland && approvalError == nil {
 		policy, previous, readErr := s.loadReconnectConnection(ctx, usersessions_repo.New(s.db), endpoint, challengeState, time.Now())
 		if readErr != nil {
 			s.refuseReconnect(r, logger, t, challengeState.connectionAttempt(clientCatalog, endpoint), readErr)
@@ -1187,6 +1188,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		SelfApprovalError:       selfApprovalError,
 		FirstParty:              challengeState.FirstParty && !catalogReview,
 		CatalogChanges:          changes,
+		CatalogApprovalPending:  challengeState.CodeReconnect.catalogPending(),
 		ClientIDOrigin:          clientIDOrigin,
 		LoopbackRedirectWarning: loopbackRedirectWarning,
 		AutoClose:               !challengeState.CodeReconnect.catalogPending() && shouldAutoCloseFirstParty(challengeState.FirstParty, cards),
@@ -1212,7 +1214,7 @@ func (s *Service) serveConsentGet(w http.ResponseWriter, r *http.Request, endpoi
 		UpstreamAuth:            upstreamAuth,
 	}
 
-	if catalogReview && approvalError == nil {
+	if changes != nil {
 		s.connections.Step(ctx, challengeState.connectionAttempt(clientCatalog, endpoint), mcpconnectionattempts.StepInboundConsent, mcpconnectionattempts.ResultReviewShown, mcpconnectionattempts.FromRequest(r), mcpconnectionattempts.Subject(challengeState.Subject))
 	}
 	s.recordConsentPage(ctx, logger, mcpconnectionattempts.FromRequest(r), endpoint, challengeState, gateway, cards, consentProblem)

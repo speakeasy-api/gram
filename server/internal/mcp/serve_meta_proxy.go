@@ -839,8 +839,12 @@ func (s *Service) executeProxiedMemberTool(
 		}
 		// The gateway logs this failure only when the call never reached
 		// the upstream interceptor.
-		failMetaToolCall(ctx, metaMemberErrorStatus(err), memberTelemetryFailureMessage(err, err.Error()))
-		return marshalMetaMemberFailure(ctx, logger, req.ID, err, err.Error())
+		message := err.Error()
+		if _, missing := errors.AsType[memberChoiceGapError](err); missing {
+			message = s.memberChoiceFailureMessage(ctx, gate, member, err)
+		}
+		failMetaToolCall(ctx, metaMemberErrorStatus(err), memberTelemetryFailureMessage(err, message))
+		return marshalMetaMemberFailure(ctx, logger, req.ID, err, message)
 	}
 
 	bs, err := json.Marshal(&result[json.RawMessage]{

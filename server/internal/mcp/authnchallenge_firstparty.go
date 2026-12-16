@@ -104,6 +104,14 @@ func (s *Service) ServeFirstPartyConnect(w http.ResponseWriter, r *http.Request,
 
 	baseURL := s.BaseURLForRequest(r)
 	flowID := uuid.NewString()
+	if codeReconnect != nil && reconnectConnectionApp(query.Get("code_reconnect")) == mcpconnectionattempts.AppRecoveryLink {
+		// Use a fresh ID: the ticket ID is a one-time secret and does not belong in telemetry.
+		recoveryFlowID, err := uuid.NewV7()
+		if err != nil {
+			return oops.E(oops.CodeUnexpected, err, "generate gateway recovery flow ID").LogError(ctx, logger)
+		}
+		flowID = recoveryFlowID.String()
+	}
 	challengeID := uuid.NewString()
 	attemptID := r.URL.Query().Get("binding_refresh_attempt")
 	if attemptID != "" {

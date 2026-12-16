@@ -1769,7 +1769,7 @@ func (a AuthnChallengeState) connectionAttempt(catalog *aivendors.Snapshot, endp
 	case a.WorkloadReconnect != nil:
 		app = mcpconnectionattempts.AppWorkload
 	case a.CodeReconnect != nil:
-		app = mcpconnectionattempts.AppCodeMode
+		app = reconnectConnectionApp(a.FlowID)
 	}
 	return mcpconnectionattempts.AttemptAt(id, a.CreatedAt, connectionScope(endpoint, app))
 }

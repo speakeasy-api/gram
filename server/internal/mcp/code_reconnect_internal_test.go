@@ -7,10 +7,19 @@ import (
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCodeReconnectConnectionApp(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, mcpconnectionattempts.AppCodeMode, reconnectConnectionApp(uuid.NewString()), "existing tickets keep their original source")
+	id, err := uuid.NewV7()
+	require.NoError(t, err)
+	require.Equal(t, mcpconnectionattempts.AppRecoveryLink, reconnectConnectionApp(id.String()))
+}
 
 func TestCodeReconnectBinding(t *testing.T) {
 	t.Parallel()

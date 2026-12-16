@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/codemode"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
@@ -111,43 +112,24 @@ func (b *metaCodeBackend) Connect(ctx context.Context, server string) (*codemode
 	if previous := b.connections.actions[server]; previous != nil && previous.ExpiresAt != nil && time.Now().Before(*previous.ExpiresAt) {
 		return previous, nil
 	}
-	endpoint := gate.authentication.endpoint
-	root, err := url.Parse(gate.connectRoot)
+	ticket, err := b.service.newMemberReconnect(ctx, gate, member)
 	if err != nil {
-		return nil, fmt.Errorf("resolve connection URL: %w", err)
+		return nil, err
 	}
-	origin := root.Scheme + "://" + root.Host
-	ref, err := endpoint.EndpointRef(ctx, b.service.db, origin)
-	if err != nil {
-		return nil, fmt.Errorf("resolve connection endpoint: %w", err)
-	}
-	now := time.Now()
-	expires := now.Add(10 * time.Minute)
-	ticket := AuthnChallengeState{ //nolint:exhaustruct_v5 // The entry ticket carries only routing and identity binding; browser login supplies consent state.
-		ID: uuid.NewString(), UserSessionIssuerID: gate.userSessionIssuerID,
-		Endpoint: ref, CreatedAt: now, FirstParty: true,
-		CodeReconnect: &CodeReconnectBinding{UserID: gate.authentication.subject.ID, Server: member.slug, ServerID: member.serverID, ExpiresAt: expires, Ticket: true, CatalogID: uuid.Nil, CredentialID: uuid.Nil, ClientID: "", CatalogComplete: false, CatalogCanceled: false, ReviewReady: false},
-	}
-	if gate.catalog != nil && gate.catalogRef != nil && gate.catalogRef.Mode == toolfilter.CatalogModeCached &&
-		member.backend == metaMemberBackendProxied {
-		if err := b.bindReconnectCatalog(ctx, gate, member, &ticket); err != nil {
+	if canBindReconnectCatalog(gate, member) {
+		if err := b.service.bindReconnectCatalog(ctx, gate, member, &ticket); err != nil {
 			b.service.logger.WarnContext(ctx, "catalogue reconnect unavailable; using full gateway reconnect", attr.SlogError(err))
-			// The browser has not started an attempt yet; a fallback is not a failed sign-in.
 			needsConsent = true
 		}
 	}
-	if err := b.service.authnChallengeCache.Store(ctx, ticket); err != nil {
-		return nil, fmt.Errorf("store connection request: %w", err)
-	}
-	link, err := url.Parse(gate.connectRoot)
+	link, err := b.service.storeMemberReconnect(ctx, gate.connectRoot, ticket)
 	if err != nil {
-		return nil, fmt.Errorf("resolve connection URL: %w", err)
+		return nil, err
 	}
-	link = link.JoinPath("connect", "first-party")
-	link.RawQuery = url.Values{"code_reconnect": {ticket.ID}}.Encode()
+	binding := ticket.CodeReconnect
 	instructions := "Open authorization_url and complete sign-in in your browser. Then tell the assistant to start a fresh execution and check access. No tool operation has been retried."
 	reason := "upstream_sign_in"
-	if ticket.CodeReconnect.CatalogID != uuid.Nil {
+	if binding.CatalogID != uuid.Nil {
 		if needsConsent {
 			reason = "consent_required"
 		}
@@ -156,12 +138,224 @@ func (b *metaCodeBackend) Connect(ctx context.Context, server string) (*codemode
 		reason = "consent_required"
 		instructions = "Open authorization_url to connect the resource behind this MCP server. Then reconnect this gateway in your AI app and approve this server. Browser sign-in alone does not renew the client's catalogue consent. Start a fresh execution after reconnecting; do not replay an earlier program."
 	}
-	action := &codemode.ConnectionAction{Server: server, Status: "authorization_required", Reason: reason, AuthorizationURL: link.String(), ExpiresAt: &expires, ClientReconnectRequired: needsConsent && ticket.CodeReconnect.CatalogID == uuid.Nil, Instructions: instructions}
+	action := &codemode.ConnectionAction{Server: server, Status: "authorization_required", Reason: reason, AuthorizationURL: link, ExpiresAt: &binding.ExpiresAt, ClientReconnectRequired: needsConsent && binding.CatalogID == uuid.Nil, Instructions: instructions}
 	if b.connections.actions == nil {
 		b.connections.actions = make(map[string]*codemode.ConnectionAction)
 	}
 	b.connections.actions[server] = action
 	return action, nil
+}
+
+// memberChoiceRecoveryURL only offers a browser flow that can update the
+// originating gateway grant. Other clients must reauthorize in their app.
+func (s *Service) memberChoiceRecoveryURL(ctx context.Context, gate *metaGateContext, member metaMember) string {
+	if !codeConnectAvailable(gate) || !canBindReconnectCatalog(gate, member) {
+		return ""
+	}
+	ticket, err := s.newMemberReconnect(ctx, gate, member)
+	if err == nil {
+		err = s.bindMemberChoiceRecovery(ctx, gate, member, &ticket)
+	}
+	if err != nil {
+		s.logger.WarnContext(ctx, "bind gateway recovery link", attr.SlogError(err))
+		return ""
+	}
+	binding := ticket.CodeReconnect
+	if binding.CatalogID == uuid.Nil || binding.CredentialID == uuid.Nil || binding.ClientID == "" {
+		return ""
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		s.logger.WarnContext(ctx, "generate gateway recovery link ID", attr.SlogError(err))
+		return ""
+	}
+	ticket.ID = id.String()
+	link, err := s.storeMemberReconnect(ctx, gate.connectRoot, ticket)
+	if err != nil {
+		s.logger.WarnContext(ctx, "store gateway recovery link", attr.SlogError(err))
+		return ""
+	}
+	return link
+}
+
+// memberRecoveryClients checks the exact admitted member; loading the gateway's
+// entire consent inventory for each missing choice is unnecessary.
+func (s *Service) memberRecoveryClients(ctx context.Context, gate *metaGateContext, member metaMember, ticket AuthnChallengeState) ([]remotesessions.Client, error) {
+	offered, err := s.typedOfferedRegistrations(ctx, gate.organizationID, []uuid.UUID{member.serverID})
+	if err != nil || len(offered[member.serverID]) == 0 {
+		return nil, err
+	}
+	clients, err := s.remoteChallengeMgr.ListAuthClientRegistrations(ctx, member.projectID, gate.organizationID, offered[member.serverID])
+	if err != nil {
+		return nil, fmt.Errorf("load gateway member registrations: %w", err)
+	}
+	ticket.Subject = &gate.authentication.subject
+	target := chosenMetaMember{serverID: uuid.NullUUID{UUID: member.serverID, Valid: true}, projectID: member.projectID}
+	var eligible []remotesessions.Client
+	for _, client := range subjectConnectedClients(clients) {
+		authorization, err := s.remoteLoginTypedAuthorization(ctx, gate.authentication.endpoint, ticket, client, target)
+		if errors.Is(err, remotesessions.ErrTypedAuthorizationDenied) || errors.Is(err, remotesessions.ErrTypedAuthorizationChanged) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if authorization == nil {
+			continue
+		}
+		// The browser picks its sign-in target itself, with the member as its
+		// focus. A link it can't place on this member never reaches approval,
+		// such as a registration shared by members at different resources.
+		if !s.recoverySignsInToMember(ctx, gate, member, ticket, client) {
+			continue
+		}
+		eligible = append(eligible, client)
+	}
+	return eligible, nil
+}
+
+// recoverySignsInToMember reports whether the browser sign-in for client,
+// focused on member, targets exactly that member.
+func (s *Service) recoverySignsInToMember(ctx context.Context, gate *metaGateContext, member metaMember, ticket AuthnChallengeState, client remotesessions.Client) bool {
+	target, _, err := s.selectConnectSignIn(ctx, quietLogger, gate.authentication.endpoint, ticket, client, member.slug)
+	if err != nil {
+		return false
+	}
+	switch {
+	case target.hostedPlacement != nil:
+		return target.hostedPlacement.ServerID == member.serverID
+	case target.claimed:
+		// A claim the login can't pin to one member leaves the login state
+		// without a server, as with a registration shared across resources.
+		return target.member.serverID.Valid && target.member.serverID.UUID == member.serverID
+	default:
+		return target.typed != nil && target.typed.ServerID == member.serverID
+	}
+}
+
+func (s *Service) bindMemberChoiceRecovery(ctx context.Context, gate *metaGateContext, member metaMember, ticket *AuthnChallengeState) error {
+	selector, err := s.upstreamSelectorFor(ctx, gate.authentication.endpoint)
+	if err != nil || selector == nil {
+		return err
+	}
+	clients, err := s.memberRecoveryClients(ctx, gate, member, *ticket)
+	if err != nil {
+		return err
+	}
+	for _, client := range clients {
+		if client.CanStartSignIn() && client.TokenEndpoint != "" {
+			ticket.CodeReconnect.CatalogID = gate.catalog.ID
+			ticket.CodeReconnect.ClientID = gate.catalog.ClientID
+			ticket.CodeReconnect.CredentialID = selector.credentialID
+			break
+		}
+	}
+	return nil
+}
+
+// memberChoiceInitialSignIn is only a prerequisite for a fresh exchange.
+// A standalone sign-in cannot add a choice to the current grant.
+func (s *Service) memberChoiceInitialSignIn(ctx context.Context, gate *metaGateContext, member metaMember) (link string, needsSetup bool) {
+	if !codeConnectAvailable(gate) || gate.catalog != nil || gate.authentication.refreshableUserSession || member.backend != metaMemberBackendProxied {
+		return "", false
+	}
+	choices, err := s.consentAuthChoices(ctx, gate.organizationID, gate.authentication.subject, []consentAuthServer{{id: member.serverID, projectID: member.projectID}}, nil, nil, true)
+	if err != nil {
+		return "", false
+	}
+	// EMA credentials do not need a browser session for a fresh exchange.
+	personal := make(map[uuid.UUID]struct{})
+	if options := choices[member.serverID]; options != nil {
+		needsSetup = options.Status == consentAuthSetupIncomplete
+		for _, option := range options.Options {
+			needsSetup = needsSetup || option.State == consentClientSetup
+			if option.Type == authz.AuthClientTypeRemoteSession && option.State == consentClientConnect && option.registrationID.Valid {
+				personal[option.registrationID.UUID] = struct{}{}
+			}
+		}
+	}
+	if len(personal) == 0 {
+		return "", needsSetup
+	}
+	link = gate.memberConnectURL(member)
+	if link == "" {
+		return "", needsSetup
+	}
+	ticket, err := s.newMemberReconnect(ctx, gate, member)
+	if err != nil {
+		return "", needsSetup
+	}
+	clients, err := s.memberRecoveryClients(ctx, gate, member, ticket)
+	if err != nil || len(clients) == 0 {
+		return "", needsSetup
+	}
+	ids := make([]uuid.UUID, 0, len(clients))
+	for _, client := range clients {
+		if _, ok := personal[client.ID]; ok {
+			ids = append(ids, client.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return "", needsSetup
+	}
+	states, err := s.remoteChallengeMgr.AuthClientRemoteSessionStatuses(ctx, gate.authentication.subject, member.projectID, gate.organizationID, ids)
+	if err != nil {
+		return "", needsSetup
+	}
+	var providerLink string
+	for _, client := range clients {
+		if _, ok := personal[client.ID]; !ok {
+			continue
+		}
+		state := states[client.ID]
+		if state.Status == remotesessions.RemoteSessionActive || state.CanRefresh {
+			continue
+		}
+		if client.CanStartSignIn() && client.TokenEndpoint != "" {
+			providerLink = link
+		} else {
+			needsSetup = true
+		}
+	}
+	return providerLink, needsSetup
+}
+
+func canBindReconnectCatalog(gate *metaGateContext, member metaMember) bool {
+	return gate.catalog != nil && gate.catalogRef != nil && gate.catalogRef.Mode == toolfilter.CatalogModeCached && member.backend == metaMemberBackendProxied
+}
+
+func (s *Service) newMemberReconnect(ctx context.Context, gate *metaGateContext, member metaMember) (AuthnChallengeState, error) {
+	endpoint := gate.authentication.endpoint
+	root, err := url.Parse(gate.connectRoot)
+	if err != nil {
+		return AuthnChallengeState{}, fmt.Errorf("resolve connection URL: %w", err)
+	}
+	origin := root.Scheme + "://" + root.Host
+	ref, err := endpoint.EndpointRef(ctx, s.db, origin)
+	if err != nil {
+		return AuthnChallengeState{}, fmt.Errorf("resolve connection endpoint: %w", err)
+	}
+	now := time.Now()
+	expires := now.Add(10 * time.Minute)
+	ticket := AuthnChallengeState{ //nolint:exhaustruct_v5 // The entry ticket carries only routing and identity binding; browser login supplies consent state.
+		ID: uuid.NewString(), UserSessionIssuerID: gate.userSessionIssuerID,
+		Endpoint: ref, CreatedAt: now, FirstParty: true,
+		CodeReconnect: &CodeReconnectBinding{UserID: gate.authentication.subject.ID, Server: member.slug, ServerID: member.serverID, ExpiresAt: expires, Ticket: true, CatalogID: uuid.Nil, CredentialID: uuid.Nil, ClientID: "", CatalogComplete: false, CatalogCanceled: false, ReviewReady: false},
+	}
+	return ticket, nil
+}
+
+func (s *Service) storeMemberReconnect(ctx context.Context, connectRoot string, ticket AuthnChallengeState) (string, error) {
+	root, err := url.Parse(connectRoot)
+	if err != nil {
+		return "", fmt.Errorf("resolve connection URL: %w", err)
+	}
+	if err := s.authnChallengeCache.Store(ctx, ticket); err != nil {
+		return "", fmt.Errorf("store connection request: %w", err)
+	}
+	link := root.JoinPath("connect", "first-party")
+	link.RawQuery = url.Values{"code_reconnect": {ticket.ID}}.Encode()
+	return link.String(), nil
 }
 
 // connectRefusal stops a sign-in link for a stale choice or changed approval that consent can't fix.
@@ -311,16 +505,16 @@ func (b *metaCodeBackend) verifyConnection(ctx context.Context, gate *metaGateCo
 	return state
 }
 
-func (b *metaCodeBackend) bindReconnectCatalog(ctx context.Context, gate *metaGateContext, member metaMember, ticket *AuthnChallengeState) error {
+func (s *Service) bindReconnectCatalog(ctx context.Context, gate *metaGateContext, member metaMember, ticket *AuthnChallengeState) error {
 	endpoint := gate.authentication.endpoint
-	selector, err := b.service.upstreamSelectorFor(ctx, endpoint)
+	selector, err := s.upstreamSelectorFor(ctx, endpoint)
 	if err != nil {
 		return fmt.Errorf("bind reconnect to session: %w", err)
 	}
 	consent := *ticket
 	consent.Subject = &gate.authentication.subject
 	consent.FocusServer = member.slug
-	clients, err := b.service.listEndpointClients(ctx, endpoint, consent)
+	clients, err := s.listEndpointClients(ctx, endpoint, consent)
 	if err != nil {
 		return fmt.Errorf("resolve reconnect clients: %w", err)
 	}

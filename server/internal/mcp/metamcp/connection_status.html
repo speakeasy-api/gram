@@ -62,11 +62,22 @@
         state.className = "ok";
         state.textContent = "Connected";
         li.append(state);
-      } else if (s.status === "needs_consent") {
-        needsConsent = true;
+      } else if (s.status === "needs_consent" || s.status === "needs_provider") {
+        const needsProvider = s.status === "needs_provider";
         state.className = "warn";
-        state.textContent = "Needs Sign-In";
+        state.textContent = needsProvider ? s.detail : "Needs Sign-In";
         li.append(state);
+        if (s.connectUrl && !agent) {
+          if (!needsProvider) needs++;
+          const btn = document.createElement("button");
+          btn.textContent = needsProvider ? "Sign in to provider" : "Connect and approve";
+          btn.onclick = () => request("ui/open-link", { url: s.connectUrl }).catch(() => {
+            state.textContent = "Open " + s.connectUrl + " in your browser." + (needsProvider ? " " + s.detail : "");
+          });
+          li.append(btn);
+        } else {
+          needsConsent = true;
+        }
       } else if (s.status === "action_required") {
         state.className = "warn";
         state.textContent = s.detail || "Needs attention";
