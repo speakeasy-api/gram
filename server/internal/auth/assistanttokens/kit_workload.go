@@ -30,6 +30,7 @@ func (m *Manager) AuthorizeKitWorkload(ctx context.Context) (context.Context, er
 		return ctx, oops.C(oops.CodeUnauthorized)
 	}
 	rows, err := m.tokens.ListKitWorkloadBindings(ctx, tokenrepo.ListKitWorkloadBindingsParams{
+		ActorUid:  contextvalues.WorkloadActorUID(ctx),
 		ProjectID: *ac.ProjectID, OrganizationID: ac.ActiveOrganizationID, IssuerID: issuerID.String(), Subject: subject,
 	})
 	if err != nil {

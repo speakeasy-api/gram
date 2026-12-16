@@ -1114,6 +1114,17 @@ func (q *Queries) EndAssistantRuntimeForTest(ctx context.Context, arg EndAssista
 	return err
 }
 
+const extendATETransactionIdleTimeout = `-- name: ExtendATETransactionIdleTimeout :exec
+SET LOCAL idle_in_transaction_session_timeout = '15min'
+`
+
+// Keep the admission fence while ATE restores and snapshots actors. The
+// operation deadline is shorter and SET LOCAL is reset on every publish.
+func (q *Queries) ExtendATETransactionIdleTimeout(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, extendATETransactionIdleTimeout)
+	return err
+}
+
 const failAssistantThreadEvent = `-- name: FailAssistantThreadEvent :exec
 UPDATE assistant_thread_events
 SET
@@ -2158,6 +2169,25 @@ func (q *Queries) HasPendingRuntimeSwitchRetirement(ctx context.Context, arg Has
 	return exists, err
 }
 
+const hasUndrainedKitBackendTransition = `-- name: HasUndrainedKitBackendTransition :one
+SELECT EXISTS (
+  SELECT 1 FROM assistant_runtimes
+  WHERE runtime_version = 3
+    AND (backend = 'ate') <> $1::boolean
+    AND ((deleted IS FALSE AND ended IS FALSE)
+         OR state = 'switch_retiring' OR backend_metadata_json <> '{}'::jsonb)
+)
+`
+
+// A retired row can still need cleanup. Never switch away from the only
+// backend able to reap that row while it retains resource metadata.
+func (q *Queries) HasUndrainedKitBackendTransition(ctx context.Context, ateEnabled bool) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUndrainedKitBackendTransition, ateEnabled)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const initThreadSkillSnapshot = `-- name: InitThreadSkillSnapshot :one
 UPDATE assistant_threads
 SET skill_set_snapshot = COALESCE(skill_set_snapshot, $1::jsonb)
@@ -2939,6 +2969,55 @@ func (q *Queries) ListColdPendingThreadsForAdmit(ctx context.Context, arg ListCo
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIdleATEThreads = `-- name: ListIdleATEThreads :many
+SELECT t.id FROM assistant_threads t
+JOIN assistants a ON a.id = t.assistant_id AND a.project_id = t.project_id
+WHERE t.project_id = $1 AND t.assistant_id = $2
+  AND NOT t.deleted AND NOT a.deleted
+  AND NOT EXISTS (
+    SELECT 1 FROM assistant_thread_events e
+    WHERE e.project_id = t.project_id AND e.assistant_id = t.assistant_id
+      AND e.assistant_thread_id = t.id AND NOT e.deleted
+      AND (e.status NOT IN ('completed', 'failed', 'cancelled')
+           OR e.updated_at + a.warm_ttl_seconds * interval '1 second' > $3::timestamptz)
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM trigger_instances w
+    WHERE w.project_id = t.project_id AND w.target_kind = 'assistant'
+      AND w.target_ref = t.assistant_id::text AND w.definition_slug = 'wake'
+      AND NOT w.deleted AND w.status NOT IN ('fired', 'cancelled')
+      AND COALESCE(NULLIF(w.config_json->>'correlation_id', ''), t.correlation_id) = t.correlation_id
+  )
+`
+
+type ListIdleATEThreadsParams struct {
+	ProjectID   uuid.UUID
+	AssistantID uuid.UUID
+	IdleBefore  pgtype.Timestamptz
+}
+
+// The runtime warm window covers the most recent turn on any actor. For ATE
+// only this thread's pending work, last activity, and scheduled wakes apply.
+func (q *Queries) ListIdleATEThreads(ctx context.Context, arg ListIdleATEThreadsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listIdleATEThreads, arg.ProjectID, arg.AssistantID, arg.IdleBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
+	tokenrepo "github.com/speakeasy-api/gram/server/internal/auth/assistanttokens/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -168,6 +169,21 @@ func (s *Service) authenticateDirectWorkload(ctx context.Context, raw, audience 
 	ctx, err = s.admitWorkloadSession(ctx, tenancy.OrganizationID, subject, credential)
 	if err != nil {
 		return ctx, nil, fmt.Errorf("direct workload admission: %w", err)
+	}
+	// An actor name can be reused after deletion. Check the signed incarnation
+	// against live Kit ownership on every admission, including cached JWTs.
+	if c.actorUID != "" {
+		rows, err := tokenrepo.New(s.db).ListKitWorkloadBindings(ctx, tokenrepo.ListKitWorkloadBindingsParams{
+			ProjectID: tenancy.ProjectID, OrganizationID: tenancy.OrganizationID,
+			IssuerID: issuer.ID.String(), Subject: presented.subject, ActorUid: c.actorUID,
+		})
+		if err != nil {
+			return ctx, nil, fmt.Errorf("%w: read Kit actor binding: %w", errWorkloadSessionAdmissionLoad, err)
+		}
+		// Non-Kit actors have no corresponding runtime.
+		if len(rows) > 1 || (len(rows) == 1 && !rows[0].Active) {
+			return ctx, nil, errCredentialRejected
+		}
 	}
 	return ctx, &subject, nil
 }

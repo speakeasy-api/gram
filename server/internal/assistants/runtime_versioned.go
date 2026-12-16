@@ -58,6 +58,9 @@ func (v *versionedRuntimeBackend) BackendForVersion(version int16) (string, erro
 	if err != nil {
 		return "", err
 	}
+	if unavailable, ok := b.(*unavailableRuntimeBackend); ok {
+		return "", unavailable.unavailable()
+	}
 	return b.Backend(), nil
 }
 func (v *versionedRuntimeBackend) ProtocolForRuntime(r assistantRuntimeRecord) (runtimeProtocol, error) {

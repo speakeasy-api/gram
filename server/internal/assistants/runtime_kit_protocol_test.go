@@ -589,7 +589,7 @@ func TestKitProtocolModelSelectionFailsClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			selection, _, err := kitProtocolModelOption(json.RawMessage(tc.raw), tc.model)
+			selection, _, err := kitProtocolModelOption(json.RawMessage(tc.raw), tc.model, runtimeBackendGKE)
 			if tc.valid {
 				require.NoError(t, err)
 				require.Equal(t, "speakeasy:"+tc.model, selection)
@@ -658,6 +658,16 @@ func TestKitProtocolPreservesUpstreamSignInAction(t *testing.T) {
 
 func TestKitProtocolPromptDeliveryRetryDeduplicates(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct{ backend, provider string }{{runtimeBackendLocal, "speakeasy"}, {runtimeBackendATE, "openrouter"}} {
+		t.Run(tc.backend, func(t *testing.T) {
+			t.Parallel()
+			testKitProtocolPromptDeliveryRetry(t, tc.backend, tc.provider)
+		})
+	}
+}
+
+func testKitProtocolPromptDeliveryRetry(t *testing.T, backend, provider string) {
+	t.Helper()
 	core, db, key, chatID := kitSessionFixture(t)
 	currentID, err := testrepo.New(db).InsertChatMessage(t.Context(), testrepo.InsertChatMessageParams{
 		ProjectID: uuid.NullUUID{UUID: key.ProjectID, Valid: true}, ChatID: chatID, Role: "user", Content: "retry me",
@@ -687,10 +697,10 @@ func TestKitProtocolPromptDeliveryRetryDeduplicates(t *testing.T) {
 	insertions := 0
 	promptCalls := 0
 	setConfigCalls := 0
-	selectedModel := "speakeasy:openai/gpt-4.1-mini"
+	selectedModel := provider + ":openai/gpt-4.1-mini"
 	selectedEffort := "medium"
 	catalog := func() string {
-		return fmt.Sprintf(`{"configOptions":[{"configId":"model","type":"select","currentValue":%q,"options":[{"value":"speakeasy:openai/gpt-4.1-mini"}]},{"configId":"reasoning_effort","type":"select","currentValue":%q,"options":[{"value":"low"},{"value":"medium"},{"value":"high"}]}]}`, selectedModel, selectedEffort)
+		return fmt.Sprintf(`{"configOptions":[{"configId":"model","type":"select","currentValue":%q,"options":[{"value":%q}]},{"configId":"reasoning_effort","type":"select","currentValue":%q,"options":[{"value":"low"},{"value":"medium"},{"value":"high"}]}]}`, selectedModel, selectedModel, selectedEffort)
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -810,7 +820,7 @@ func TestKitProtocolPromptDeliveryRetryDeduplicates(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	r := assistantRuntimeRecord{ID: key.RuntimeID, ProjectID: key.ProjectID, AssistantID: key.AssistantID, RuntimeVersion: 3}
+	r := assistantRuntimeRecord{Backend: backend, ID: key.RuntimeID, ProjectID: key.ProjectID, AssistantID: key.AssistantID, RuntimeVersion: 3}
 	turn := runTurnRequest{
 		Model:                  "openai/gpt-4.1-mini",
 		ReasoningEffort:        "medium",

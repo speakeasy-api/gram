@@ -8,6 +8,7 @@ import (
 	"fmt"
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"net"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -54,10 +55,39 @@ type kitProtocolCapabilities struct {
 }
 
 func NewKitRuntimeProtocol(c KitRuntimeProtocolConfig) (*KitRuntimeProtocol, error) {
-	if c.Core == nil || c.Projector == nil || c.Endpoint == nil || c.Endpoint.Path != "/acp/v2" || !filepath.IsAbs(c.CWD) {
+	if c.Core == nil || c.Projector == nil || c.Endpoint == nil || !kitProtocolEndpoint(c.Endpoint, c.HTTPClient) || !filepath.IsAbs(c.CWD) {
 		return nil, errors.New("incomplete Kit protocol configuration")
 	}
 	return &KitRuntimeProtocol{config: c}, nil
+}
+
+// Both routes use ACP v2 messages; /acp opts into native Kit session ownership.
+func kitProtocolEndpoint(u *url.URL, hc *guardian.HTTPClient) bool {
+	if u == nil {
+		return false
+	}
+	// Remote HTTP origins require a transport that guarantees encrypted delivery.
+	secureOrigin := u.Scheme == "https" || (u.Scheme == "http" &&
+		(strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback()))
+	if !secureOrigin && u.Scheme == "http" && hc != nil {
+		confidential, ok := hc.Transport.(interface{ ConfidentialOrigin(*url.URL) bool })
+		secureOrigin = ok && confidential.ConfidentialOrigin(u)
+	}
+	return secureOrigin && u.Host != "" &&
+		(u.Path == "/acp" || u.Path == "/acp/v2") && u.RawPath == "" &&
+		u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.RawFragment == "" && u.User == nil && u.Opaque == ""
+}
+
+// Native close awaits durable session cleanup before releasing transport ownership.
+// The gateway retains its resident actor across connections, so leave it untouched.
+func (p *KitRuntimeProtocol) closeSettledSession(ctx context.Context, c *kitacp.Client, session string) error {
+	if p.config.Endpoint.Path != "/acp" {
+		return nil
+	}
+	if _, err := c.Call(ctx, "session/close", map[string]string{"sessionId": session}, session); err != nil {
+		return fmt.Errorf("close settled Kit session: %w", err)
+	}
+	return nil
 }
 
 func kitStatusCapability(raw json.RawMessage) bool {
@@ -365,7 +395,7 @@ func (p *KitRuntimeProtocol) RunTurn(ctx context.Context, r assistantRuntimeReco
 		}
 	}
 	configured := startup
-	selection, current, err := kitProtocolModelOption(configured, req.Model)
+	selection, current, err := kitProtocolModelOption(configured, req.Model, r.Backend)
 	if err != nil {
 		return fmt.Errorf("kit protocol operation: %w", err)
 	}
@@ -374,7 +404,7 @@ func (p *KitRuntimeProtocol) RunTurn(ctx context.Context, r assistantRuntimeReco
 		if err != nil {
 			return fmt.Errorf("kit session/set_config_option: %w", err)
 		}
-		_, current, err = kitProtocolModelOption(configured, req.Model)
+		_, current, err = kitProtocolModelOption(configured, req.Model, r.Backend)
 		if err != nil {
 			return fmt.Errorf("kit protocol operation: %w", err)
 		}
@@ -540,7 +570,24 @@ func (p *KitRuntimeProtocol) RunTurn(ctx context.Context, r assistantRuntimeReco
 						// prompt or detach the projector. Retry while we own it.
 						continue
 					}
-					return nil
+					if p.config.Endpoint.Path != "/acp" {
+						return nil
+					}
+					if err := p.closeSettledSession(work, c, session.SessionID); err != nil {
+						return err
+					}
+					// Native close can itself emit final transcript updates before its reply.
+					select {
+					case flush <- ack:
+					case <-work.Done():
+						return fmt.Errorf("flush native close: %w", work.Err())
+					}
+					select {
+					case err := <-ack:
+						return err
+					case <-work.Done():
+						return fmt.Errorf("flush native close: %w", work.Err())
+					}
 				case <-work.Done():
 					return fmt.Errorf("kit protocol canceled: %w", work.Err())
 				}
@@ -550,7 +597,7 @@ func (p *KitRuntimeProtocol) RunTurn(ctx context.Context, r assistantRuntimeReco
 }
 
 func (p *KitRuntimeProtocol) InterruptTurn(ctx context.Context, r assistantRuntimeRecord, thread uuid.UUID) (bool, error) {
-	return p.requestKitInterrupt(ctx, r, thread)
+	return p.config.Core.requestKitInterrupt(ctx, r, thread)
 }
 
 func (p *KitRuntimeProtocol) Status(ctx context.Context, r assistantRuntimeRecord) (RuntimeBackendStatus, error) {
@@ -631,6 +678,9 @@ func (p *KitRuntimeProtocol) PrepareRuntimeSwitch(ctx context.Context, assistant
 		}
 		if !settled {
 			return result, nil
+		}
+		if err := p.closeSettledSession(ctx, c, session.AcpSessionID); err != nil {
+			return result, err
 		}
 	}
 	result.Settled = true
@@ -783,10 +833,9 @@ func (p *KitRuntimeProtocol) storeUserEcho(ctx context.Context, key kitRuntimeSe
 	return nil
 }
 
-// Kit ModelSelection::id uses provider:model. Only the Speakeasy provider
-// carries this runtime's canonical chat attribution and scoped credentials.
+// Kit ModelSelection::id uses provider:model. Match the provider installed by bootstrap.
 // Names are display-only; selection must exist as an exact advertised value.
-func kitProtocolModelOption(raw json.RawMessage, model string) (selection, current string, err error) {
+func kitProtocolModelOption(raw json.RawMessage, model, backend string) (selection, current string, err error) {
 	if model == "" {
 		return "", "", errors.New("kit turn requires the persisted assistant model")
 	}
@@ -807,7 +856,8 @@ func kitProtocolModelOption(raw json.RawMessage, model string) (selection, curre
 	if json.Unmarshal(raw, &result) != nil {
 		return "", "", errors.New("invalid Kit model catalog")
 	}
-	selection = "speakeasy:" + model
+	prefix := kitInferenceProvider(backend == runtimeBackendATE) + ":"
+	selection = prefix + model
 	matches := 0
 	configs := 0
 	offered := 0
@@ -821,14 +871,14 @@ func kitProtocolModelOption(raw json.RawMessage, model string) (selection, curre
 		}
 		current = config.Current
 		for _, option := range config.Options {
-			if strings.HasPrefix(option.Value, "speakeasy:") {
+			if strings.HasPrefix(option.Value, prefix) {
 				offered++
 			}
 			if option.Value == selection {
 				matches++
 			}
 			for _, grouped := range option.Options {
-				if strings.HasPrefix(grouped.Value, "speakeasy:") {
+				if strings.HasPrefix(grouped.Value, prefix) {
 					offered++
 				}
 				if grouped.Value == selection {
@@ -838,7 +888,7 @@ func kitProtocolModelOption(raw json.RawMessage, model string) (selection, curre
 		}
 	}
 	if configs != 1 || matches != 1 {
-		return "", "", fmt.Errorf("persisted assistant model is not uniquely offered by the Kit Speakeasy catalog (model_configs=%d speakeasy_options=%d matches=%d)", configs, offered, matches)
+		return "", "", fmt.Errorf("persisted assistant model is not uniquely offered by the Kit catalog (model_configs=%d provider_options=%d matches=%d)", configs, offered, matches)
 	}
 	return selection, current, nil
 }

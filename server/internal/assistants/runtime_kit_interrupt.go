@@ -13,8 +13,8 @@ import (
 
 // requestKitInterrupt is shared by API processes and worker processes through
 // PostgreSQL. No ACP connection or process-local controller registry is needed.
-func (p *KitRuntimeProtocol) requestKitInterrupt(ctx context.Context, r assistantRuntimeRecord, thread uuid.UUID) (bool, error) {
-	tx, q, err := p.config.Core.beginKitRuntimeTransaction(ctx, r.ProjectID, r.AssistantID, r.ID)
+func (s *ServiceCore) requestKitInterrupt(ctx context.Context, r assistantRuntimeRecord, thread uuid.UUID) (bool, error) {
+	tx, q, err := s.beginKitRuntimeTransaction(ctx, r.ProjectID, r.AssistantID, r.ID)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrKitInterruptPending, err)
 	}
@@ -35,7 +35,7 @@ func (p *KitRuntimeProtocol) requestKitInterrupt(ctx context.Context, r assistan
 	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return waitKitInterrupt(wait, 100*time.Millisecond, func(ctx context.Context) (string, error) {
-		return assistantrepo.New(p.config.Core.db).GetKitInterruptOutcome(ctx, assistantrepo.GetKitInterruptOutcomeParams{ProjectID: r.ProjectID, RequestID: id})
+		return assistantrepo.New(s.db).GetKitInterruptOutcome(ctx, assistantrepo.GetKitInterruptOutcomeParams{ProjectID: r.ProjectID, RequestID: id})
 	})
 }
 

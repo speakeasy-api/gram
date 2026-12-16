@@ -159,7 +159,7 @@ func TestWakeRuntimeAuthority(t *testing.T) {
 				query: func(_ context.Context, query string, args ...any) (pgx.Rows, error) {
 					calls++
 					require.Contains(t, query, "ListKitWorkloadBindings")
-					require.Equal(t, []any{projectID, "test-org", issuerID.String(), subject}, args)
+					require.Equal(t, []any{projectID, "test-org", issuerID.String(), subject, ""}, args)
 					// An empty lookup also models reaping that cleared backend metadata.
 					if tc.infraRuntime {
 						return nil, infraErr
@@ -190,7 +190,7 @@ func TestWakeRuntimeAuthority(t *testing.T) {
 
 func TestWakeRuntimeIdentity(t *testing.T) {
 	t.Parallel()
-	for _, change := range []string{"live", "ended", "runtime generation", "assistant", "project", "version", "issuer", "subject", "identity organization", "identity project", "identity assistant", "agent", "missing binding", "zero generation", "negative generation", "corrupt"} {
+	for _, change := range []string{"live", "ate", "ate target", "ate sibling", "ate correlation", "ended", "runtime generation", "assistant", "project", "version", "issuer", "subject", "identity organization", "identity project", "identity assistant", "agent", "missing binding", "zero generation", "negative generation", "corrupt"} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
 			runtimeID, projectID, assistantID, agentID, issuerID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -226,6 +226,17 @@ func TestWakeRuntimeIdentity(t *testing.T) {
 			case "agent":
 				identity.AgentID = uuid.New()
 			}
+			thread := uuid.New()
+			if change == "ate" || change == "ate target" || change == "ate sibling" || change == "ate correlation" {
+				root["ate_thread_id"] = thread
+				root["ate_correlation_id"] = "corr-1"
+				if change == "ate sibling" {
+					thread = uuid.New()
+				}
+				if change == "ate correlation" {
+					root["ate_correlation_id"] = "corr-2"
+				}
+			}
 			workload["identity"] = identity
 			root["workload"] = workload
 			data, err := json.Marshal(root)
@@ -237,9 +248,13 @@ func TestWakeRuntimeIdentity(t *testing.T) {
 			ctx = contextvalues.WithWorkloadAgent(ctx, urn.NewPrincipal(urn.PrincipalTypeAgent, agentID.String()))
 			row := tokenrepo.ListKitWorkloadBindingsRow{RuntimeID: runtimeID, AssistantID: assistantID, BackendMetadataJson: data, Active: change != "ended"}
 			params := CreateWakeInstanceParams{OrganizationID: "test-org", ProjectID: projectID, AssistantID: assistantID}
+			if change != "ate target" && change != "ate correlation" {
+				ctx = contextvalues.SetAssistantPrincipal(ctx, contextvalues.AssistantPrincipal{AssistantID: assistantID, ThreadID: thread})
+			}
+			params.CorrelationID = "corr-1"
 			got, err := wakeRuntimeIdentity(ctx, row, params, issuerID, subject)
 			switch change {
-			case "live":
+			case "live", "ate", "ate target":
 				require.NoError(t, err)
 				require.Equal(t, identity, got)
 			case "corrupt":

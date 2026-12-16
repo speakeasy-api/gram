@@ -46,6 +46,7 @@ func validateWakeRuntimeAuthority(ctx context.Context, tx pgx.Tx, params CreateW
 		}
 	}
 	rows, err := tokenrepo.New(tx).ListKitWorkloadBindings(ctx, tokenrepo.ListKitWorkloadBindingsParams{
+		ActorUid:  contextvalues.WorkloadActorUID(ctx),
 		ProjectID: params.ProjectID, OrganizationID: params.OrganizationID, IssuerID: issuer.String(), Subject: subject,
 	})
 	if err != nil {
@@ -143,11 +144,13 @@ type wakeIdentitySnapshot struct {
 
 func wakeRuntimeIdentity(ctx context.Context, row tokenrepo.ListKitWorkloadBindingsRow, params CreateWakeInstanceParams, issuer uuid.UUID, subject string) (wakeIdentitySnapshot, error) {
 	var metadata struct {
-		RuntimeID      uuid.UUID `json:"runtime_id"`
-		AssistantID    uuid.UUID `json:"assistant_id"`
-		ProjectID      uuid.UUID `json:"project_id"`
-		RuntimeVersion int16     `json:"runtime_version"`
-		Workload       struct {
+		RuntimeID        uuid.UUID `json:"runtime_id"`
+		AssistantID      uuid.UUID `json:"assistant_id"`
+		ProjectID        uuid.UUID `json:"project_id"`
+		RuntimeVersion   int16     `json:"runtime_version"`
+		ATEThreadID      uuid.UUID `json:"ate_thread_id"`
+		ATECorrelationID string    `json:"ate_correlation_id"`
+		Workload         struct {
 			IssuerID uuid.UUID            `json:"issuer_id"`
 			Subject  string               `json:"subject"`
 			Identity wakeIdentitySnapshot `json:"identity"`
@@ -159,6 +162,15 @@ func wakeRuntimeIdentity(ctx context.Context, row tokenrepo.ListKitWorkloadBindi
 	}
 	if err := json.Unmarshal(row.BackendMetadataJson, &metadata); err != nil {
 		return zero, fmt.Errorf("decode wake runtime metadata: %w", err)
+	}
+	if metadata.ATEThreadID != uuid.Nil {
+		principal, ok := contextvalues.GetAssistantPrincipal(ctx)
+		// Gateway workloads can resolve a tool target without an assistant
+		// principal. Correlation uniquely identifies a thread within this assistant.
+		if params.CorrelationID == "" || metadata.ATECorrelationID != params.CorrelationID ||
+			(ok && (principal.AssistantID != params.AssistantID || principal.ThreadID != metadata.ATEThreadID)) {
+			return zero, fmt.Errorf("%w: wake thread authority mismatch", ErrBadRequest)
+		}
 	}
 	identity := metadata.Workload.Identity
 	agent, hasAgent := contextvalues.EffectiveAgent(ctx)

@@ -2,6 +2,7 @@ package assistants
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -45,7 +46,29 @@ func kitIdleCheckpointCapability(backend RuntimeBackend, r assistantRuntimeRecor
 }
 
 func kitProductionRuntime(version int16, backend string) bool {
-	return version == 3 && backend == runtimeBackendGKE
+	return version == 3 && (backend == runtimeBackendGKE || backend == runtimeBackendATE)
+}
+
+func kitCheckpointDue(backend string, warm pgtype.Timestamptz, metadata []byte, cutoff time.Time) bool {
+	if !warm.Valid {
+		return false
+	}
+	if !warm.Time.After(cutoff) {
+		return true
+	}
+	if backend != runtimeBackendATE {
+		return false
+	}
+	var m kitATEMetadata
+	if json.Unmarshal(metadata, &m) != nil || len(m.Threads) < 2 {
+		return false
+	}
+	for _, t := range m.Threads {
+		if !t.Checkpointed && !t.WarmUntil.IsZero() && !t.WarmUntil.After(cutoff) {
+			return true
+		}
+	}
+	return false
 }
 
 // sweepIdleKitRuntimes uses the existing durable reaper cadence, not legacy
@@ -60,7 +83,7 @@ func (s *ServiceCore) sweepIdleKitRuntimes(ctx context.Context, now time.Time) i
 	var stopped int64
 	attempted := 0
 	for _, row := range rows {
-		if !kitProductionRuntime(row.RuntimeVersion, row.Backend) || !row.WarmUntil.Valid || row.WarmUntil.Time.After(now.Add(-runtimeIdleSweepGrace)) {
+		if !kitProductionRuntime(row.RuntimeVersion, row.Backend) || !kitCheckpointDue(row.Backend, row.WarmUntil, row.BackendMetadataJson, now.Add(-runtimeIdleSweepGrace)) {
 			continue
 		}
 		if attempted >= runtimeIdleSweepBatch {
@@ -97,29 +120,43 @@ func (s *ServiceCore) checkpointIdleKitRuntime(ctx context.Context, projectID, a
 		return false, nil
 	}
 	stopped := false
-	err = s.kitGKELifecycle(ctx, assistantRuntimeRecord{LifecycleTx: nil, Retired: false, AssistantThreadID: uuid.Nil, RuntimeVersion: 0, Backend: "", BackendMetadataJSON: nil, State: "", WarmUntil: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, ID: runtimeID, ProjectID: projectID, AssistantID: assistantID}, func(ctx context.Context, record assistantRuntimeRecord) error {
+	lifecycle := s.kitGKELifecycle
+	if row.Backend == runtimeBackendATE {
+		lifecycle = s.kitATELifecycle
+	}
+	err = lifecycle(ctx, assistantRuntimeRecord{LifecycleTx: nil, Retired: false, AssistantThreadID: uuid.Nil, RuntimeVersion: 0, Backend: "", BackendMetadataJSON: nil, State: "", WarmUntil: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, ID: runtimeID, ProjectID: projectID, AssistantID: assistantID}, func(ctx context.Context, record assistantRuntimeRecord) error {
 		q := assistantrepo.New(record.LifecycleTx)
 		row, err := q.GetAssistantRuntime(ctx, assistantrepo.GetAssistantRuntimeParams{ID: runtimeID, ProjectID: projectID})
 		if err != nil {
 			return fmt.Errorf("reload Kit checkpoint authority: %w", err)
 		}
-		if row.AssistantID != assistantID || !kitProductionRuntime(row.RuntimeVersion, row.Backend) || row.State != runtimeStateActive || row.Deleted || row.Ended || !row.WarmUntil.Valid || row.WarmUntil.Time.After(now.Add(-runtimeIdleSweepGrace)) {
+		if row.AssistantID != assistantID || !kitProductionRuntime(row.RuntimeVersion, row.Backend) || row.State != runtimeStateActive || row.Deleted || row.Ended || !kitCheckpointDue(row.Backend, row.WarmUntil, row.BackendMetadataJson, now.Add(-runtimeIdleSweepGrace)) {
 			return nil
 		}
-		inFlight, err := q.CountInFlightAssistantThreadEvents(ctx, assistantrepo.CountInFlightAssistantThreadEventsParams{ProjectID: projectID, AssistantID: assistantID, PendingStatus: eventStatusPending, ProcessingStatus: eventStatusProcessing})
-		if err != nil {
-			return fmt.Errorf("check Kit in-flight events: %w", err)
-		}
-		if inFlight != 0 {
-			return nil
-		}
-
 		capability, err := kitIdleCheckpointCapability(s.runtime, record)
 		if err != nil {
 			return err
 		}
-		if err := capability.CheckpointIdleRuntime(ctx, record); err != nil {
-			return fmt.Errorf("checkpoint and stop Kit runtime: %w", err)
+		if ate, ok := capability.(*KitATERuntimeBackend); ok {
+			complete, err := ate.checkpointIdleThreads(ctx, record, now.Add(-runtimeIdleSweepGrace))
+			if err != nil {
+				return err
+			}
+			if !complete || row.WarmUntil.Time.After(now.Add(-runtimeIdleSweepGrace)) {
+				return nil
+			}
+		} else {
+			inFlight, err := q.CountInFlightAssistantThreadEvents(ctx, assistantrepo.CountInFlightAssistantThreadEventsParams{ProjectID: projectID, AssistantID: assistantID, PendingStatus: eventStatusPending, ProcessingStatus: eventStatusProcessing})
+			if err != nil {
+				return fmt.Errorf("check Kit in-flight events: %w", err)
+			}
+			if inFlight != 0 {
+				return nil
+			}
+
+			if err := capability.CheckpointIdleRuntime(ctx, record); err != nil {
+				return fmt.Errorf("checkpoint and stop Kit runtime: %w", err)
+			}
 		}
 		// Deliberately no StopAssistantRuntime: ended/deleted rows cannot be restored
 		// as the same authority. Ensure restores this exact lineage on next admission.

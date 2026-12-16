@@ -104,6 +104,21 @@ func (s *ServiceCore) prepareRuntimeSelection(ctx context.Context, queries *assi
 	if int(current.RuntimeVersion) == *change.Version {
 		return nil, nil
 	}
+	if desiredVersion == 3 && s.newAssistantRuntimeEligible != nil {
+		selected, err := runtimeBackendForVersion(s.runtime, desiredVersion)
+		if err != nil {
+			return nil, errRuntimeSwitchUnavailable
+		}
+		if selected == runtimeBackendATE {
+			eligible, err := s.newAssistantRuntimeEligible(ctx, tx, assistantRecordFromGetRow(current))
+			if err != nil {
+				return nil, fmt.Errorf("check ATE gateway eligibility: %w", err)
+			}
+			if !eligible {
+				return nil, errRuntimeSwitchUnavailable
+			}
+		}
+	}
 	busy, err := queries.AssistantHasUnsettledEvents(ctx, assistantrepo.AssistantHasUnsettledEventsParams{ProjectID: projectID, AssistantID: assistantID})
 	if err != nil {
 		return nil, fmt.Errorf("check pending assistant work: %w", err)
@@ -172,6 +187,9 @@ func (s *ServiceCore) prepareRuntimeSelection(ctx context.Context, queries *assi
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		for _, runtime := range runtimes {
+			// The selection transaction is already committed or rolled back.
+			// Retirement must acquire and reload its own lifecycle authority.
+			runtime.LifecycleTx = nil
 			if err := s.finishRuntimeSwitchRetirement(cleanup, runtime); err != nil && s.logger != nil {
 				s.logger.ErrorContext(cleanup, "runtime switch retirement pending retry", attr.SlogError(err))
 			}
@@ -195,7 +213,11 @@ func runtimeSwitchQueries(ctx context.Context, db assistantrepo.DBTX) *assistant
 // rollback leaves no intent; a crash leaves it for the stopped-runtime janitor.
 func (s *ServiceCore) finishRuntimeSwitchRetirement(ctx context.Context, runtime assistantRuntimeRecord) error {
 	if kitProductionRuntime(runtime.RuntimeVersion, runtime.Backend) {
-		return s.kitGKELifecycle(ctx, runtime, func(ctx context.Context, locked assistantRuntimeRecord) error {
+		lifecycle := s.kitGKELifecycle
+		if runtime.Backend == runtimeBackendATE {
+			lifecycle = s.kitATELifecycle
+		}
+		return lifecycle(ctx, runtime, func(ctx context.Context, locked assistantRuntimeRecord) error {
 			if locked.State != "switch_retiring" || !locked.Retired {
 				return nil
 			}

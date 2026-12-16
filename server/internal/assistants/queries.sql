@@ -1933,6 +1933,44 @@ SELECT EXISTS (
     AND t.deleted IS FALSE AND t.status NOT IN ('fired', 'cancelled')
 ) AS busy;
 
+-- name: ListIdleATEThreads :many
+-- The runtime warm window covers the most recent turn on any actor. For ATE
+-- only this thread's pending work, last activity, and scheduled wakes apply.
+SELECT t.id FROM assistant_threads t
+JOIN assistants a ON a.id = t.assistant_id AND a.project_id = t.project_id
+WHERE t.project_id = @project_id AND t.assistant_id = @assistant_id
+  AND NOT t.deleted AND NOT a.deleted
+  AND NOT EXISTS (
+    SELECT 1 FROM assistant_thread_events e
+    WHERE e.project_id = t.project_id AND e.assistant_id = t.assistant_id
+      AND e.assistant_thread_id = t.id AND NOT e.deleted
+      AND (e.status NOT IN ('completed', 'failed', 'cancelled')
+           OR e.updated_at + a.warm_ttl_seconds * interval '1 second' > @idle_before::timestamptz)
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM trigger_instances w
+    WHERE w.project_id = t.project_id AND w.target_kind = 'assistant'
+      AND w.target_ref = t.assistant_id::text AND w.definition_slug = 'wake'
+      AND NOT w.deleted AND w.status NOT IN ('fired', 'cancelled')
+      AND COALESCE(NULLIF(w.config_json->>'correlation_id', ''), t.correlation_id) = t.correlation_id
+  );
+
+-- name: ExtendATETransactionIdleTimeout :exec
+-- Keep the admission fence while ATE restores and snapshots actors. The
+-- operation deadline is shorter and SET LOCAL is reset on every publish.
+SET LOCAL idle_in_transaction_session_timeout = '15min';
+
+-- name: HasUndrainedKitBackendTransition :one
+-- A retired row can still need cleanup. Never switch away from the only
+-- backend able to reap that row while it retains resource metadata.
+SELECT EXISTS (
+  SELECT 1 FROM assistant_runtimes
+  WHERE runtime_version = 3
+    AND (backend = 'ate') <> @ate_enabled::boolean
+    AND ((deleted IS FALSE AND ended IS FALSE)
+         OR state = 'switch_retiring' OR backend_metadata_json <> '{}'::jsonb)
+);
+
 -- name: ListAssistantRuntimesForSwitch :many
 SELECT * FROM assistant_runtimes
 WHERE project_id = @project_id AND assistant_id = @assistant_id
