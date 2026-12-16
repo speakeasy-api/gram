@@ -37,7 +37,6 @@ const sessionLengthAccess = vi.hoisted(() => ({
   resolved: true,
 }));
 vi.mock("@/components/sessions/useSessionLengthAccess", () => ({
-  SESSION_LENGTH_ADMIN_ONLY: "Only org admins can change session length.",
   useSessionLengthAccess: () => sessionLengthAccess,
 }));
 
@@ -196,64 +195,53 @@ function show(node: ReactNode, client = new QueryClient()) {
   });
 }
 
-function inactivityInput(): HTMLInputElement {
-  return screen.getByLabelText("Inactivity timeout") as HTMLInputElement;
+/** The sentence's word for a limit, which opens its editor. */
+function word(label: "Inactivity timeout" | "Maximum session length") {
+  return screen.getByRole("button", { name: new RegExp(`^${label}: `) });
 }
 
-function maximumInput(): HTMLInputElement {
-  return screen.getByLabelText("Maximum session length") as HTMLInputElement;
+/** Opens a limit's editor and returns it. */
+function openEditor(label: "Inactivity timeout" | "Maximum session length") {
+  fireEvent.click(word(label));
+  return within(screen.getByRole("dialog", { name: label }));
+}
+
+function amountInput(editor: ReturnType<typeof openEditor>): HTMLInputElement {
+  return editor.getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
 }
 
 function saveButton(): HTMLButtonElement {
   return screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
 }
 
-it("saves session length on its own through the organization for an organization-wide provider", () => {
+it("reads the saved lifetime as one sentence", () => {
   show(
     <SessionLengthSection
-      issuer={{ ...issuer(""), allowedRedirectHosts: ["old.example.com"] }}
-      editableProjectId="p_a"
+      issuer={{ ...issuer(""), sessionInactivityTimeoutSeconds: 14 * 86400 }}
     />,
   );
+  expect(word("Inactivity timeout").textContent).toBe("2 weeks");
+  expect(word("Maximum session length").textContent).toBe("2 weeks");
   expect(saveButton().disabled).toBe(true);
-  fireEvent.change(maximumInput(), { target: { value: "3" } });
+});
+
+it("offers no way to remove the maximum", () => {
+  show(<SessionLengthSection issuer={issuer("")} />);
+  const editor = openEditor("Maximum session length");
+  expect(editor.queryByRole("button", { name: "No limit" })).toBeNull();
+});
+
+it("saves a preset maximum on its own through the organization for an organization-wide provider", () => {
+  show(<SessionLengthSection issuer={issuer("")} editableProjectId="p_a" />);
+  const editor = openEditor("Maximum session length");
+  fireEvent.click(editor.getByRole("button", { name: "90 days" }));
+  expect(word("Maximum session length").textContent).toBe("90 days");
   fireEvent.click(saveButton());
   expect(mutations.organization).toHaveBeenCalledWith({
     request: {
       updateOrganizationUserSessionIssuerForm: {
         id: "usi_1",
-        sessionDurationHours: 24 * 7 * 3,
-      },
-    },
-  });
-});
-
-it("shows a missing inactivity timeout as no timeout without inventing a default", () => {
-  show(<SessionLengthSection issuer={issuer("")} />);
-  expect(inactivityInput().value).toBe("");
-  expect(inactivityInput().placeholder).toBe("No timeout");
-  const picks = within(
-    screen.getByRole("group", { name: "Inactivity timeout quick picks" }),
-  );
-  expect(
-    picks
-      .getByRole("button", { name: "No timeout" })
-      .getAttribute("aria-pressed"),
-  ).toBe("true");
-  expect(maximumInput().value).toBe("2");
-  expect(saveButton().disabled).toBe(true);
-});
-
-it("saves a chosen inactivity timeout in seconds and leaves the maximum out", () => {
-  show(<SessionLengthSection issuer={issuer("")} />);
-  fireEvent.click(screen.getByRole("button", { name: "1 week" }));
-  expect(inactivityInput().value).toBe("1");
-  fireEvent.click(saveButton());
-  expect(mutations.organization).toHaveBeenCalledWith({
-    request: {
-      updateOrganizationUserSessionIssuerForm: {
-        id: "usi_1",
-        sessionInactivityTimeoutSeconds: 7 * 24 * 3600,
+        sessionDurationHours: 90 * 24,
       },
     },
   });
@@ -261,15 +249,19 @@ it("saves a chosen inactivity timeout in seconds and leaves the maximum out", ()
 
 it("sends both limits together through the project for its own MCP sign-in", () => {
   show(<SessionLengthSection issuer={issuer("p_a")} editableProjectId="p_a" />);
-  fireEvent.change(inactivityInput(), { target: { value: "36" } });
-  fireEvent.change(maximumInput(), { target: { value: "4" } });
+  // A timeout that was never set starts in weeks.
+  fireEvent.change(amountInput(openEditor("Inactivity timeout")), {
+    target: { value: "3" },
+  });
+  fireEvent.change(amountInput(openEditor("Maximum session length")), {
+    target: { value: "4" },
+  });
   fireEvent.click(saveButton());
   expect(mutations.project).toHaveBeenCalledWith({
     request: {
       updateUserSessionIssuerForm: {
         id: "usi_1",
-        // A new field starts in days.
-        sessionInactivityTimeoutSeconds: 36 * 24 * 3600,
+        sessionInactivityTimeoutSeconds: 3 * 7 * 86400,
         sessionDurationHours: 4 * 24 * 7,
       },
     },
@@ -277,99 +269,42 @@ it("sends both limits together through the project for its own MCP sign-in", () 
   expect(mutations.organization).not.toHaveBeenCalled();
 });
 
-it("sends 0 to clear an inactivity timeout that was set", () => {
+it("refuses a timeout under an hour or one that isn't a number", () => {
   show(
     <SessionLengthSection
       issuer={{ ...issuer(""), sessionInactivityTimeoutSeconds: 2 * 3600 }}
     />,
   );
-  expect(inactivityInput().value).toBe("2");
-  fireEvent.click(screen.getByRole("button", { name: "No timeout" }));
-  expect(inactivityInput().value).toBe("");
+  const editor = openEditor("Inactivity timeout");
+  fireEvent.change(amountInput(editor), { target: { value: "0.5" } });
+  expect(editor.getByText("Enter at least 1 hour.")).toBeTruthy();
+  expect(saveButton().disabled).toBe(true);
+
+  fireEvent.change(amountInput(editor), { target: { value: "2..5" } });
+  expect(editor.getByText("Enter a number, such as 12 or 1.5.")).toBeTruthy();
+  expect(word("Inactivity timeout").textContent).toBe("…");
+  fireEvent.click(saveButton());
+  expect(mutations.organization).not.toHaveBeenCalled();
+});
+
+it("reads an unset timeout as not set and leaves it unset when saving the maximum", () => {
+  show(<SessionLengthSection issuer={issuer("")} />);
+  expect(word("Inactivity timeout").textContent).toBe("not set");
+  fireEvent.change(amountInput(openEditor("Maximum session length")), {
+    target: { value: "3" },
+  });
   fireEvent.click(saveButton());
   expect(mutations.organization).toHaveBeenCalledWith({
     request: {
       updateOrganizationUserSessionIssuerForm: {
         id: "usi_1",
-        sessionInactivityTimeoutSeconds: 0,
+        sessionDurationHours: 3 * 24 * 7,
       },
     },
   });
 });
 
-it("refuses limits under an hour before saving", () => {
-  show(<SessionLengthSection issuer={issuer("")} />);
-  // 0.02 days is under 29 minutes.
-  fireEvent.change(inactivityInput(), { target: { value: "0.02" } });
-  expect(screen.getByText("Enter a duration of at least 1 hour.")).toBeTruthy();
-  expect(saveButton().disabled).toBe(true);
-
-  fireEvent.change(inactivityInput(), { target: { value: "" } });
-  fireEvent.change(maximumInput(), { target: { value: "0" } });
-  expect(screen.getByText("Enter a duration of at least 1 hour.")).toBeTruthy();
-  expect(saveButton().disabled).toBe(true);
-  fireEvent.click(saveButton());
-  expect(mutations.organization).not.toHaveBeenCalled();
-});
-
-it("refuses a malformed timeout instead of clearing the one that is set", () => {
-  show(
-    <SessionLengthSection
-      issuer={{ ...issuer(""), sessionInactivityTimeoutSeconds: 2 * 3600 }}
-    />,
-  );
-  fireEvent.change(inactivityInput(), { target: { value: "2..5" } });
-  expect(inactivityInput().value).toBe("2..5");
-  expect(screen.getByText("Enter a number, such as 12 or 1.5.")).toBeTruthy();
-  expect(saveButton().disabled).toBe(true);
-  fireEvent.click(saveButton());
-  expect(mutations.organization).not.toHaveBeenCalled();
-});
-
-it("refuses a blank timeout instead of clearing the one that is set", () => {
-  show(
-    <SessionLengthSection
-      issuer={{ ...issuer(""), sessionInactivityTimeoutSeconds: 2 * 3600 }}
-    />,
-  );
-  fireEvent.change(inactivityInput(), { target: { value: "  " } });
-  expect(screen.getByText("Enter a number, such as 12 or 1.5.")).toBeTruthy();
-  expect(saveButton().disabled).toBe(true);
-  fireEvent.click(saveButton());
-  expect(mutations.organization).not.toHaveBeenCalled();
-});
-
-it("saves a timeout alone on an MCP sign-in with a long saved maximum", () => {
-  // Past the 32-bit seconds an inactivity timeout is held to, but within the
-  // maximum's own bound.
-  show(
-    <SessionLengthSection
-      issuer={{ ...issuer(""), sessionDurationHours: 1_000_000 }}
-    />,
-  );
-  expect(screen.queryByText("Enter a duration under 3,500 weeks.")).toBeNull();
-  fireEvent.change(inactivityInput(), { target: { value: "1" } });
-  fireEvent.click(saveButton());
-  expect(mutations.organization).toHaveBeenCalledWith({
-    request: {
-      updateOrganizationUserSessionIssuerForm: {
-        id: "usi_1",
-        sessionInactivityTimeoutSeconds: 86400,
-      },
-    },
-  });
-});
-
-it("refuses a maximum session length past what the server accepts", () => {
-  show(<SessionLengthSection issuer={issuer("")} />);
-  fireEvent.change(maximumInput(), { target: { value: "2562048" } });
-  expect(
-    screen.getByText("Enter a duration of at most 2,562,047 hours."),
-  ).toBeTruthy();
-  expect(saveButton().disabled).toBe(true);
-});
-
-it("keeps a saved session length in detail caches when the refetch fails", async () => {
+it("keeps a saved session lifetime in detail caches when the refetch fails", async () => {
   const refetch = vi.fn().mockRejectedValue(new Error("refetch failed"));
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, queryFn: refetch } },
@@ -378,7 +313,9 @@ it("keeps a saved session length in detail caches when the refetch fails", async
   const key = queryKeyOrganizationUserSessionIssuer({ id: value.id });
   client.setQueryData(key, value);
   show(<SessionLengthSection issuer={value} />, client);
-  fireEvent.change(inactivityInput(), { target: { value: "7" } });
+  fireEvent.click(
+    openEditor("Inactivity timeout").getByRole("button", { name: "1 week" }),
+  );
   fireEvent.click(saveButton());
   const options = mutations.organizationOptions.mock.lastCall?.[0] as {
     onSuccess: (updated: UserSessionIssuer) => Promise<void>;
@@ -392,48 +329,47 @@ it("keeps a saved session length in detail caches when the refetch fails", async
   expect(client.getQueryData(key)).toEqual(updated);
 });
 
-it("keeps an unsaved edit when the saved session length changes underneath it", () => {
+it("keeps an unsaved edit when the saved lifetime changes underneath it", () => {
   const before = { ...issuer(""), sessionInactivityTimeoutSeconds: 86400 };
   const { rerender } = show(<SessionLengthSection issuer={before} />);
-  fireEvent.change(maximumInput(), { target: { value: "5" } });
-
-  // Another admin changes the inactivity timeout only.
+  fireEvent.change(amountInput(openEditor("Maximum session length")), {
+    target: { value: "5" },
+  });
   rerender(
     <SessionLengthSection
       issuer={{ ...before, sessionInactivityTimeoutSeconds: 3 * 86400 }}
     />,
   );
-  expect(inactivityInput().value).toBe("3");
-  expect(maximumInput().value).toBe("5");
-
-  // Then the maximum, to another value: the unsent edit still wins.
-  rerender(
-    <SessionLengthSection
-      issuer={{
-        ...before,
-        sessionInactivityTimeoutSeconds: 3 * 86400,
-        sessionDurationHours: 24 * 7 * 3,
-      }}
-    />,
-  );
-  expect(maximumInput().value).toBe("5");
+  expect(word("Maximum session length").textContent).toBe("5 weeks");
 });
 
-it("shows the saved value once a save comes back", () => {
+it("follows another admin's change when nothing was edited", () => {
+  const before = { ...issuer(""), sessionInactivityTimeoutSeconds: 86400 };
+  const { rerender } = show(<SessionLengthSection issuer={before} />);
+  rerender(
+    <SessionLengthSection
+      issuer={{ ...before, sessionInactivityTimeoutSeconds: 3 * 86400 }}
+    />,
+  );
+  expect(word("Inactivity timeout").textContent).toBe("3 days");
+});
+
+it("disables Save once the saved value matches the edit", () => {
   const before = issuer("");
   const { rerender } = show(<SessionLengthSection issuer={before} />);
-  fireEvent.change(inactivityInput(), { target: { value: "7" } });
+  fireEvent.click(
+    openEditor("Inactivity timeout").getByRole("button", { name: "1 week" }),
+  );
+  expect(saveButton().disabled).toBe(false);
   rerender(
     <SessionLengthSection
       issuer={{ ...before, sessionInactivityTimeoutSeconds: 7 * 86400 }}
     />,
   );
-  // Saved as 1 week: the draft takes the saved form and is clean again.
-  expect(inactivityInput().value).toBe("1");
-  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+  expect(saveButton().disabled).toBe(true);
 });
 
-it("shows a project's own session length read-only to a member without org:admin", () => {
+it("shows a project's own lifetime as plain text to a member without org:admin", () => {
   sessionLengthAccess.canChange = false;
   show(
     <SessionLengthSection
@@ -441,56 +377,20 @@ it("shows a project's own session length read-only to a member without org:admin
       editableProjectId="p_a"
     />,
   );
-  expect(inactivityInput().disabled).toBe(true);
-  expect(inactivityInput().value).toBe("1");
-  expect(maximumInput().disabled).toBe(true);
-  expect(
-    (screen.getByRole("button", { name: "No timeout" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
-  expect(
-    screen.getByText("Only org admins can change session length."),
-  ).toBeTruthy();
-  expect(saveButton().disabled).toBe(true);
-});
-
-it("waits for grants before explaining a read-only session length", () => {
-  sessionLengthAccess.canChange = false;
-  sessionLengthAccess.resolved = false;
-  show(<SessionLengthSection issuer={issuer("p_a")} editableProjectId="p_a" />);
-  expect(
-    screen.queryByText("Only org admins can change session length."),
-  ).toBeNull();
-});
-
-it("shows another project's session length read-only without a save", () => {
-  show(<SessionLengthSection issuer={issuer("p_b")} editableProjectId="p_a" />);
-  expect(inactivityInput().disabled).toBe(true);
-  expect(maximumInput().disabled).toBe(true);
-  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   expect(
     screen.getByText(
-      "Change this on the MCP Sign-in page of the Default project.",
+      (_, element) =>
+        element?.tagName === "P" &&
+        element.textContent ===
+          "After 1 day inactive and a maximum of 2 weeks.",
     ),
   ).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
-it("says how many MCP servers a change reaches once they load", () => {
-  const { rerender } = show(<SessionLengthSection issuer={issuer("")} />);
-  expect(screen.queryByText(/use this MCP sign-in/)).toBeNull();
-
-  mcpServers.query = {
-    data: { pages: [{ result: { items: [{ id: "a" }, { id: "b" }] } }] },
-    hasNextPage: false,
-  };
-  rerender(<SessionLengthSection issuer={issuer("")} />);
-  expect(screen.getByText("2 MCP servers use this MCP sign-in.")).toBeTruthy();
-
-  mcpServers.query = { ...mcpServers.query, hasNextPage: true };
-  rerender(<SessionLengthSection issuer={issuer("")} />);
-  expect(
-    screen.getByText("At least 2 MCP servers use this MCP sign-in."),
-  ).toBeTruthy();
+it("shows another project's lifetime as plain text", () => {
+  show(<SessionLengthSection issuer={issuer("p_b")} editableProjectId="p_a" />);
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("offers Known clients and Any client only, and warns before narrowing to known clients", () => {
@@ -978,7 +878,7 @@ it("keeps issuer settings available on an initial inventory-only failure", () =>
     </>,
   );
 
-  expect(screen.getByText("Session length")).toBeTruthy();
+  expect(screen.getByText("Session lifetime")).toBeTruthy();
   expect(
     screen.getByText(/Couldn’t load registered redirect hosts/),
   ).toBeTruthy();

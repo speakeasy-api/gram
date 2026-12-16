@@ -2,16 +2,12 @@
 import { describe, expect, it } from "vitest";
 import {
   ABOVE_MAXIMUM_ERROR,
-  ABOVE_MAXIMUM_SESSION_ERROR,
-  MAXIMUM_SESSION_HOURS,
-  SESSION_LENGTH_BOUND,
   BELOW_MINIMUM_ERROR,
   NOT_A_NUMBER_ERROR,
   draftFromSeconds,
   durationLimitUpdate,
   formatDurationLimit,
   parseDurationLimit,
-  sessionLengthSummary,
 } from "./durationLimit";
 
 const HOUR = 3600;
@@ -89,33 +85,6 @@ describe("parseDurationLimit", () => {
   });
 });
 
-describe("parseDurationLimit with the maximum session length's bound", () => {
-  it("accepts any whole number of hours the server accepts", () => {
-    expect(
-      parseDurationLimit(
-        { amount: String(MAXIMUM_SESSION_HOURS), unit: "hour" },
-        { required: true, ...SESSION_LENGTH_BOUND },
-      ),
-    ).toEqual({ ok: true, seconds: MAXIMUM_SESSION_HOURS * HOUR });
-    // Past the 32-bit seconds an inactivity timeout is held to.
-    expect(
-      parseDurationLimit(
-        { amount: "4000", unit: "week" },
-        { required: true, ...SESSION_LENGTH_BOUND },
-      ),
-    ).toEqual({ ok: true, seconds: 4000 * 7 * DAY });
-  });
-
-  it("refuses more hours than the server accepts", () => {
-    expect(
-      parseDurationLimit(
-        { amount: String(MAXIMUM_SESSION_HOURS + 1), unit: "hour" },
-        { required: true, ...SESSION_LENGTH_BOUND },
-      ),
-    ).toEqual({ ok: false, error: ABOVE_MAXIMUM_SESSION_ERROR });
-  });
-});
-
 describe("parseDurationLimit with malformed text", () => {
   it("refuses text that isn't a number instead of reading it as no limit", () => {
     for (const amount of ["abc", "1e3", "1..5", "12h", "0x10", "--1", "."]) {
@@ -177,24 +146,5 @@ describe("formatDurationLimit", () => {
   it("names no limit as undefined", () => {
     expect(formatDurationLimit(undefined)).toBeUndefined();
     expect(formatDurationLimit(0)).toBeUndefined();
-  });
-});
-
-describe("sessionLengthSummary", () => {
-  it("names both limits", () => {
-    expect(
-      sessionLengthSummary({
-        sessionDurationHours: 45 * 24,
-        sessionInactivityTimeoutSeconds: 7 * DAY,
-      }),
-    ).toBe(
-      "New MCP sessions end after 1 week without a token refresh, and last at most 45 days.",
-    );
-  });
-
-  it("says when there is no inactivity timeout", () => {
-    expect(sessionLengthSummary({ sessionDurationHours: 24 })).toBe(
-      "New MCP sessions last at most 1 day, with no inactivity timeout.",
-    );
   });
 });

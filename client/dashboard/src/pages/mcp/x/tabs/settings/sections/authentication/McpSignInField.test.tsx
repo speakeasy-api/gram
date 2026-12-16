@@ -351,14 +351,12 @@ describe("McpSignInField", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDefined();
   });
 
-  it("shows the chosen MCP sign-in's session length read-only and links to its settings", () => {
+  it("shows the chosen MCP sign-in's session lifetime read-only and links to its settings", () => {
     renderField("current");
 
     expect(screen.queryByLabelText("Session length")).toBeNull();
     expect(
-      screen.getByText(
-        "New MCP sessions end after 1 week without a token refresh, and last at most 45 days.",
-      ),
+      screen.getByText("After 1 week inactive and a maximum of 45 days."),
     ).toBeTruthy();
     expect(
       screen
@@ -371,9 +369,7 @@ describe("McpSignInField", () => {
       target: { value: "candidate" },
     });
     expect(
-      screen.getByText(
-        "New MCP sessions last at most 1 day, with no inactivity timeout.",
-      ),
+      screen.getByText("After not set inactive and a maximum of 1 day."),
     ).toBeTruthy();
     expect(
       screen

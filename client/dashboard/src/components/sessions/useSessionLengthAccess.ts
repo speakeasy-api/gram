@@ -2,10 +2,6 @@ import { useOrganization } from "@/contexts/Auth";
 import { useRBAC } from "@/hooks/useRBAC";
 import * as authz from "@/lib/authz.gen";
 
-/** Shown by a session length control the viewer cannot change. */
-export const SESSION_LENGTH_ADMIN_ONLY =
-  "Only org admins can change session length.";
-
 /** Shown by a group of session limits the viewer cannot change. */
 export const SESSION_LIMITS_ADMIN_ONLY =
   "Only org admins can change these settings.";

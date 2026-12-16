@@ -17,7 +17,7 @@ import { useProject } from "@/contexts/Auth";
 import { useScrollToSettingsHash } from "@/hooks/useScrollToSettingsHash";
 import { useTabScrollReset } from "@/hooks/useTabScrollReset";
 import { activeDetailTab } from "@/lib/detail-tabs";
-import { splitIntoUnit } from "@/pages/mcp/x/tabs/settings/sections/authentication/sessionSettings";
+import { sessionLifetimeShort } from "@/components/sessions/sessionLifetime";
 import { ProviderRedirectHostsSection } from "@/pages/mcp-sign-in/AllowedRedirectHostsSection";
 import { ClientAccessSection } from "@/pages/mcp-sign-in/ClientAccessSection";
 import { EnterpriseManagedAuthSection } from "@/pages/mcp-sign-in/EnterpriseManagedAuthSection";
@@ -256,16 +256,15 @@ function ProviderHeaderControls({
   provider: UserSessionIssuer;
   settingsHref: string;
 }): JSX.Element {
-  const duration = splitIntoUnit(provider.sessionDurationHours);
   const rows: DetailHeaderControlRow[] = [
     {
       key: "session-length",
-      label: "Session length",
+      label: "Session lifetime",
       control: (
         <HeaderSettingLink
           href={`${settingsHref}#session-length`}
-          label={`${duration.number} ${duration.unit}${duration.number === 1 ? "" : "s"}`}
-          setting="session length"
+          label={sessionLifetimeShort(provider)}
+          setting="session lifetime"
         />
       ),
     },

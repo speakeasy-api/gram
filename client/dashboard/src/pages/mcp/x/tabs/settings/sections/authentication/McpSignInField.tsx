@@ -19,7 +19,7 @@ import { AuthRow, RowSave } from "./AuthRow";
 import type { AuthTarget } from "./authTarget";
 import { ChangeIssuerConfirmDialog } from "./ChangeIssuerConfirmDialog";
 import { CONFIG_WRITE_META } from "@/lib/config-write";
-import { sessionLengthSummary } from "@/components/sessions/durationLimit";
+import { sessionLifetimeSentence } from "@/components/sessions/sessionLifetime";
 
 export function McpSignInField({
   triggerRef,
@@ -136,7 +136,7 @@ export function McpSignInField({
           // Session length belongs to the MCP sign-in, so a server only
           // shows it; it changes on the MCP sign-in's own settings.
           <Text muted small className="block text-right">
-            {sessionLengthSummary(selectedIssuer)}
+            {sessionLifetimeSentence(selectedIssuer)}
           </Text>
         ) : null}
       </div>

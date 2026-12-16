@@ -128,7 +128,7 @@ function IssuerDetailContent({
           ? [
               {
                 id: "session-length",
-                label: "Session length",
+                label: "Session lifetime",
                 content: (
                   // The first section: the scroll layout leaves no room
                   // under the hero.

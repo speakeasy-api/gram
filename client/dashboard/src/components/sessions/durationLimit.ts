@@ -55,18 +55,6 @@ export type ParsedDurationLimit =
   | { ok: true; seconds: number | undefined }
   | { ok: false; error: string };
 
-/** The longest maximum session length the server accepts, in hours. */
-export const MAXIMUM_SESSION_HOURS = 2_562_047;
-
-export const ABOVE_MAXIMUM_SESSION_ERROR =
-  "Enter a duration of at most 2,562,047 hours.";
-
-/** A maximum session length's bound: whole hours up to the server's cap. */
-export const SESSION_LENGTH_BOUND = {
-  maximumSeconds: MAXIMUM_SESSION_HOURS * SECONDS_PER_HOUR,
-  aboveMaximumError: ABOVE_MAXIMUM_SESSION_ERROR,
-} as const;
-
 /**
  * The seconds a draft stands for, or why it can't be saved. Only an empty
  * amount is no limit, and only when the limit isn't required; blank space or
@@ -136,27 +124,4 @@ export function formatDurationLimit(
   if (amount === "") return undefined;
   const [one, many] = UNIT_NAMES[unit];
   return `${amount} ${amount === "1" ? one : many}`;
-}
-
-/**
- * The session length policy an MCP sign-in gives new sign-ins, in one
- * sentence, for surfaces that show it without changing it. The maximum is a
- * ceiling: a person can choose a shorter length when they consent.
- */
-export function sessionLengthSummary(issuer: {
-  sessionDurationHours: number;
-  sessionInactivityTimeoutSeconds?: number | undefined;
-}): string {
-  const maximum = formatDurationLimit(issuer.sessionDurationHours * 3600);
-  const inactivity = formatDurationLimit(
-    issuer.sessionInactivityTimeoutSeconds,
-  );
-  if (!maximum) {
-    return inactivity
-      ? `New MCP sessions end after ${inactivity} without a token refresh.`
-      : "New MCP sessions have no time limit.";
-  }
-  return inactivity
-    ? `New MCP sessions end after ${inactivity} without a token refresh, and last at most ${maximum}.`
-    : `New MCP sessions last at most ${maximum}, with no inactivity timeout.`;
 }

@@ -39,13 +39,8 @@ import {
   useSetSearchParam,
   type TimeRangePreset,
 } from "./filters";
-import {
-  appKeyLabel,
-  formatDayMonth,
-  formatLast,
-  formatSessionLength,
-  plural,
-} from "./format";
+import { appKeyLabel, formatDayMonth, formatLast, plural } from "./format";
+import { sessionLifetimeShort } from "@/components/sessions/sessionLifetime";
 import { deniedClientsSearch } from "./links";
 import { usePeopleHidden } from "./peopleHidden";
 import { PeopleHiddenNotice } from "./PeopleHiddenNotice";
@@ -515,10 +510,7 @@ function Configuration({
   settingsHref: string;
 }): JSX.Element {
   const facts: [string, string][] = [
-    [
-      "Session duration",
-      formatSessionLength(provider.sessionDurationHours * 3_600),
-    ],
+    ["Session lifetime", sessionLifetimeShort(provider)],
     ["Client access", effectiveClientAccessLabel(provider)],
     [
       "Self-registration",
