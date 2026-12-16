@@ -242,7 +242,7 @@ function HealthReport({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h4 className="text-[1.438rem] leading-[1.6] font-light">
+            <h4 className="min-w-0 text-[1.438rem] leading-[1.6] font-light">
               {server.name}
             </h4>
             <Badge variant="outline" className={badgeTone.neutral}>
@@ -255,7 +255,7 @@ function HealthReport({
           <p
             className={cn(MUTED, "flex flex-wrap items-center gap-x-2 text-sm")}
           >
-            <span className="whitespace-nowrap">{projectName} project</span>
+            <span className="min-w-0">{projectName} project</span>
             <span aria-hidden="true">·</span>
             <span className="whitespace-nowrap">
               Created {fmtDate(server.createdAt)}
@@ -278,7 +278,7 @@ function HealthReport({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <IssuerCard health={health} />
         <PeopleCard issuer={issuer} />
         <UpstreamCard issuer={issuer} />
@@ -300,7 +300,7 @@ function HealthReport({
         />
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {issuer && (
           <IssuerPanel
             issuer={issuer}
@@ -688,13 +688,15 @@ function ToolCallsChart({
         {/* One plot for every state, so the page below it never moves:
             columns are a fixed height whatever the busiest bucket holds, and
             an empty window lays its message over the same empty plot. */}
-        <div className="relative mx-6">
+        <div className="relative md:mx-6">
           <div
             role="img"
             aria-label={`Tool calls per ${unit}, ${rangeLabel(range)}. ${summary}`}
             className={cn(
               PLOT,
-              "flex items-end justify-between gap-1 overflow-x-auto px-6 pt-8 pb-4",
+              // Wide enough apart on a phone that the overhanging dates do not
+              // collide; the plot scrolls instead.
+              "flex items-end justify-between gap-5 overflow-x-auto px-6 pt-8 pb-4 @3xl/main:gap-1",
             )}
           >
             {points.map((point, index) => (

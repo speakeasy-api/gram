@@ -47,17 +47,15 @@ const column = createColumnHelper<DataTableFeatures, AdminCustomDomain>();
 const COLUMNS = column.columns([
   column.accessor("domain", {
     header: "Domain",
-    meta: { cellClassName: "whitespace-normal break-all min-w-48" },
     cell: ({ row }) => (
-      <span className="text-sm font-medium">{row.original.domain}</span>
+      <Table.Text className="font-medium">{row.original.domain}</Table.Text>
     ),
   }),
   column.display({
     id: "organization",
     header: "Organization",
-    meta: { cellClassName: "whitespace-normal" },
     cell: ({ row }) => (
-      <div>
+      <Table.Text>
         <Link
           to="/organizations/$idOrSlug/custom-domain"
           params={{
@@ -71,7 +69,7 @@ const COLUMNS = column.columns([
         <p className="text-muted-foreground text-xs">
           {row.original.organizationSlug}
         </p>
-      </div>
+      </Table.Text>
     ),
   }),
   column.display({
@@ -175,7 +173,7 @@ export function CustomDomains(): JSX.Element {
   };
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 md:p-6">
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold">Custom domains</h1>
         <p className="text-muted-foreground text-sm">
@@ -226,7 +224,7 @@ export function CustomDomains(): JSX.Element {
         </p>
       )}
 
-      <div className="overflow-clip rounded-lg border">
+      <Table.Frame aria-label="Custom domains">
         <Table cellPadding="condensed">
           <Table.Header table={table} />
           <Table.Body>
@@ -245,7 +243,7 @@ export function CustomDomains(): JSX.Element {
             )}
           </Table.Body>
         </Table>
-      </div>
+      </Table.Frame>
     </div>
   );
 }

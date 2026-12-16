@@ -178,7 +178,7 @@ function Grid({
           return [
             <div
               key={`${row.id}-name`}
-              className="self-center pr-2 font-semibold whitespace-nowrap"
+              className="self-center pr-2 font-semibold"
               title={row.id}
             >
               {row.name}
@@ -452,7 +452,7 @@ export function FleetHealth(): JSX.Element {
   const busy = query.isFetching || refresh.isPending;
 
   return (
-    <div className="space-y-8 p-6">
+    <div className="space-y-8 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold">Fleet health</h1>

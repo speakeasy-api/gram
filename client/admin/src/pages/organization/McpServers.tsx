@@ -209,7 +209,7 @@ export function McpServers({ org }: { org: AdminOrganization }): JSX.Element {
           replace
         />
       )}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Select
           value={selected.id}
           onValueChange={(project) => {
@@ -218,11 +218,15 @@ export function McpServers({ org }: { org: AdminOrganization }): JSX.Element {
             void navigate({ search: { project }, replace: true });
           }}
         >
-          <SelectTrigger size="sm" aria-label="Project" className="bg-card">
+          <SelectTrigger
+            size="sm"
+            aria-label="Project"
+            className="bg-card max-w-full"
+          >
             <FolderIcon />
             <span className="text-muted-foreground">Project</span>
             <SelectValue>
-              <span className="font-medium">{selected.name}</span>
+              <span className="truncate font-medium">{selected.name}</span>
             </SelectValue>
           </SelectTrigger>
           <SelectContent position="popper" align="start" className="min-w-64">
@@ -249,7 +253,7 @@ export function McpServers({ org }: { org: AdminOrganization }): JSX.Element {
         )}
       </div>
       <div className="overflow-x-auto rounded-lg border">
-        <Table cellPadding="condensed" className="min-w-3xl table-fixed">
+        <Table cellPadding="condensed" className="min-w-[60rem] table-fixed">
           <colgroup>
             <col className="w-48" />
             <col />

@@ -68,9 +68,9 @@ function Row({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className="grid grid-cols-[12rem_1fr] items-baseline gap-3 py-1">
+    <div className="grid grid-cols-1 gap-1 py-1 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-baseline sm:gap-3">
       <span className="text-muted-foreground text-sm">{label}</span>
-      <div className="text-sm">{children}</div>
+      <div className="min-w-0 text-sm">{children}</div>
     </div>
   );
 }
@@ -453,7 +453,8 @@ function InferenceSpendHistory({
       ) : showGraph ? (
         <figure
           aria-label="Monthly inference spend graph"
-          className="space-y-2"
+          // One grid for every month, so the bars share a width and compare.
+          className="grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-3 gap-y-2 sm:grid-cols-[5rem_minmax(8rem,1fr)_7rem]"
         >
           <figcaption className="sr-only">
             Monthly inference spend by completed UTC calendar month
@@ -464,7 +465,7 @@ function InferenceSpendHistory({
             return (
               <div
                 key={month.period_start}
-                className="grid grid-cols-[5rem_minmax(8rem,1fr)_7rem] items-center gap-3"
+                className="col-span-full grid grid-cols-subgrid items-center"
               >
                 <span className="text-muted-foreground text-xs">
                   {formatBillingDate(month.period_start) ?? month.period_start}

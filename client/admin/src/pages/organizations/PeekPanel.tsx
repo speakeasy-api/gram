@@ -35,11 +35,14 @@ export function PeekPanel({
   org,
   onClose,
   className,
+  notices,
   ref,
 }: {
   org: AdminOrganization;
   onClose: () => void;
   className?: string;
+  // What the page has to say while this panel covers it.
+  notices?: ReactNode;
   // The caller's, where it has one. The list handles keys above both the table
   // and this panel, and it has to tell the panel apart from the controls the
   // panel contains.
@@ -99,7 +102,7 @@ export function PeekPanel({
 
       {/* min-h-0 or the fields push the actions off the bottom. */}
       <div className="min-h-0 flex-1 overflow-auto px-4">
-        <dl className="grid grid-cols-[5.5rem_1fr] items-baseline gap-x-3 gap-y-1.5">
+        <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
           <Field label="Type">
             <Badge variant="outline" className={badgeTone.neutral}>
               {org.account_type}
@@ -123,11 +126,13 @@ export function PeekPanel({
         </dl>
       </div>
 
+      {notices && <div className="px-4 pt-2">{notices}</div>}
+
       <Separator />
       {/* Plain buttons, not a menu: this footer sits inside the subtree the
           list watches for Escape and the arrow keys, and a menu would answer
           Escape before the panel it is drawn in. */}
-      <div className="flex min-h-8 items-center gap-2 p-4">
+      <div className="flex min-h-8 flex-wrap items-center gap-2 p-4">
         <OrganizationActions
           org={org}
           layout="buttons"

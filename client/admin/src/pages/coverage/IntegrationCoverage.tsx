@@ -128,7 +128,7 @@ function SupportMatrixPage({ snapshot }: { snapshot: Snapshot }): JSX.Element {
             capability to inspect or edit its coverage.
           </p>
         </div>
-        <div className="text-muted-foreground text-right text-xs leading-5">
+        <div className="text-muted-foreground text-xs leading-5 sm:text-right">
           <p>
             {methods.length} methods · {products.length} products ·{" "}
             {capabilities.length} capabilities
@@ -220,7 +220,7 @@ function SupportMatrixPage({ snapshot }: { snapshot: Snapshot }): JSX.Element {
           {selection && (
             <fieldset
               disabled={mutation.isPending}
-              className="space-y-4 px-4 pb-6"
+              className="min-w-0 space-y-4 px-4 pb-6"
             >
               <p className="text-muted-foreground text-sm">
                 {selection.product

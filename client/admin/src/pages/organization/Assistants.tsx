@@ -63,15 +63,11 @@ function assistantColumns() {
   return assistantColumn.columns([
     assistantColumn.accessor("name", {
       header: "Name",
-      meta: { cellClassName: "whitespace-normal" },
-      cell: ({ row }) => <span className="text-sm">{row.original.name}</span>,
+      cell: ({ row }) => <Table.Text>{row.original.name}</Table.Text>,
     }),
     assistantColumn.accessor("project_name", {
       header: "Project",
-      meta: { cellClassName: "whitespace-normal" },
-      cell: ({ row }) => (
-        <span className="text-sm">{row.original.project_name}</span>
-      ),
+      cell: ({ row }) => <Table.Text>{row.original.project_name}</Table.Text>,
     }),
     assistantColumn.accessor("identity_state", {
       header: "Identity",
@@ -88,14 +84,13 @@ function assistantColumns() {
     }),
     assistantColumn.accessor("created_by_user_email", {
       header: "Creator",
-      meta: { cellClassName: "whitespace-normal break-all" },
       cell: ({ row }) => (
-        <span className="text-sm">
+        <Table.Text>
           {row.original.created_by_user_email ?? "Unknown"}
           {!row.original.creator_active && (
             <span className="text-muted-foreground"> (not a member)</span>
           )}
-        </span>
+        </Table.Text>
       ),
     }),
     assistantColumn.accessor("created_at", {
@@ -150,12 +145,7 @@ export function Assistants({ org }: { org: AdminOrganization }): JSX.Element {
           Manage assistant migrations
         </Link>
       </div>
-      <div
-        tabIndex={-1}
-        role="group"
-        aria-label="Assistants"
-        className="focus-visible:ring-ring overflow-clip rounded-lg border focus-visible:ring-2 focus-visible:outline-none"
-      >
+      <Table.Frame tabIndex={-1} aria-label="Assistants">
         <Table cellPadding="condensed">
           <Table.Header table={table} />
           <Table.Body>
@@ -170,7 +160,7 @@ export function Assistants({ org }: { org: AdminOrganization }): JSX.Element {
             )}
           </Table.Body>
         </Table>
-      </div>
+      </Table.Frame>
     </div>
   );
 }

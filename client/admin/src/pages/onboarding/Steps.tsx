@@ -159,7 +159,7 @@ function StepRow({
     >
       <TableCell
         className={cn(
-          "align-top font-medium whitespace-normal",
+          "min-w-48 align-top font-medium whitespace-normal",
           step.parentSlug && "pl-10",
         )}
       >
@@ -183,10 +183,10 @@ function StepRow({
           step.title
         )}
       </TableCell>
-      <TableCell className="text-muted-foreground max-w-xl align-top whitespace-normal">
+      <TableCell className="text-muted-foreground max-w-xl min-w-64 align-top whitespace-normal">
         {step.description}
       </TableCell>
-      <TableCell className="align-top whitespace-normal">
+      <TableCell className="min-w-32 align-top whitespace-normal">
         {step.requires.length > 0 ? (
           step.requires.map((slug, index) => (
             <span key={slug}>

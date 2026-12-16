@@ -161,7 +161,7 @@ export function TailscaleOAuthMigrationPage(): JSX.Element {
   }
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 md:p-6">
       <div>
         <h1 className="text-2xl font-semibold">Tailscale OAuth migration</h1>
         <p className="text-muted-foreground max-w-3xl">

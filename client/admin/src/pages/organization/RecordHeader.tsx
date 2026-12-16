@@ -26,7 +26,7 @@ export function RecordHeader({ org }: { org: AdminOrganization }): JSX.Element {
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="text-[1.438rem] leading-[1.6] font-light">
+          <h4 className="min-w-0 text-[1.438rem] leading-[1.6] font-light">
             {org.name}
           </h4>
           <Badge variant="outline" className={badgeTone.neutral}>

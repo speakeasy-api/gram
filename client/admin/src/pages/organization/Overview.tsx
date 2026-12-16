@@ -528,7 +528,7 @@ export function Overview({
           className="border-destructive [&_h5]:text-destructive"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-[1_1_12rem]">
               <p className="text-sm font-medium">
                 {org.disabled_at
                   ? "Re-enable organization"
@@ -553,7 +553,7 @@ export function Overview({
             />
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t pt-4">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-[1_1_12rem]">
               <p className="text-sm font-medium">Revoke API keys</p>
               <p className="text-muted-foreground mt-0.5 text-sm">
                 Review and revoke this organization's live API keys. Revoked

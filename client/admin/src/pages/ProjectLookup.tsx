@@ -26,7 +26,7 @@ export function ProjectLookup(): JSX.Element {
             placeholder="Project UUID or slug"
             value={idOrSlug}
             onChange={(e) => setIdOrSlug(e.target.value)}
-            className="w-96 px-2 py-1.5"
+            className="w-full max-w-96 px-2 py-1.5"
           />
           <Button
             type="submit"

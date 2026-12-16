@@ -56,7 +56,7 @@ export function Coverage({ org }: { org: AdminOrganization }): JSX.Element {
   const unmapped = loaded ? (coverage.data?.unmapped ?? []) : [];
 
   return (
-    <div className="space-y-8 p-6">
+    <div className="space-y-8 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-medium">Observed coverage</h2>
@@ -159,13 +159,13 @@ function CoverageTable({
       <table className="w-full min-w-[900px] border-collapse text-sm">
         <thead>
           <tr>
-            <th className="border-border text-muted-foreground w-48 border-r border-b p-3 text-left text-xs font-normal uppercase">
+            <th className="border-border text-muted-foreground w-48 min-w-48 border-r border-b p-3 text-left text-xs font-normal uppercase">
               Capability / surface
             </th>
             {surfaces.map((surface) => (
               <th
                 key={surface.id}
-                className="border-border border-r border-b p-3 text-left font-medium last:border-r-0"
+                className="border-border min-w-44 border-r border-b p-3 text-left font-medium last:border-r-0"
               >
                 {surface.name}
               </th>

@@ -331,6 +331,40 @@ describe("SiteHeader", () => {
     ]);
   });
 
+  it("offers the crumbs a narrow bar hides in a menu", async () => {
+    await renderRouteTree(routeTree, {
+      initialPath: `/organizations/${ORG.slug}/members`,
+      queryClient: seeded(),
+    });
+
+    fireEvent.keyDown(
+      within(bar()).getByRole("button", { name: "Show parent pages" }),
+      { key: "Enter" },
+    );
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.getAttribute("href"))).toEqual([
+      "/organizations",
+    ]);
+  });
+
+  it("closes the parent menu after following one of its links", async () => {
+    // From a page four crumbs deep to one three deep, so the menu is still
+    // mounted on arrival and nothing but the click can have closed it.
+    await renderRouteTree(routeTree, {
+      initialPath: `/organizations/${ORG.slug}/mcp-sign-in/client-registration`,
+      queryClient: seeded(),
+    });
+    fireEvent.keyDown(
+      within(bar()).getByRole("button", { name: "Show parent pages" }),
+      { key: "Enter" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: ORG.name }));
+
+    await waitFor(() => expect(crumbs().at(-1)).toBe("Overview"));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
   it("keeps a record reached by id addressed by id", async () => {
     // Linking the record crumb to the slug instead of the address it was
     // reached by sends one record to a second cache entry.

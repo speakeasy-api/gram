@@ -45,32 +45,24 @@ const memberColumn = createColumnHelper<
 const MEMBER_COLUMNS = memberColumn.columns([
   memberColumn.accessor("display_name", {
     header: "Member",
-    // Wrapping, against the table's own `whitespace-nowrap`. A name and an
-    // email have no length the column can be sized for, and the border around
-    // the table clips rather than scrolls, so a squeezed column has to fold the
-    // text instead of pushing it out of reach.
-    meta: { cellClassName: "whitespace-normal" },
     cell: ({ row }) => (
-      <span className="flex items-center gap-2 text-sm">
+      <div className="flex items-center gap-2">
         <span
           aria-hidden="true"
           className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-medium"
         >
           {monogram(row.original)}
         </span>
-        {memberName(row.original)}
-      </span>
+        <Table.Text>{memberName(row.original)}</Table.Text>
+      </div>
     ),
   }),
   memberColumn.accessor("email", {
     header: "Email",
-    // `break-all` rather than `break-words`: an email is one word, so a rule
-    // that only breaks between words never fires on it.
-    meta: { cellClassName: "whitespace-normal break-all" },
     cell: ({ row }) => (
-      <span className="text-muted-foreground text-sm">
+      <Table.Text className="text-muted-foreground">
         {row.original.email}
-      </span>
+      </Table.Text>
     ),
   }),
   memberColumn.accessor("last_login", {
@@ -141,9 +133,7 @@ export function Members({ org }: { org: AdminOrganization }): JSX.Element {
           {rows.length === 1 ? "1 member" : `${rows.length} members`}
         </p>
       )}
-      {/* `overflow-clip`, not `overflow-hidden`: hidden makes this a scroll
-          container and the `sticky top-0` header would pin to it, not the page. */}
-      <div className="overflow-clip rounded-lg border">
+      <Table.Frame aria-label="Members">
         <Table cellPadding="condensed">
           <Table.Header table={table} />
           <Table.Body>
@@ -158,7 +148,7 @@ export function Members({ org }: { org: AdminOrganization }): JSX.Element {
             )}
           </Table.Body>
         </Table>
-      </div>
+      </Table.Frame>
     </div>
   );
 }

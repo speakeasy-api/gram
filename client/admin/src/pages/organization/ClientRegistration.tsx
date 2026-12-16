@@ -271,7 +271,7 @@ export function ClientRegistration({
           </p>
         </div>
         {report.issuers.length > 0 && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               disabled={report.issuersTruncated}

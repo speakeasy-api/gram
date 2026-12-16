@@ -1,7 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 
-import { selectColumn, type DataTableFeatures } from "@/components/data-table";
+import {
+  DataTable,
+  selectColumn,
+  type DataTableFeatures,
+} from "@/components/data-table";
 import { Trial } from "@/components/Trial";
 import { Badge } from "@/components/ui/badge";
 import { badgeTone } from "@/lib/badgeTone";
@@ -33,18 +37,20 @@ export const ORG_COLUMNS = column.columns([
     // The link, not the row, carries the keyboard path and the accessible
     // name. It also lets the operator open the organization in a new tab.
     cell: ({ row }) => (
-      <Link
-        to="/organizations/$idOrSlug"
-        params={{ idOrSlug: row.original.slug || row.original.id }}
-        className="text-sm underline-offset-4 hover:underline focus-visible:underline"
-      >
-        {row.original.name}
-      </Link>
+      <DataTable.Text>
+        <Link
+          to="/organizations/$idOrSlug"
+          params={{ idOrSlug: row.original.slug || row.original.id }}
+          className="underline-offset-4 hover:underline focus-visible:underline"
+        >
+          {row.original.name}
+        </Link>
+      </DataTable.Text>
     ),
   }),
   column.accessor("slug", {
     header: "Slug",
-    cell: ({ row }) => <span className="text-sm">{row.original.slug}</span>,
+    cell: ({ row }) => <DataTable.Text>{row.original.slug}</DataTable.Text>,
   }),
   column.accessor("account_type", {
     header: "Type",

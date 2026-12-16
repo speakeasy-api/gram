@@ -283,7 +283,7 @@ export function EncryptionTransitions(): JSX.Element {
   const running = bulk !== null;
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 md:p-6">
       {confirmDialog}
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
@@ -488,7 +488,7 @@ export function EncryptionTransitions(): JSX.Element {
         </p>
       )}
 
-      <div className="overflow-clip rounded-lg border">
+      <div className="overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>

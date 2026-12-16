@@ -117,12 +117,12 @@ export function SpendBreakdown({
       <div className="bg-card space-y-3 rounded-md border p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {data ? (
-            <fieldset className="flex flex-wrap items-center gap-4">
+            <fieldset className="flex min-w-0 flex-wrap items-center gap-4">
               <legend className="sr-only">Products</legend>
               {data.products.map((product) => (
                 <label
                   key={product.id}
-                  className="flex items-center gap-2 text-sm"
+                  className="flex min-w-0 items-center gap-2 text-sm"
                 >
                   <Checkbox
                     checked={selectedProducts.has(product.id)}
@@ -132,10 +132,10 @@ export function SpendBreakdown({
                   />
                   <span
                     aria-hidden="true"
-                    className="size-2.5 rounded-full"
+                    className="size-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: SPEND_PRODUCT_COLOR[product.id] }}
                   />
-                  {product.label}
+                  <span className="min-w-0">{product.label}</span>
                 </label>
               ))}
             </fieldset>

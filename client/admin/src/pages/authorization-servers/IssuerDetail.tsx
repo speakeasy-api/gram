@@ -14,7 +14,7 @@ export function IssuerDetail(): JSX.Element | null {
   const { issuerId } = useParams({ from: "/remote-session-issuers/$issuerId" });
   const query = useQuery(adminGetGlobalIssuerQuery({ id: issuerId }));
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       {query.isPending && <p role="status">Loading issuer…</p>}
       {query.error && (
         <p role="alert">
@@ -30,7 +30,7 @@ export function IssuerDetail(): JSX.Element | null {
             {query.data.issuer.logoAssetId && (
               <IssuerLogo id={query.data.issuer.logoAssetId} />
             )}
-            <div>
+            <div className="min-w-0">
               <h1 className="text-xl font-semibold">
                 {query.data.issuer.name || query.data.issuer.issuer}
               </h1>
@@ -79,7 +79,7 @@ export function IssuerOverview(): JSX.Element | null {
   const { data } = useQuery(adminGetGlobalIssuerQuery({ id: issuerId }));
   const navigate = useNavigate();
   return data ? (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <dl className="grid gap-3 sm:grid-cols-2">
         <div>
           <dt className="text-muted-foreground text-sm">Scope</dt>

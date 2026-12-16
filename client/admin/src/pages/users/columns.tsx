@@ -1,6 +1,6 @@
 import { createColumnHelper } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
-import type { DataTableFeatures } from "@/components/data-table";
+import { DataTable, type DataTableFeatures } from "@/components/data-table";
 import type { AdminUser } from "@/lib/gramAdminApi";
 import { fmtDateShort } from "@/lib/utils";
 import { UserActions } from "./UserActions";
@@ -8,9 +8,14 @@ const column = createColumnHelper<DataTableFeatures, AdminUser>();
 export const USER_COLUMNS = column.columns([
   column.accessor("display_name", {
     header: "Name",
-    cell: ({ row }) => row.original.display_name || "—",
+    cell: ({ row }) => (
+      <DataTable.Text>{row.original.display_name || "—"}</DataTable.Text>
+    ),
   }),
-  column.accessor("email", { header: "Email" }),
+  column.accessor("email", {
+    header: "Email",
+    cell: ({ row }) => <DataTable.Text>{row.original.email}</DataTable.Text>,
+  }),
   column.accessor("organizations", {
     header: "Organizations",
     cell: ({ row }) => {

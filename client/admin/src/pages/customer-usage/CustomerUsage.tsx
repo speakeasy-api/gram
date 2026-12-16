@@ -158,7 +158,7 @@ export function CustomerUsage(): JSX.Element {
     view.idle.length === 0;
 
   return (
-    <div className="@container space-y-6 p-6">
+    <div className="@container space-y-6 md:p-6">
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold">Customer usage</h1>
         <p className="text-muted-foreground text-sm">

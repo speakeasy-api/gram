@@ -95,7 +95,10 @@ export function AdminMcpSetup(): JSX.Element {
           </p>
         </div>
         <Tabs defaultValue="claude" className="min-w-0">
-          <TabsList aria-label="MCP client" className="h-auto flex-wrap">
+          <TabsList
+            aria-label="MCP client"
+            className="h-auto! max-w-full flex-wrap justify-start"
+          >
             <TabsTrigger value="claude">Claude Code</TabsTrigger>
             <TabsTrigger value="claude-desktop">Claude Desktop</TabsTrigger>
             <TabsTrigger value="codex">Codex</TabsTrigger>

@@ -1,4 +1,11 @@
-import { Fragment, type JSX } from "react";
+import {
+  Fragment,
+  useCallback,
+  useRef,
+  useState,
+  type ComponentProps,
+  type JSX,
+} from "react";
 import { useQueries, type QueryKey } from "@tanstack/react-query";
 import {
   useLinkProps,
@@ -10,14 +17,22 @@ import {
 import { CommandPalette } from "@/components/command-palette";
 import {
   Breadcrumb,
+  BreadcrumbEllipsis,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { cn } from "@/lib/utils";
 
 // Given as the query that holds the record, not as a name: the bar renders
 // before a cold record's fetch lands, so it needs something to watch.
@@ -65,7 +80,8 @@ function CrumbLink({
   to,
   search,
   children,
-}: {
+  ...props
+}: Omit<ComponentProps<typeof BreadcrumbLink>, "asChild" | "children"> & {
   to: LinkProps["to"];
   search: Record<string, unknown> | undefined;
   children: string;
@@ -84,7 +100,7 @@ function CrumbLink({
   });
 
   return (
-    <BreadcrumbLink asChild>
+    <BreadcrumbLink asChild {...props}>
       <a {...linkProps} aria-current={undefined}>
         {children}
       </a>
@@ -104,6 +120,73 @@ function ownSearch(
   if (typeof validate !== "function") return undefined;
   return (validate as (s: Record<string, unknown>) => Record<string, unknown>)(
     search,
+  );
+}
+
+type ShownCrumb = {
+  id: string;
+  to: LinkProps["to"];
+  search: Record<string, unknown> | undefined;
+  label: string;
+};
+
+// The crumbs a narrow bar has no room for.
+function ParentPagesMenu({ crumbs }: { crumbs: ShownCrumb[] }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  // The bar's width hides the trigger, but an open menu is drawn elsewhere and
+  // would stay, blocking a page that already shows every crumb.
+  const watch = useCallback((node: HTMLDivElement | null) => {
+    box.current = node;
+    if (!node) return;
+    const observer = new ResizeObserver(() => {
+      if (getComputedStyle(node).display === "none") setOpen(false);
+    });
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      box.current = null;
+    };
+  }, []);
+
+  return (
+    <div ref={watch} className="flex shrink-0 items-center @3xl/header:hidden">
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger
+          aria-label="Show parent pages"
+          className="rounded-md"
+        >
+          <BreadcrumbEllipsis className="w-6" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="max-w-(--radix-dropdown-menu-content-available-width)"
+          onCloseAutoFocus={(event) => {
+            const node = box.current;
+            if (!node || getComputedStyle(node).display !== "none") return;
+            // The trigger is hidden and cannot take the keyboard back.
+            event.preventDefault();
+            node.parentElement?.querySelector<HTMLElement>("ol a")?.focus();
+          }}
+        >
+          {crumbs.map(({ id, to, search, label }) => (
+            <DropdownMenuItem
+              key={id}
+              asChild
+              className="wrap-anywhere"
+              // Closed by hand: the router cancels the click to navigate in
+              // place, which the menu reads as a request to stay open.
+              onClick={() => setOpen(false)}
+            >
+              <CrumbLink to={to} search={search}>
+                {label}
+              </CrumbLink>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
@@ -153,26 +236,53 @@ export function SiteHeader(): JSX.Element {
     ];
   });
 
+  // The bar is one line tall. A narrow one has room for the view and the record
+  // it belongs to, so anything further up moves into a menu. Both are rendered
+  // and the bar's own width picks, because an open sidebar takes as much from a
+  // tablet as a phone never had.
+  const collapsed = crumbs.slice(0, -2);
+
   return (
-    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
+    <header className="@container/header flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
       <div className="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
-        <SidebarTrigger className="-ml-1" />
+        <SidebarTrigger className="-ml-1 max-md:size-9" />
         <Separator
           orientation="vertical"
-          className="mx-2 data-[orientation=vertical]:h-4"
+          className="mr-2 data-[orientation=vertical]:h-4 md:mx-2"
         />
-        <Breadcrumb>
-          <BreadcrumbList className="text-base">
+        <Breadcrumb className="flex min-w-0 items-center gap-1.5">
+          {/* Beside the list, not in it: a menu is not a step on the path. */}
+          {collapsed.length > 0 && <ParentPagesMenu crumbs={collapsed} />}
+          <BreadcrumbList className="min-w-0 flex-nowrap text-base">
             {crumbs.map(({ id, to, search, label }, index) => (
               <Fragment key={id}>
-                {index > 0 && <BreadcrumbSeparator />}
-                <BreadcrumbItem>
+                {index > 0 && (
+                  <BreadcrumbSeparator
+                    className={cn(
+                      "shrink-0",
+                      index < collapsed.length && "hidden @3xl/header:block",
+                    )}
+                  />
+                )}
+                {/* A long name gives up its own tail rather than wrapping the
+                    bar or pushing search out of it. The parents give way
+                    first, because the current page is the one that says where
+                    the operator is. */}
+                <BreadcrumbItem
+                  className={cn(
+                    index === crumbs.length - 1
+                      ? "min-w-0"
+                      : "min-w-12 shrink-[999]",
+                    index < collapsed.length &&
+                      "hidden @3xl/header:inline-flex",
+                  )}
+                >
                   {index === crumbs.length - 1 ? (
-                    <BreadcrumbPage className="font-medium">
+                    <BreadcrumbPage className="truncate font-medium">
                       {label}
                     </BreadcrumbPage>
                   ) : (
-                    <CrumbLink to={to} search={search}>
+                    <CrumbLink to={to} search={search} className="truncate">
                       {label}
                     </CrumbLink>
                   )}

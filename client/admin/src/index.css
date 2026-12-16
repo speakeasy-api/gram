@@ -147,10 +147,30 @@
   }
 
   body {
-    @apply bg-background text-foreground;
+    /* Names, slugs and ids arrive as one long word. This breaks one only when
+       it would otherwise leave its box, and it leaves a table column's minimum
+       width alone, so a wide table scrolls instead of shredding its cells. */
+    @apply bg-background text-foreground wrap-break-word;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+  /* Overlays size their one grid column to the longest word in it, so a long
+     name would push the buttons off a phone. Unlike the body's rule, this one
+     lets the column shrink. Tables keep the body's, or their columns would
+     collapse to a letter each. */
+  [role="dialog"],
+  [role="alertdialog"] {
+    @apply wrap-anywhere;
+  }
+  /* A wrapped title can make a dialog taller than the screen, and a centred box
+     with no scroll puts its buttons out of reach. */
+  [data-slot="dialog-content"] {
+    @apply max-h-[calc(100dvh-2rem)] overflow-y-auto;
+  }
+  [role="dialog"] table,
+  [role="alertdialog"] table {
+    @apply wrap-break-word;
   }
 
   html,

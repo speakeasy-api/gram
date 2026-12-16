@@ -48,18 +48,16 @@ const installColumn = createColumnHelper<DataTableFeatures, HookFleetInstall>();
 const INSTALL_COLUMNS = installColumn.columns([
   installColumn.accessor("user_email", {
     header: "User",
-    meta: { cellClassName: "whitespace-normal break-all" },
     cell: ({ row }) => (
-      <span className="text-sm">{row.original.user_email || "-"}</span>
+      <Table.Text>{row.original.user_email || "-"}</Table.Text>
     ),
   }),
   installColumn.accessor("hostname", {
     header: "Machine",
-    meta: { cellClassName: "whitespace-normal break-all" },
     cell: ({ row }) => (
-      <span className="text-muted-foreground text-sm">
+      <Table.Text className="text-muted-foreground">
         {row.original.hostname || "-"}
-      </span>
+      </Table.Text>
     ),
   }),
   installColumn.accessor("harness", {
@@ -155,7 +153,7 @@ export function HookFleetView({
   ).length;
 
   return (
-    <div className="space-y-8 p-6">
+    <div className="space-y-8 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-medium">Hooks fleet</h2>
@@ -201,7 +199,7 @@ export function HookFleetView({
       )}
 
       {data && (
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 @3xl/main:grid-cols-3">
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Versions</h3>
             <ul className="divide-y rounded-lg border text-sm">
@@ -232,7 +230,7 @@ export function HookFleetView({
 
       <section className="space-y-2">
         <h3 className="text-sm font-medium">Machines</h3>
-        <div className="overflow-clip rounded-lg border">
+        <Table.Frame aria-label="Machines">
           <Table cellPadding="condensed">
             <Table.Header table={table} />
             <Table.Body>
@@ -251,7 +249,7 @@ export function HookFleetView({
               )}
             </Table.Body>
           </Table>
-        </div>
+        </Table.Frame>
       </section>
     </div>
   );

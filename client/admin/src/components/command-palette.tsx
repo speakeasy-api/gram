@@ -374,11 +374,14 @@ export function CommandPalette(): JSX.Element {
         // there is room for one. Never hidden outright: the shortcut is the
         // only other way in, and a narrow screen is the one most likely to be
         // attached to no keyboard at all.
-        className="text-muted-foreground ml-auto w-9 justify-center gap-2 px-0 font-normal sm:w-60 sm:justify-start sm:px-3"
+        className="text-muted-foreground ml-auto w-9 justify-center gap-2 px-0 font-normal @2xl/header:w-60 @2xl/header:justify-start @2xl/header:px-3"
       >
         <SearchIcon />
-        <span className="hidden sm:inline">Search...</span>
-        <CommandShortcut aria-hidden="true" className="hidden sm:inline">
+        <span className="hidden @2xl/header:inline">Search...</span>
+        <CommandShortcut
+          aria-hidden="true"
+          className="hidden @2xl/header:inline"
+        >
           {shortcut.label}
         </CommandShortcut>
       </Button>

@@ -59,7 +59,7 @@ export function PlatformMcpFeedbackPage(): JSX.Element {
   const rows = feedback.data?.feedback;
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 md:p-6">
       <div>
         <h1 className="text-2xl font-semibold">Platform MCP feedback</h1>
         <p className="text-muted-foreground">
@@ -122,7 +122,7 @@ export function PlatformMcpFeedbackPage(): JSX.Element {
                 <TableCell className="font-mono text-xs">
                   {row.failure_category ?? "–"}
                 </TableCell>
-                <TableCell className="max-w-md whitespace-pre-wrap">
+                <TableCell className="max-w-md min-w-64 whitespace-pre-wrap">
                   {row.note ?? "–"}
                 </TableCell>
               </TableRow>

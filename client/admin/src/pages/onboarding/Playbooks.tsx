@@ -552,13 +552,13 @@ export function OnboardingPlaybooks({
                 );
                 return (
                   <TableRow key={useCase.id} data-use-case={useCase.id}>
-                    <TableCell className="align-top font-medium whitespace-normal">
+                    <TableCell className="min-w-44 align-top font-medium whitespace-normal">
                       {useCase.name}
                     </TableCell>
-                    <TableCell className="text-muted-foreground max-w-xl align-top whitespace-normal">
+                    <TableCell className="text-muted-foreground max-w-xl min-w-64 align-top whitespace-normal">
                       {useCase.description}
                     </TableCell>
-                    <TableCell className="align-top whitespace-normal">
+                    <TableCell className="min-w-44 align-top whitespace-normal">
                       {fallback ? (
                         fallback.name
                       ) : (
@@ -629,13 +629,13 @@ export function OnboardingPlaybooks({
                     data-highlighted={highlighted || undefined}
                     className={cn(highlighted && "bg-accent")}
                   >
-                    <TableCell className="align-top font-medium whitespace-normal">
+                    <TableCell className="min-w-44 align-top font-medium whitespace-normal">
                       <PlaybookName playbook={playbook} />
                     </TableCell>
-                    <TableCell className="align-top whitespace-normal">
+                    <TableCell className="min-w-44 align-top whitespace-normal">
                       {appliesTo(playbook)}
                     </TableCell>
-                    <TableCell className="text-muted-foreground max-w-xl align-top whitespace-normal">
+                    <TableCell className="text-muted-foreground max-w-xl min-w-64 align-top whitespace-normal">
                       {stepChain(playbook)}
                     </TableCell>
                     <TableCell className="align-top">

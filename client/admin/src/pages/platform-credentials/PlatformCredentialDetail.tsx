@@ -43,7 +43,7 @@ function Row({
   value: string | undefined;
 }): JSX.Element {
   return (
-    <div className="grid grid-cols-[12rem_1fr] items-center gap-4 py-2 text-sm">
+    <div className="grid grid-cols-1 gap-1 py-2 text-sm sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-center sm:gap-4">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="flex min-w-0 items-center gap-2">
         {value ? (
@@ -69,7 +69,7 @@ function Configuration({
     <section className="grid gap-2">
       <h2 className="text-base font-semibold">Configuration</h2>
       <dl className="divide-y">
-        <div className="grid grid-cols-[12rem_1fr] items-center gap-4 py-2 text-sm">
+        <div className="grid grid-cols-1 gap-1 py-2 text-sm sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-center sm:gap-4">
           <dt className="text-muted-foreground">Authentication</dt>
           <dd>
             <Badge variant="outline">{authMethodLabel(method)}</Badge>
@@ -92,11 +92,11 @@ function Configuration({
           />
         )}
         <Row label="Credential ID" value={credential.id} />
-        <div className="grid grid-cols-[12rem_1fr] gap-4 py-2 text-sm">
+        <div className="grid grid-cols-1 gap-1 py-2 text-sm sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
           <dt className="text-muted-foreground">Created</dt>
           <dd>{credential.createdAt.toLocaleString()}</dd>
         </div>
-        <div className="grid grid-cols-[12rem_1fr] gap-4 py-2 text-sm">
+        <div className="grid grid-cols-1 gap-1 py-2 text-sm sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
           <dt className="text-muted-foreground">Updated</dt>
           <dd>{credential.updatedAt.toLocaleString()}</dd>
         </div>
@@ -126,7 +126,7 @@ function Verification({ id }: { id: string }): JSX.Element {
 
   return (
     <section className="grid gap-3">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold">Verify</h2>
           <p className="text-muted-foreground text-sm">
@@ -212,7 +212,7 @@ export function PlatformCredentialDetail(): JSX.Element {
   };
 
   return (
-    <div className="grid max-w-3xl gap-8">
+    <div className="grid max-w-3xl grid-cols-1 gap-8">
       {query.isPending && <p role="status">Loading credential…</p>}
       {query.error && (
         <div role="alert">
@@ -224,8 +224,8 @@ export function PlatformCredentialDetail(): JSX.Element {
       )}
       {query.data && (
         <>
-          <header className="flex items-start justify-between gap-4">
-            <div>
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
               <h1 className="text-xl font-semibold">{query.data.name}</h1>
               <p className="text-muted-foreground text-sm">
                 Platform GCP IAM credential

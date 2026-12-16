@@ -53,8 +53,16 @@ export function MeterUsagePeriod({
             );
         }}
       >
-        <SelectTrigger aria-label="Billing cycle" className="w-auto min-w-60">
-          <SelectValue />
+        <SelectTrigger
+          aria-label="Billing cycle"
+          className="w-auto max-w-full min-w-60"
+        >
+          {/* Shorter than its option, so "(current)" still fits a phone. */}
+          <SelectValue>
+            {selectedCycle
+              ? `${cycleMonth.format(selectedCycle.from)}${selectedCycle === cycles.at(-1) ? " (current)" : ""}`
+              : "Custom date range"}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {!selectedCycle && (

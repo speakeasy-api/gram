@@ -733,7 +733,7 @@ export function RevokeApiKeysPage({
 
   return (
     <TooltipProvider>
-      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5 p-6 pb-28">
+      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5 pb-28 md:p-6 md:pb-28">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold">Revoke API keys</h1>
           <p className="text-muted-foreground text-sm">
@@ -750,7 +750,10 @@ export function RevokeApiKeysPage({
             value={scope}
             onValueChange={(next) => changeScope(next as ApiKeyRevocationScope)}
           >
-            <TabsList aria-label="Revoke by">
+            <TabsList
+              aria-label="Revoke by"
+              className="h-auto! max-w-full flex-wrap justify-start"
+            >
               {SCOPE_IDS.map((id) => (
                 <TabsTrigger key={id} value={id} disabled={revoking}>
                   {SCOPE_LABELS[id]}

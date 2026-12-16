@@ -31,7 +31,7 @@ export function CopyValue({
   useOnUnmount(() => clearTimeout(timer.current));
 
   return (
-    <span className="flex items-center gap-1">
+    <span className="flex min-w-0 items-center gap-1">
       <span className={cn("truncate font-mono text-xs", className)}>
         {value}
       </span>

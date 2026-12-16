@@ -30,7 +30,8 @@ import {
  * table instance.
  *
  * Compose it: `DataTable.Header`, `DataTable.Body`, `DataTable.Row`. A page
- * keeps its own per-row classes and handlers that way.
+ * keeps its own per-row classes and handlers that way. Put the whole table in
+ * `DataTable.Frame`, which is what lets it scroll sideways on a phone.
  *
  * The `ui/table` primitives are stock shadcn, so the padding scale lives here
  * rather than in the primitive.
@@ -149,6 +150,61 @@ const cellPaddingClasses: Record<TableCellPadding, string> = {
   normal: "",
   spacious: "[&_th]:h-12 [&_th]:px-4 [&_td]:px-4 [&_td]:py-3",
 };
+
+/**
+ * The bordered box a page puts its table in, and the only thing on the page
+ * that scrolls sideways. Without it a table wider than the window is either cut
+ * off or drags the whole page with it.
+ *
+ * It scrolls only while the table does not fit. Scrolling one axis makes a box
+ * scroll both, which captures the sticky header, so a table that fits is
+ * clipped instead and its header stays pinned to the page. One that does not
+ * fit gives that up, because clipping would put columns out of reach.
+ *
+ * A scrolling frame is a tab stop, because a table of plain text has nothing
+ * inside to focus and the arrow keys would never reach its far columns. That is
+ * also why it has to be named.
+ *
+ * `shrink-0` because a scroll box in a column flexbox has no minimum height,
+ * and the page's other content would squash it to nothing.
+ */
+function DataTableFrame({
+  className,
+  tabIndex,
+  ...props
+}: React.ComponentProps<"div"> & {
+  "aria-label": string;
+}): React.JSX.Element {
+  const [overflows, setOverflows] = React.useState(false);
+
+  const watch = React.useCallback((box: HTMLDivElement | null) => {
+    const table = box?.querySelector("table");
+    if (!box || !table) return;
+    const measure = (): void => {
+      // A pixel of slack for widths the browser rounds apart.
+      setOverflows(table.offsetWidth > box.clientWidth + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={watch}
+      role="group"
+      tabIndex={overflows ? 0 : tabIndex}
+      className={cn(
+        "focus-visible:ring-ring max-w-full shrink-0 rounded-lg border focus-visible:ring-2 focus-visible:outline-none",
+        overflows ? "overflow-x-auto" : "overflow-clip",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
 function DataTableRoot({
   cellPadding = "normal",
@@ -272,6 +328,28 @@ function DataTableRow<T extends RowData>({
   );
 }
 
+/**
+ * A value whose length nobody controls: a name, an email, a slug, a hostname.
+ *
+ * Takes its natural width, so a narrow window makes the table scroll rather
+ * than folding "amara@example.com" over five lines, and stops at a cap, so one
+ * very long value wraps instead of pushing every other column out of reach.
+ */
+function DataTableText({
+  className,
+  ...props
+}: React.ComponentProps<"div">): React.JSX.Element {
+  return (
+    <div
+      className={cn(
+        "w-max max-w-72 text-sm whitespace-normal wrap-break-word",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 function DataTableNoResultsMessage({
   className,
   children,
@@ -293,9 +371,11 @@ function DataTableNoResultsMessage({
 }
 
 export const DataTable = Object.assign(DataTableRoot, {
+  Frame: DataTableFrame,
   Header: DataTableHeader,
   Body: TableBody,
   Row: DataTableRow,
   Cell: TableCell,
+  Text: DataTableText,
   NoResultsMessage: DataTableNoResultsMessage,
 });

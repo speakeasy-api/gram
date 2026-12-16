@@ -32,7 +32,9 @@ export function AdminLayout(): JSX.Element {
     >
       <AppSidebar />
 
-      <SidebarInset>
+      {/* A flex item is never narrower than its content by default, so without
+          min-w-0 one long name would widen the whole pane past the window. */}
+      <SidebarInset className="min-w-0">
         <SiteHeader />
         {/* One link without min-h-0 makes every child below content-sized. */}
         <div className="flex min-h-0 flex-1 flex-col">

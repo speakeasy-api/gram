@@ -254,11 +254,11 @@ function Documents({
                       {document.displayName}
                     </TableCell>
                     <TableCell>
-                      <div className="w-48 max-w-full sm:w-64">
+                      <div className="w-max max-w-72">
                         <CopyValue
                           label={`CIMD URL of ${document.displayName}`}
                           value={document.url}
-                          className="break-all whitespace-normal!"
+                          className="wrap-break-word whitespace-normal!"
                         />
                         <p className="text-muted-foreground text-xs">
                           {document.isPattern ? "URL pattern" : "Exact URL"}
@@ -433,7 +433,7 @@ export function AIProductDetail(): JSX.Element {
               ref={heading}
               tabIndex={-1}
               data-product-id={data.id}
-              className="text-xl font-semibold break-words outline-none"
+              className="min-w-0 text-xl font-semibold break-words outline-none"
             >
               {data.displayName}
             </h1>

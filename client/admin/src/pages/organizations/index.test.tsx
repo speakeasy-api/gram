@@ -43,6 +43,7 @@ import { routeTree } from "@/routeTree.gen";
 import { organizationsSearchSchema } from "@/lib/organizationSearch";
 import { dataTableFeatures } from "@/components/data-table";
 import { renderRouteTree } from "@/test/harness";
+import { stubNarrowWindow } from "@/test/viewport";
 
 import { ORG_COLUMNS } from "./columns";
 import { TableActionBar } from "./Toolbar";
@@ -2978,6 +2979,63 @@ describe("organizations list write actions", () => {
       screen.getByRole("button", { name: "Dismiss the failure" }),
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a failed re-enable inside a peek that covers the page", async () => {
+    stubNarrowWindow();
+    mocks.enableOrganization.mockRejectedValue(
+      new GramAdminError(404, null, "gram admin 404 Not Found"),
+    );
+    await renderRouteTree(routeTree, { initialPath: "/organizations" });
+
+    await peekOn(FIRST_ORG.name);
+    const sheet = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(sheet).getByRole("button", {
+          name: `Re-enable ${FIRST_ORG.name}`,
+        }),
+      );
+    });
+
+    const banner = await within(sheet).findByRole("alert");
+    expect(banner.textContent).toContain(
+      `Could not re-enable ${FIRST_ORG.name}`,
+    );
+  });
+
+  it("keeps the same peek when the window crosses the breakpoint", async () => {
+    const setNarrow = stubNarrowWindow();
+    await renderRouteTree(routeTree, { initialPath: "/organizations" });
+
+    await peekOn(FIRST_ORG.name);
+    const panel = peekPanel();
+    setNarrow(false);
+    expect(peekPanel()).toBe(panel);
+    setNarrow(true);
+    expect(peekPanel()).toBe(panel);
+  });
+
+  it("holds the keyboard in a side panel that comes to cover the page", async () => {
+    const setNarrow = stubNarrowWindow();
+    setNarrow(false);
+    await renderRouteTree(routeTree, { initialPath: "/organizations" });
+
+    const trigger = await peekOn(FIRST_ORG.name);
+    trigger.focus();
+    setNarrow(true);
+    expect(document.activeElement).toBe(peekPanel());
+    expect(trigger.closest("[inert]")).not.toBeNull();
+    expect(peekPanel().closest("[inert]")).toBeNull();
+    expect(liveRegion().closest("[inert]")).toBeNull();
+
+    setNarrow(false);
+    expect(document.querySelector("[inert]")).toBeNull();
+
+    setNarrow(true);
+    fireEvent.keyDown(peekPanel(), { key: "Escape" });
+    expect(document.querySelector("[inert]")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("takes the failure down when the next write succeeds", async () => {

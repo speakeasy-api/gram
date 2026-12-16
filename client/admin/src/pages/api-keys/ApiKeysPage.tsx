@@ -31,7 +31,7 @@ export function ApiKeysPage(): JSX.Element {
         })
       }
     >
-      <div className="mx-auto w-full max-w-6xl px-6 pt-6">
+      <div className="mx-auto w-full max-w-6xl md:px-6 md:pt-6">
         <TabsList aria-label="API keys">
           <TabsTrigger value="revoke">Revoke</TabsTrigger>
           <TabsTrigger value="idle">Idle keys</TabsTrigger>

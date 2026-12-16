@@ -142,7 +142,7 @@ function ProblemRow({
           "–"
         )}
       </TableCell>
-      <TableCell className="max-w-md whitespace-normal">
+      <TableCell className="max-w-md min-w-64 whitespace-normal">
         {problem.headline}
       </TableCell>
       <TableCell>
@@ -178,8 +178,8 @@ export function ConnectionProblems(): JSX.Element {
   const note = data ? cutShortNote(data) : undefined;
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-start justify-between gap-4">
+    <div className="space-y-6 md:p-6">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Connection problems</h1>
           <p className="text-muted-foreground">

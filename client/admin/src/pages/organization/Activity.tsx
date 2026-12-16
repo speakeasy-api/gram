@@ -218,11 +218,11 @@ function formatChangedValue(value: unknown): string {
 function ChangedFieldRow({ change }: { change: ChangedField }) {
   return (
     <div
-      className="border-border/50 flex items-start gap-3 border-b px-3 py-2 last:border-b-0"
+      className="border-border/50 flex flex-col items-start gap-1 border-b sm:flex-row sm:gap-3 px-3 py-2 last:border-b-0"
       data-field={change.field}
       role="listitem"
     >
-      <span className="text-muted-foreground w-[140px] shrink-0 pt-0.5 font-mono text-xs font-medium">
+      <span className="text-muted-foreground shrink-0 pt-0.5 sm:w-[140px] font-mono text-xs font-medium">
         {change.field}
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
@@ -524,11 +524,11 @@ function ActivityItem({ log }: { log: AuditLog }): JSX.Element {
         >
           {formatDate(log.createdAt)}
         </time>
-        <strong className="font-medium">{activityAction(log)}</strong>
+        <strong className="min-w-0 font-medium">{activityAction(log)}</strong>
         {log.isInternal ? <Badge variant="secondary">Internal</Badge> : null}
-        <span>{actorName(log)}</span>
+        <span className="min-w-0">{actorName(log)}</span>
         <span className="text-muted-foreground">→</span>
-        <span>{subjectName(log)}</span>
+        <span className="min-w-0">{subjectName(log)}</span>
         <span className="text-muted-foreground">via {log.actingSurface}</span>
         {showDiff && (
           <button

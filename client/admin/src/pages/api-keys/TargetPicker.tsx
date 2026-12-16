@@ -107,8 +107,11 @@ export function TargetPicker({
             disabled={disabled}
             className="border-input bg-background hover:bg-muted/40 focus-visible:ring-ring/50 flex h-10 w-full items-center gap-2 rounded-md border px-3 text-left text-sm shadow-xs outline-none focus-visible:ring-[3px] disabled:opacity-50"
           >
-            <SearchIcon aria-hidden="true" className="size-4 opacity-50" />
-            <span className="text-muted-foreground">
+            <SearchIcon
+              aria-hidden="true"
+              className="size-4 shrink-0 opacity-50"
+            />
+            <span className="text-muted-foreground truncate">
               Search {noun}s by name, slug or ID
             </span>
           </button>

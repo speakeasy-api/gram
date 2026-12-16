@@ -19,9 +19,9 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[14rem_1fr] items-baseline gap-3 py-1">
+    <div className="grid grid-cols-1 gap-1 py-1 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-baseline sm:gap-3">
       <span className="text-muted-foreground text-sm">{label}</span>
-      <div>{children}</div>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }

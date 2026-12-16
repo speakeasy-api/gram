@@ -512,7 +512,7 @@ function ChatAnalysis({ org }: { org: AdminOrganization }): JSX.Element {
                 : undefined;
             return (
               <div className="px-4 py-3" key={control.judge}>
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
                   <div>
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-medium">{control.label}</p>

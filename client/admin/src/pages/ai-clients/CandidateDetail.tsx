@@ -176,7 +176,7 @@ function Decide({
   const name = cimdCandidateName(candidate);
 
   return (
-    <div className="flex shrink-0 flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2">
       <ApproveCandidate
         candidate={candidate}
         detailKey={detailKey}
@@ -408,7 +408,7 @@ function Sightings({
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell className="text-muted-foreground whitespace-normal sm:whitespace-nowrap">
+                  <TableCell className="text-muted-foreground">
                     <Timestamp value={sighting.lastSeenAt} />
                   </TableCell>
                 </TableRow>
@@ -488,7 +488,7 @@ export function CandidateDetail(): JSX.Element {
               ref={heading}
               tabIndex={-1}
               data-candidate-id={data.id}
-              className="text-xl font-semibold break-all outline-none"
+              className="min-w-0 text-xl font-semibold wrap-break-word outline-none"
             >
               {cimdCandidateName(data)}
             </h1>

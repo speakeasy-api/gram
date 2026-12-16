@@ -17,8 +17,16 @@ import {
 
 import { dataTableFeatures, DataTable as Table } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAnnouncer } from "@/hooks/use-announcer";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { organizationsListQuery } from "@/lib/adminQueries";
 import {
   errorMessage,
@@ -79,6 +87,29 @@ function emptyStateMessage(isLoading: boolean, isError: boolean): string {
 // Keep the page local; filter or direction changes restart the result set.
 type Pager = { filters: string; page: number };
 
+/**
+ * Makes everything on the page except `node` inert, and returns the undo.
+ * Stops below the body, where dialogs opened from `node` are drawn, and leaves
+ * live regions alone because an inert one is announced to nobody.
+ */
+function isolate(node: HTMLElement): () => void {
+  const hidden: Element[] = [];
+  let branch: Element = node;
+  while (branch.parentElement && branch.parentElement !== document.body) {
+    for (const sibling of branch.parentElement.children) {
+      if (sibling === branch) continue;
+      if (sibling.hasAttribute("inert") || sibling.hasAttribute("aria-live"))
+        continue;
+      sibling.setAttribute("inert", "");
+      hidden.push(sibling);
+    }
+    branch = branch.parentElement;
+  }
+  return () => {
+    for (const element of hidden) element.removeAttribute("inert");
+  };
+}
+
 export function OrganizationsList(): JSX.Element {
   const search = useSearch({ from: ROUTE_ID });
   const navigate = useNavigate({ from: ROUTE_ID });
@@ -99,6 +130,10 @@ export function OrganizationsList(): JSX.Element {
   // word the announcement for a record that has already left the list.
   const [peek, setPeek] = useState<{ id: string; name: string }>();
   const peekedId = peek?.id;
+  // Chosen when the peek opens and kept until it closes. Swapping on a rotation
+  // would remount the panel, and with it any half-filled form or write in
+  // flight.
+  const [peekInSheet, setPeekInSheet] = useState(false);
   const peekedRow = useRef<HTMLTableRowElement>(null);
   const peekPanel = useRef<HTMLElement>(null);
   const scrollBox = useRef<HTMLDivElement>(null);
@@ -270,12 +305,32 @@ export function OrganizationsList(): JSX.Element {
     [],
   );
 
+  // Set while a side panel covers the page. Focus cannot go back to the list
+  // until this has run, so every way out of the panel calls it first.
+  const uncoverPage = useRef<() => void>(null);
+  // For a marker mounted while a side panel covers the page. The sheet does all
+  // this itself, but moving the panel into one would remount it.
+  const coverPage = useCallback((marker: HTMLElement | null) => {
+    const panel = peekPanel.current;
+    if (!marker || !panel) return;
+    const focused = document.activeElement;
+    const uncover = isolate(panel);
+    uncoverPage.current = uncover;
+    // A dialog opened over the panel keeps the keyboard it already has.
+    if (focused === document.body || focused?.closest("[inert]")) panel.focus();
+    return () => {
+      uncover();
+      uncoverPage.current = null;
+    };
+  }, []);
+
   const mountPeekPanel = useCallback((node: HTMLElement | null): void => {
     const focusWasInPanel =
       peekPanel.current?.contains(document.activeElement) === true;
     peekPanel.current = node;
     if (node || !peekedRecordLeft.current) return;
     peekedRecordLeft.current = false;
+    uncoverPage.current?.();
     // Only where the panel took its focus down with it. An operator who paged
     // or filtered the record away is already on a live control, and taking
     // their place in the page is worse than the bug this rescues.
@@ -290,21 +345,34 @@ export function OrganizationsList(): JSX.Element {
     scrollBox.current?.focus();
   }, []);
 
+  const isMobile = useIsMobile();
+  // The sheet keeps focus inside itself until it has unmounted, so a focus
+  // moved while it closes is taken back. It asks for the landing place after.
+  const closedPeekTrigger = useRef<HTMLElement>(null);
+  const focusAfterPeekSheet = useCallback((event: Event): void => {
+    event.preventDefault();
+    (closedPeekTrigger.current ?? scrollBox.current)?.focus();
+    closedPeekTrigger.current = null;
+  }, []);
+
   const closePeek = useCallback((): void => {
     const trigger = peekedRow.current?.querySelector<HTMLElement>(
       PEEK_TRIGGER_SELECTOR,
     );
+    closedPeekTrigger.current = trigger ?? null;
     setPeek(undefined);
     announce("Peek closed.");
+    uncoverPage.current?.();
     trigger?.focus();
   }, [announce]);
 
   const openPeek = useCallback(
     (org: AdminOrganization): void => {
+      if (!peekedId) setPeekInSheet(isMobile);
       setPeek({ id: org.id, name: org.name });
       announce(`Peeking at ${org.name}.`);
     },
-    [announce],
+    [announce, isMobile, peekedId],
   );
 
   const togglePeek = useCallback(
@@ -411,6 +479,41 @@ export function OrganizationsList(): JSX.Element {
     if (fromPeekedTrigger) peekTookTheKeyboard.current = true;
   };
 
+  const peekCoversPage = peeked !== undefined && (peekInSheet || isMobile);
+  // Drawn in the panel while it covers the page, or a write that fails from the
+  // panel's own buttons would report behind it.
+  const notices = (isError || writeFailure) && (
+    <>
+      {/* A failed refetch keeps the previous rows, so the failure has to show
+            outside the empty state or the operator reads stale data as fresh. */}
+      {isError && (
+        <div className="text-muted-foreground mb-2 text-sm">
+          Could not refresh organizations: {errorMessage(error)}
+        </div>
+      )}
+
+      {/* A write that has no dialog to fail in reports here, where it can be
+            read as well as heard, and stays until it is dismissed or a later
+            write succeeds. */}
+      {writeFailure && (
+        <div
+          role="alert"
+          className="mb-2 flex items-start justify-between gap-2 rounded-md border border-destructive/40 px-3 py-2 text-destructive text-sm"
+        >
+          <span>{writeFailure}</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label="Dismiss the failure"
+            onClick={() => setWriteFailure(null)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="flex h-full flex-col">
       <section className="flex min-h-0 flex-1 flex-col">
@@ -422,33 +525,7 @@ export function OrganizationsList(): JSX.Element {
           <Toolbar searchCleared={searchCleared} reporter={writeReporter} />
         </FiltersApplied.Provider>
 
-        {/* A failed refetch keeps the previous rows, so the failure has to show
-            outside the empty state or the operator reads stale data as fresh. */}
-        {isError && (
-          <div className="text-muted-foreground mb-2 text-sm">
-            Could not refresh organizations: {errorMessage(error)}
-          </div>
-        )}
-
-        {/* A write that has no dialog to fail in reports here, where it can be
-            read as well as heard, and stays until it is dismissed or a later
-            write succeeds. */}
-        {writeFailure && (
-          <div
-            role="alert"
-            className="mb-2 flex items-start justify-between gap-2 rounded-md border border-destructive/40 px-3 py-2 text-destructive text-sm"
-          >
-            <span>{writeFailure}</span>
-            <Button
-              variant="ghost"
-              size="xs"
-              aria-label="Dismiss the failure"
-              onClick={() => setWriteFailure(null)}
-            >
-              Dismiss
-            </Button>
-          </div>
-        )}
+        {!peekCoversPage && notices}
 
         {/* The only thing that speaks when the arrow keys swap the record under
             a panel that already holds the focus. Mounted for the life of the
@@ -614,13 +691,48 @@ export function OrganizationsList(): JSX.Element {
                 </div>
               </div>
 
-              {peeked ? (
+              {peeked && !peekInSheet ? (
                 <PeekPanel
                   ref={mountPeekPanel}
                   org={peeked.original}
                   onClose={closePeek}
-                  className="w-100 shrink-0"
+                  notices={peekCoversPage && notices}
+                  // Covers the page if the window narrows under it.
+                  className="bg-background w-100 max-w-1/2 shrink-0 max-md:fixed max-md:inset-0 max-md:z-40 max-md:w-full max-md:max-w-none max-md:rounded-none max-md:border-0"
                 />
+              ) : null}
+              {peeked && !peekInSheet && isMobile ? (
+                <span ref={coverPage} hidden />
+              ) : null}
+              {/* A phone has no room beside the list, so the panel goes over
+                  it. React still bubbles its keys to the handler above. */}
+              {peeked && peekInSheet ? (
+                <Sheet
+                  open
+                  onOpenChange={(open) => {
+                    if (!open) closePeek();
+                  }}
+                >
+                  <SheetContent
+                    className="w-full gap-0 sm:max-w-md"
+                    showCloseButton={false}
+                    onCloseAutoFocus={focusAfterPeekSheet}
+                  >
+                    <SheetHeader className="sr-only">
+                      <SheetTitle>Organization peek</SheetTitle>
+                      <SheetDescription>
+                        Details and actions for one organization.
+                      </SheetDescription>
+                    </SheetHeader>
+                    <PeekPanel
+                      ref={mountPeekPanel}
+                      org={peeked.original}
+                      onClose={closePeek}
+                      notices={notices}
+                      className="min-h-0 flex-1 rounded-none border-0"
+                    />
+                  </SheetContent>
+                </Sheet>
               ) : null}
             </div>
           </PeekProvider>

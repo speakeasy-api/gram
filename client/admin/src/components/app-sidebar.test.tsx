@@ -1,11 +1,18 @@
 import { aProject, anOrganization } from "@/test/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import { GramAdminError } from "@/lib/gramAdminApi";
 import { QueryClient } from "@tanstack/react-query";
 import { organizationQuery } from "@/lib/adminQueries";
 import { renderRouteTree } from "@/test/harness";
+import { stubNarrowWindow } from "@/test/viewport";
 import { routeTree } from "@/routeTree.gen";
 
 const mocks = vi.hoisted(() => ({
@@ -676,4 +683,43 @@ it("links the top-level outbound session issuer catalog", async () => {
     name: "Authorization Servers",
   });
   expect(link.getAttribute("href")).toBe("/remote-session-issuers");
+});
+
+describe("AppSidebar on a phone", () => {
+  async function openSheet(): Promise<HTMLElement> {
+    stubNarrowWindow();
+    await renderRouteTree(routeTree, { initialPath: "/organizations" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(toggle());
+    return screen.findByRole("dialog");
+  }
+
+  function toggle(): HTMLElement {
+    return screen.getByRole("button", { name: "Toggle Sidebar" });
+  }
+
+  it("opens as a sheet and closes once a link is followed", async () => {
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole("link", { name: "Projects" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("hands the keyboard back to the toggle when it closes", async () => {
+    const sheet = await openSheet();
+    const current = within(sheet).getByRole("link", { name: "Organizations" });
+    current.focus();
+    fireEvent.click(current);
+
+    await waitFor(() => expect(document.activeElement).toBe(toggle()));
+  });
+
+  it("stays open when a link is opened in another tab", async () => {
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole("link", { name: "Projects" }), {
+      metaKey: true,
+    });
+
+    expect(sheet.getAttribute("data-state")).toBe("open");
+  });
 });

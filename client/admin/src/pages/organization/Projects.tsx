@@ -149,10 +149,6 @@ function projectColumns(idOrSlug: string, organizationId: string) {
   return projectColumn.columns([
     projectColumn.accessor("name", {
       header: "Name",
-      // Wrapping, against the table's own `whitespace-nowrap`, for the reason
-      // the Members view gives: the border clips rather than scrolls, so a
-      // squeezed column folds its text instead of hiding it.
-      meta: { cellClassName: "whitespace-normal" },
       // The link, not the row, carries the keyboard path and the accessible
       // name. It also lets the operator open the project in a new tab.
       //
@@ -160,23 +156,23 @@ function projectColumns(idOrSlug: string, organizationId: string) {
       // project.get resolves a slug across all of them, and "default" matches
       // one project in every organization.
       cell: ({ row }) => (
-        <Link
-          to="/organizations/$idOrSlug/projects/$projectIdOrSlug"
-          params={{
-            idOrSlug,
-            projectIdOrSlug: row.original.id,
-          }}
-          className="text-sm underline-offset-4 hover:underline focus-visible:underline"
-        >
-          {row.original.name}
-        </Link>
+        <Table.Text>
+          <Link
+            to="/organizations/$idOrSlug/projects/$projectIdOrSlug"
+            params={{
+              idOrSlug,
+              projectIdOrSlug: row.original.id,
+            }}
+            className="underline-offset-4 hover:underline focus-visible:underline"
+          >
+            {row.original.name}
+          </Link>
+        </Table.Text>
       ),
     }),
     projectColumn.accessor("slug", {
       header: "Slug",
-      // `break-all`, because a slug is one word to a word-breaking rule.
-      meta: { cellClassName: "whitespace-normal break-all" },
-      cell: ({ row }) => <span className="text-sm">{row.original.slug}</span>,
+      cell: ({ row }) => <Table.Text>{row.original.slug}</Table.Text>,
     }),
     projectColumn.accessor("mcp_server_count", {
       // "MCP Servers", not "Toolsets": the count is both server models, the
@@ -269,9 +265,7 @@ export function Projects({
           {rows.length === 1 ? "1 project" : `${rows.length} projects`}
         </p>
       )}
-      {/* `overflow-clip`, not `overflow-hidden`: hidden makes this a scroll
-          container and the `sticky top-0` header would pin to it, not the page. */}
-      <div className="overflow-clip rounded-lg border">
+      <Table.Frame aria-label="Projects">
         <Table cellPadding="condensed">
           <Table.Header table={table} />
           <Table.Body>
@@ -286,6 +280,9 @@ export function Projects({
                 <Table.Row
                   key={row.id}
                   row={row}
+                  // The pinned actions cell inherits this, so the columns
+                  // scrolling under it do not show through.
+                  className="bg-background hover:bg-muted"
                   onClick={(project) => {
                     void navigate({
                       to: "/organizations/$idOrSlug/projects/$projectIdOrSlug",
@@ -300,7 +297,7 @@ export function Projects({
             )}
           </Table.Body>
         </Table>
-      </div>
+      </Table.Frame>
     </div>
   );
 }

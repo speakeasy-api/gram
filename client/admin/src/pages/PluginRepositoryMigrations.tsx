@@ -410,7 +410,7 @@ function EvidenceOutcome({
                     (entry) => entry.projectId === result.projectId,
                   )?.repositoryId ?? "—"}
                 </TableCell>
-                <TableCell className="whitespace-normal">
+                <TableCell className="min-w-64 whitespace-normal">
                   <Badge
                     variant={
                       result.status === "verified" || result.status === "bound"
