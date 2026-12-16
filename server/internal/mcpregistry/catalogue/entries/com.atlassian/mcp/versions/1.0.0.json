@@ -25,7 +25,7 @@
   "_meta": {
     "com.speakeasy.ai/catalog": {
       "supportsDcr": true,
-      "documentationUrl": "https://support.atlassian.com/atlassian-rovo-mcp-server/"
+      "documentationUrl": "https://support.atlassian.com/atlassian-ai-gateway/docs/use-atlassian-mcp-server/"
     },
     "com.speakeasy.ai/okta": {
       "oinNames": ["atlassian"]
