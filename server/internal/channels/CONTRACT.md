@@ -505,7 +505,11 @@ Operational checks after a deploy:
   slow retention sweep keep the rest from being sealed. The logged error names the failed step and the organization and
   project: a suspended or unavailable key points at the organization's
   encryption, while a failed transaction, query or commit points at the
-  database.
+  database. The sweep skips a disabled organization that has no active
+  Channels key, because none can be provisioned for it; its plaintext waits
+  until it is enabled again. Count only what the sweep can seal to tell
+  whether sealing has finished:
+  `SELECT count(*) FROM channels_messages m JOIN organization_metadata o ON o.id = m.organization_id WHERE m.body IS NOT NULL AND (o.disabled_at IS NULL OR EXISTS (SELECT 1 FROM data_encryption_keys k WHERE k.organization_id = m.organization_id AND k.use_case = 'channels-messages' AND k.state = 'active' AND k.deleted IS FALSE))`.
 - The sealing sweep finds plaintext through `channels_messages_plaintext_body_idx`,
   which its migration builds `CONCURRENTLY`. A failed build can leave an
   invalid index whose name blocks a retry. Check it with

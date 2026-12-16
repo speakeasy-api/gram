@@ -71,9 +71,19 @@ var channelsMessages = []channelsMessage{
 		"Private handoff: please check the release thread before continuing.", 3, 3},
 }
 
-// seedChannels writes Channels data for the selected seed project.
+// seedChannels writes Channels data for the selected seed project. A disabled
+// organization gets none: its message keys cannot be provisioned, so the
+// seeded plaintext bodies could never be sealed.
 func (s *seeder) seedChannels(ctx context.Context) error {
 	org, proj := s.orgID(), s.projectID()
+
+	disabled, err := s.q.ChannelsOrgIsDisabled(ctx, org)
+	if err != nil {
+		return fmt.Errorf("check whether the org is disabled: %w", err)
+	}
+	if disabled {
+		return nil
+	}
 
 	if err := s.q.ChannelsInsertSettings(ctx, repo.ChannelsInsertSettingsParams{
 		OrgID:       org,
@@ -191,6 +201,17 @@ func channelsPairKey(a, b uuid.UUID) string {
 // postflightChannels asserts the Channels surface landed in the right place.
 func (s *seeder) postflightChannels(ctx context.Context) error {
 	org := s.orgID()
+	disabled, err := s.q.ChannelsOrgIsDisabled(ctx, org)
+	if err != nil {
+		return fmt.Errorf("check whether the org is disabled: %w", err)
+	}
+	if disabled {
+		return s.runPostflightChecks([]postflightCountCheck{{
+			what:  "channels rows of a disabled org",
+			count: func() (int64, error) { return s.q.PostflightCountChannelsTenantRows(ctx, org) },
+			fail:  postflightMustBeZero("expected no Channels rows for a disabled org, found %d"),
+		}})
+	}
 	return s.runPostflightChecks([]postflightCountCheck{
 		{
 			what:  "channels settings",

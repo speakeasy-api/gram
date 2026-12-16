@@ -113,3 +113,29 @@ SELECT count(*) FROM (
   UNION ALL SELECT organization_id, project_id FROM channels_access_exceptions
 ) AS scoped
 WHERE organization_id = @org_id::text AND project_id <> @project_id::uuid;
+
+-- name: ChannelsOrgIsDisabled :one
+-- Whether the tenant's organization is disabled. Its Channels message keys
+-- cannot be provisioned then, so the seed writes no Channels data.
+SELECT EXISTS (
+  SELECT 1 FROM organization_metadata
+  WHERE id = @org_id::text AND disabled_at IS NOT NULL
+) AS disabled;
+
+-- name: PostflightCountChannelsTenantRows :one
+-- Every Channels row the seed writes for the tenant, deleted ones included.
+SELECT (
+  (SELECT count(*) FROM channels_settings WHERE organization_id = @org_id::text)
+  + (SELECT count(*) FROM channels_instances WHERE organization_id = @org_id::text)
+  + (SELECT count(*) FROM channels_conversations WHERE organization_id = @org_id::text)
+  + (SELECT count(*) FROM channels_conversation_participants WHERE organization_id = @org_id::text)
+  + (SELECT count(*) FROM channels_conversation_endpoints WHERE organization_id = @org_id::text)
+  + (SELECT count(*) FROM channels_messages WHERE organization_id = @org_id::text)
+  + (SELECT count(*) FROM channels_thread_preferences WHERE organization_id = @org_id::text)
+  )::bigint AS total;
+
+-- name: ChannelsTestSetOrgDisabled :exec
+-- Test-only: disables or re-enables the tenant's organization.
+UPDATE organization_metadata
+SET disabled_at = CASE WHEN @disabled::bool THEN clock_timestamp() ELSE NULL END
+WHERE id = @org_id::text;

@@ -143,3 +143,47 @@ func TestSealingStartPicksAProjectThatKeepsPlaintext(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, start, "a finished backfill has no start")
 }
+
+func TestSealPlaintextMessagesSealsDisabledOrganizationsWithAKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "channels_seal_disabled_org_key")
+	// The sealed post provisions the organization's Channels key.
+	alice, thread := threadWithMessage(t, f, "Already sealed")
+	plaintext := insertPlaintextMessage(t, f, alice, thread, "Written in plaintext")
+	require.NoError(t, repo.New(f.db).FixtureDisableOrganization(t.Context(), testOrg))
+
+	bodies := messagebodies.New(f.keys.Service, f.keys.Provisioner)
+	result, err := SealPlaintextMessages(t.Context(), f.db, bodies, testenv.NewLogger(t), DefaultRetention(), "")
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Messages, "an existing key still seals a disabled organization's plaintext")
+	requireSealed(t, f, plaintext)
+}
+
+func TestSealPlaintextMessagesSkipsDisabledOrganizationsWithoutAKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "channels_seal_disabled_org_no_key")
+	alice, thread := threadWithMessage(t, f, "Already sealed")
+	plaintext := insertPlaintextMessage(t, f, alice, thread, "Written in plaintext")
+
+	// Without an active key, none can be provisioned for a disabled
+	// organization, so the sweep leaves its plaintext alone instead of failing
+	// on it every tick.
+	q := repo.New(f.db)
+	require.NoError(t, q.FixtureRetireChannelsDataKeys(t.Context(), testOrg))
+	require.NoError(t, q.FixtureDisableOrganization(t.Context(), testOrg))
+
+	start, err := SealingStart(t.Context(), f.db)
+	require.NoError(t, err)
+	require.Empty(t, start, "a disabled organization without a key is not a sealing start")
+
+	bodies := messagebodies.New(f.keys.Service, f.keys.Provisioner)
+	result, err := SealPlaintextMessages(t.Context(), f.db, bodies, testenv.NewLogger(t), DefaultRetention(), "")
+	require.NoError(t, err)
+	require.Equal(t, SealResult{Projects: 0, Messages: 0, Pending: false, Deferred: 0, Next: ""}, result)
+
+	stored, err := q.FixtureGetMessageStorage(t.Context(), repo.FixtureGetMessageStorageParams{
+		OrganizationID: testOrg, ProjectID: f.projectID(t, testOrg), Seq: plaintext,
+	})
+	require.NoError(t, err)
+	require.True(t, stored.Body.Valid, "the disabled organization's plaintext is kept")
+}

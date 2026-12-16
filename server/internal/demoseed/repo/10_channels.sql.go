@@ -336,6 +336,39 @@ func (q *Queries) ChannelsInsertThreadPreference(ctx context.Context, arg Channe
 	return err
 }
 
+const channelsOrgIsDisabled = `-- name: ChannelsOrgIsDisabled :one
+SELECT EXISTS (
+  SELECT 1 FROM organization_metadata
+  WHERE id = $1::text AND disabled_at IS NOT NULL
+) AS disabled
+`
+
+// Whether the tenant's organization is disabled. Its Channels message keys
+// cannot be provisioned then, so the seed writes no Channels data.
+func (q *Queries) ChannelsOrgIsDisabled(ctx context.Context, orgID string) (bool, error) {
+	row := q.db.QueryRow(ctx, channelsOrgIsDisabled, orgID)
+	var disabled bool
+	err := row.Scan(&disabled)
+	return disabled, err
+}
+
+const channelsTestSetOrgDisabled = `-- name: ChannelsTestSetOrgDisabled :exec
+UPDATE organization_metadata
+SET disabled_at = CASE WHEN $1::bool THEN clock_timestamp() ELSE NULL END
+WHERE id = $2::text
+`
+
+type ChannelsTestSetOrgDisabledParams struct {
+	Disabled bool
+	OrgID    string
+}
+
+// Test-only: disables or re-enables the tenant's organization.
+func (q *Queries) ChannelsTestSetOrgDisabled(ctx context.Context, arg ChannelsTestSetOrgDisabledParams) error {
+	_, err := q.db.Exec(ctx, channelsTestSetOrgDisabled, arg.Disabled, arg.OrgID)
+	return err
+}
+
 const postflightCountChannelsEnabledSettings = `-- name: PostflightCountChannelsEnabledSettings :one
 SELECT count(*) FROM channels_settings
 WHERE organization_id = $1::text AND enabled IS TRUE
@@ -397,4 +430,24 @@ func (q *Queries) PostflightCountChannelsRowsOutsideSelectedProject(ctx context.
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const postflightCountChannelsTenantRows = `-- name: PostflightCountChannelsTenantRows :one
+SELECT (
+  (SELECT count(*) FROM channels_settings WHERE organization_id = $1::text)
+  + (SELECT count(*) FROM channels_instances WHERE organization_id = $1::text)
+  + (SELECT count(*) FROM channels_conversations WHERE organization_id = $1::text)
+  + (SELECT count(*) FROM channels_conversation_participants WHERE organization_id = $1::text)
+  + (SELECT count(*) FROM channels_conversation_endpoints WHERE organization_id = $1::text)
+  + (SELECT count(*) FROM channels_messages WHERE organization_id = $1::text)
+  + (SELECT count(*) FROM channels_thread_preferences WHERE organization_id = $1::text)
+  )::bigint AS total
+`
+
+// Every Channels row the seed writes for the tenant, deleted ones included.
+func (q *Queries) PostflightCountChannelsTenantRows(ctx context.Context, orgID string) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightCountChannelsTenantRows, orgID)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
 }

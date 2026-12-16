@@ -88,9 +88,23 @@ LIMIT sqlc.arg('result_limit')::int;
 -- body in plaintext, written before bodies were sealed. The EXISTS clause
 -- rides channels_messages_plaintext_body_idx, which holds only those messages,
 -- so once they are all sealed a pass costs one empty index probe per project.
+-- A disabled organization is visited only while it has an active Channels
+-- key: no key can be provisioned for it, so without one its plaintext waits
+-- until it is enabled again.
 SELECT settings.organization_id, settings.project_id
 FROM channels_settings settings
 WHERE (settings.organization_id, settings.project_id) > (@after_organization_id::text, @after_project_id::uuid)
+  AND (
+    EXISTS (
+      SELECT 1 FROM organization_metadata org
+      WHERE org.id = settings.organization_id AND org.disabled_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM data_encryption_keys dek
+      WHERE dek.organization_id = settings.organization_id
+        AND dek.use_case = 'channels-messages' AND dek.state = 'active' AND dek.deleted IS FALSE
+    )
+  )
   AND EXISTS (
     SELECT 1 FROM channels_messages m
     WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
@@ -102,13 +116,25 @@ LIMIT sqlc.arg('result_limit')::int;
 -- name: PickChannelsSealingStart :one
 -- A project chosen at random among those that still keep a plaintext message
 -- body. Sealing starts each attempt there, so projects that keep failing at
--- the front of the keyset cannot use up every attempt's budget.
+-- the front of the keyset cannot use up every attempt's budget. Eligibility
+-- matches ListChannelsProjectsWithPlaintextMessages.
 SELECT settings.organization_id, settings.project_id
 FROM channels_settings settings
 WHERE EXISTS (
     SELECT 1 FROM channels_messages m
     WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
       AND m.body IS NOT NULL
+  )
+  AND (
+    EXISTS (
+      SELECT 1 FROM organization_metadata org
+      WHERE org.id = settings.organization_id AND org.disabled_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM data_encryption_keys dek
+      WHERE dek.organization_id = settings.organization_id
+        AND dek.use_case = 'channels-messages' AND dek.state = 'active' AND dek.deleted IS FALSE
+    )
   )
 ORDER BY random()
 LIMIT 1;
@@ -715,3 +741,10 @@ UPDATE channels_instances
 SET expires_at = CASE WHEN id = @returning_id::uuid THEN clock_timestamp() + interval '10 minutes'
                       ELSE clock_timestamp() - interval '1 minute' END
 WHERE organization_id = @organization_id AND project_id = @project_id::uuid AND id IN (@returning_id::uuid, @departing_id::uuid);
+
+-- name: FixtureDisableOrganization :exec
+UPDATE organization_metadata SET disabled_at = clock_timestamp() WHERE id = @organization_id;
+
+-- name: FixtureRetireChannelsDataKeys :exec
+UPDATE data_encryption_keys SET state = 'decrypt_only'
+WHERE organization_id = @organization_id AND use_case = 'channels-messages' AND state = 'active';

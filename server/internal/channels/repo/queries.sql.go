@@ -555,6 +555,15 @@ func (q *Queries) FixtureCountRowsOutsideDefaultProject(ctx context.Context, arg
 	return column_1, err
 }
 
+const fixtureDisableOrganization = `-- name: FixtureDisableOrganization :exec
+UPDATE organization_metadata SET disabled_at = clock_timestamp() WHERE id = $1
+`
+
+func (q *Queries) FixtureDisableOrganization(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, fixtureDisableOrganization, organizationID)
+	return err
+}
+
 const fixtureExpireInstance = `-- name: FixtureExpireInstance :exec
 UPDATE channels_instances
 SET expires_at = clock_timestamp() - interval '1 minute'
@@ -629,6 +638,16 @@ func (q *Queries) FixtureMessageSeqStats(ctx context.Context, arg FixtureMessage
 		&i.Highest,
 	)
 	return i, err
+}
+
+const fixtureRetireChannelsDataKeys = `-- name: FixtureRetireChannelsDataKeys :exec
+UPDATE data_encryption_keys SET state = 'decrypt_only'
+WHERE organization_id = $1 AND use_case = 'channels-messages' AND state = 'active'
+`
+
+func (q *Queries) FixtureRetireChannelsDataKeys(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, fixtureRetireChannelsDataKeys, organizationID)
+	return err
 }
 
 const fixtureSetMessageBodies = `-- name: FixtureSetMessageBodies :exec
@@ -1322,6 +1341,17 @@ const listChannelsProjectsWithPlaintextMessages = `-- name: ListChannelsProjects
 SELECT settings.organization_id, settings.project_id
 FROM channels_settings settings
 WHERE (settings.organization_id, settings.project_id) > ($1::text, $2::uuid)
+  AND (
+    EXISTS (
+      SELECT 1 FROM organization_metadata org
+      WHERE org.id = settings.organization_id AND org.disabled_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM data_encryption_keys dek
+      WHERE dek.organization_id = settings.organization_id
+        AND dek.use_case = 'channels-messages' AND dek.state = 'active' AND dek.deleted IS FALSE
+    )
+  )
   AND EXISTS (
     SELECT 1 FROM channels_messages m
     WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
@@ -1346,6 +1376,9 @@ type ListChannelsProjectsWithPlaintextMessagesRow struct {
 // body in plaintext, written before bodies were sealed. The EXISTS clause
 // rides channels_messages_plaintext_body_idx, which holds only those messages,
 // so once they are all sealed a pass costs one empty index probe per project.
+// A disabled organization is visited only while it has an active Channels
+// key: no key can be provisioned for it, so without one its plaintext waits
+// until it is enabled again.
 func (q *Queries) ListChannelsProjectsWithPlaintextMessages(ctx context.Context, arg ListChannelsProjectsWithPlaintextMessagesParams) ([]ListChannelsProjectsWithPlaintextMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listChannelsProjectsWithPlaintextMessages, arg.AfterOrganizationID, arg.AfterProjectID, arg.ResultLimit)
 	if err != nil {
@@ -2023,6 +2056,17 @@ WHERE EXISTS (
     WHERE m.organization_id = settings.organization_id AND m.project_id = settings.project_id
       AND m.body IS NOT NULL
   )
+  AND (
+    EXISTS (
+      SELECT 1 FROM organization_metadata org
+      WHERE org.id = settings.organization_id AND org.disabled_at IS NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM data_encryption_keys dek
+      WHERE dek.organization_id = settings.organization_id
+        AND dek.use_case = 'channels-messages' AND dek.state = 'active' AND dek.deleted IS FALSE
+    )
+  )
 ORDER BY random()
 LIMIT 1
 `
@@ -2034,7 +2078,8 @@ type PickChannelsSealingStartRow struct {
 
 // A project chosen at random among those that still keep a plaintext message
 // body. Sealing starts each attempt there, so projects that keep failing at
-// the front of the keyset cannot use up every attempt's budget.
+// the front of the keyset cannot use up every attempt's budget. Eligibility
+// matches ListChannelsProjectsWithPlaintextMessages.
 func (q *Queries) PickChannelsSealingStart(ctx context.Context) (PickChannelsSealingStartRow, error) {
 	row := q.db.QueryRow(ctx, pickChannelsSealingStart)
 	var i PickChannelsSealingStartRow
