@@ -4,7 +4,6 @@ package platformmcp
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -51,11 +50,8 @@ type RegisterRemoteMCPToolOutput struct {
 	DashboardSetupURL           string `json:"dashboard_setup_url,omitempty"`
 }
 
-// registerCatalogRegistrationTool registers the reviewed-catalogue workflow in
-// the caller's onboarding projection after the registration itself succeeds.
-// Distribution resolves its target from that projection, so a catalogue
-// registration that skips the bind can never be distributed.
-func registerCatalogRegistrationTool(reg *Registrar, registrations *RegistrationService, onboarding *OnboardingService) {
+// registerCatalogRegistrationTool registers a server from the reviewed catalogue.
+func registerCatalogRegistrationTool(reg *Registrar, registrations *RegistrationService) {
 	addTool(reg, &mcp.Tool{
 		Name:        "register_catalog_mcp",
 		Title:       "Add a Catalog MCP Server to a Project",
@@ -80,17 +76,6 @@ func registerCatalogRegistrationTool(reg *Registrar, registrations *Registration
 				return budgetResult, RegisterCatalogMCPToolOutput{}, nil
 			}
 			return nil, RegisterCatalogMCPToolOutput{}, err
-		}
-		if onboarding != nil && principal.HasConnection() {
-			// Registration has committed before this projection work begins. A
-			// bookkeeping failure must not tell the caller that the durable
-			// registration failed and encourage a duplicate retry; returning the
-			// receipt lets the user recover through the dashboard if needed.
-			if err := recordRegistrationOnboarding(ctx, onboarding, principal, result.Project.ID, result.Registration); err != nil {
-				// Onboarding is a post-commit projection. Keep the successful receipt
-				// but classify the failed projection with the bounded lifecycle taxonomy.
-				registrations.telemetry.Record(ctx, LifecycleEvent{Operation: "registration", Phase: "complete", Outcome: lifecycleOutcome(err), State: ""})
-			}
 		}
 		nextAction := result.NextAction
 		dashboardSetupURL := ""
@@ -127,11 +112,8 @@ func registerCatalogRegistrationTool(reg *Registrar, registrations *Registration
 	})
 }
 
-// registerRemoteRegistrationTool registers the existing direct-URL workflow in
-// the caller's onboarding projection after the registration itself succeeds.
-// Assistant calls remain registration-only: their connectionless surface cannot
-// authoritatively record connection-generation onboarding milestones.
-func registerRemoteRegistrationTool(reg *Registrar, registrations *RegistrationService, onboarding *OnboardingService) {
+// registerRemoteRegistrationTool registers one of the user's own servers by URL.
+func registerRemoteRegistrationTool(reg *Registrar, registrations *RegistrationService) {
 	addTool(reg, &mcp.Tool{
 		Name:        "register_remote_mcp",
 		Title:       "Add Your Own MCP Server to a Project",
@@ -157,17 +139,6 @@ func registerRemoteRegistrationTool(reg *Registrar, registrations *RegistrationS
 			}
 			return nil, RegisterRemoteMCPToolOutput{}, err
 		}
-		if onboarding != nil && principal.HasConnection() {
-			// Registration has committed before this projection work begins. A
-			// bookkeeping failure must not tell the caller that the durable
-			// registration failed and encourage a duplicate retry; returning the
-			// receipt lets the user recover through the dashboard if needed.
-			if err := recordRegistrationOnboarding(ctx, onboarding, principal, result.Project.ID, result.Registration); err != nil {
-				// Onboarding is a post-commit projection. Keep the successful receipt
-				// but classify the failed projection with the bounded lifecycle taxonomy.
-				registrations.telemetry.Record(ctx, LifecycleEvent{Operation: "registration", Phase: "complete", Outcome: lifecycleOutcome(err), State: ""})
-			}
-		}
 		return cardResult(serverCard(result.ServerName, registrations.cardLogo(ctx, principal, result.Project, result.Registration), result.Project, result.NextAction, result.DashboardSetupURL, result.Receipt.AlreadyRegistered, result.RemoteURL)), RegisterRemoteMCPToolOutput{
 			ProjectSlug:                 result.Project.Slug,
 			CanonicalURL:                result.RemoteURL,
@@ -180,18 +151,4 @@ func registerRemoteRegistrationTool(reg *Registrar, registrations *RegistrationS
 			DashboardSetupURL:           result.DashboardSetupURL,
 		}, nil
 	})
-}
-
-func recordRegistrationOnboarding(ctx context.Context, onboarding *OnboardingService, principal Principal, projectID uuid.UUID, registration string) error {
-	if _, err := onboarding.Start(ctx, principal.OrganizationID, principal.UserID); err != nil {
-		return err
-	}
-	registrationID, err := uuid.Parse(registration)
-	if err != nil {
-		return ErrUnavailable
-	}
-	if _, err := onboarding.BindRegistrationForPrincipal(ctx, principal, projectID, registrationID); err != nil {
-		return err
-	}
-	return onboarding.RecordRegistrationSucceeded(ctx, principal, projectID, registrationID)
 }

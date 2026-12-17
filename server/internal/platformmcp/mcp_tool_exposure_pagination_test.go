@@ -232,7 +232,7 @@ func TestGetMCPAdvertisesToolPagingAndRefusesAStaleToolCursor(t *testing.T) {
 	t.Parallel()
 
 	reader := refusingProjectReader{mcpErr: fmt.Errorf("read platform MCP tool exposure: %w", toolExposureCursorInvalid())}
-	server, registrar := newServer(reader, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	server, registrar := newServer(reader, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	bindExternalTestPrincipal(server)
 	registrar.withExternalAuthorizer(allowExternalCallAuthorizer{})
 	registrar.withProjects(slugProjects{"payments": uuid.New()})

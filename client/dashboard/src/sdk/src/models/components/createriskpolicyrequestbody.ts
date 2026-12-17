@@ -29,7 +29,7 @@ import {
 /**
  * Policy action: flag, warn (challenge), block, quarantine (deny and freeze the hook session), or require_approval (hold the call until a listed approver approves it). MCP-scoped policies support flag, block and require_approval.
  */
-export const CreateRiskPolicyRequestBodyAction = {
+export const Action = {
   Flag: "flag",
   Warn: "warn",
   Block: "block",
@@ -39,9 +39,7 @@ export const CreateRiskPolicyRequestBodyAction = {
 /**
  * Policy action: flag, warn (challenge), block, quarantine (deny and freeze the hook session), or require_approval (hold the call until a listed approver approves it). MCP-scoped policies support flag, block and require_approval.
  */
-export type CreateRiskPolicyRequestBodyAction = ClosedEnum<
-  typeof CreateRiskPolicyRequestBodyAction
->;
+export type Action = ClosedEnum<typeof Action>;
 
 /**
  * Policy audience type: everyone or targeted.
@@ -83,7 +81,7 @@ export type CreateRiskPolicyRequestBody = {
   /**
    * Policy action: flag, warn (challenge), block, quarantine (deny and freeze the hook session), or require_approval (hold the call until a listed approver approves it). MCP-scoped policies support flag, block and require_approval.
    */
-  action?: CreateRiskPolicyRequestBodyAction | undefined;
+  action?: Action | undefined;
   approvalConfig?: RiskPolicyApprovalConfig | undefined;
   /**
    * For the account_identity source: corporate email domains considered approved. Sessions whose AI-account email domain is not listed are flagged. Empty/omitted leaves the domain rule inert.
@@ -170,9 +168,9 @@ export type CreateRiskPolicyRequestBody = {
 };
 
 /** @internal */
-export const CreateRiskPolicyRequestBodyAction$outboundSchema: z.ZodMiniEnum<
-  typeof CreateRiskPolicyRequestBodyAction
-> = z.enum(CreateRiskPolicyRequestBodyAction);
+export const Action$outboundSchema: z.ZodMiniEnum<typeof Action> = z.enum(
+  Action,
+);
 
 /** @internal */
 export const AudienceType$outboundSchema: z.ZodMiniEnum<typeof AudienceType> = z
@@ -221,10 +219,7 @@ export const CreateRiskPolicyRequestBody$outboundSchema: z.ZodMiniType<
   CreateRiskPolicyRequestBody
 > = z.pipe(
   z.object({
-    action: z._default(
-      CreateRiskPolicyRequestBodyAction$outboundSchema,
-      "flag",
-    ),
+    action: z._default(Action$outboundSchema, "flag"),
     approvalConfig: z.optional(RiskPolicyApprovalConfig$outboundSchema),
     approvedEmailDomains: z.optional(z.array(z.string())),
     audiencePrincipalUrns: z.optional(z.array(z.string())),

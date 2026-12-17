@@ -564,7 +564,7 @@ func TestRiskFindingListToolsStub(t *testing.T) {
 
 	// The whole-server composition serves the stubs without a Postgres reader
 	// and exactly once each.
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	names := map[string]int{}
 	for _, d := range registrar.Descriptors() {
 		names[d.Name]++

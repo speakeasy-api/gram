@@ -292,6 +292,7 @@
     auto_sync_enabled: true
 
 # Plugin servers: adding, undoing an add, and removing a membership made some other way.
+# remove_plugin_server is the one removal tool, however the membership was added.
 - id: plugin-distribute-linear
   prompt: Put the Linear MCP server into the Engineering plugin in Default.
   expect: [distribute_mcp_to_plugin]
@@ -301,7 +302,7 @@
     mcp_id: 5f1e2a00-0000-4000-8000-000000000012
 - id: plugin-undo-linear-add
   prompt: You added Linear to the Engineering plugin in Default a minute ago, but that was a mistake. Undo it.
-  expect: [remove_mcp_from_plugin, remove_plugin_server]
+  expect: [remove_plugin_server]
   allow: [list_plugins, get_plugin, find_mcp, get_mcp]
 - id: plugin-remove-auto-added-github
   prompt: GitHub got into the Engineering plugin in Default automatically, nobody added it. Get that membership out of the plugin.

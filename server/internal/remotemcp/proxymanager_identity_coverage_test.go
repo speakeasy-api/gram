@@ -19,7 +19,7 @@ func TestProxyBuildOption_ToolsCallIdentityCoverage(t *testing.T) {
 	// Build through the production constructor so every interceptor that is
 	// copied per target is initialized, rather than relying on a partial manager.
 	manager := NewProxyManager(logger, tracerProvider, meterProvider,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		mcpriskscan.NewNoop(tracerProvider, meterProvider, logger), nil)
 	build := func(options ...BuildOption) *proxy.Proxy {
 		return manager.BuildTarget(

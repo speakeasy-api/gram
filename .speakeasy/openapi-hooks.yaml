@@ -1008,7 +1008,7 @@ tags:
   - name: adminOpenRouterKeys
     description: Platform-admin management of per-organization platform OpenRouter keys. Speakeasy-staff only; every method requires the platform-admin flag.
   - name: platformMcp
-    description: Session-authenticated onboarding and lifecycle projection for the organization-level Speakeasy Platform MCP.
+    description: Session-authenticated getting-started progress for the organization-level Speakeasy Platform MCP.
   - name: plugins
     description: Manage distributable plugin bundles of MCP servers and hooks.
   - name: features

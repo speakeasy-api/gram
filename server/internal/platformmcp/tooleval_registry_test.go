@@ -175,7 +175,7 @@ func composeToolEvalRegistry(t *testing.T, logger *slog.Logger, pool *pgxpool.Po
 	management := sigint.NewService(logger, tracer, pool, &sessions.Manager{}, engine, auditLogger, features)
 	signalAuthoring := NewSignalAuthoringService(management, reader, engine, key)
 
-	_, registrar := newServerWithRiskMutations(reader, testCatalog{}, registrations, key, nil, NewFeedbackService(pool, contentmactest.Keyring{}), NewOnboardingService(pool),
+	_, registrar := newServerWithRiskMutations(reader, testCatalog{}, registrations, key, nil, NewFeedbackService(pool, contentmactest.Keyring{}),
 		distributions, skills, diagnostics, NewWorkflowRunService(logger, &captureWorkflowRunEmitter{}), pluginInventory, sessionRecall, riskMutations,
 		CatalogDescriptor{}, accessReads, accessRoleMutations, nil, signalAuthoring)
 	registrar.withLogger(logger)

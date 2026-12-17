@@ -570,7 +570,7 @@ func TestProxyManager_LogsToolCallsWithoutReply(t *testing.T) {
 	tracerProvider := testenv.NewTracerProvider(t)
 	meterProvider := testenv.NewMeterProvider(t)
 	manager := remotemcp.NewProxyManager(logger, tracerProvider, meterProvider,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		mcpriskscan.NewNoop(tracerProvider, meterProvider, logger), nil)
 	p := manager.BuildTarget(logger,
 		proxy.ServerIdentity{TunneledMCPServerID: uuid.NewString(), McpServerID: uuid.NewString()},

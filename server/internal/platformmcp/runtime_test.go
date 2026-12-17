@@ -22,7 +22,7 @@ func TestRuntimeHandlerRejectsMissingBearerToken(t *testing.T) {
 	t.Parallel()
 
 	authenticator := &testAuthenticator{principal: testPrincipal()}
-	handler := NewRuntime(testenv.NewLogger(t), authenticator, testGate{enabled: true}, &testAuthorizer{}, "https://gram.example/.well-known/oauth-protected-resource/platform-mcp", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).Handler()
+	handler := NewRuntime(testenv.NewLogger(t), authenticator, testGate{enabled: true}, &testAuthorizer{}, "https://gram.example/.well-known/oauth-protected-resource/platform-mcp", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).Handler()
 	req := httptest.NewRequest(http.MethodPost, Path, nil)
 	res := httptest.NewRecorder()
 
@@ -48,7 +48,7 @@ func TestRuntimeHandlerFailsClosedWhenGateIsDisabledOrErrors(t *testing.T) {
 			t.Parallel()
 
 			authorizer := &testAuthorizer{}
-			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, tc.gate, authorizer, "", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).Handler()
+			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, tc.gate, authorizer, "", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).Handler()
 			req := httptest.NewRequest(http.MethodPost, Path, nil)
 			req.Header.Set("Authorization", "Bearer access-token")
 			res := httptest.NewRecorder()
@@ -77,7 +77,7 @@ func TestRuntimeHandlerClassifiesAuthenticationFailures(t *testing.T) {
 			t.Parallel()
 
 			telemetry := &testOAuthTelemetry{}
-			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{err: tc.authErr}, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).WithOAuthTelemetry(telemetry).Handler()
+			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{err: tc.authErr}, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).WithOAuthTelemetry(telemetry).Handler()
 			req := httptest.NewRequest(http.MethodPost, Path, nil)
 			req.Header.Set("Authorization", "Bearer access-token")
 			res := httptest.NewRecorder()
@@ -108,7 +108,7 @@ func TestRuntimeHandlerRequiresLiveOrganizationMembership(t *testing.T) {
 
 			authorizer := &testAuthorizer{err: tc.err}
 			telemetry := &testOAuthTelemetry{}
-			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, authorizer, "", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).WithOAuthTelemetry(telemetry).Handler()
+			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, authorizer, "", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).WithOAuthTelemetry(telemetry).Handler()
 			req := httptest.NewRequest(http.MethodPost, Path, nil)
 			req.Header.Set("Authorization", "Bearer access-token")
 			res := httptest.NewRecorder()
@@ -120,38 +120,6 @@ func TestRuntimeHandlerRequiresLiveOrganizationMembership(t *testing.T) {
 			require.Equal(t, []OAuthEvent{tc.telemetry}, telemetry.events)
 		})
 	}
-}
-
-func TestRuntimeHandlerRecordsReadyAfterSuccessfulToolsList(t *testing.T) {
-	t.Parallel()
-
-	recorder := &testReadinessRecorder{}
-	runtime := NewRuntime(
-		testenv.NewLogger(t),
-		&testAuthenticator{principal: testPrincipal()},
-		testGate{enabled: true},
-		&testAuthorizer{},
-		"",
-		"test-cursor-key",
-		nil,
-		nil,
-		nil,
-		recorder,
-		nil,
-	).WithAICatalog(aivendorstest.NewStore())
-	require.Greater(t, len(runtime.registrar.For(AudienceExternal)), 32, "exercise internal SDK pagination")
-	handler := runtime.Handler()
-	req := httptest.NewRequest(http.MethodPost, Path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-	req.Header.Set("Authorization", "Bearer access-token")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	res := httptest.NewRecorder()
-
-	handler.ServeHTTP(res, req)
-
-	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
-	require.Equal(t, 1, recorder.calls)
-	require.Equal(t, testPrincipal(), recorder.principal)
 }
 
 func TestRuntimeHandlerFiltersToolsListByPreparedGrants(t *testing.T) {
@@ -208,9 +176,7 @@ func TestRuntimeHandlerFiltersToolsListByPreparedGrants(t *testing.T) {
 				nil,
 				nil,
 				nil,
-				nil,
-				nil,
-			).WithAICatalog(aivendorstest.NewStore()).Handler()
+				nil).WithAICatalog(aivendorstest.NewStore()).Handler()
 			req := httptest.NewRequest(http.MethodPost, Path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 			req.Header.Set("Authorization", "Bearer access-token")
 			req.Header.Set("Content-Type", "application/json")
@@ -252,7 +218,7 @@ func TestRuntimeAuthenticateAcceptsCaseInsensitiveBearer(t *testing.T) {
 	t.Parallel()
 
 	authenticator := &testAuthenticator{principal: testPrincipal()}
-	runtime := NewRuntime(testenv.NewLogger(t), authenticator, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
+	runtime := NewRuntime(testenv.NewLogger(t), authenticator, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
 	req := httptest.NewRequest(http.MethodPost, Path, nil)
 	req.Header.Set("Authorization", "bearer  access-token  ")
 
@@ -266,24 +232,13 @@ func TestRuntimeAuthenticateAcceptsCaseInsensitiveBearer(t *testing.T) {
 func TestRuntimeAuthenticateRejectsIncompletePrincipal(t *testing.T) {
 	t.Parallel()
 
-	runtime := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: Principal{UserID: "user"}}, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
+	runtime := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: Principal{UserID: "user"}}, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
 	req := httptest.NewRequest(http.MethodPost, Path, nil)
 	req.Header.Set("Authorization", "Bearer access-token")
 
 	_, err := runtime.authenticate(req)
 
 	require.ErrorIs(t, err, ErrUnauthorized)
-}
-
-type testReadinessRecorder struct {
-	principal Principal
-	calls     int
-}
-
-func (r *testReadinessRecorder) RecordReady(_ context.Context, principal Principal, _ time.Time) error {
-	r.calls++
-	r.principal = principal
-	return nil
 }
 
 type testOAuthTelemetry struct {

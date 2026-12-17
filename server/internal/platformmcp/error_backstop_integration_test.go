@@ -203,7 +203,7 @@ func composeRegistryOnPool(t *testing.T, logger *slog.Logger, pool, live *pgxpoo
 	management := sigint.NewService(logger, tracer, pool, &sessions.Manager{}, liveEngine, auditLogger, features)
 	signalAuthoring := NewSignalAuthoringService(management, reader, liveEngine, key)
 
-	_, registrar := newServerWithRiskMutations(reader, nil, registrations, key, nil, NewFeedbackService(pool, contentmactest.Keyring{}), NewOnboardingService(pool),
+	_, registrar := newServerWithRiskMutations(reader, nil, registrations, key, nil, NewFeedbackService(pool, contentmactest.Keyring{}),
 		distributions, skills, diagnostics, NewWorkflowRunService(logger, nil), pluginInventory, sessionRecall, riskMutations,
 		CatalogDescriptor{}, accessReads, accessRoleMutations, nil, signalAuthoring)
 	registrar.withLogger(logger)

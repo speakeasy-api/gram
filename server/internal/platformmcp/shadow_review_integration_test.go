@@ -34,7 +34,7 @@ const shadowReviewFixtureURL = "https://fixture.invalid/mcp"
 // seedReadyDirectRemoteDistributionTarget is seedReadyDistributionTarget for a
 // user-supplied URL: the registration carries the direct-remote provider, which
 // is what makes the Shadow MCP policy apply to it at all.
-func seedReadyDirectRemoteDistributionTarget(t *testing.T, ctx context.Context, conn *pgxpool.Pool) (Principal, ResolvedProject) {
+func seedReadyDirectRemoteDistributionTarget(t *testing.T, ctx context.Context, conn *pgxpool.Pool) (Principal, ResolvedProject, uuid.UUID) {
 	t.Helper()
 
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
@@ -62,15 +62,11 @@ func seedReadyDirectRemoteDistributionTarget(t *testing.T, ctx context.Context, 
 		CatalogReference: request.CatalogReference,
 	})
 	require.NoError(t, err)
-	onboarding := NewOnboardingService(conn)
-	_, err = onboarding.Start(ctx, principal.OrganizationID, principal.UserID)
-	require.NoError(t, err)
-	_, err = onboarding.BindRegistration(ctx, principal.OrganizationID, principal.UserID, project.ID, registration.ID)
-	require.NoError(t, err)
+	require.True(t, registration.McpServerID.Valid)
 	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{ProjectID: project.ID, RegistrationID: registration.ID, ProviderAuthorizationFingerprint: "fixture-readiness"}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
 	principal.Surface = SurfacePlatformMCP
-	return principal, project
+	return principal, project, registration.McpServerID.UUID
 }
 
 func seedBlockingShadowMCPPolicy(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, name string) {
@@ -128,7 +124,7 @@ func TestDistributionByAnAdministratorIsRecordedAsTheShadowMCPApproval(t *testin
 	ctx := t.Context()
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_shadow_admin_approval")
 	require.NoError(t, err)
-	principal, project := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
+	principal, project, mcpServerID := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
 	plugin := seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support", "support")
 	_, err = pluginsrepo.New(conn).AddPluginAssignment(ctx, pluginsrepo.AddPluginAssignmentParams{PluginID: plugin.ID, OrganizationID: principal.OrganizationID, PrincipalUrn: urn.PrincipalWildcard})
 	require.NoError(t, err)
@@ -140,9 +136,9 @@ func TestDistributionByAnAdministratorIsRecordedAsTheShadowMCPApproval(t *testin
 	// A request without an acting user, and one from a signed-in member who is
 	// not an organization administrator, keep being refused: the Platform MCP
 	// surface alone proves nothing.
-	_, err = service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, Plugin: plugin.Slug, ExpectedVersion: 0})
+	_, err = service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.ErrorIs(t, err, ErrDistributionBlockedPendingApproval)
-	_, err = service.Distribute(signedInAs(ctx, principal, false), principal, DistributionInput{ProjectSlug: project.Slug, Plugin: plugin.Slug, ExpectedVersion: 0})
+	_, err = service.Distribute(signedInAs(ctx, principal, false), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.ErrorIs(t, err, ErrDistributionBlockedPendingApproval)
 	servers, err := pluginsrepo.New(conn).ListPluginServers(ctx, plugin.ID)
 	require.NoError(t, err)
@@ -152,7 +148,7 @@ func TestDistributionByAnAdministratorIsRecordedAsTheShadowMCPApproval(t *testin
 
 	// The acting user holds org:admin: the write is admitted and recorded as the approval.
 	adminCtx := signedInAs(ctx, principal, true)
-	attached, err := service.Distribute(adminCtx, principal, DistributionInput{ProjectSlug: project.Slug, Plugin: plugin.Slug, ExpectedVersion: 0})
+	attached, err := service.Distribute(adminCtx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.NoError(t, err)
 	require.True(t, attached.AttachmentLive)
 	require.NotNil(t, attached.ShadowMCP)
@@ -177,7 +173,7 @@ func TestDistributionByAnAdministratorIsRecordedAsTheShadowMCPApproval(t *testin
 
 	// Distributing again is covered by the standing approval and records
 	// nothing new, and the replay reports the same standing as the first write.
-	again, err := service.Distribute(adminCtx, principal, DistributionInput{ProjectSlug: project.Slug, Plugin: plugin.Slug, ExpectedVersion: attached.Version})
+	again, err := service.Distribute(adminCtx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.NoError(t, err)
 	require.True(t, again.AttachmentLive)
 	require.NotNil(t, again.ShadowMCP, "a replay reports the standing too")
@@ -196,13 +192,13 @@ func TestDistributionAdmitsADirectRemoteURLWithoutABlockPolicy(t *testing.T) {
 	ctx := t.Context()
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_shadow_review_open")
 	require.NoError(t, err)
-	principal, project := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
+	principal, project, mcpServerID := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
 	plugin := seedPlugin(t, ctx, conn, principal.OrganizationID, project.ID, "Support", "support")
 	_, err = pluginsrepo.New(conn).AddPluginAssignment(ctx, pluginsrepo.AddPluginAssignmentParams{PluginID: plugin.ID, OrganizationID: principal.OrganizationID, PrincipalUrn: urn.PrincipalWildcard})
 	require.NoError(t, err)
 	service, core := newShadowApprovalDistribution(t, conn, "open")
 
-	attached, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, Plugin: plugin.Slug, ExpectedVersion: 0})
+	attached, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.NoError(t, err)
 	require.True(t, attached.AttachmentLive)
 	require.NotNil(t, attached.ShadowMCP)

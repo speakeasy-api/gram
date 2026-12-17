@@ -82,12 +82,6 @@ vi.mock("@/hooks/useOrganizationPlatformMCPOnboarding", () => ({
 vi.mock("@/hooks/useRBAC", () => ({
   useRBAC: () => ({ hasScope: () => true }),
 }));
-vi.mock(
-  "@gram/client/react-query/recordPlatformMCPDashboardCtaEvent.js",
-  () => ({
-    useRecordPlatformMCPDashboardCtaEventMutation: () => ({ mutate: vi.fn() }),
-  }),
-);
 vi.mock("@gram/client/react-query/_context.js", () => ({
   useGramContext: () => ({}),
 }));

@@ -28,7 +28,7 @@ func TestEveryAdvertisedToolDeclaresExplicitHints(t *testing.T) {
 
 	seen := map[string]*mcp.ToolAnnotations{}
 	for _, reader := range []Reader{nil, NewPostgresReader(testenv.NewLogger(t), nil)} {
-		server, registrar := newServer(reader, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+		server, registrar := newServer(reader, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 		bindExternalTestPrincipal(server)
 		registrar.withExternalAuthorizer(allowExternalCallAuthorizer{})
 

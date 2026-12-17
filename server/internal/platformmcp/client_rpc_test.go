@@ -65,9 +65,7 @@ func newAllowlistTestRuntime(t *testing.T, grants []authz.Grant) *Runtime {
 		nil,
 		nil,
 		nil,
-		nil,
-		nil,
-	).WithAICatalog(aivendorstest.NewStore())
+		nil).WithAICatalog(aivendorstest.NewStore())
 }
 
 type allowlistRPCResponse struct {

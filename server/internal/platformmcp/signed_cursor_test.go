@@ -120,20 +120,6 @@ func TestSignedCursorKeepsEveryCodecsWireFormat(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "tools:function:a:b", after)
 	})
-
-	t.Run("distribution version", func(t *testing.T) {
-		t.Parallel()
-		codec, err := newDistributionVersionTokenCodec(material)
-		require.NoError(t, err)
-		user := Principal{OrganizationID: "org-1", UserID: "user-1"}
-		legacy := legacySignedToken(t, "platform-mcp-distribution-version", material, distributionVersionToken{OrganizationID: "org-1", UserID: "user-1", ProjectSlug: "default", Version: 7})
-		minted, err := codec.Encode(user, "default", 7)
-		require.NoError(t, err)
-		require.Equal(t, legacy, minted)
-		version, err := codec.Decode(legacy, user, "default")
-		require.NoError(t, err)
-		require.Equal(t, int64(7), version)
-	})
 }
 
 func TestOpenCursorRefusesForgedTamperedAndCrossDomainTokens(t *testing.T) {

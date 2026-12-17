@@ -53,117 +53,6 @@ func (q *Queries) AttachPlatformMCPOperationReceiptRegistration(ctx context.Cont
 	return i, err
 }
 
-const bindPlatformMCPOnboardingRegistration = `-- name: BindPlatformMCPOnboardingRegistration :one
-UPDATE platform_mcp_onboarding_workflows
-SET selected_project_id = $1,
-    selected_registration_id = $2,
-    updated_at = clock_timestamp()
-WHERE platform_mcp_onboarding_workflows.id = $3
-  AND platform_mcp_onboarding_workflows.organization_id = $4
-  AND platform_mcp_onboarding_workflows.initiating_subject_urn = $5
-  AND platform_mcp_onboarding_workflows.status = 'active'
-  AND platform_mcp_onboarding_workflows.expires_at > clock_timestamp()
-  AND EXISTS (
-      SELECT 1
-      FROM projects AS project
-      JOIN platform_mcp_catalog_registrations AS registration
-        ON registration.id = $2
-       AND registration.organization_id = project.organization_id
-       AND registration.project_id = project.id
-       AND registration.deleted IS FALSE
-      WHERE project.id = $1
-        AND project.organization_id = $4
-        AND project.deleted IS FALSE
-  )
-RETURNING id, organization_id, initiating_subject_urn, source_surface, client_family, agent_configuration_copied_at, connection_id, connection_generation, selected_project_id, selected_registration_id, status, correlation_id, expires_at, closed_at, created_at, updated_at
-`
-
-type BindPlatformMCPOnboardingRegistrationParams struct {
-	SelectedProjectID      uuid.NullUUID
-	SelectedRegistrationID uuid.NullUUID
-	ID                     uuid.UUID
-	OrganizationID         string
-	InitiatingSubjectUrn   string
-}
-
-func (q *Queries) BindPlatformMCPOnboardingRegistration(ctx context.Context, arg BindPlatformMCPOnboardingRegistrationParams) (PlatformMcpOnboardingWorkflow, error) {
-	row := q.db.QueryRow(ctx, bindPlatformMCPOnboardingRegistration,
-		arg.SelectedProjectID,
-		arg.SelectedRegistrationID,
-		arg.ID,
-		arg.OrganizationID,
-		arg.InitiatingSubjectUrn,
-	)
-	var i PlatformMcpOnboardingWorkflow
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.InitiatingSubjectUrn,
-		&i.SourceSurface,
-		&i.ClientFamily,
-		&i.AgentConfigurationCopiedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.SelectedProjectID,
-		&i.SelectedRegistrationID,
-		&i.Status,
-		&i.CorrelationID,
-		&i.ExpiresAt,
-		&i.ClosedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const closeActivePlatformMCPOnboardingWorkflow = `-- name: CloseActivePlatformMCPOnboardingWorkflow :one
-UPDATE platform_mcp_onboarding_workflows
-SET status = $1,
-    closed_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE id = $2
-  AND organization_id = $3
-  AND initiating_subject_urn = $4
-  AND status = 'active'
-RETURNING id, organization_id, initiating_subject_urn, source_surface, client_family, agent_configuration_copied_at, connection_id, connection_generation, selected_project_id, selected_registration_id, status, correlation_id, expires_at, closed_at, created_at, updated_at
-`
-
-type CloseActivePlatformMCPOnboardingWorkflowParams struct {
-	Status               string
-	ID                   uuid.UUID
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) CloseActivePlatformMCPOnboardingWorkflow(ctx context.Context, arg CloseActivePlatformMCPOnboardingWorkflowParams) (PlatformMcpOnboardingWorkflow, error) {
-	row := q.db.QueryRow(ctx, closeActivePlatformMCPOnboardingWorkflow,
-		arg.Status,
-		arg.ID,
-		arg.OrganizationID,
-		arg.InitiatingSubjectUrn,
-	)
-	var i PlatformMcpOnboardingWorkflow
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.InitiatingSubjectUrn,
-		&i.SourceSurface,
-		&i.ClientFamily,
-		&i.AgentConfigurationCopiedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.SelectedProjectID,
-		&i.SelectedRegistrationID,
-		&i.Status,
-		&i.CorrelationID,
-		&i.ExpiresAt,
-		&i.ClosedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const completePlatformMCPOperationReceipt = `-- name: CompletePlatformMCPOperationReceipt :one
 UPDATE platform_mcp_operation_receipts
 SET registration_id = $1,
@@ -515,110 +404,6 @@ func (q *Queries) CreatePlatformMCPConnection(ctx context.Context, arg CreatePla
 	return i, err
 }
 
-const createPlatformMCPDistribution = `-- name: CreatePlatformMCPDistribution :one
-INSERT INTO platform_mcp_distributions (
-    organization_id,
-    project_id,
-    registration_id,
-    -- Dual-written during expand: default_plugin_id is the legacy column name
-    -- and no longer implies the project's default plugin, plugin_id is the
-    -- column exact-plugin readers move to. Both carry the exact target.
-    default_plugin_id,
-    plugin_id,
-    plugin_server_id,
-    state,
-    version,
-    attachment_was_created,
-    connection_id,
-    connection_generation
-)
-SELECT
-    $1,
-    $2,
-    $3,
-    $4,
-    $4,
-    $5,
-    $6,
-    $7,
-    $8,
-    $9,
-    $10
-WHERE EXISTS (
-    SELECT 1
-    FROM projects AS project
-    JOIN platform_mcp_catalog_registrations AS registration
-      ON registration.id = $3
-     AND registration.organization_id = project.organization_id
-     AND registration.project_id = project.id
-     AND registration.deleted IS FALSE
-    JOIN plugins AS plugin
-      ON plugin.id = $4
-     AND plugin.organization_id = project.organization_id
-     AND plugin.project_id = project.id
-     AND plugin.deleted IS FALSE
-    JOIN platform_mcp_connections AS connection
-      ON connection.id = $9
-     AND connection.organization_id = project.organization_id
-     AND connection.active_generation = $10
-     AND connection.revoked_at IS NULL
-    WHERE project.id = $2
-      AND project.organization_id = $1
-      AND project.deleted IS FALSE
-)
-RETURNING id, organization_id, project_id, registration_id, default_plugin_id, plugin_id, plugin_server_id, state, version, attachment_was_created, publication_state, publication_updated_at, connection_id, connection_generation, user_id, acting_surface, created_at, updated_at
-`
-
-type CreatePlatformMCPDistributionParams struct {
-	OrganizationID       string
-	ProjectID            uuid.UUID
-	RegistrationID       uuid.UUID
-	PluginID             uuid.UUID
-	PluginServerID       uuid.NullUUID
-	State                string
-	Version              int64
-	AttachmentWasCreated bool
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-func (q *Queries) CreatePlatformMCPDistribution(ctx context.Context, arg CreatePlatformMCPDistributionParams) (PlatformMcpDistribution, error) {
-	row := q.db.QueryRow(ctx, createPlatformMCPDistribution,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.RegistrationID,
-		arg.PluginID,
-		arg.PluginServerID,
-		arg.State,
-		arg.Version,
-		arg.AttachmentWasCreated,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-	)
-	var i PlatformMcpDistribution
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.RegistrationID,
-		&i.DefaultPluginID,
-		&i.PluginID,
-		&i.PluginServerID,
-		&i.State,
-		&i.Version,
-		&i.AttachmentWasCreated,
-		&i.PublicationState,
-		&i.PublicationUpdatedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const createPlatformMCPFeedback = `-- name: CreatePlatformMCPFeedback :one
 INSERT INTO platform_mcp_feedback (
     organization_id,
@@ -763,61 +548,6 @@ func (q *Queries) CreatePlatformMCPOAuthClient(ctx context.Context, arg CreatePl
 	return i, err
 }
 
-const createPlatformMCPOnboardingWorkflow = `-- name: CreatePlatformMCPOnboardingWorkflow :one
-INSERT INTO platform_mcp_onboarding_workflows (
-    organization_id,
-    initiating_subject_urn,
-    source_surface,
-    client_family,
-    expires_at
-) VALUES (
-    $1,
-    $2,
-    $3,
-    $4,
-    $5
-)
-RETURNING id, organization_id, initiating_subject_urn, source_surface, client_family, agent_configuration_copied_at, connection_id, connection_generation, selected_project_id, selected_registration_id, status, correlation_id, expires_at, closed_at, created_at, updated_at
-`
-
-type CreatePlatformMCPOnboardingWorkflowParams struct {
-	OrganizationID       string
-	InitiatingSubjectUrn string
-	SourceSurface        string
-	ClientFamily         string
-	ExpiresAt            pgtype.Timestamptz
-}
-
-func (q *Queries) CreatePlatformMCPOnboardingWorkflow(ctx context.Context, arg CreatePlatformMCPOnboardingWorkflowParams) (PlatformMcpOnboardingWorkflow, error) {
-	row := q.db.QueryRow(ctx, createPlatformMCPOnboardingWorkflow,
-		arg.OrganizationID,
-		arg.InitiatingSubjectUrn,
-		arg.SourceSurface,
-		arg.ClientFamily,
-		arg.ExpiresAt,
-	)
-	var i PlatformMcpOnboardingWorkflow
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.InitiatingSubjectUrn,
-		&i.SourceSurface,
-		&i.ClientFamily,
-		&i.AgentConfigurationCopiedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.SelectedProjectID,
-		&i.SelectedRegistrationID,
-		&i.Status,
-		&i.CorrelationID,
-		&i.ExpiresAt,
-		&i.ClosedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const createPlatformMCPOperationReceipt = `-- name: CreatePlatformMCPOperationReceipt :one
 INSERT INTO platform_mcp_operation_receipts (
     organization_id,
@@ -908,59 +638,6 @@ func (q *Queries) CreatePlatformMCPOperationReceipt(ctx context.Context, arg Cre
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const createPlatformMCPSelectedUseEvidence = `-- name: CreatePlatformMCPSelectedUseEvidence :exec
-INSERT INTO platform_mcp_selected_use_evidence (
-    organization_id,
-    project_id,
-    registration_id,
-    distribution_id,
-    distribution_version,
-    workflow_id,
-    tool_name,
-    tool_category,
-    succeeded_at
-) VALUES (
-    $1,
-    $2,
-    $3,
-    $4,
-    $5,
-    $6,
-    $7,
-    $8,
-    $9
-)
-ON CONFLICT (distribution_id, distribution_version)
-DO NOTHING
-`
-
-type CreatePlatformMCPSelectedUseEvidenceParams struct {
-	OrganizationID      string
-	ProjectID           uuid.UUID
-	RegistrationID      uuid.UUID
-	DistributionID      uuid.UUID
-	DistributionVersion int64
-	WorkflowID          uuid.NullUUID
-	ToolName            string
-	ToolCategory        string
-	SucceededAt         pgtype.Timestamptz
-}
-
-func (q *Queries) CreatePlatformMCPSelectedUseEvidence(ctx context.Context, arg CreatePlatformMCPSelectedUseEvidenceParams) error {
-	_, err := q.db.Exec(ctx, createPlatformMCPSelectedUseEvidence,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.RegistrationID,
-		arg.DistributionID,
-		arg.DistributionVersion,
-		arg.WorkflowID,
-		arg.ToolName,
-		arg.ToolCategory,
-		arg.SucceededAt,
-	)
-	return err
 }
 
 const createPlatformMCPSession = `-- name: CreatePlatformMCPSession :one
@@ -1178,30 +855,6 @@ func (q *Queries) DeleteExpiredPlatformMCPReadiness(ctx context.Context, arg Del
 		arg.UserID,
 		arg.ActingSurface,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const expireActivePlatformMCPOnboardingWorkflow = `-- name: ExpireActivePlatformMCPOnboardingWorkflow :execrows
-UPDATE platform_mcp_onboarding_workflows
-SET status = 'expired',
-    closed_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE organization_id = $1
-  AND initiating_subject_urn = $2
-  AND status = 'active'
-  AND expires_at <= clock_timestamp()
-`
-
-type ExpireActivePlatformMCPOnboardingWorkflowParams struct {
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) ExpireActivePlatformMCPOnboardingWorkflow(ctx context.Context, arg ExpireActivePlatformMCPOnboardingWorkflowParams) (int64, error) {
-	result, err := q.db.Exec(ctx, expireActivePlatformMCPOnboardingWorkflow, arg.OrganizationID, arg.InitiatingSubjectUrn)
 	if err != nil {
 		return 0, err
 	}
@@ -1444,46 +1097,6 @@ func (q *Queries) GetActivePlatformMCPOAuthClientByClientID(ctx context.Context,
 		&i.ClientIDMetadataFetchedAt,
 		&i.ClientIDMetadataCacheExpiresAt,
 		&i.ClientIDMetadataEtag,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getActivePlatformMCPOnboardingWorkflow = `-- name: GetActivePlatformMCPOnboardingWorkflow :one
-SELECT id, organization_id, initiating_subject_urn, source_surface, client_family, agent_configuration_copied_at, connection_id, connection_generation, selected_project_id, selected_registration_id, status, correlation_id, expires_at, closed_at, created_at, updated_at
-FROM platform_mcp_onboarding_workflows
-WHERE organization_id = $1
-  AND initiating_subject_urn = $2
-  AND status = 'active'
-  AND expires_at > clock_timestamp()
-ORDER BY updated_at DESC, id DESC
-LIMIT 1
-`
-
-type GetActivePlatformMCPOnboardingWorkflowParams struct {
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) GetActivePlatformMCPOnboardingWorkflow(ctx context.Context, arg GetActivePlatformMCPOnboardingWorkflowParams) (PlatformMcpOnboardingWorkflow, error) {
-	row := q.db.QueryRow(ctx, getActivePlatformMCPOnboardingWorkflow, arg.OrganizationID, arg.InitiatingSubjectUrn)
-	var i PlatformMcpOnboardingWorkflow
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.InitiatingSubjectUrn,
-		&i.SourceSurface,
-		&i.ClientFamily,
-		&i.AgentConfigurationCopiedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.SelectedProjectID,
-		&i.SelectedRegistrationID,
-		&i.Status,
-		&i.CorrelationID,
-		&i.ExpiresAt,
-		&i.ClosedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -2223,60 +1836,6 @@ func (q *Queries) GetPlatformMCPConnectionSettings(ctx context.Context, arg GetP
 	return i, err
 }
 
-const getPlatformMCPDistribution = `-- name: GetPlatformMCPDistribution :one
-SELECT distribution.id, distribution.organization_id, distribution.project_id, distribution.registration_id, distribution.default_plugin_id, distribution.plugin_id, distribution.plugin_server_id, distribution.state, distribution.version, distribution.attachment_was_created, distribution.publication_state, distribution.publication_updated_at, distribution.connection_id, distribution.connection_generation, distribution.user_id, distribution.acting_surface, distribution.created_at, distribution.updated_at
-FROM platform_mcp_distributions AS distribution
-JOIN projects AS project
-  ON project.id = distribution.project_id
- AND project.organization_id = distribution.organization_id
- AND project.deleted IS FALSE
-WHERE distribution.organization_id = $1
-  AND distribution.project_id = $2
-  AND distribution.registration_id = $3
-  AND distribution.default_plugin_id = $4
-`
-
-type GetPlatformMCPDistributionParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-	RegistrationID uuid.UUID
-	PluginID       uuid.UUID
-}
-
-// This is a neutral desired-state lookup used by inventory and write paths.
-// Default-only mutations revalidate plugins.is_default in their write queries;
-// inventory intentionally projects COALESCE(plugin_id, default_plugin_id).
-func (q *Queries) GetPlatformMCPDistribution(ctx context.Context, arg GetPlatformMCPDistributionParams) (PlatformMcpDistribution, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPDistribution,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.RegistrationID,
-		arg.PluginID,
-	)
-	var i PlatformMcpDistribution
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.RegistrationID,
-		&i.DefaultPluginID,
-		&i.PluginID,
-		&i.PluginServerID,
-		&i.State,
-		&i.Version,
-		&i.AttachmentWasCreated,
-		&i.PublicationState,
-		&i.PublicationUpdatedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const getPlatformMCPDistributionTargetByServer = `-- name: GetPlatformMCPDistributionTargetByServer :one
 SELECT
     registration.id AS registration_id,
@@ -2284,7 +1843,8 @@ SELECT
     project.name AS project_name,
     project.slug AS project_slug,
     registration.mcp_server_id,
-    COALESCE(mcp_server.name, mcp_server.slug, '')::text AS mcp_server_name
+    COALESCE(mcp_server.name, mcp_server.slug, '')::text AS mcp_server_name,
+    (mcp_server.visibility = 'disabled')::boolean AS mcp_server_disabled
 FROM platform_mcp_catalog_registrations AS registration
 JOIN projects AS project
   ON project.id = registration.project_id
@@ -2310,18 +1870,18 @@ type GetPlatformMCPDistributionTargetByServerParams struct {
 }
 
 type GetPlatformMCPDistributionTargetByServerRow struct {
-	RegistrationID uuid.UUID
-	ProjectID      uuid.UUID
-	ProjectName    string
-	ProjectSlug    string
-	McpServerID    uuid.NullUUID
-	McpServerName  string
+	RegistrationID    uuid.UUID
+	ProjectID         uuid.UUID
+	ProjectName       string
+	ProjectSlug       string
+	McpServerID       uuid.NullUUID
+	McpServerName     string
+	McpServerDisabled bool
 }
 
 // Resolves the MCP server a distribution names, by its ID as find_mcp reports
 // it, rather than the one the onboarding workflow last selected. Only a server
-// added through Platform MCP setup has a registration, and so readiness evidence
-// that distribution can require.
+// added through Platform MCP setup has a registration.
 func (q *Queries) GetPlatformMCPDistributionTargetByServer(ctx context.Context, arg GetPlatformMCPDistributionTargetByServerParams) (GetPlatformMCPDistributionTargetByServerRow, error) {
 	row := q.db.QueryRow(ctx, getPlatformMCPDistributionTargetByServer, arg.OrganizationID, arg.ProjectSlug, arg.McpServerID)
 	var i GetPlatformMCPDistributionTargetByServerRow
@@ -2332,6 +1892,7 @@ func (q *Queries) GetPlatformMCPDistributionTargetByServer(ctx context.Context, 
 		&i.ProjectSlug,
 		&i.McpServerID,
 		&i.McpServerName,
+		&i.McpServerDisabled,
 	)
 	return i, err
 }
@@ -2689,66 +2250,6 @@ func (q *Queries) GetPlatformMCPOAuthClientForUpdate(ctx context.Context, client
 	return i, err
 }
 
-const getPlatformMCPOnboardingDistributionTarget = `-- name: GetPlatformMCPOnboardingDistributionTarget :one
-SELECT
-    workflow.id AS workflow_id,
-    workflow.selected_registration_id AS registration_id,
-    project.id AS project_id,
-    project.name AS project_name,
-    project.slug AS project_slug,
-    registration.mcp_server_id,
-    COALESCE(mcp_server.name, mcp_server.slug, '')::text AS mcp_server_name
-FROM platform_mcp_onboarding_workflows AS workflow
-JOIN projects AS project
-  ON project.id = workflow.selected_project_id
- AND project.organization_id = workflow.organization_id
- AND project.deleted IS FALSE
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.id = workflow.selected_registration_id
- AND registration.organization_id = workflow.organization_id
- AND registration.project_id = project.id
- AND registration.deleted IS FALSE
-LEFT JOIN mcp_servers AS mcp_server
-  ON mcp_server.id = registration.mcp_server_id
- AND mcp_server.project_id = registration.project_id
-WHERE workflow.organization_id = $1
-  AND workflow.initiating_subject_urn = $2
-  AND workflow.status = 'active'
-  AND workflow.expires_at > clock_timestamp()
-  AND registration.status = 'registered'
-  AND registration.mcp_server_id IS NOT NULL
-`
-
-type GetPlatformMCPOnboardingDistributionTargetParams struct {
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-type GetPlatformMCPOnboardingDistributionTargetRow struct {
-	WorkflowID     uuid.UUID
-	RegistrationID uuid.NullUUID
-	ProjectID      uuid.UUID
-	ProjectName    string
-	ProjectSlug    string
-	McpServerID    uuid.NullUUID
-	McpServerName  string
-}
-
-func (q *Queries) GetPlatformMCPOnboardingDistributionTarget(ctx context.Context, arg GetPlatformMCPOnboardingDistributionTargetParams) (GetPlatformMCPOnboardingDistributionTargetRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPOnboardingDistributionTarget, arg.OrganizationID, arg.InitiatingSubjectUrn)
-	var i GetPlatformMCPOnboardingDistributionTargetRow
-	err := row.Scan(
-		&i.WorkflowID,
-		&i.RegistrationID,
-		&i.ProjectID,
-		&i.ProjectName,
-		&i.ProjectSlug,
-		&i.McpServerID,
-		&i.McpServerName,
-	)
-	return i, err
-}
-
 const getPlatformMCPOnboardingPlugin = `-- name: GetPlatformMCPOnboardingPlugin :one
 SELECT plugin.id, plugin.slug, plugin.name
 FROM plugin_servers AS membership
@@ -2845,39 +2346,6 @@ func (q *Queries) GetPlatformMCPOnboardingReadiness(ctx context.Context, arg Get
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
-	return i, err
-}
-
-const getPlatformMCPOnboardingSelectedProject = `-- name: GetPlatformMCPOnboardingSelectedProject :one
-SELECT project.id, project.name, project.slug
-FROM platform_mcp_onboarding_workflows AS workflow
-JOIN projects AS project
-  ON project.id = workflow.selected_project_id
- AND project.organization_id = workflow.organization_id
- AND project.deleted IS FALSE
-WHERE workflow.id = $1
-  AND workflow.organization_id = $2
-  AND workflow.initiating_subject_urn = $3
-  AND workflow.status = 'active'
-  AND workflow.expires_at > clock_timestamp()
-`
-
-type GetPlatformMCPOnboardingSelectedProjectParams struct {
-	WorkflowID           uuid.UUID
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-type GetPlatformMCPOnboardingSelectedProjectRow struct {
-	ID   uuid.UUID
-	Name string
-	Slug string
-}
-
-func (q *Queries) GetPlatformMCPOnboardingSelectedProject(ctx context.Context, arg GetPlatformMCPOnboardingSelectedProjectParams) (GetPlatformMCPOnboardingSelectedProjectRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPOnboardingSelectedProject, arg.WorkflowID, arg.OrganizationID, arg.InitiatingSubjectUrn)
-	var i GetPlatformMCPOnboardingSelectedProjectRow
-	err := row.Scan(&i.ID, &i.Name, &i.Slug)
 	return i, err
 }
 
@@ -3268,108 +2736,6 @@ func (q *Queries) GetPlatformMCPRegistrationLogo(ctx context.Context, arg GetPla
 	row := q.db.QueryRow(ctx, getPlatformMCPRegistrationLogo, arg.RegistrationID, arg.OrganizationID, arg.ProjectID)
 	var i GetPlatformMCPRegistrationLogoRow
 	err := row.Scan(&i.Url, &i.ContentType, &i.ContentLength)
-	return i, err
-}
-
-const getPlatformMCPSelectedUseTarget = `-- name: GetPlatformMCPSelectedUseTarget :one
-SELECT
-    distribution.id AS distribution_id,
-    distribution.version AS distribution_version,
-    distribution.default_plugin_id,
-    distribution.registration_id,
-    (registration.catalog_provider || ':' || registration.catalog_reference)::text AS mcp_key,
-    workflow.id AS workflow_id,
-    distribution.connection_id,
-    distribution.connection_generation
-FROM platform_mcp_distributions AS distribution
-JOIN projects AS project
-  ON project.id = distribution.project_id
- AND project.organization_id = distribution.organization_id
- AND project.deleted IS FALSE
- JOIN platform_mcp_catalog_registrations AS registration
-   ON registration.id = distribution.registration_id
-  AND registration.project_id = distribution.project_id
-  AND registration.organization_id = distribution.organization_id
-  AND registration.deleted IS FALSE
- JOIN plugins AS plugin
-   ON plugin.id = COALESCE(distribution.plugin_id, distribution.default_plugin_id)
-  AND plugin.organization_id = distribution.organization_id
-  AND plugin.project_id = distribution.project_id
-  AND plugin.deleted IS FALSE
- JOIN plugin_servers AS plugin_server
-  ON plugin_server.id = distribution.plugin_server_id
-  AND plugin_server.plugin_id = distribution.default_plugin_id
-  AND plugin_server.deleted IS FALSE
-JOIN platform_mcp_connections AS connection
-  ON connection.id = distribution.connection_id
- AND connection.organization_id = distribution.organization_id
- AND connection.active_generation = distribution.connection_generation
- AND connection.revoked_at IS NULL
-LEFT JOIN platform_mcp_onboarding_workflows AS workflow
-  ON workflow.organization_id = distribution.organization_id
- AND workflow.initiating_subject_urn = $1
- AND workflow.selected_project_id = distribution.project_id
- AND workflow.selected_registration_id = distribution.registration_id
- AND workflow.status = 'active'
-WHERE distribution.organization_id = $2
-  AND distribution.project_id = $3
-  AND connection.subject_urn = $1
-  AND registration.mcp_server_id = $4
-  AND registration.status = 'registered'
-  AND distribution.state = 'attached'
-  AND EXISTS (
-      SELECT 1
-      FROM platform_mcp_readiness AS readiness
-      WHERE readiness.organization_id = distribution.organization_id
-        AND readiness.project_id = distribution.project_id
-        AND readiness.registration_id = distribution.registration_id
-        AND readiness.connection_id = distribution.connection_id
-        AND readiness.connection_generation = distribution.connection_generation
-        AND readiness.state = 'ready'
-        AND readiness.expires_at > clock_timestamp()
-  )
-ORDER BY distribution.updated_at DESC, distribution.id DESC
-LIMIT 1
-`
-
-type GetPlatformMCPSelectedUseTargetParams struct {
-	InitiatingSubjectUrn string
-	OrganizationID       string
-	ProjectID            uuid.UUID
-	McpServerID          uuid.NullUUID
-}
-
-type GetPlatformMCPSelectedUseTargetRow struct {
-	DistributionID       uuid.UUID
-	DistributionVersion  int64
-	DefaultPluginID      uuid.UUID
-	RegistrationID       uuid.UUID
-	McpKey               string
-	WorkflowID           uuid.NullUUID
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-// Resolve the target through the plugin the distribution names, which is the
-// default plugin only when that is what the caller asked for.
-func (q *Queries) GetPlatformMCPSelectedUseTarget(ctx context.Context, arg GetPlatformMCPSelectedUseTargetParams) (GetPlatformMCPSelectedUseTargetRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPSelectedUseTarget,
-		arg.InitiatingSubjectUrn,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.McpServerID,
-	)
-	var i GetPlatformMCPSelectedUseTargetRow
-	err := row.Scan(
-		&i.DistributionID,
-		&i.DistributionVersion,
-		&i.DefaultPluginID,
-		&i.RegistrationID,
-		&i.McpKey,
-		&i.WorkflowID,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-	)
 	return i, err
 }
 
@@ -3831,15 +3197,7 @@ SELECT
         COALESCE(connection.reauthorized_at, connection.authorized_at) + INTERVAL '90 days'
     )::timestamptz AS effective_authorization_expires_at,
     latest_session.refresh_expires_at AS latest_refresh_expires_at,
-    latest_session.revoked_at AS latest_session_revoked_at,
-    EXISTS (
-        SELECT 1
-        FROM platform_mcp_onboarding_milestones AS milestone
-        WHERE milestone.organization_id = connection.organization_id
-          AND milestone.milestone = 'connection_ready'
-          AND milestone.connection_id = connection.id
-          AND milestone.connection_generation = connection.active_generation
-    ) AS ready
+    latest_session.revoked_at AS latest_session_revoked_at
 FROM platform_mcp_connections AS connection
 JOIN platform_mcp_oauth_clients AS client
   ON client.id = connection.oauth_client_id
@@ -3875,7 +3233,6 @@ type GetPlatformMCPSubjectConnectionAuthStateRow struct {
 	EffectiveAuthorizationExpiresAt pgtype.Timestamptz
 	LatestRefreshExpiresAt          pgtype.Timestamptz
 	LatestSessionRevokedAt          pgtype.Timestamptz
-	Ready                           bool
 }
 
 func (q *Queries) GetPlatformMCPSubjectConnectionAuthState(ctx context.Context, arg GetPlatformMCPSubjectConnectionAuthStateParams) (GetPlatformMCPSubjectConnectionAuthStateRow, error) {
@@ -3893,7 +3250,6 @@ func (q *Queries) GetPlatformMCPSubjectConnectionAuthState(ctx context.Context, 
 		&i.EffectiveAuthorizationExpiresAt,
 		&i.LatestRefreshExpiresAt,
 		&i.LatestSessionRevokedAt,
-		&i.Ready,
 	)
 	return i, err
 }
@@ -4042,246 +3398,6 @@ func (q *Queries) HasActiveMembershipInEnabledOrganization(ctx context.Context, 
 	return exists, err
 }
 
-const hasAttachedPlatformMCPOnboardingDistributionForProject = `-- name: HasAttachedPlatformMCPOnboardingDistributionForProject :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_distributions AS distribution
-    JOIN platform_mcp_catalog_registrations AS registration
-      ON registration.id = distribution.registration_id
-     AND registration.organization_id = distribution.organization_id
-     AND registration.project_id = distribution.project_id
-     AND registration.deleted IS FALSE
-     JOIN projects AS project
-       ON project.id = distribution.project_id
-      AND project.organization_id = distribution.organization_id
-      AND project.deleted IS FALSE
-     JOIN plugins AS plugin
-       ON plugin.id = COALESCE(distribution.plugin_id, distribution.default_plugin_id)
-      AND plugin.organization_id = distribution.organization_id
-      AND plugin.project_id = distribution.project_id
-      AND plugin.deleted IS FALSE
-     WHERE distribution.organization_id = $1
-       AND distribution.project_id = $2
-       AND distribution.state = 'attached'
-      AND registration.status = 'registered'
-      AND registration.mcp_server_id IS NOT NULL
-)
-`
-
-type HasAttachedPlatformMCPOnboardingDistributionForProjectParams struct {
-	OrganizationID string
-	ProjectID      uuid.UUID
-}
-
-// An attached distribution to any live plugin in the project satisfies
-// onboarding distribution; the plugin must still exist.
-func (q *Queries) HasAttachedPlatformMCPOnboardingDistributionForProject(ctx context.Context, arg HasAttachedPlatformMCPOnboardingDistributionForProjectParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasAttachedPlatformMCPOnboardingDistributionForProject, arg.OrganizationID, arg.ProjectID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPlatformMCPOnboardingCatalogExplored = `-- name: HasPlatformMCPOnboardingCatalogExplored :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_milestones AS milestone
-    WHERE milestone.organization_id = $1
-      AND milestone.milestone = 'catalog_explored'
-      AND milestone.connection_id = $2
-      AND milestone.connection_generation = $3
-)
-`
-
-type HasPlatformMCPOnboardingCatalogExploredParams struct {
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-func (q *Queries) HasPlatformMCPOnboardingCatalogExplored(ctx context.Context, arg HasPlatformMCPOnboardingCatalogExploredParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPOnboardingCatalogExplored, arg.OrganizationID, arg.ConnectionID, arg.ConnectionGeneration)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPlatformMCPOnboardingDistributionSucceeded = `-- name: HasPlatformMCPOnboardingDistributionSucceeded :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_milestones AS milestone
-    JOIN platform_mcp_onboarding_workflows AS workflow
-      ON workflow.organization_id = milestone.organization_id
-     AND workflow.selected_project_id = milestone.project_id
-     AND workflow.selected_registration_id = milestone.attempt_id
-     AND workflow.initiating_subject_urn = $1
-     AND workflow.status = 'active'
-     AND workflow.expires_at > clock_timestamp()
-    WHERE milestone.organization_id = $2
-      AND milestone.milestone = 'distribution_succeeded'
-      AND milestone.connection_id = $3
-      AND milestone.connection_generation = $4
-)
-`
-
-type HasPlatformMCPOnboardingDistributionSucceededParams struct {
-	InitiatingSubjectUrn string
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-func (q *Queries) HasPlatformMCPOnboardingDistributionSucceeded(ctx context.Context, arg HasPlatformMCPOnboardingDistributionSucceededParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPOnboardingDistributionSucceeded,
-		arg.InitiatingSubjectUrn,
-		arg.OrganizationID,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPlatformMCPOnboardingInstallStarted = `-- name: HasPlatformMCPOnboardingInstallStarted :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_milestones AS milestone
-    JOIN platform_mcp_onboarding_workflows AS workflow
-      ON workflow.organization_id = milestone.organization_id
-     AND workflow.id = milestone.attempt_id
-    WHERE milestone.organization_id = $1
-      AND milestone.milestone = 'install_started'
-      AND milestone.attempt_id = $2
-      AND workflow.initiating_subject_urn = $3
-      AND workflow.status = 'active'
-      AND workflow.expires_at > clock_timestamp()
-)
-`
-
-type HasPlatformMCPOnboardingInstallStartedParams struct {
-	OrganizationID       string
-	AttemptID            uuid.NullUUID
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) HasPlatformMCPOnboardingInstallStarted(ctx context.Context, arg HasPlatformMCPOnboardingInstallStartedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPOnboardingInstallStarted, arg.OrganizationID, arg.AttemptID, arg.InitiatingSubjectUrn)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPlatformMCPOnboardingLifecycleMilestone = `-- name: HasPlatformMCPOnboardingLifecycleMilestone :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_milestones AS milestone
-    WHERE milestone.organization_id = $1
-      AND milestone.milestone = $2
-      AND milestone.connection_id = $3
-      AND milestone.connection_generation = $4
-      AND milestone.project_id = $5
-      AND milestone.attempt_id = $6
-)
-`
-
-type HasPlatformMCPOnboardingLifecycleMilestoneParams struct {
-	OrganizationID       string
-	Milestone            string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-	ProjectID            uuid.NullUUID
-	AttemptID            uuid.NullUUID
-}
-
-func (q *Queries) HasPlatformMCPOnboardingLifecycleMilestone(ctx context.Context, arg HasPlatformMCPOnboardingLifecycleMilestoneParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPOnboardingLifecycleMilestone,
-		arg.OrganizationID,
-		arg.Milestone,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-		arg.ProjectID,
-		arg.AttemptID,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPlatformMCPOnboardingReadinessVerified = `-- name: HasPlatformMCPOnboardingReadinessVerified :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_milestones AS milestone
-    JOIN platform_mcp_onboarding_workflows AS workflow
-      ON workflow.organization_id = milestone.organization_id
-     AND workflow.selected_project_id = milestone.project_id
-     AND workflow.selected_registration_id = milestone.attempt_id
-     AND workflow.initiating_subject_urn = $1
-     AND workflow.status = 'active'
-     AND workflow.expires_at > clock_timestamp()
-    WHERE milestone.organization_id = $2
-      AND milestone.milestone = 'readiness_verified'
-      AND milestone.connection_id = $3
-      AND milestone.connection_generation = $4
-)
-`
-
-type HasPlatformMCPOnboardingReadinessVerifiedParams struct {
-	InitiatingSubjectUrn string
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-func (q *Queries) HasPlatformMCPOnboardingReadinessVerified(ctx context.Context, arg HasPlatformMCPOnboardingReadinessVerifiedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPOnboardingReadinessVerified,
-		arg.InitiatingSubjectUrn,
-		arg.OrganizationID,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasPlatformMCPOnboardingRegistrationSucceeded = `-- name: HasPlatformMCPOnboardingRegistrationSucceeded :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_milestones AS milestone
-    JOIN platform_mcp_onboarding_workflows AS workflow
-      ON workflow.organization_id = milestone.organization_id
-     AND workflow.selected_project_id = milestone.project_id
-     AND workflow.selected_registration_id = milestone.attempt_id
-     AND workflow.initiating_subject_urn = $1
-     AND workflow.status = 'active'
-     AND workflow.expires_at > clock_timestamp()
-    WHERE milestone.organization_id = $2
-      AND milestone.milestone = 'registration_succeeded'
-      AND milestone.connection_id = $3
-      AND milestone.connection_generation = $4
-)
-`
-
-type HasPlatformMCPOnboardingRegistrationSucceededParams struct {
-	InitiatingSubjectUrn string
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-func (q *Queries) HasPlatformMCPOnboardingRegistrationSucceeded(ctx context.Context, arg HasPlatformMCPOnboardingRegistrationSucceededParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPOnboardingRegistrationSucceeded,
-		arg.InitiatingSubjectUrn,
-		arg.OrganizationID,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const hasPlatformMCPOnboardingSharedServer = `-- name: HasPlatformMCPOnboardingSharedServer :one
 SELECT EXISTS (
     SELECT 1
@@ -4310,93 +3426,6 @@ func (q *Queries) HasPlatformMCPOnboardingSharedServer(ctx context.Context, orga
 	var shared bool
 	err := row.Scan(&shared)
 	return shared, err
-}
-
-const hasPlatformMCPOrganizationSetupComplete = `-- name: HasPlatformMCPOrganizationSetupComplete :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_milestones AS milestone
-    WHERE milestone.organization_id = $1
-      AND milestone.milestone = 'first_value_achieved'
-    UNION ALL
-    SELECT 1
-    FROM platform_mcp_distributions AS distribution
-     JOIN platform_mcp_catalog_registrations AS registration
-       ON registration.id = distribution.registration_id
-      AND registration.organization_id = distribution.organization_id
-      AND registration.project_id = distribution.project_id
-      AND registration.deleted IS FALSE
-     JOIN plugins AS plugin
-       ON plugin.id = COALESCE(distribution.plugin_id, distribution.default_plugin_id)
-      AND plugin.organization_id = distribution.organization_id
-      AND plugin.project_id = distribution.project_id
-      AND plugin.deleted IS FALSE
-     WHERE distribution.organization_id = $1
-       AND distribution.state = 'attached'
-) AS setup_complete
-`
-
-// Setup completion counts an attached distribution to any live plugin. A
-// distribution whose plugin has since been deleted correctly does not count.
-func (q *Queries) HasPlatformMCPOrganizationSetupComplete(ctx context.Context, organizationID string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPOrganizationSetupComplete, organizationID)
-	var setup_complete bool
-	err := row.Scan(&setup_complete)
-	return setup_complete, err
-}
-
-const hasPlatformMCPSelectedUseEvidence = `-- name: HasPlatformMCPSelectedUseEvidence :one
-SELECT EXISTS (
-    SELECT 1
-    FROM platform_mcp_selected_use_evidence AS evidence
-    JOIN platform_mcp_distributions AS distribution
-      ON distribution.id = evidence.distribution_id
-     AND distribution.project_id = evidence.project_id
-     AND distribution.registration_id = evidence.registration_id
-     AND distribution.version = evidence.distribution_version
-     AND distribution.state = 'attached'
-     JOIN projects AS project
-       ON project.id = distribution.project_id
-      AND project.organization_id = distribution.organization_id
-      AND project.deleted IS FALSE
-     JOIN plugins AS plugin
-       ON plugin.id = COALESCE(distribution.plugin_id, distribution.default_plugin_id)
-      AND plugin.organization_id = distribution.organization_id
-      AND plugin.project_id = distribution.project_id
-      AND plugin.deleted IS FALSE
-     JOIN platform_mcp_connections AS connection
-      ON connection.id = distribution.connection_id
-     AND connection.organization_id = distribution.organization_id
-     AND connection.active_generation = distribution.connection_generation
-     AND connection.revoked_at IS NULL
-    WHERE evidence.organization_id = $1
-      AND evidence.project_id = $2
-      AND evidence.registration_id = $3
-      AND connection.subject_urn = $4
-)
-`
-
-type HasPlatformMCPSelectedUseEvidenceParams struct {
-	OrganizationID       string
-	ProjectID            uuid.UUID
-	RegistrationID       uuid.UUID
-	InitiatingSubjectUrn string
-}
-
-// Selected-use credit follows the plugin the distribution actually targets. The
-// plugin join stays so evidence from a deleted plugin does not count; the
-// Default-only restriction it carried during the compatibility rollout is gone
-// now that named-plugin distribution is live.
-func (q *Queries) HasPlatformMCPSelectedUseEvidence(ctx context.Context, arg HasPlatformMCPSelectedUseEvidenceParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasPlatformMCPSelectedUseEvidence,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.RegistrationID,
-		arg.InitiatingSubjectUrn,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const insertChatSessionRecallLink = `-- name: InsertChatSessionRecallLink :exec
@@ -4786,60 +3815,6 @@ func (q *Queries) ListPlatformMCPClientConnectionsForUpdate(ctx context.Context,
 	return items, nil
 }
 
-const listPlatformMCPConnections = `-- name: ListPlatformMCPConnections :many
-SELECT
-    connection.id,
-    connection.authorized_at,
-    connection.reauthorized_at,
-    EXISTS (
-        SELECT 1
-        FROM platform_mcp_onboarding_milestones AS milestone
-        WHERE milestone.organization_id = connection.organization_id
-          AND milestone.milestone = 'connection_ready'
-          AND milestone.connection_id = connection.id
-          AND milestone.connection_generation = connection.active_generation
-    ) AS ready
-FROM platform_mcp_connections AS connection
-JOIN platform_mcp_oauth_clients AS client
-  ON client.id = connection.oauth_client_id
-WHERE connection.organization_id = $1
-  AND connection.revoked_at IS NULL
-  AND client.revoked_at IS NULL
-ORDER BY COALESCE(connection.reauthorized_at, connection.authorized_at) DESC, connection.id DESC
-`
-
-type ListPlatformMCPConnectionsRow struct {
-	ID             uuid.UUID
-	AuthorizedAt   pgtype.Timestamptz
-	ReauthorizedAt pgtype.Timestamptz
-	Ready          bool
-}
-
-func (q *Queries) ListPlatformMCPConnections(ctx context.Context, organizationID string) ([]ListPlatformMCPConnectionsRow, error) {
-	rows, err := q.db.Query(ctx, listPlatformMCPConnections, organizationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPlatformMCPConnectionsRow
-	for rows.Next() {
-		var i ListPlatformMCPConnectionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.AuthorizedAt,
-			&i.ReauthorizedAt,
-			&i.Ready,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPlatformMCPInventory = `-- name: ListPlatformMCPInventory :many
 SELECT
     m.id AS mcp_server_id,
@@ -5164,17 +4139,11 @@ SELECT
     plugin_server.mcp_server_id,
     plugin.id AS plugin_id,
     plugin.name AS plugin_name,
-    plugin.slug AS plugin_slug,
-    distribution.state,
-    distribution.publication_state
+    plugin.slug AS plugin_slug
 FROM plugin_servers AS plugin_server
 JOIN plugins AS plugin
   ON plugin.id = plugin_server.plugin_id
  AND plugin.deleted IS FALSE
-LEFT JOIN platform_mcp_distributions AS distribution
-  ON distribution.plugin_server_id = plugin_server.id
- AND distribution.organization_id = plugin.organization_id
- AND distribution.project_id = plugin.project_id
 WHERE plugin_server.deleted IS FALSE
   AND plugin_server.mcp_server_id = ANY($1::uuid[])
   AND plugin.organization_id = $2
@@ -5189,18 +4158,13 @@ type ListPlatformMCPInventoryPluginMembershipsParams struct {
 }
 
 type ListPlatformMCPInventoryPluginMembershipsRow struct {
-	McpServerID      uuid.NullUUID
-	PluginID         uuid.UUID
-	PluginName       string
-	PluginSlug       string
-	State            pgtype.Text
-	PublicationState pgtype.Text
+	McpServerID uuid.NullUUID
+	PluginID    uuid.UUID
+	PluginName  string
+	PluginSlug  string
 }
 
-// plugin_servers is the attachment authority, so plugin membership is read from
-// it and keyed by MCP server. platform_mcp_distributions only records the
-// lifecycle of memberships this flow created, so it joins in for state and
-// leaves a dashboard-created membership with no lifecycle of its own.
+// Plugin membership is read from plugin_servers, keyed by MCP server.
 func (q *Queries) ListPlatformMCPInventoryPluginMemberships(ctx context.Context, arg ListPlatformMCPInventoryPluginMembershipsParams) ([]ListPlatformMCPInventoryPluginMembershipsRow, error) {
 	rows, err := q.db.Query(ctx, listPlatformMCPInventoryPluginMemberships, arg.McpServerIds, arg.OrganizationID, arg.ProjectID)
 	if err != nil {
@@ -5215,8 +4179,6 @@ func (q *Queries) ListPlatformMCPInventoryPluginMemberships(ctx context.Context,
 			&i.PluginID,
 			&i.PluginName,
 			&i.PluginSlug,
-			&i.State,
-			&i.PublicationState,
 		); err != nil {
 			return nil, err
 		}
@@ -6210,7 +5172,6 @@ func (q *Queries) ListPlatformMCPProjectAssistants(ctx context.Context, arg List
 }
 
 const listPlatformMCPProjectPlugins = `-- name: ListPlatformMCPProjectPlugins :many
-
 SELECT
     plugins.id,
     plugins.name,
@@ -6241,10 +5202,6 @@ type ListPlatformMCPProjectPluginsRow struct {
 	IsDefault bool
 }
 
-// Skill distribution targets. A skill is distributed to an exact existing
-// plugin or assistant in one project; these reads name what exists so the
-// resolver can refuse a target that does not, rather than falling back to the
-// default plugin.
 func (q *Queries) ListPlatformMCPProjectPlugins(ctx context.Context, arg ListPlatformMCPProjectPluginsParams) ([]ListPlatformMCPProjectPluginsRow, error) {
 	rows, err := q.db.Query(ctx, listPlatformMCPProjectPlugins, arg.ProjectID, arg.OrganizationID, arg.ResultLimit)
 	if err != nil {
@@ -6941,15 +5898,7 @@ SELECT
     connection.id,
     connection.active_generation,
     connection.authorized_at,
-    connection.reauthorized_at,
-    EXISTS (
-        SELECT 1
-        FROM platform_mcp_onboarding_milestones AS milestone
-        WHERE milestone.organization_id = connection.organization_id
-          AND milestone.milestone = 'connection_ready'
-          AND milestone.connection_id = connection.id
-          AND milestone.connection_generation = connection.active_generation
-    ) AS ready
+    connection.reauthorized_at
 FROM platform_mcp_connections AS connection
 JOIN platform_mcp_oauth_clients AS client
   ON client.id = connection.oauth_client_id
@@ -6987,7 +5936,6 @@ type ListPlatformMCPSubjectConnectionsRow struct {
 	ActiveGeneration uuid.UUID
 	AuthorizedAt     pgtype.Timestamptz
 	ReauthorizedAt   pgtype.Timestamptz
-	Ready            bool
 }
 
 func (q *Queries) ListPlatformMCPSubjectConnections(ctx context.Context, arg ListPlatformMCPSubjectConnectionsParams) ([]ListPlatformMCPSubjectConnectionsRow, error) {
@@ -7004,7 +5952,6 @@ func (q *Queries) ListPlatformMCPSubjectConnections(ctx context.Context, arg Lis
 			&i.ActiveGeneration,
 			&i.AuthorizedAt,
 			&i.ReauthorizedAt,
-			&i.Ready,
 		); err != nil {
 			return nil, err
 		}
@@ -7527,32 +6474,6 @@ func (q *Queries) LockPlatformMCPConnectionAuthorization(ctx context.Context, ar
 	return err
 }
 
-const lockPlatformMCPDistribution = `-- name: LockPlatformMCPDistribution :exec
-SELECT pg_advisory_xact_lock(
-    hashtextextended(
-        jsonb_build_array($1::text, $2::text, $3::text, $4::text)::text,
-        0
-    )
-)
-`
-
-type LockPlatformMCPDistributionParams struct {
-	OrganizationID string
-	ProjectID      string
-	RegistrationID string
-	PluginID       string
-}
-
-func (q *Queries) LockPlatformMCPDistribution(ctx context.Context, arg LockPlatformMCPDistributionParams) error {
-	_, err := q.db.Exec(ctx, lockPlatformMCPDistribution,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.RegistrationID,
-		arg.PluginID,
-	)
-	return err
-}
-
 const lockPlatformMCPFeedbackOrganization = `-- name: LockPlatformMCPFeedbackOrganization :exec
 SELECT pg_advisory_xact_lock(
     hashtextextended($1::text, 0)
@@ -7657,25 +6578,6 @@ func (q *Queries) LockPlatformMCPIssuerRedirectClients(ctx context.Context, arg 
 		return nil, err
 	}
 	return items, nil
-}
-
-const lockPlatformMCPOnboardingWorkflow = `-- name: LockPlatformMCPOnboardingWorkflow :exec
-SELECT pg_advisory_xact_lock(
-    hashtextextended(
-        format('%s:%s', $1::text, $2::text),
-        0
-    )
-)
-`
-
-type LockPlatformMCPOnboardingWorkflowParams struct {
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) LockPlatformMCPOnboardingWorkflow(ctx context.Context, arg LockPlatformMCPOnboardingWorkflowParams) error {
-	_, err := q.db.Exec(ctx, lockPlatformMCPOnboardingWorkflow, arg.OrganizationID, arg.InitiatingSubjectUrn)
-	return err
 }
 
 const lockPlatformMCPOperationReceipt = `-- name: LockPlatformMCPOperationReceipt :exec
@@ -7967,455 +6869,6 @@ func (q *Queries) PlatformMCPOperationReceiptInputClaimed(ctx context.Context, a
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const recordPlatformMCPCatalogExplored = `-- name: RecordPlatformMCPCatalogExplored :execrows
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    connection_id,
-    connection_generation
-)
-SELECT
-    $1,
-    'catalog_explored',
-    $2,
-    $3
-WHERE EXISTS (
-    SELECT 1
-    FROM platform_mcp_connections AS connection
-    WHERE connection.id = $2
-      AND connection.organization_id = $1
-      AND connection.active_generation = $3
-      AND connection.revoked_at IS NULL
-)
-ON CONFLICT (milestone, connection_id, connection_generation)
-WHERE connection_id IS NOT NULL
-  AND connection_generation IS NOT NULL
-  AND milestone IN (
-    'authorization_succeeded',
-    'authorization_failed',
-    'connection_ready',
-    'catalog_explored',
-    'first_read_succeeded',
-    'first_write_succeeded',
-    'read_only_cohort'
-)
-DO NOTHING
-`
-
-type RecordPlatformMCPCatalogExploredParams struct {
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-func (q *Queries) RecordPlatformMCPCatalogExplored(ctx context.Context, arg RecordPlatformMCPCatalogExploredParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordPlatformMCPCatalogExplored, arg.OrganizationID, arg.ConnectionID, arg.ConnectionGeneration)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const recordPlatformMCPCatalogExploredForUser = `-- name: RecordPlatformMCPCatalogExploredForUser :execrows
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    user_id,
-    acting_surface
-)
-VALUES (
-    $1,
-    'catalog_explored',
-    $2,
-    $3
-)
-ON CONFLICT (organization_id, milestone, user_id)
-WHERE connection_id IS NULL
-  AND connection_generation IS NULL
-  AND user_id IS NOT NULL
-  AND milestone IN (
-    'authorization_succeeded',
-    'authorization_failed',
-    'connection_ready',
-    'catalog_explored',
-    'first_read_succeeded',
-    'first_write_succeeded',
-    'read_only_cohort'
-)
-DO NOTHING
-`
-
-type RecordPlatformMCPCatalogExploredForUserParams struct {
-	OrganizationID string
-	UserID         pgtype.Text
-	ActingSurface  pgtype.Text
-}
-
-// A surface acting under assistant identity holds no connection, so its
-// evidence is keyed by the acting user and dedupes on the user grain instead of
-// the connection generation.
-func (q *Queries) RecordPlatformMCPCatalogExploredForUser(ctx context.Context, arg RecordPlatformMCPCatalogExploredForUserParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordPlatformMCPCatalogExploredForUser, arg.OrganizationID, arg.UserID, arg.ActingSurface)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const recordPlatformMCPConnectionReady = `-- name: RecordPlatformMCPConnectionReady :exec
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    connection_id,
-    connection_generation
-) VALUES (
-    $1,
-    'connection_ready',
-    $2,
-    $3
-)
-ON CONFLICT (milestone, connection_id, connection_generation)
-WHERE connection_id IS NOT NULL
-  AND connection_generation IS NOT NULL
-  AND milestone IN (
-    'authorization_succeeded',
-    'authorization_failed',
-    'connection_ready',
-    'first_read_succeeded',
-    'first_write_succeeded',
-    'read_only_cohort'
-)
-DO NOTHING
-`
-
-type RecordPlatformMCPConnectionReadyParams struct {
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-}
-
-func (q *Queries) RecordPlatformMCPConnectionReady(ctx context.Context, arg RecordPlatformMCPConnectionReadyParams) error {
-	_, err := q.db.Exec(ctx, recordPlatformMCPConnectionReady, arg.OrganizationID, arg.ConnectionID, arg.ConnectionGeneration)
-	return err
-}
-
-const recordPlatformMCPDashboardCtaEvent = `-- name: RecordPlatformMCPDashboardCtaEvent :execrows
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    attempt_id
-) VALUES (
-    $1,
-    $2,
-    $3
-)
-ON CONFLICT DO NOTHING
-`
-
-type RecordPlatformMCPDashboardCtaEventParams struct {
-	OrganizationID string
-	Milestone      string
-	AttemptID      uuid.NullUUID
-}
-
-func (q *Queries) RecordPlatformMCPDashboardCtaEvent(ctx context.Context, arg RecordPlatformMCPDashboardCtaEventParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordPlatformMCPDashboardCtaEvent, arg.OrganizationID, arg.Milestone, arg.AttemptID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const recordPlatformMCPFirstValueAchieved = `-- name: RecordPlatformMCPFirstValueAchieved :exec
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    connection_id,
-    connection_generation,
-    project_id,
-    mcp_key
-)
-SELECT
-    $1,
-    'first_value_achieved',
-    $2,
-    $3,
-    $4,
-    $5
-WHERE EXISTS (
-    SELECT 1
-    FROM projects AS project
-    JOIN platform_mcp_connections AS connection
-      ON connection.id = $2
-     AND connection.organization_id = project.organization_id
-     AND connection.active_generation = $3
-     AND connection.revoked_at IS NULL
-    WHERE project.id = $4
-      AND project.organization_id = $1
-      AND project.deleted IS FALSE
-)
-ON CONFLICT (organization_id, project_id, mcp_key)
-WHERE milestone = 'first_value_achieved'
-DO NOTHING
-`
-
-type RecordPlatformMCPFirstValueAchievedParams struct {
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-	ProjectID            uuid.NullUUID
-	McpKey               string
-}
-
-func (q *Queries) RecordPlatformMCPFirstValueAchieved(ctx context.Context, arg RecordPlatformMCPFirstValueAchievedParams) error {
-	_, err := q.db.Exec(ctx, recordPlatformMCPFirstValueAchieved,
-		arg.OrganizationID,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-		arg.ProjectID,
-		arg.McpKey,
-	)
-	return err
-}
-
-const recordPlatformMCPOnboardingAgentConfigurationCopied = `-- name: RecordPlatformMCPOnboardingAgentConfigurationCopied :one
-UPDATE platform_mcp_onboarding_workflows
-SET agent_configuration_copied_at = COALESCE(agent_configuration_copied_at, clock_timestamp()),
-    expires_at = $1,
-    updated_at = clock_timestamp()
-WHERE id = $2
-  AND organization_id = $3
-  AND initiating_subject_urn = $4
-  AND status = 'active'
-  AND expires_at > clock_timestamp()
-RETURNING id, organization_id, initiating_subject_urn, source_surface, client_family, agent_configuration_copied_at, connection_id, connection_generation, selected_project_id, selected_registration_id, status, correlation_id, expires_at, closed_at, created_at, updated_at
-`
-
-type RecordPlatformMCPOnboardingAgentConfigurationCopiedParams struct {
-	ExpiresAt            pgtype.Timestamptz
-	ID                   uuid.UUID
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) RecordPlatformMCPOnboardingAgentConfigurationCopied(ctx context.Context, arg RecordPlatformMCPOnboardingAgentConfigurationCopiedParams) (PlatformMcpOnboardingWorkflow, error) {
-	row := q.db.QueryRow(ctx, recordPlatformMCPOnboardingAgentConfigurationCopied,
-		arg.ExpiresAt,
-		arg.ID,
-		arg.OrganizationID,
-		arg.InitiatingSubjectUrn,
-	)
-	var i PlatformMcpOnboardingWorkflow
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.InitiatingSubjectUrn,
-		&i.SourceSurface,
-		&i.ClientFamily,
-		&i.AgentConfigurationCopiedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.SelectedProjectID,
-		&i.SelectedRegistrationID,
-		&i.Status,
-		&i.CorrelationID,
-		&i.ExpiresAt,
-		&i.ClosedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const recordPlatformMCPOnboardingInstallIntent = `-- name: RecordPlatformMCPOnboardingInstallIntent :one
-UPDATE platform_mcp_onboarding_workflows
-SET client_family = $1,
-    expires_at = $2,
-    updated_at = clock_timestamp()
-WHERE id = $3
-  AND organization_id = $4
-  AND initiating_subject_urn = $5
-  AND status = 'active'
-  AND expires_at > clock_timestamp()
-RETURNING id, organization_id, initiating_subject_urn, source_surface, client_family, agent_configuration_copied_at, connection_id, connection_generation, selected_project_id, selected_registration_id, status, correlation_id, expires_at, closed_at, created_at, updated_at
-`
-
-type RecordPlatformMCPOnboardingInstallIntentParams struct {
-	ClientFamily         string
-	ExpiresAt            pgtype.Timestamptz
-	ID                   uuid.UUID
-	OrganizationID       string
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) RecordPlatformMCPOnboardingInstallIntent(ctx context.Context, arg RecordPlatformMCPOnboardingInstallIntentParams) (PlatformMcpOnboardingWorkflow, error) {
-	row := q.db.QueryRow(ctx, recordPlatformMCPOnboardingInstallIntent,
-		arg.ClientFamily,
-		arg.ExpiresAt,
-		arg.ID,
-		arg.OrganizationID,
-		arg.InitiatingSubjectUrn,
-	)
-	var i PlatformMcpOnboardingWorkflow
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.InitiatingSubjectUrn,
-		&i.SourceSurface,
-		&i.ClientFamily,
-		&i.AgentConfigurationCopiedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.SelectedProjectID,
-		&i.SelectedRegistrationID,
-		&i.Status,
-		&i.CorrelationID,
-		&i.ExpiresAt,
-		&i.ClosedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const recordPlatformMCPOnboardingInstallStarted = `-- name: RecordPlatformMCPOnboardingInstallStarted :execrows
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    attempt_id
-)
-SELECT
-    $1,
-    'install_started',
-    $2
-WHERE EXISTS (
-    SELECT 1
-    FROM platform_mcp_onboarding_workflows AS workflow
-    WHERE workflow.id = $2
-      AND workflow.organization_id = $1
-      AND workflow.initiating_subject_urn = $3
-      AND workflow.status = 'active'
-      AND workflow.expires_at > clock_timestamp()
-)
-ON CONFLICT DO NOTHING
-`
-
-type RecordPlatformMCPOnboardingInstallStartedParams struct {
-	OrganizationID       string
-	AttemptID            uuid.NullUUID
-	InitiatingSubjectUrn string
-}
-
-func (q *Queries) RecordPlatformMCPOnboardingInstallStarted(ctx context.Context, arg RecordPlatformMCPOnboardingInstallStartedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordPlatformMCPOnboardingInstallStarted, arg.OrganizationID, arg.AttemptID, arg.InitiatingSubjectUrn)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const recordPlatformMCPOnboardingLifecycleMilestone = `-- name: RecordPlatformMCPOnboardingLifecycleMilestone :execrows
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    connection_id,
-    connection_generation,
-    project_id,
-    attempt_id
-)
-SELECT
-    $1,
-    $2,
-    $3,
-    $4,
-    $5,
-    $6
-WHERE EXISTS (
-    SELECT 1
-    FROM projects AS project
-    JOIN platform_mcp_catalog_registrations AS registration
-      ON registration.id = $6
-     AND registration.organization_id = project.organization_id
-     AND registration.project_id = project.id
-     AND registration.deleted IS FALSE
-    JOIN platform_mcp_connections AS connection
-      ON connection.id = $3
-     AND connection.organization_id = project.organization_id
-     AND connection.active_generation = $4
-     AND connection.revoked_at IS NULL
-    WHERE project.id = $5
-      AND project.organization_id = $1
-      AND project.deleted IS FALSE
-)
-ON CONFLICT DO NOTHING
-`
-
-type RecordPlatformMCPOnboardingLifecycleMilestoneParams struct {
-	OrganizationID       string
-	Milestone            string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-	ProjectID            uuid.NullUUID
-	AttemptID            uuid.NullUUID
-}
-
-func (q *Queries) RecordPlatformMCPOnboardingLifecycleMilestone(ctx context.Context, arg RecordPlatformMCPOnboardingLifecycleMilestoneParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordPlatformMCPOnboardingLifecycleMilestone,
-		arg.OrganizationID,
-		arg.Milestone,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-		arg.ProjectID,
-		arg.AttemptID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const recordPlatformMCPRegistrationSucceeded = `-- name: RecordPlatformMCPRegistrationSucceeded :exec
-INSERT INTO platform_mcp_onboarding_milestones (
-    organization_id,
-    milestone,
-    connection_id,
-    connection_generation,
-    project_id,
-    mcp_key,
-    attempt_id
-) VALUES (
-    $1,
-    'registration_succeeded',
-    $2,
-    $3,
-    $4,
-    $5,
-    $6
-)
-ON CONFLICT DO NOTHING
-`
-
-type RecordPlatformMCPRegistrationSucceededParams struct {
-	OrganizationID       string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-	ProjectID            uuid.NullUUID
-	McpKey               string
-	AttemptID            uuid.NullUUID
-}
-
-func (q *Queries) RecordPlatformMCPRegistrationSucceeded(ctx context.Context, arg RecordPlatformMCPRegistrationSucceededParams) error {
-	_, err := q.db.Exec(ctx, recordPlatformMCPRegistrationSucceeded,
-		arg.OrganizationID,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-		arg.ProjectID,
-		arg.McpKey,
-		arg.AttemptID,
-	)
-	return err
 }
 
 const releaseInboundEMAProviderLock = `-- name: ReleaseInboundEMAProviderLock :one
@@ -9042,180 +7495,6 @@ func (q *Queries) UpdatePlatformMCPCatalogRegistrationComponents(ctx context.Con
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.Deleted,
-	)
-	return i, err
-}
-
-const updatePlatformMCPDistribution = `-- name: UpdatePlatformMCPDistribution :one
-UPDATE platform_mcp_distributions
-SET plugin_server_id = $1,
-    plugin_id = $2,
-    state = $3,
-    version = $4,
-    attachment_was_created = $5,
-    publication_state = 'pending',
-    publication_updated_at = NULL,
-    connection_id = $6,
-    connection_generation = $7,
-    updated_at = clock_timestamp()
-WHERE platform_mcp_distributions.id = $8
-  AND platform_mcp_distributions.organization_id = $9
-  AND platform_mcp_distributions.project_id = $10
-  AND platform_mcp_distributions.registration_id = $11
-  AND platform_mcp_distributions.default_plugin_id = $2
-  AND EXISTS (
-      SELECT 1
-      FROM projects AS project
-      JOIN platform_mcp_catalog_registrations AS registration
-        ON registration.id = platform_mcp_distributions.registration_id
-       AND registration.organization_id = project.organization_id
-       AND registration.project_id = project.id
-       AND registration.deleted IS FALSE
-      JOIN plugins AS plugin
-        ON plugin.id = platform_mcp_distributions.default_plugin_id
-       AND plugin.organization_id = project.organization_id
-       AND plugin.project_id = project.id
-       AND plugin.deleted IS FALSE
-      JOIN platform_mcp_connections AS connection
-        ON connection.id = $6
-       AND connection.organization_id = project.organization_id
-       AND connection.active_generation = $7
-       AND connection.revoked_at IS NULL
-      WHERE project.id = platform_mcp_distributions.project_id
-        AND project.organization_id = platform_mcp_distributions.organization_id
-        AND project.deleted IS FALSE
-  )
-RETURNING id, organization_id, project_id, registration_id, default_plugin_id, plugin_id, plugin_server_id, state, version, attachment_was_created, publication_state, publication_updated_at, connection_id, connection_generation, user_id, acting_surface, created_at, updated_at
-`
-
-type UpdatePlatformMCPDistributionParams struct {
-	PluginServerID       uuid.NullUUID
-	PluginID             uuid.NullUUID
-	State                string
-	Version              int64
-	AttachmentWasCreated bool
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-	ID                   uuid.UUID
-	OrganizationID       string
-	ProjectID            uuid.UUID
-	RegistrationID       uuid.UUID
-}
-
-func (q *Queries) UpdatePlatformMCPDistribution(ctx context.Context, arg UpdatePlatformMCPDistributionParams) (PlatformMcpDistribution, error) {
-	row := q.db.QueryRow(ctx, updatePlatformMCPDistribution,
-		arg.PluginServerID,
-		arg.PluginID,
-		arg.State,
-		arg.Version,
-		arg.AttachmentWasCreated,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-		arg.ID,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.RegistrationID,
-	)
-	var i PlatformMcpDistribution
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.RegistrationID,
-		&i.DefaultPluginID,
-		&i.PluginID,
-		&i.PluginServerID,
-		&i.State,
-		&i.Version,
-		&i.AttachmentWasCreated,
-		&i.PublicationState,
-		&i.PublicationUpdatedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const updatePlatformMCPDistributionPublication = `-- name: UpdatePlatformMCPDistributionPublication :one
-UPDATE platform_mcp_distributions
-SET publication_state = $1,
-    publication_updated_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE platform_mcp_distributions.id = $2
-  AND platform_mcp_distributions.organization_id = $3
-  AND platform_mcp_distributions.project_id = $4
-  AND platform_mcp_distributions.registration_id = $5
-  AND platform_mcp_distributions.default_plugin_id = $6
-  AND platform_mcp_distributions.version = $7
-  AND EXISTS (
-      SELECT 1
-      FROM projects AS project
-      JOIN platform_mcp_catalog_registrations AS registration
-        ON registration.id = platform_mcp_distributions.registration_id
-       AND registration.organization_id = project.organization_id
-       AND registration.project_id = project.id
-       AND registration.deleted IS FALSE
-      JOIN plugins AS plugin
-        ON plugin.id = platform_mcp_distributions.default_plugin_id
-       AND plugin.organization_id = project.organization_id
-       AND plugin.project_id = project.id
-       AND plugin.deleted IS FALSE
-      JOIN platform_mcp_connections AS connection
-        ON connection.id = platform_mcp_distributions.connection_id
-       AND connection.organization_id = project.organization_id
-       AND connection.active_generation = platform_mcp_distributions.connection_generation
-       AND connection.revoked_at IS NULL
-      WHERE project.id = platform_mcp_distributions.project_id
-        AND project.organization_id = platform_mcp_distributions.organization_id
-        AND project.deleted IS FALSE
-  )
-RETURNING id, organization_id, project_id, registration_id, default_plugin_id, plugin_id, plugin_server_id, state, version, attachment_was_created, publication_state, publication_updated_at, connection_id, connection_generation, user_id, acting_surface, created_at, updated_at
-`
-
-type UpdatePlatformMCPDistributionPublicationParams struct {
-	PublicationState string
-	ID               uuid.UUID
-	OrganizationID   string
-	ProjectID        uuid.UUID
-	RegistrationID   uuid.UUID
-	PluginID         uuid.UUID
-	Version          int64
-}
-
-func (q *Queries) UpdatePlatformMCPDistributionPublication(ctx context.Context, arg UpdatePlatformMCPDistributionPublicationParams) (PlatformMcpDistribution, error) {
-	row := q.db.QueryRow(ctx, updatePlatformMCPDistributionPublication,
-		arg.PublicationState,
-		arg.ID,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.RegistrationID,
-		arg.PluginID,
-		arg.Version,
-	)
-	var i PlatformMcpDistribution
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.RegistrationID,
-		&i.DefaultPluginID,
-		&i.PluginID,
-		&i.PluginServerID,
-		&i.State,
-		&i.Version,
-		&i.AttachmentWasCreated,
-		&i.PublicationState,
-		&i.PublicationUpdatedAt,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }

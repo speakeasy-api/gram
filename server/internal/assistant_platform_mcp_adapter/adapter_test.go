@@ -239,7 +239,7 @@ func TestOnlyAdmittedDescriptorsAreComposed(t *testing.T) {
 func TestComposedAssistantToolsetIncludesListAccessMembers(t *testing.T) {
 	t.Parallel()
 
-	runtime := platformmcp.NewRuntimeWithLifecycle(nil, nil, nil, nil, "", "", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, platformmcp.CatalogDescriptor{}).WithAICatalog(aivendorstest.NewStore())
+	runtime := platformmcp.NewRuntimeWithLifecycle(nil, nil, nil, nil, "", "", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, platformmcp.CatalogDescriptor{}).WithAICatalog(aivendorstest.NewStore())
 	tools := ExternalTools(runtime.AssistantTools(), nil)
 
 	composed := map[string]platformtools.ExternalTool{}
@@ -273,7 +273,7 @@ func TestComposedAssistantToolsetIncludesListAccessMembers(t *testing.T) {
 func TestAssistantToolsetListsPluginReadsAndWithholdsPluginMutations(t *testing.T) {
 	t.Parallel()
 
-	runtime := platformmcp.NewRuntime(testenv.NewLogger(t), nil, nil, nil, "", "", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
+	runtime := platformmcp.NewRuntime(testenv.NewLogger(t), nil, nil, nil, "", "", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
 	composed := ExternalTools(runtime.AssistantTools(), nil)
 
 	listed := map[string]platformtools.ToolDescriptor{}
@@ -285,7 +285,7 @@ func TestAssistantToolsetListsPluginReadsAndWithholdsPluginMutations(t *testing.
 	for _, name := range []string{"list_plugins", "get_plugin", "list_plugin_assignments"} {
 		require.Contains(t, listed, name, "assistant toolset lists %q", name)
 	}
-	for _, name := range []string{"set_plugin_assignments", "distribute_mcp_to_plugin", "remove_mcp_from_plugin"} {
+	for _, name := range []string{"set_plugin_assignments", "distribute_mcp_to_plugin", "remove_plugin_server"} {
 		require.NotContains(t, listed, name, "assistant toolset must not list %q", name)
 	}
 }

@@ -228,7 +228,7 @@ func TestCatalogRegistrationCapturesLogoForItsCard(t *testing.T) {
 		WithCardReadAccess(authz.NewEngine(testenv.NewLogger(t), conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()))
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
-	registerCatalogRegistrationTool(reg, registrations, NewOnboardingService(conn))
+	registerCatalogRegistrationTool(reg, registrations)
 	reg.withExternalAuthorizer(allowExternalCallAuthorizer{})
 	reg.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {

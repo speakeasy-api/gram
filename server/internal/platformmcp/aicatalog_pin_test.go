@@ -38,7 +38,7 @@ func TestRuntimeToolCallReadsOneAICatalogSnapshot(t *testing.T) {
 	library := &stubLibraryReader{list: &aitargets.OrganizationList{Entries: nil, Snapshot: aitargets.NewSnapshot(1, nil)}}
 	logger := testenv.NewLogger(t)
 	reader := NewPostgresReader(logger, nil).WithShadowAI(NewShadowAIService(&stubDetectionReader{}, library, stubAuthorizer{}, allowingBudget()))
-	runtime := NewRuntime(logger, &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, authorizer, "", "test-cursor-key", reader, nil, nil, nil, nil).WithAICatalog(store)
+	runtime := NewRuntime(logger, &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, authorizer, "", "test-cursor-key", reader, nil, nil, nil).WithAICatalog(store)
 
 	response := allowlistRPCRaw(t, runtime.Handler(), runtime, testOtherClientID, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_ai_scan_library","arguments":{}}}`)
 	require.Nil(t, response.Error)

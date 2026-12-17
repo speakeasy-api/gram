@@ -10,13 +10,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
-	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 )
 
@@ -103,13 +101,6 @@ type Authorizer interface {
 	RequireLiveOrgAdmin(ctx context.Context, principal Principal) error
 }
 
-// ReadinessRecorder persists authenticated discovery completion for a single
-// connection generation. Its input is intentionally the authenticated principal,
-// never an OAuth token or raw MCP message.
-type ReadinessRecorder interface {
-	RecordReady(ctx context.Context, principal Principal, at time.Time) error
-}
-
 type Runtime struct {
 	// registrar holds every tool this deployment composed, so an admitted
 	// audience can be served from the same pass that built the endpoint.
@@ -120,34 +111,33 @@ type Runtime struct {
 	// protectedResourceURL is the RFC 9728 metadata URL advertised when a
 	// request carries no platform origin. Empty disables the challenge hint.
 	protectedResourceURL string
-	readiness            ReadinessRecorder
 	telemetry            OAuthTelemetry
 	server               *mcp.Server
 	// discovery picks and serves the small tool surface for budgeted hosts.
 	discovery DiscoveryConfig
 }
 
-func NewRuntime(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, readiness ReadinessRecorder, setupResources []SetupResource) *Runtime {
-	return NewRuntimeWithFeedback(logger, authenticator, gate, authorizer, protectedResourceURL, cursorKeyMaterial, reader, catalog, registrations, readiness, setupResources, nil)
+func NewRuntime(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, setupResources []SetupResource) *Runtime {
+	return NewRuntimeWithFeedback(logger, authenticator, gate, authorizer, protectedResourceURL, cursorKeyMaterial, reader, catalog, registrations, setupResources, nil)
 }
 
-func NewRuntimeWithFeedback(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, readiness ReadinessRecorder, setupResources []SetupResource, feedback *FeedbackService) *Runtime {
-	return NewRuntimeWithLifecycle(logger, authenticator, gate, authorizer, protectedResourceURL, cursorKeyMaterial, reader, catalog, registrations, readiness, setupResources, feedback, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+func NewRuntimeWithFeedback(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, setupResources []SetupResource, feedback *FeedbackService) *Runtime {
+	return NewRuntimeWithLifecycle(logger, authenticator, gate, authorizer, protectedResourceURL, cursorKeyMaterial, reader, catalog, registrations, setupResources, feedback, nil, nil, nil, nil, nil, CatalogDescriptor{})
 }
 
 // NewRuntimeWithLifecycle wires the Platform MCP onboarding lifecycle. Catalogue
 // selection remains server-validated: callers receive only search/inspect
 // identities and declared configuration fields, never an arbitrary endpoint or
 // provider credential.
-func NewRuntimeWithLifecycle(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, readiness ReadinessRecorder, setupResources []SetupResource, feedback *FeedbackService, onboarding *OnboardingService, distributions *DistributionService, skills *SkillsService, diagnostics *DiagnosticsService, plugins *PluginsService, sessionRecall *SessionRecallService, candidate CatalogDescriptor) *Runtime {
-	return NewRuntimeWithRiskMutations(logger, authenticator, gate, authorizer, protectedResourceURL, cursorKeyMaterial, reader, catalog, registrations, readiness, setupResources, feedback, onboarding, distributions, skills, diagnostics, nil, plugins, sessionRecall, nil, candidate, nil, nil, nil, nil)
+func NewRuntimeWithLifecycle(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, setupResources []SetupResource, feedback *FeedbackService, distributions *DistributionService, skills *SkillsService, diagnostics *DiagnosticsService, plugins *PluginsService, sessionRecall *SessionRecallService, candidate CatalogDescriptor) *Runtime {
+	return NewRuntimeWithRiskMutations(logger, authenticator, gate, authorizer, protectedResourceURL, cursorKeyMaterial, reader, catalog, registrations, setupResources, feedback, distributions, skills, diagnostics, nil, plugins, sessionRecall, nil, candidate, nil, nil, nil, nil)
 }
 
-func NewRuntimeWithRiskMutations(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, readiness ReadinessRecorder, setupResources []SetupResource, feedback *FeedbackService, onboarding *OnboardingService, distributions *DistributionService, skills *SkillsService, diagnostics *DiagnosticsService, workflowRun *WorkflowRunService, plugins *PluginsService, sessionRecall *SessionRecallService, riskMutations *RiskMutationHandlers, candidate CatalogDescriptor, accessReads *AccessReadService, accessRoleMutations *AccessRoleMutationService, assistantIdentity *AssistantIdentityService, signalAuthoring *SignalAuthoringService, connectionMutations ...*MCPConnectionMutationService) *Runtime {
+func NewRuntimeWithRiskMutations(logger *slog.Logger, authenticator Authenticator, gate Gate, authorizer Authorizer, protectedResourceURL, cursorKeyMaterial string, reader Reader, catalog Catalog, registrations *RegistrationService, setupResources []SetupResource, feedback *FeedbackService, distributions *DistributionService, skills *SkillsService, diagnostics *DiagnosticsService, workflowRun *WorkflowRunService, plugins *PluginsService, sessionRecall *SessionRecallService, riskMutations *RiskMutationHandlers, candidate CatalogDescriptor, accessReads *AccessReadService, accessRoleMutations *AccessRoleMutationService, assistantIdentity *AssistantIdentityService, signalAuthoring *SignalAuthoringService, connectionMutations ...*MCPConnectionMutationService) *Runtime {
 	if postgresReader, ok := reader.(*PostgresReader); ok {
 		postgresReader.setInventoryCursorKey(cursorKeyMaterial)
 	}
-	server, registrar := newServerWithRiskMutations(reader, catalog, registrations, cursorKeyMaterial, setupResources, feedback, onboarding, distributions, skills, diagnostics, workflowRun, plugins, sessionRecall, riskMutations, candidate, accessReads, accessRoleMutations, assistantIdentity, signalAuthoring, connectionMutations...)
+	server, registrar := newServerWithRiskMutations(reader, catalog, registrations, cursorKeyMaterial, setupResources, feedback, distributions, skills, diagnostics, workflowRun, plugins, sessionRecall, riskMutations, candidate, accessReads, accessRoleMutations, assistantIdentity, signalAuthoring, connectionMutations...)
 	registrar.withExternalAuthorizer(authorizer)
 	registrar.withLogger(logger)
 	runtime := &Runtime{
@@ -155,21 +145,15 @@ func NewRuntimeWithRiskMutations(logger *slog.Logger, authenticator Authenticato
 		gate:                 gate,
 		authorizer:           authorizer,
 		protectedResourceURL: protectedResourceURL,
-		readiness:            readiness,
 		telemetry:            noopOAuthTelemetry{},
 		server:               server,
 		registrar:            registrar,
 		discovery:            DiscoveryConfig{},
 	}
-	// Register the wrappers together so their order is reviewable: readiness is
-	// outside catalogue aggregation and therefore observes one completed external
-	// tools/list call, never the SDK pages the catalogue middleware reads inside.
-	// Discovery is outside the catalogue, so a meta-tool's dispatched call
+	// Register the wrappers together so their order is reviewable. Discovery is
+	// outside the catalogue, so a meta-tool's dispatched call
 	// passes through it like a direct call.
 	middlewares := []mcp.Middleware{discoveryMiddleware(runtime, logger), capabilityCatalogueMiddleware(registrar)}
-	if readiness != nil {
-		middlewares = append([]mcp.Middleware{readinessMiddleware(runtime, logger)}, middlewares...)
-	}
 	// Outermost, so every middleware and tool in a request reads one catalog snapshot.
 	middlewares = append([]mcp.Middleware{aiCatalogPinMiddleware(registrar)}, middlewares...)
 	runtime.server.AddReceivingMiddleware(middlewares...)
@@ -180,24 +164,6 @@ func aiCatalogPinMiddleware(registrar *Registrar) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			return next(registrar.withAICatalogSnapshot(ctx), method, req)
-		}
-	}
-}
-
-func readinessMiddleware(runtime *Runtime, logger *slog.Logger) mcp.Middleware {
-	return func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			result, err := next(ctx, method, req)
-			if method == "tools/list" && err == nil && result != nil {
-				if principal, ok := PrincipalFromContext(ctx); ok {
-					if recordErr := runtime.readiness.RecordReady(ctx, principal, time.Now()); recordErr != nil {
-						// Discovery succeeded; the idempotent lifecycle projection is
-						// best-effort and must not turn an MCP response into a failure.
-						logger.WarnContext(ctx, "record platform mcp connection readiness", attr.SlogError(recordErr))
-					}
-				}
-			}
-			return result, err
 		}
 	}
 }

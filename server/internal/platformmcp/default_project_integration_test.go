@@ -37,13 +37,13 @@ func TestDefaultableSetupToolsKeepAuthorizationAndMakeTheProjectOptional(t *test
 
 	live := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registrations := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, &recordingRegistrationStore{})
-	registerCatalogRegistrationTool(live, registrations, nil)
-	registerRemoteRegistrationTool(live, registrations, nil)
+	registerCatalogRegistrationTool(live, registrations)
+	registerRemoteRegistrationTool(live, registrations)
 	registerIdentityProviderTool(live, registrations)
 	registerReadinessTools(live, &ReadinessService{})
 	registerPluginTools(live, nil)
 
-	_, unavailable := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, unavailable := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 
 	for name, want := range defaultableSetupTools {
 		for _, reg := range []*Registrar{live, unavailable} {
@@ -137,8 +137,8 @@ func TestSetupToolsActOnTheDefaultProjectWhenNoneIsNamed(t *testing.T) {
 		WithDashboardURL(dashboardURL)
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
-	registerCatalogRegistrationTool(reg, registrations, nil)
-	registerRemoteRegistrationTool(reg, registrations, nil)
+	registerCatalogRegistrationTool(reg, registrations)
+	registerRemoteRegistrationTool(reg, registrations)
 	registerIdentityProviderTool(reg, registrations)
 	registerReadinessTools(reg, NewReadinessService(store, gate, nil, allowBudget(), nil))
 

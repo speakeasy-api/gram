@@ -146,7 +146,7 @@ func TestCatalogSearchCarriesTheCarouselOnlyInMeta(t *testing.T) {
 	bindExternalTestPrincipal(server)
 	reg := newRegistrar(server)
 	reg.withExternalAuthorizer(allowExternalCallAuthorizer{})
-	registerCatalogTools(reg, searchTestCatalog{candidates: candidates}, allowBudget(), codec, nil, nil)
+	registerCatalogTools(reg, searchTestCatalog{candidates: candidates}, allowBudget(), codec, nil)
 	session := connectTestClient(t, server)
 
 	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "search_mcp_catalog", Arguments: map[string]any{"query": "linear"}})
@@ -207,8 +207,8 @@ func TestCatalogSearchMarksServersTheProjectHas(t *testing.T) {
 	require.NoError(t, err)
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
-	registerCatalogRegistrationTool(reg, registrations, NewOnboardingService(conn))
-	registerCatalogTools(reg, catalog, allowBudget(), codec, nil, registrations)
+	registerCatalogRegistrationTool(reg, registrations)
+	registerCatalogTools(reg, catalog, allowBudget(), codec, registrations)
 	reg.withExternalAuthorizer(allowExternalCallAuthorizer{})
 	readAll := []authz.Grant{authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID), authz.NewGrant(authz.ScopeMCPRead, authz.WildcardResource)}
 	grants := readAll

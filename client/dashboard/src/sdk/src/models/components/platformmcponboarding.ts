@@ -21,7 +21,7 @@ import {
 /**
  * Authorization state of the current user's latest Platform MCP connection.
  */
-export const PlatformMCPOnboardingConnectionAuthState = {
+export const ConnectionAuthState = {
   NotConnected: "not_connected",
   Active: "active",
   ReauthorizationRequired: "reauthorization_required",
@@ -29,14 +29,12 @@ export const PlatformMCPOnboardingConnectionAuthState = {
 /**
  * Authorization state of the current user's latest Platform MCP connection.
  */
-export type PlatformMCPOnboardingConnectionAuthState = OpenEnum<
-  typeof PlatformMCPOnboardingConnectionAuthState
->;
+export type ConnectionAuthState = OpenEnum<typeof ConnectionAuthState>;
 
 /**
  * Whether that readiness check is still current. Empty when it has not been checked.
  */
-export const PlatformMCPOnboardingReadinessFreshness = {
+export const ReadinessFreshness = {
   Unknown: "",
   Fresh: "fresh",
   Stale: "stale",
@@ -45,14 +43,12 @@ export const PlatformMCPOnboardingReadinessFreshness = {
 /**
  * Whether that readiness check is still current. Empty when it has not been checked.
  */
-export type PlatformMCPOnboardingReadinessFreshness = OpenEnum<
-  typeof PlatformMCPOnboardingReadinessFreshness
->;
+export type ReadinessFreshness = OpenEnum<typeof ReadinessFreshness>;
 
 /**
  * The current user's latest readiness check of that server. Empty when it has not been checked.
  */
-export const PlatformMCPOnboardingReadinessState = {
+export const ReadinessState = {
   Unknown: "",
   Ready: "ready",
   NeedsProviderSetup: "needs_provider_setup",
@@ -68,14 +64,12 @@ export const PlatformMCPOnboardingReadinessState = {
 /**
  * The current user's latest readiness check of that server. Empty when it has not been checked.
  */
-export type PlatformMCPOnboardingReadinessState = OpenEnum<
-  typeof PlatformMCPOnboardingReadinessState
->;
+export type ReadinessState = OpenEnum<typeof ReadinessState>;
 
 /**
  * Why interactive Platform MCP authorization is required again.
  */
-export const PlatformMCPOnboardingReauthorizationReason = {
+export const ReauthorizationReason = {
   Unknown: "",
   IdleExpired: "idle_expired",
   AuthorizationExpired: "authorization_expired",
@@ -87,14 +81,12 @@ export const PlatformMCPOnboardingReauthorizationReason = {
 /**
  * Why interactive Platform MCP authorization is required again.
  */
-export type PlatformMCPOnboardingReauthorizationReason = OpenEnum<
-  typeof PlatformMCPOnboardingReauthorizationReason
->;
+export type ReauthorizationReason = OpenEnum<typeof ReauthorizationReason>;
 
 /**
  * The first getting-started step that is not done yet, or complete. A member's only step is connecting; adding, setting up and sharing a server are administrator steps.
  */
-export const PlatformMCPOnboardingStage = {
+export const Stage = {
   Connect: "connect",
   AddServer: "add_server",
   CheckServer: "check_server",
@@ -104,9 +96,7 @@ export const PlatformMCPOnboardingStage = {
 /**
  * The first getting-started step that is not done yet, or complete. A member's only step is connecting; adding, setting up and sharing a server are administrator steps.
  */
-export type PlatformMCPOnboardingStage = OpenEnum<
-  typeof PlatformMCPOnboardingStage
->;
+export type Stage = OpenEnum<typeof Stage>;
 
 /**
  * Platform MCP getting-started progress for the current user in the active organization, read from what exists now. Nothing about onboarding is stored. It contains no provider URLs, credentials or OAuth values.
@@ -115,7 +105,7 @@ export type PlatformMCPOnboarding = {
   /**
    * Authorization state of the current user's latest Platform MCP connection.
    */
-  connectionAuthState: PlatformMCPOnboardingConnectionAuthState;
+  connectionAuthState: ConnectionAuthState;
   /**
    * Whether the active organization has the Platform MCP product feature enabled.
    */
@@ -135,15 +125,15 @@ export type PlatformMCPOnboarding = {
   /**
    * Whether that readiness check is still current. Empty when it has not been checked.
    */
-  readinessFreshness: PlatformMCPOnboardingReadinessFreshness;
+  readinessFreshness: ReadinessFreshness;
   /**
    * The current user's latest readiness check of that server. Empty when it has not been checked.
    */
-  readinessState: PlatformMCPOnboardingReadinessState;
+  readinessState: ReadinessState;
   /**
    * Why interactive Platform MCP authorization is required again.
    */
-  reauthorizationReason: PlatformMCPOnboardingReauthorizationReason;
+  reauthorizationReason: ReauthorizationReason;
   /**
    * An MCP server shown in Platform MCP getting-started progress.
    */
@@ -155,35 +145,36 @@ export type PlatformMCPOnboarding = {
   /**
    * The first getting-started step that is not done yet, or complete. A member's only step is connecting; adding, setting up and sharing a server are administrator steps.
    */
-  stage: PlatformMCPOnboardingStage;
+  stage: Stage;
 };
 
 /** @internal */
-export const PlatformMCPOnboardingConnectionAuthState$inboundSchema:
-  z.ZodMiniType<PlatformMCPOnboardingConnectionAuthState, unknown> = openEnums
-    .inboundSchema(PlatformMCPOnboardingConnectionAuthState);
-
-/** @internal */
-export const PlatformMCPOnboardingReadinessFreshness$inboundSchema:
-  z.ZodMiniType<PlatformMCPOnboardingReadinessFreshness, unknown> = openEnums
-    .inboundSchema(PlatformMCPOnboardingReadinessFreshness);
-
-/** @internal */
-export const PlatformMCPOnboardingReadinessState$inboundSchema: z.ZodMiniType<
-  PlatformMCPOnboardingReadinessState,
+export const ConnectionAuthState$inboundSchema: z.ZodMiniType<
+  ConnectionAuthState,
   unknown
-> = openEnums.inboundSchema(PlatformMCPOnboardingReadinessState);
+> = openEnums.inboundSchema(ConnectionAuthState);
 
 /** @internal */
-export const PlatformMCPOnboardingReauthorizationReason$inboundSchema:
-  z.ZodMiniType<PlatformMCPOnboardingReauthorizationReason, unknown> = openEnums
-    .inboundSchema(PlatformMCPOnboardingReauthorizationReason);
-
-/** @internal */
-export const PlatformMCPOnboardingStage$inboundSchema: z.ZodMiniType<
-  PlatformMCPOnboardingStage,
+export const ReadinessFreshness$inboundSchema: z.ZodMiniType<
+  ReadinessFreshness,
   unknown
-> = openEnums.inboundSchema(PlatformMCPOnboardingStage);
+> = openEnums.inboundSchema(ReadinessFreshness);
+
+/** @internal */
+export const ReadinessState$inboundSchema: z.ZodMiniType<
+  ReadinessState,
+  unknown
+> = openEnums.inboundSchema(ReadinessState);
+
+/** @internal */
+export const ReauthorizationReason$inboundSchema: z.ZodMiniType<
+  ReauthorizationReason,
+  unknown
+> = openEnums.inboundSchema(ReauthorizationReason);
+
+/** @internal */
+export const Stage$inboundSchema: z.ZodMiniType<Stage, unknown> = openEnums
+  .inboundSchema(Stage);
 
 /** @internal */
 export const PlatformMCPOnboarding$inboundSchema: z.ZodMiniType<
@@ -191,19 +182,17 @@ export const PlatformMCPOnboarding$inboundSchema: z.ZodMiniType<
   unknown
 > = z.pipe(
   z.object({
-    connection_auth_state:
-      PlatformMCPOnboardingConnectionAuthState$inboundSchema,
+    connection_auth_state: ConnectionAuthState$inboundSchema,
     enabled: z.boolean(),
     mcp_url: z.string(),
     organization_setup_complete: z.boolean(),
     plugin: z.optional(PlatformMCPOnboardingPlugin$inboundSchema),
-    readiness_freshness: PlatformMCPOnboardingReadinessFreshness$inboundSchema,
-    readiness_state: PlatformMCPOnboardingReadinessState$inboundSchema,
-    reauthorization_reason:
-      PlatformMCPOnboardingReauthorizationReason$inboundSchema,
+    readiness_freshness: ReadinessFreshness$inboundSchema,
+    readiness_state: ReadinessState$inboundSchema,
+    reauthorization_reason: ReauthorizationReason$inboundSchema,
     server: z.optional(PlatformMCPOnboardingServer$inboundSchema),
     server_set_up: z.boolean(),
-    stage: PlatformMCPOnboardingStage$inboundSchema,
+    stage: Stage$inboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {

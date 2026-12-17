@@ -2,7 +2,6 @@ package platformmcp
 
 import (
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 	goahttp "goa.design/goa/v3/http"
 
-	platformhttp "github.com/speakeasy-api/gram/server/gen/http/platform_mcp/server"
 	pluginshttp "github.com/speakeasy-api/gram/server/gen/http/plugins/server"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -32,20 +30,6 @@ func TestLifecycleToolRetainsDistributionErrorCodes(t *testing.T) {
 		require.True(t, ok)
 		require.Contains(t, text.Text, `"code":"`+test.code+`"`)
 	}
-}
-
-func TestManagementAdmissionUnavailableEncodesHTTP503(t *testing.T) {
-	t.Parallel()
-	service := &ManagementService{}
-	cause := fmt.Errorf("admission: %w", ErrDistributionAdmissionUnavailable)
-	err := service.mapOnboardingError(cause)
-	require.ErrorIs(t, err, cause)
-	var shareable *oops.ShareableError
-	require.ErrorAs(t, err, &shareable)
-	recorder := httptest.NewRecorder()
-	encode := platformhttp.EncodeDistributeOnboardingCandidateError(goahttp.ResponseEncoder, nil)
-	require.NoError(t, encode(t.Context(), recorder, shareable.AsGoa(t.Context())))
-	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
 }
 
 func TestPluginAssignmentUnavailableEncoderRetainsConflictMapping(t *testing.T) {

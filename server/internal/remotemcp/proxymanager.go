@@ -29,7 +29,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/shutdowndrain"
 	tm "github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/posthog"
-	"github.com/speakeasy-api/gram/server/internal/toolcallobserver"
 	"github.com/speakeasy-api/gram/tunnel/metrics"
 )
 
@@ -214,7 +213,6 @@ type ProxyManager struct {
 	toolsCallUsageTrackingInterceptor     *ToolsCallUsageTrackingInterceptor
 	resourcesReadUsageLimitsInterceptor   *ResourcesReadUsageLimitsInterceptor
 	resourcesReadUsageTrackingInterceptor *ResourcesReadUsageTrackingInterceptor
-	platformMCPSelectedUseRecorder        toolcallobserver.SuccessRecorder
 
 	// toolCatalogRefreshes bounds upstream listings triggered by tools/call for
 	// tools missing from the catalog.
@@ -254,7 +252,6 @@ func NewProxyManager(
 	billingRepo billing.Repository,
 	billingTracker billing.Tracker,
 	toolDispositions ToolCatalogStore,
-	platformMCPSelectedUseRecorder toolcallobserver.SuccessRecorder,
 	witnessStore *toolfilter.SessionToolWitnessStore,
 	killswitchCheckpoint *mcptoolexecution.Checkpoint,
 	scanEvaluator *mcpriskscan.Evaluator,
@@ -289,7 +286,6 @@ func NewProxyManager(
 		toolsCallUsageTrackingInterceptor:     NewToolsCallUsageTrackingInterceptor(billingTracker, logger),
 		resourcesReadUsageLimitsInterceptor:   NewResourcesReadUsageLimitsInterceptor(billingRepo, logger),
 		resourcesReadUsageTrackingInterceptor: NewResourcesReadUsageTrackingInterceptor(billingTracker, logger),
-		platformMCPSelectedUseRecorder:        platformMCPSelectedUseRecorder,
 		toolCatalogRefreshes:                  newToolCatalogRefreshes(),
 		witnessStore:                          witnessStore,
 		challengeScopes:                       newChallengeScopesState(),
@@ -522,9 +518,6 @@ func (f *ProxyManager) BuildTarget(
 		usageTracking,
 		clickHouseLogInterceptor,
 		riskScanInterceptor,
-	}
-	if f.platformMCPSelectedUseRecorder != nil && identity.RemoteMCPServerID != "" {
-		toolsCallResponseInterceptors = append(toolsCallResponseInterceptors, NewPlatformMCPSelectedUseInterceptor(f.platformMCPSelectedUseRecorder, identity))
 	}
 
 	var observer proxy.RequestObserver

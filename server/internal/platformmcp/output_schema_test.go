@@ -36,7 +36,7 @@ func TestEveryAdvertisedOutputSchemaAcceptsAPopulatedResult(t *testing.T) {
 	// pool registers the live handlers, whose result types are the ones under
 	// test. Neither handler is ever called.
 	for _, reader := range []Reader{nil, NewPostgresReader(testenv.NewLogger(t), nil)} {
-		server, registrar := newServer(reader, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+		server, registrar := newServer(reader, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 		bindExternalTestPrincipal(server)
 		registrar.withExternalAuthorizer(allowExternalCallAuthorizer{})
 
@@ -92,7 +92,7 @@ func TestEveryAdvertisedOutputSchemaAcceptsAPopulatedResult(t *testing.T) {
 func TestFindAndGetMCPOutputSchemasAcceptPluginMemberships(t *testing.T) {
 	t.Parallel()
 
-	server, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	server, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	bindExternalTestPrincipal(server)
 	registrar.withExternalAuthorizer(allowExternalCallAuthorizer{})
 
@@ -128,11 +128,10 @@ func TestFindAndGetMCPOutputSchemasAcceptPluginMemberships(t *testing.T) {
 		Registration:     &MCPRegistration{ID: "registration", Status: "registered", ComponentsComplete: true},
 		Readiness:        MCPReadiness{State: "ready", CheckedAt: "checked", ExpiresAt: "expires"},
 		Distributions: []MCPDistribution{
-			// A membership this flow created, seen by an org admin.
-			{PluginID: "plugin-a", PluginName: "Plugin A", PluginSlug: "plugin-a", State: "attached", PublicationState: "published"},
-			// A membership the dashboard created, seen by a member: no
-			// lifecycle record and the plugin's name redacted.
-			{PluginID: "plugin-b", PluginName: "", PluginSlug: "", State: "", PublicationState: ""},
+			// A membership seen by an org admin.
+			{PluginID: "plugin-a", PluginName: "Plugin A", PluginSlug: "plugin-a"},
+			// A membership seen by a member: the plugin's name redacted.
+			{PluginID: "plugin-b", PluginName: "", PluginSlug: ""},
 		},
 		Operations:    []string{"read"},
 		DashboardPath: "/mcp/reviewed",

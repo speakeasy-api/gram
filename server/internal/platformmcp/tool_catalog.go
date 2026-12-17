@@ -63,7 +63,7 @@ type CandidateInspection struct {
 	Actions                     []RepairAction `json:"actions,omitempty"`
 }
 
-func registerCatalogTools(reg *Registrar, catalog Catalog, budget OperationBudget, cursorCodec *catalogCursorCodec, onboarding *OnboardingService, registrations *RegistrationService) {
+func registerCatalogTools(reg *Registrar, catalog Catalog, budget OperationBudget, cursorCodec *catalogCursorCodec, registrations *RegistrationService) {
 	addTool(reg, &mcp.Tool{
 		Name:        "search_mcp_catalog",
 		Title:       "Search the MCP Catalog",
@@ -113,11 +113,6 @@ func registerCatalogTools(reg *Registrar, catalog Catalog, budget OperationBudge
 		page, nextPosition, err := catalogSearchPage(filtered, position)
 		if err != nil {
 			return nil, SearchCatalogOutput{}, err
-		}
-		if onboarding != nil {
-			if err := onboarding.RecordCatalogExplored(ctx, principal); err != nil {
-				return nil, SearchCatalogOutput{}, err
-			}
 		}
 		output := SearchCatalogOutput{Candidates: page}
 		if nextPosition > 0 {

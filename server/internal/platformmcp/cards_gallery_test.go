@@ -150,7 +150,7 @@ func gallerySampleInput(schema []byte) map[string]any {
 // where one can be reached. A live registration given empty services still
 // declares its real output type; the handlers never run.
 func galleryDescriptors() []Descriptor {
-	_, base := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, base := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	byName := map[string]Descriptor{}
 	var order []string
 	for _, descriptor := range base.Descriptors() {
@@ -184,11 +184,11 @@ func galleryDescriptors() []Descriptor {
 		func(r *Registrar) { registerLifecycleVisibilityTools(r, registrations) },
 		func(r *Registrar) { registerSetupHandoffTool(r, registrations) },
 		func(r *Registrar) { registerClientAdmissionTools(r, registrations, nil) },
-		func(r *Registrar) { registerCatalogRegistrationTool(r, registrations, nil) },
-		func(r *Registrar) { registerRemoteRegistrationTool(r, registrations, nil) },
+		func(r *Registrar) { registerCatalogRegistrationTool(r, registrations) },
+		func(r *Registrar) { registerRemoteRegistrationTool(r, registrations) },
 		func(r *Registrar) { registerIdentityProviderTool(r, registrations) },
-		func(r *Registrar) { registerDistributionTools(r, nil, &DistributionService{}, registrations) },
-		func(r *Registrar) { registerCatalogTools(r, nil, OperationBudget{}, nil, nil, registrations) },
+		func(r *Registrar) { registerDistributionTools(r, &DistributionService{}) },
+		func(r *Registrar) { registerCatalogTools(r, nil, OperationBudget{}, nil, registrations) },
 		func(r *Registrar) { registerCandidateInspectionTool(r, nil, nil, nil, OperationBudget{}) },
 		func(r *Registrar) { registerSearchDocsTool(r, nil, OperationBudget{}) },
 		func(r *Registrar) {

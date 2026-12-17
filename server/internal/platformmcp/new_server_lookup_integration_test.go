@@ -66,7 +66,7 @@ func newRemoteRegistrar(store *RegistrationStore, gate *testRegistrationGate, ca
 func newInspectedRemoteRegistrar(store *RegistrationStore, gate *testRegistrationGate, inspector *testDirectRemoteInspector) *Registrar {
 	registrations := newRegistrationService(testCatalog{}, gate, store).WithDirectRemoteInspector(inspector)
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
-	registerRemoteRegistrationTool(reg, registrations, nil)
+	registerRemoteRegistrationTool(reg, registrations)
 	return reg
 }
 
@@ -534,7 +534,7 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 		WithIdentityProviderAttachment(attachment).
 		WithDashboardURL(dashboardURL)
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
-	registerRemoteRegistrationTool(reg, registrations, nil)
+	registerRemoteRegistrationTool(reg, registrations)
 	registerIdentityProviderTool(reg, registrations)
 	registerReadinessTools(reg, NewReadinessService(store, gate, allowOperationLimiter{}, allowBudget(), &countingCatalogReadinessProber{}))
 

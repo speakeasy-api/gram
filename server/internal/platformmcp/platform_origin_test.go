@@ -107,7 +107,7 @@ func TestRuntimeChallengeFollowsPlatformHost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, &testAuthorizer{}, testCanonicalBaseURL+"/.well-known/oauth-protected-resource/platform-mcp", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).Handler()
+			handler := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, &testAuthorizer{}, testCanonicalBaseURL+"/.well-known/oauth-protected-resource/platform-mcp", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).Handler()
 			res := httptest.NewRecorder()
 			handler.ServeHTTP(res, withRequestOrigin(httptest.NewRequest(http.MethodPost, Path, nil), tc.surface, tc.baseURL))
 

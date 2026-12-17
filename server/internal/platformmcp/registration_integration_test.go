@@ -1151,30 +1151,6 @@ func TestRiskMutationReceiptReplayConflictAndRollback(t *testing.T) {
 	require.False(t, rolledBack.LogoAssetID.Valid)
 }
 
-// A connection-less surface records catalogue evidence against its user, and
-// repeat searches must not append a row per search.
-func TestCatalogExploredEvidenceIsIdempotentWithoutAConnection(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_catalog_evidence_no_connection")
-	require.NoError(t, err)
-
-	connected, _ := seedRegistrationLifecycle(t, ctx, conn)
-	assistant := Principal{
-		UserID:         connected.UserID,
-		OrganizationID: connected.OrganizationID,
-		ConnectionID:   "",
-		Generation:     "",
-		ClientID:       "gram-project-assistant",
-		Surface:        SurfaceProjectAssistant,
-	}
-
-	onboarding := &OnboardingService{db: conn}
-	require.NoError(t, onboarding.RecordCatalogExplored(ctx, assistant))
-	require.NoError(t, onboarding.RecordCatalogExplored(ctx, assistant), "a repeat search must stay idempotent")
-}
-
 func TestAssistantReadinessIsAttributedAndReadWithoutAConnection(t *testing.T) {
 	t.Parallel()
 

@@ -1007,6 +1007,6 @@ func TestComposedPluginToolsKeepReadsForBothAudiencesAndMutationsExternal(t *tes
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_plugin_tool_audiences")
 	require.NoError(t, err)
 
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, testPluginTargets(conn), nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, testPluginTargets(conn), nil, CatalogDescriptor{})
 	requirePluginToolAudiences(t, registrar)
 }

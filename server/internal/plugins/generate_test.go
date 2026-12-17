@@ -4853,16 +4853,17 @@ func TestGeneratePlatformMCPPackageEmitsMigrateWorkflow(t *testing.T) {
 		"get_plugin",
 		"list_plugin_assignments",
 		"set_plugin_assignments",
-		"get_mcp_readiness",
 		"distribute_mcp_to_plugin",
 		"get_plugin",
 		"get_mcp",
+		"get_mcp_readiness",
 		"get_mcp",
 		"disable_mcp",
 		"get_mcp",
 		"get_mcp",
 		"enable_mcp",
-		"remove_mcp_from_plugin",
+		"get_plugin",
+		"remove_plugin_server",
 	} {
 		token := "`" + tool + "`"
 		index := strings.Index(workflow[cursor:], token)

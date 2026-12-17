@@ -17,13 +17,11 @@ export const RoiConfidence = {
 } as const;
 export type RoiConfidence = OpenEnum<typeof RoiConfidence>;
 
-export const SkillEfficacyScoredSessionSurface = {
+export const Surface = {
   Dev: "dev",
   Assistant: "assistant",
 } as const;
-export type SkillEfficacyScoredSessionSurface = OpenEnum<
-  typeof SkillEfficacyScoredSessionSurface
->;
+export type Surface = OpenEnum<typeof Surface>;
 
 export type SkillEfficacyScoredSession = {
   activatedAt: Date;
@@ -38,7 +36,7 @@ export type SkillEfficacyScoredSession = {
   scoredAt: Date;
   skillId: string;
   skillVersionId: string;
-  surface: SkillEfficacyScoredSessionSurface;
+  surface: Surface;
 };
 
 /** @internal */
@@ -48,10 +46,8 @@ export const RoiConfidence$inboundSchema: z.ZodMiniType<
 > = openEnums.inboundSchema(RoiConfidence);
 
 /** @internal */
-export const SkillEfficacyScoredSessionSurface$inboundSchema: z.ZodMiniType<
-  SkillEfficacyScoredSessionSurface,
-  unknown
-> = openEnums.inboundSchema(SkillEfficacyScoredSessionSurface);
+export const Surface$inboundSchema: z.ZodMiniType<Surface, unknown> = openEnums
+  .inboundSchema(Surface);
 
 /** @internal */
 export const SkillEfficacyScoredSession$inboundSchema: z.ZodMiniType<
@@ -77,7 +73,7 @@ export const SkillEfficacyScoredSession$inboundSchema: z.ZodMiniType<
     ),
     skill_id: z.string(),
     skill_version_id: z.string(),
-    surface: SkillEfficacyScoredSessionSurface$inboundSchema,
+    surface: Surface$inboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {

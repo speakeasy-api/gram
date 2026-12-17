@@ -17,7 +17,7 @@ func TestBuildWithAuthClientHeadersDropsServerCredentials(t *testing.T) {
 	t.Parallel()
 
 	logger := testenv.NewLogger(t)
-	manager := NewProxyManager(logger, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	manager := NewProxyManager(logger, testenv.NewTracerProvider(t), testenv.NewMeterProvider(t), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	server := &remotemcprepo.RemoteMcpServer{ID: uuid.New(), Url: "https://example.com/mcp"}
 	headers := []remotemcprepo.RemoteMcpServerHeader{
 		{Name: "Authorization", Value: pgtype.Text{String: "Bearer server", Valid: true}},

@@ -709,17 +709,7 @@ platformKillswitches.deactivatePrescription | session | none
 platformKillswitches.getPrescription | session | none
 platformKillswitches.listDefinitions | session | none
 platformKillswitches.listPrescriptions | session | none
-platformMcp.dismissOnboarding | session | none
-platformMcp.distributeOnboardingCandidate | session | none
 platformMcp.getOnboarding | session | mcp:read
-platformMcp.recheckOnboardingReadiness | session | none
-platformMcp.recordAgentConfigurationCopied | session | none
-platformMcp.recordDashboardCtaEvent | session | none
-platformMcp.recordInstallIntent | session | none
-platformMcp.removeOnboardingDistribution | session | none
-platformMcp.repairOnboardingPublication | session | none
-platformMcp.startOnboarding | session | none
-platformMcp.startOnboardingSetup | session | none
 plugins.addPluginServer | session+project | RequirePluginWrite
 plugins.createPlugin | session+project | RequirePluginWrite
 plugins.deletePlugin | session+project | RequirePluginWrite

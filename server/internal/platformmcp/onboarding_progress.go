@@ -24,6 +24,13 @@ const (
 	onboardingProgressComplete    = "complete"
 )
 
+// The caller's own Platform MCP connection, as getting-started progress reports it.
+const (
+	ConnectionAuthStateNotConnected            = "not_connected"
+	ConnectionAuthStateActive                  = "active"
+	ConnectionAuthStateReauthorizationRequired = "reauthorization_required"
+)
+
 // onboardingFacts is what exists now for one user in one organization. Nothing
 // here is stored for onboarding: each field is read from the connection,
 // server, readiness and plugin tables.
@@ -193,4 +200,33 @@ func onboardingProgress(enabled bool, mcpURL string, facts onboardingFacts, admi
 		result.Stage = onboardingProgressComplete
 	}
 	return result
+}
+
+// connectionAuthState says why a lapsed connection needs the user to sign in
+// again, from its latest session row.
+func connectionAuthState(row platformrepo.GetPlatformMCPSubjectConnectionAuthStateRow, now time.Time) (string, string) {
+	switch row.ReauthorizationReason.String {
+	case "refresh_idle_expired":
+		return ConnectionAuthStateReauthorizationRequired, "idle_expired"
+	case "authorization_expired":
+		return ConnectionAuthStateReauthorizationRequired, "authorization_expired"
+	case "refresh_reuse":
+		return ConnectionAuthStateReauthorizationRequired, "refresh_invalidated"
+	case "authorization_lost":
+		return ConnectionAuthStateReauthorizationRequired, "authorization_changed"
+	case "connection_revoked", "client_revoked":
+		return ConnectionAuthStateReauthorizationRequired, "revoked"
+	case "security_reset":
+		return ConnectionAuthStateReauthorizationRequired, "security_reset"
+	}
+	if row.RevokedAt.Valid || row.ClientRevokedAt.Valid || row.LatestSessionRevokedAt.Valid {
+		return ConnectionAuthStateReauthorizationRequired, "revoked"
+	}
+	if !row.EffectiveAuthorizationExpiresAt.Valid || !now.Before(row.EffectiveAuthorizationExpiresAt.Time) {
+		return ConnectionAuthStateReauthorizationRequired, "authorization_expired"
+	}
+	if row.LatestRefreshExpiresAt.Valid && !now.Before(row.LatestRefreshExpiresAt.Time) {
+		return ConnectionAuthStateReauthorizationRequired, "idle_expired"
+	}
+	return ConnectionAuthStateNotConnected, ""
 }

@@ -635,7 +635,7 @@ func TestSkillInsightsToolsAreDeclaredWithAndWithoutTheirReader(t *testing.T) {
 		{name: "no reader", service: testSkillsService(t, &recordingSkillsManagement{skill: testSkill()}), served: false},
 		{name: "skills absent", service: nil, served: false},
 	} {
-		_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, test.service, nil, nil, nil, nil, CatalogDescriptor{})
+		_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, test.service, nil, nil, nil, nil, CatalogDescriptor{})
 
 		for _, call := range []struct {
 			tool      string
@@ -674,7 +674,7 @@ func TestSkillInsightsToolSchemasDoNotVaryTheirShape(t *testing.T) {
 	t.Parallel()
 
 	live := newInsightsFixture(t, testInsightRegistry(), &stubSkillInsightsReader{rows: testInsightRows()}).service
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, live, nil, nil, nil, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, live, nil, nil, nil, nil, CatalogDescriptor{})
 
 	listed := string(descriptorByName(t, registrar, "list_skill_insights").InputSchema)
 	require.NotContains(t, listed, `"skill_id"`, "ranking never takes a skill; comparing one skill's versions is its own tool")
@@ -692,7 +692,7 @@ func TestSkillInsightsToolsReturnStructuredRefusals(t *testing.T) {
 	t.Parallel()
 
 	live := newInsightsFixture(t, testInsightRegistry(), &stubSkillInsightsReader{rows: testInsightRows()}).service
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, live, nil, nil, nil, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, live, nil, nil, nil, nil, CatalogDescriptor{})
 
 	for _, call := range []struct {
 		tool      string

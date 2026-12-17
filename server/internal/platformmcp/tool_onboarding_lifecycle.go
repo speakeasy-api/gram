@@ -65,7 +65,7 @@ func registerIdentityProviderTool(reg *Registrar, registrations *RegistrationSer
 			return nil, AttachPlatformMCPIdentityProviderToolOutput{}, err
 		}
 		if input.MCPID == "" {
-			return nil, AttachPlatformMCPIdentityProviderToolOutput{}, ErrOnboardingInvalid
+			return nil, AttachPlatformMCPIdentityProviderToolOutput{}, errIdentityProviderAttachmentMissingMCP
 		}
 		if !input.Confirmed {
 			content, marshalErr := json.Marshal(identityProviderAttachmentErrorResult{Code: "confirmation_required", Message: "Ask the user to confirm out loud that this MCP server may be connected to the sign-in provider it advertises, then call this tool again with confirmed: true."})
@@ -143,3 +143,5 @@ func identityProviderAttachmentError(err error) (*mcp.CallToolResult, bool) {
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(content)}}, IsError: true}, true
 }
+
+var errIdentityProviderAttachmentMissingMCP = errors.New("attach identity provider: mcp_id is required")

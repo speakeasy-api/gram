@@ -94,7 +94,7 @@ func TestLogReadToolsDiscoverability(t *testing.T) {
 	t.Parallel()
 
 	principal := testPrincipal()
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	admin := []authz.Grant{
 		authz.NewGrant(authz.ScopeProjectRead, toolCallSearchTestProject),
 		authz.NewGrant(authz.ScopeProjectWrite, toolCallSearchTestProject),

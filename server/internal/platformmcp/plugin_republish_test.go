@@ -333,7 +333,7 @@ func TestComposedRepublishPluginToolDeclaresAnExternalAdminIdempotentWrite(t *te
 		WithRepublish(plugindelivery.PublicationRequests{Enabled: true}, nil, testOperationBudget())
 	require.True(t, plugins.republishValid())
 
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, plugins, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, plugins, nil, CatalogDescriptor{})
 	requireRepublishPluginDeclaration(t, registrar)
 	descriptor := descriptorByName(t, registrar, operationRepublishPlugin)
 	require.Equal(t, republishPluginDescription, descriptor.Description)
@@ -356,7 +356,7 @@ func TestPluginReadsWithoutAPublishPathKeepRepublishPluginDeclared(t *testing.T)
 	require.True(t, plugins.valid())
 	require.False(t, plugins.republishValid())
 
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, plugins, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, plugins, nil, CatalogDescriptor{})
 	requireRepublishPluginDeclaration(t, registrar)
 }
 

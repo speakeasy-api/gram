@@ -146,7 +146,7 @@ func TestListChatsStubRefuses(t *testing.T) {
 func TestListChatsIsRegisteredAsAStubWithoutDependencies(t *testing.T) {
 	t.Parallel()
 
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	descriptor := descriptorByName(t, registrar, listChatsToolName)
 	require.Equal(t, bothAudiences, descriptor.Meta.Audiences)
 	require.Contains(t, descriptor.Description, "not switched on")

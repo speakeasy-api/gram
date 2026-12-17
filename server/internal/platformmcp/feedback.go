@@ -434,7 +434,6 @@ var knownPlatformMCPToolNames = map[string]struct{}{
 	"register_remote_mcp":                   {},
 	"attach_platform_mcp_identity_provider": {},
 	"distribute_mcp_to_plugin":              {},
-	"remove_mcp_from_plugin":                {},
 	listProjectToolsToolName:                {},
 	addToolsToMCPToolName:                   {},
 	removeToolsFromMCPToolName:              {},

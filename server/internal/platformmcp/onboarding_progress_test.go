@@ -85,7 +85,7 @@ func TestReadOnboardingFactsIsLive(t *testing.T) {
 	ctx := t.Context()
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_onboarding_progress")
 	require.NoError(t, err)
-	principal, project := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
+	principal, project, _ := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
 	service := &ManagementService{db: conn, authz: authz.NewEngine(testenv.NewLogger(t), conn, authztest.ChallengeLoggingAlwaysDisabled, nil)}
 	now := time.Now().UTC()
 
@@ -143,7 +143,7 @@ func TestReadOnboardingFactsPicksTheNewestReadableEnabledServer(t *testing.T) {
 	ctx := t.Context()
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_onboarding_server_pick")
 	require.NoError(t, err)
-	principal, project := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
+	principal, project, _ := seedReadyDirectRemoteDistributionTarget(t, ctx, conn)
 	service := &ManagementService{db: conn, authz: authz.NewEngine(testenv.NewLogger(t), conn, authztest.ChallengeLoggingAlwaysDisabled, nil)}
 	now := time.Now().UTC()
 

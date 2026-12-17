@@ -90,11 +90,10 @@ func TestProxyManagerLabelsListResultsCallerVarying(t *testing.T) {
 					logger,
 					tracerProvider,
 					testenv.NewMeterProvider(t),
-					nil, policy, nil, nil, nil, nil, nil, nil, nil, nil,
+					nil, policy, nil, nil, nil, nil, nil, nil, nil,
 					nil,
 					nil,
-					nil,
-				)
+					nil)
 				var options []remotemcp.BuildOption
 				if tc.anonymous {
 					options = append(options, remotemcp.WithAnonymousCaller())

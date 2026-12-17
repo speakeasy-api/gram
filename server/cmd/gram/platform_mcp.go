@@ -1069,10 +1069,8 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		platformReader,
 		catalog,
 		registrations,
-		platformmcp.NewPostgresReadinessRecorder(config.DB),
 		setupResources,
 		feedback,
-		platformmcp.NewOnboardingService(config.DB),
 		distributions,
 		skillAuthoring,
 		diagnostics,
@@ -1085,14 +1083,13 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 		accessRoleMutations,
 		platformmcp.NewAssistantIdentityService(config.AssistantIdentity, platformReader),
 		platformmcp.NewSignalAuthoringService(config.SignalAuthoring, platformReader, config.Authz, config.JWTSigningKey),
-		newPlatformMCPConnectionMutations(config),
-	).WithAICatalog(config.AICatalog).WithOAuthTelemetry(oauthTelemetry).WithRiskTelemetry(riskTelemetry).WithDashboardLinks(config.DashboardURL, config.ServerURL, config.DB).WithDiscovery(platformmcp.DiscoveryConfig{Flags: config.FeatureFlags, CodeExecutor: config.CodeExecutor, CodeModeAvailable: config.CodeModeAvailable})
+		newPlatformMCPConnectionMutations(config)).WithAICatalog(config.AICatalog).WithOAuthTelemetry(oauthTelemetry).WithRiskTelemetry(riskTelemetry).WithDashboardLinks(config.DashboardURL, config.ServerURL, config.DB).WithDiscovery(platformmcp.DiscoveryConfig{Flags: config.FeatureFlags, CodeExecutor: config.CodeExecutor, CodeModeAvailable: config.CodeModeAvailable})
 	runtime, err = withPlatformMCPSkills(runtime, config)
 	if err != nil {
 		return AssistantSurface{}, fmt.Errorf("serve browser Platform MCP skills: %w", err)
 	}
 	oauth.Attach(config.Mux)
-	platformmcp.AttachManagement(config.Mux, platformmcp.NewManagementService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, gate, authorizer, config.ServerURL.JoinPath("platform-mcp").String(), registrations, readiness, distributions, config.JWTSigningKey, catalog).WithPluginPublication(pluginInventory))
+	platformmcp.AttachManagement(config.Mux, platformmcp.NewManagementService(config.Logger, config.TracerProvider, config.DB, config.Sessions, config.Authz, gate, authorizer, config.ServerURL.JoinPath("platform-mcp").String()).WithPluginPublication(pluginInventory))
 	o11y.AttachHandler(config.Mux, http.MethodPost, platformmcp.Path, runtime.Handler().ServeHTTP)
 	return AssistantSurface{Tools: runtime.AssistantTools(), Authorizer: authorizer}, nil
 }

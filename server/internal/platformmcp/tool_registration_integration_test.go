@@ -34,7 +34,7 @@ func newBrowserCatalogRegistrationHarnessWithAuthSetup(t *testing.T, ctx context
 	}}, &testRegistrationGate{enabled: true}, store).WithDashboardURL(dashboardURL)
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
-	registerCatalogRegistrationTool(reg, registrations, NewOnboardingService(conn))
+	registerCatalogRegistrationTool(reg, registrations)
 	return principal, project, reg
 }
 

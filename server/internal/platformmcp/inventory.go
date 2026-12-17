@@ -81,11 +81,9 @@ func inventoryDistributions(rows []platformrepo.ListPlatformMCPInventoryPluginMe
 			continue
 		}
 		byMCPServer[row.McpServerID.UUID] = append(byMCPServer[row.McpServerID.UUID], MCPDistribution{
-			PluginID:         row.PluginID.String(),
-			PluginName:       row.PluginName,
-			PluginSlug:       row.PluginSlug,
-			State:            row.State.String,
-			PublicationState: row.PublicationState.String,
+			PluginID:   row.PluginID.String(),
+			PluginName: row.PluginName,
+			PluginSlug: row.PluginSlug,
 		})
 	}
 	return byMCPServer

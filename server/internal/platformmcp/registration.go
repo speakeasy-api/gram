@@ -625,8 +625,7 @@ func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal 
 	if err := validateCatalogRegistrationRequest(principal, project, request); err != nil || receipt.ID == uuid.Nil || !receipt.RegistrationID.Valid || !validRegistrationRemoteURL(configuration.remoteURL) || (request.SourceKind == directRemoteSourceKind && !validDirectRemoteRegistrationURL(configuration.remoteURL)) {
 		return OperationReceipt{}, ErrRegistrationInvalid
 	}
-	connectionID, generation, err := principalConnection(principal)
-	if err != nil {
+	if _, _, err := principalConnection(principal); err != nil {
 		return OperationReceipt{}, err
 	}
 
@@ -762,16 +761,6 @@ func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal 
 	})
 	if err != nil {
 		return OperationReceipt{}, fmt.Errorf("complete platform mcp component receipt: %w", err)
-	}
-	if err := q.RecordPlatformMCPRegistrationSucceeded(ctx, platformrepo.RecordPlatformMCPRegistrationSucceededParams{
-		OrganizationID:       principal.OrganizationID,
-		ConnectionID:         connectionID,
-		ConnectionGeneration: generation,
-		ProjectID:            uuid.NullUUID{UUID: project.ID, Valid: true},
-		McpKey:               registration.CatalogProvider + ":" + registration.CatalogReference,
-		AttemptID:            uuid.NullUUID{UUID: registration.ID, Valid: true},
-	}); err != nil {
-		return OperationReceipt{}, fmt.Errorf("record platform mcp registration milestone: %w", err)
 	}
 	if componentsCreated {
 		if err := audit.NewLogger().LogPlatformMcpRegistrationCreate(ctx, tx, audit.LogPlatformMcpRegistrationCreateEvent{

@@ -80,7 +80,6 @@ var cardTools = map[string]cardSpec{
 	"set_plugin_assignments":   {kind: cardKindReceipt, route: "P/plugins/{plugin}/assignments", label: "Open assignments"},
 	"republish_plugin":         {kind: cardKindReceipt, route: "P/plugins/{plugin}", label: "Open plugin"},
 	"distribute_mcp_to_plugin": {kind: cardKindReceipt, route: "P/plugins/{plugin}", label: "Open plugin"},
-	"remove_mcp_from_plugin":   {kind: cardKindReceipt, route: "P/plugins/{plugin}", label: "Open plugin"},
 	"remove_plugin_server":     {kind: cardKindReceipt, route: "P/plugins/{plugin}", label: "Open plugin"},
 
 	// Skills.

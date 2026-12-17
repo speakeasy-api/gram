@@ -20,7 +20,7 @@ import (
 func TestEveryExternalToolHasACardOrAWrittenReason(t *testing.T) {
 	t.Parallel()
 
-	server, _ := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	server, _ := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	external := map[string]bool{}
 	for _, tool := range listAdvertisedTools(t, server) {
 		external[tool.Name] = true

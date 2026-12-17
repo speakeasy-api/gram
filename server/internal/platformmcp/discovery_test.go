@@ -557,10 +557,10 @@ func TestFirstRunToolsFitHostBudget(t *testing.T) {
 	t.Parallel()
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "first-run-budget"}, nil))
-	registerCatalogTools(reg, nil, OperationBudget{}, nil, nil, nil)
+	registerCatalogTools(reg, nil, OperationBudget{}, nil, nil)
 	registerCandidateInspectionTool(reg, nil, nil, nil, OperationBudget{})
-	registerCatalogRegistrationTool(reg, &RegistrationService{}, nil)
-	registerRemoteRegistrationTool(reg, &RegistrationService{}, nil)
+	registerCatalogRegistrationTool(reg, &RegistrationService{})
+	registerRemoteRegistrationTool(reg, &RegistrationService{})
 	registerFindMCPTool(reg, nil, "first-run-budget")
 	registerReadinessTools(reg, &ReadinessService{})
 	registerPluginTools(reg, &PluginsService{})
@@ -693,7 +693,7 @@ func TestMetaToolsCarryTheCatalogCarousel(t *testing.T) {
 	codec, err := newCatalogCursorCodec("test-cursor-key")
 	require.NoError(t, err)
 	candidates := []CatalogCandidate{{ProviderKey: "provider", CatalogRef: "linear/mcp", Name: "Linear", Description: "Issues."}}
-	registerCatalogTools(runtime.registrar, searchTestCatalog{candidates: candidates}, allowBudget(), codec, nil, nil)
+	registerCatalogTools(runtime.registrar, searchTestCatalog{candidates: candidates}, allowBudget(), codec, nil)
 
 	carouselOf := func(name string, arguments map[string]any) string {
 		response := allowlistRPCRaw(t, runtime.Handler(), runtime, testCodexClientID, callBody(name, arguments))

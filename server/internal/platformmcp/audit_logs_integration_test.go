@@ -54,7 +54,7 @@ func TestAuditPagesRefreshLiveMembershipAndGrants(t *testing.T) {
 	sessions := testenv.NewTestManager(t, logger, tracer, conn, redis, cache.Suffix("audit-live-test"), billing.NewStubClient(logger, tracer))
 	service := auditapi.NewService(logger, tracer, conn, sessions, engine, staff.Organization{})
 	reader := NewPostgresReader(logger, conn).WithAuditLogs(service)
-	runtime := NewRuntime(logger, &testAuthenticator{principal: principal}, testGate{enabled: true}, NewLiveOrgAdminAuthorizer(conn, engine), "", "audit-test-key", reader, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
+	runtime := NewRuntime(logger, &testAuthenticator{principal: principal}, testGate{enabled: true}, NewLiveOrgAdminAuthorizer(conn, engine), "", "audit-test-key", reader, nil, nil, nil).WithAICatalog(aivendorstest.NewStore())
 	handler := runtime.Handler()
 	call := func(cursor string, actorIDs ...string) (int, bool, listAuditLogEntriesOutput) {
 		t.Helper()

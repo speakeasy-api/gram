@@ -31,7 +31,7 @@ import (
 func TestMemberMCPStatusToolsAreExternalMemberReads(t *testing.T) {
 	t.Parallel()
 
-	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	for _, name := range []string{"get_my_mcp_access", "get_my_mcp_connection_status"} {
 		descriptor := descriptorByName(t, registrar, name)
 		require.Equal(t, ExternalAuthorizationMember, descriptor.Meta.Authorization)

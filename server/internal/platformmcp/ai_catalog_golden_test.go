@@ -293,7 +293,7 @@ func TestInboundEMATrustToolPresetClientsMatchGolden(t *testing.T) {
 func TestRuntimeWithoutCatalogFailsAtComposition(t *testing.T) {
 	t.Parallel()
 
-	runtime := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, &testAuthorizer{grants: nil}, "", "test-cursor-key", nil, nil, nil, nil, nil)
+	runtime := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, &testAuthorizer{grants: nil}, "", "test-cursor-key", nil, nil, nil, nil)
 	require.PanicsWithValue(t, "platformmcp: runtime composed without an AI client catalog store; call WithAICatalog", func() { runtime.Handler() })
 	require.Panics(t, func() { runtime.AssistantTools() })
 	require.Panics(t, func() { NewRemoteMCPReadinessProber(nil, testenv.NewLogger(t), nil, nil, nil, nil) })

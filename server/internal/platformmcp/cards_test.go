@@ -76,7 +76,7 @@ func TestCardToolsLinkTheServedCardView(t *testing.T) {
 	registrations := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, &recordingRegistrationStore{}).
 		WithDirectRemoteInspector(&testDirectRemoteInspector{})
 	registrations.budgets.Registration = OperationBudget{Connection: allowOperationLimiter{}, Organization: allowOperationLimiter{}}
-	server, _ := newServer(nil, nil, registrations, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	server, _ := newServer(nil, nil, registrations, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	var served []string
 	for resource, err := range connectTestClient(t, server).Resources(t.Context(), nil) {
 		require.NoError(t, err)

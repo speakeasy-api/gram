@@ -573,17 +573,7 @@ trackedFiles:
   src/funcs/platformKillswitchesPlatformKillswitchesNumberGetPrescription.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberListDefinitions.ts: {}
   src/funcs/platformKillswitchesPlatformKillswitchesNumberListPrescriptions.ts: {}
-  src/funcs/platformMcpDismissOnboarding.ts: {}
-  src/funcs/platformMcpDistributeOnboardingCandidate.ts: {}
   src/funcs/platformMcpGetOnboarding.ts: {}
-  src/funcs/platformMcpRecheckOnboardingReadiness.ts: {}
-  src/funcs/platformMcpRecordAgentConfigurationCopied.ts: {}
-  src/funcs/platformMcpRecordDashboardCtaEvent.ts: {}
-  src/funcs/platformMcpRecordInstallIntent.ts: {}
-  src/funcs/platformMcpRemoveOnboardingDistribution.ts: {}
-  src/funcs/platformMcpRepairOnboardingPublication.ts: {}
-  src/funcs/platformMcpStartOnboarding.ts: {}
-  src/funcs/platformMcpStartOnboardingSetup.ts: {}
   src/funcs/pluginsAddPluginServer.ts: {}
   src/funcs/pluginsCreatePlugin.ts: {}
   src/funcs/pluginsDeletePlugin.ts: {}
@@ -1314,7 +1304,6 @@ trackedFiles:
   src/models/components/discoverprotectedresourcemetadatarequestbody.ts: {}
   src/models/components/dismissoktaserversuggestionrequestbody.ts: {}
   src/models/components/dismissskillsuggestionrequestbody.ts: {}
-  src/models/components/distributeonboardingcandidaterequestbody.ts: {}
   src/models/components/distributeskillrequestbody.ts: {}
   src/models/components/distributionplugin.ts: {}
   src/models/components/domaindnsconfig.ts: {}
@@ -1844,8 +1833,6 @@ trackedFiles:
   src/models/components/platformmcponboarding.ts: {}
   src/models/components/platformmcponboardingplugin.ts: {}
   src/models/components/platformmcponboardingserver.ts: {}
-  src/models/components/platformmcponboardingsetuphandoff.ts: {}
-  src/models/components/platformmcponboardingstate.ts: {}
   src/models/components/platformtooldefinition.ts: {}
   src/models/components/plugin.ts: {}
   src/models/components/pluginassignment.ts: {}
@@ -1892,10 +1879,8 @@ trackedFiles:
   src/models/components/queryrow.ts: {}
   src/models/components/queryseries.ts: {}
   src/models/components/reademarequestbody.ts: {}
-  src/models/components/recorddashboardctaeventrequestbody.ts: {}
   src/models/components/recorddecisionrequestbody.ts: {}
   src/models/components/recordidentityproviderconnectionagentrequestbody.ts: {}
-  src/models/components/recordinstallintentrequestbody.ts: {}
   src/models/components/recordskillresult.ts: {}
   src/models/components/redeemrequestbody.ts: {}
   src/models/components/redeemresponsebody.ts: {}
@@ -2163,7 +2148,6 @@ trackedFiles:
   src/models/components/spendrulesoverviewresult.ts: {}
   src/models/components/spendruletargetcondition.ts: {}
   src/models/components/spendruleusage.ts: {}
-  src/models/components/startonboardingrequestbody.ts: {}
   src/models/components/stripeembeddedcheckout.ts: {}
   src/models/components/stripesubscription.ts: {}
   src/models/components/submitfeedbackrequestbody.ts: {}
@@ -2632,9 +2616,7 @@ trackedFiles:
   src/models/operations/discoverversion.ts: {}
   src/models/operations/discoverversions.ts: {}
   src/models/operations/dismissoktaserversuggestion.ts: {}
-  src/models/operations/dismissplatformmcponboarding.ts: {}
   src/models/operations/dismissskillsuggestion.ts: {}
-  src/models/operations/distributeplatformmcponboardingcandidate.ts: {}
   src/models/operations/distributeskill.ts: {}
   src/models/operations/downloadcodexinstallscript.ts: {}
   src/models/operations/downloadobservabilityplugin.ts: {}
@@ -3068,13 +3050,9 @@ trackedFiles:
   src/models/operations/reassignagent.ts: {}
   src/models/operations/receivegithubsecretscanningalert.ts: {}
   src/models/operations/receiveworkoswebhook.ts: {}
-  src/models/operations/recheckplatformmcponboardingreadiness.ts: {}
   src/models/operations/reconciledomain.ts: {}
   src/models/operations/recordidentityproviderconnectionagent.ts: {}
   src/models/operations/recordmcpapprovaldecision.ts: {}
-  src/models/operations/recordplatformmcpagentconfigurationcopied.ts: {}
-  src/models/operations/recordplatformmcpdashboardctaevent.ts: {}
-  src/models/operations/recordplatformmcpinstallintent.ts: {}
   src/models/operations/redeploydeployment.ts: {}
   src/models/operations/refreshglobalremotesessionissuermetadata.ts: {}
   src/models/operations/refreshmcpapprovalevidence.ts: {}
@@ -3093,13 +3071,11 @@ trackedFiles:
   src/models/operations/removeoauthserver.ts: {}
   src/models/operations/removeorganizationremotesessionclientfrommcpserver.ts: {}
   src/models/operations/removeorganizationuser.ts: {}
-  src/models/operations/removeplatformmcponboardingdistribution.ts: {}
   src/models/operations/removepluginserver.ts: {}
   src/models/operations/renameagent.ts: {}
   src/models/operations/rendertemplate.ts: {}
   src/models/operations/rendertemplatebyid.ts: {}
   src/models/operations/renewtemporarygrant.ts: {}
-  src/models/operations/repairplatformmcponboardingpublication.ts: {}
   src/models/operations/replacedeviceprofilerules.ts: {}
   src/models/operations/replaceidentityproviderconnectionclientsecret.ts: {}
   src/models/operations/reportagentaiscan.ts: {}
@@ -3205,8 +3181,6 @@ trackedFiles:
   src/models/operations/shareskill.ts: {}
   src/models/operations/skillfeedback.ts: {}
   src/models/operations/startmcpresearch.ts: {}
-  src/models/operations/startplatformmcponboarding.ts: {}
-  src/models/operations/startplatformmcponboardingsetup.ts: {}
   src/models/operations/submitfeedback.ts: {}
   src/models/operations/submitidentityproviderconnectionclientid.ts: {}
   src/models/operations/submitonboardingsurvey.ts: {}
@@ -3639,9 +3613,7 @@ trackedFiles:
   src/react-query/disconnectSlackDirectoryConnection.ts: {}
   src/react-query/discoverRemoteMcpProtectedResourceMetadata.ts: {}
   src/react-query/dismissOktaServerSuggestion.ts: {}
-  src/react-query/dismissPlatformMCPOnboarding.ts: {}
   src/react-query/dismissSkillSuggestion.ts: {}
-  src/react-query/distributePlatformMCPOnboardingCandidate.ts: {}
   src/react-query/distributeSkill.ts: {}
   src/react-query/distributionPlugin.core.ts: {}
   src/react-query/distributionPlugin.ts: {}
@@ -4119,13 +4091,9 @@ trackedFiles:
   src/react-query/publishStatus.core.ts: {}
   src/react-query/publishStatus.ts: {}
   src/react-query/reassignAgent.ts: {}
-  src/react-query/recheckPlatformMCPOnboardingReadiness.ts: {}
   src/react-query/reconcileDomain.ts: {}
   src/react-query/recordIdentityProviderConnectionAgent.ts: {}
   src/react-query/recordMcpApprovalDecision.ts: {}
-  src/react-query/recordPlatformMCPAgentConfigurationCopied.ts: {}
-  src/react-query/recordPlatformMCPDashboardCtaEvent.ts: {}
-  src/react-query/recordPlatformMCPInstallIntent.ts: {}
   src/react-query/redeployDeployment.ts: {}
   src/react-query/refreshGlobalRemoteSessionIssuerMetadata.ts: {}
   src/react-query/refreshMcpApprovalEvidence.ts: {}
@@ -4177,7 +4145,6 @@ trackedFiles:
   src/react-query/removeOAuthServer.ts: {}
   src/react-query/removeOrganizationRemoteSessionClientFromMcpServer.ts: {}
   src/react-query/removeOrganizationUser.ts: {}
-  src/react-query/removePlatformMCPOnboardingDistribution.ts: {}
   src/react-query/removePluginServer.ts: {}
   src/react-query/renameAgent.ts: {}
   src/react-query/renderTemplate.core.ts: {}
@@ -4185,7 +4152,6 @@ trackedFiles:
   src/react-query/renderTemplateByID.core.ts: {}
   src/react-query/renderTemplateByID.ts: {}
   src/react-query/renewTemporaryGrant.ts: {}
-  src/react-query/repairPlatformMCPOnboardingPublication.ts: {}
   src/react-query/replaceDeviceProfileRules.ts: {}
   src/react-query/replaceIdentityProviderConnectionClientSecret.ts: {}
   src/react-query/reportAgentAIScan.ts: {}
@@ -4442,8 +4408,6 @@ trackedFiles:
   src/react-query/spendRulesPreviewRule.ts: {}
   src/react-query/spendRulesUpdateRule.ts: {}
   src/react-query/startMcpResearch.ts: {}
-  src/react-query/startPlatformMCPOnboarding.ts: {}
-  src/react-query/startPlatformMCPOnboardingSetup.ts: {}
   src/react-query/submitIdentityProviderConnectionClientId.ts: {}
   src/react-query/submitOnboardingSurvey.ts: {}
   src/react-query/summarizeChat.ts: {}

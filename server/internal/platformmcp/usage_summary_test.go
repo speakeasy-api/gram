@@ -410,7 +410,7 @@ func TestToolUsageSummaryStubRefuses(t *testing.T) {
 
 	// A deployment with no telemetry at all registers the stub, not the live
 	// tool, so the catalogue never advertises a breakdown it cannot serve.
-	_, deployment := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, deployment := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	deployment.withProjects(slugProjects{"usage-project": uuid.MustParse("00000000-0000-0000-0000-000000000001")})
 	descriptor := descriptorByName(t, deployment, toolUsageSummaryToolName)
 	_, err = descriptor.Invoke(ContextWithPrincipal(t.Context(), registrationServicePrincipal()), json.RawMessage(`{"project_slug":"usage-project"}`))

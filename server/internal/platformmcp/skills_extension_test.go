@@ -44,7 +44,7 @@ func newSkillsTestHandler(t *testing.T, gate SkillsGate) http.Handler {
 
 	catalog, err := mcpskills.NewEmbeddedCatalog()
 	require.NoError(t, err)
-	runtime, err := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).WithSkills(catalog, gate)
+	runtime, err := NewRuntime(testenv.NewLogger(t), &testAuthenticator{principal: testPrincipal()}, testGate{enabled: true}, &testAuthorizer{}, "", "test-cursor-key", nil, nil, nil, nil).WithAICatalog(aivendorstest.NewStore()).WithSkills(catalog, gate)
 	require.NoError(t, err)
 	return runtime.Handler()
 }

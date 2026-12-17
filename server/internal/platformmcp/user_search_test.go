@@ -724,7 +724,7 @@ func TestUserMetricsTools_OrdersBrokenToolsFirstAndReportsTruncation(t *testing.
 func TestUserSearchTools_DeclareOrgAdminReadsForBothAudiences(t *testing.T) {
 	t.Parallel()
 
-	_, unavailable := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	_, unavailable := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	live := newRegistrar(newTestMCPServer())
 	registerUserSearchTools(live, nil)
 
@@ -751,7 +751,7 @@ func TestUserSearchTools_DeclareOrgAdminReadsForBothAudiences(t *testing.T) {
 func TestUserSearchTools_UnavailableStubsRefuseReadably(t *testing.T) {
 	t.Parallel()
 
-	server, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
+	server, registrar := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
 	bindExternalTestPrincipal(server)
 	registrar.withExternalAuthorizer(allowExternalCallAuthorizer{})
 

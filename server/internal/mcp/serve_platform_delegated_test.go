@@ -195,9 +195,8 @@ func TestAssistantPlatformTool_WorkloadTurnIsToldItNeedsAPerson(t *testing.T) {
 	authorizer := platformmcp.NewLiveOrgAdminAuthorizer(ti.conn, ti.authzEngine)
 	descriptors := platformmcp.NewRuntimeWithLifecycle(
 		ti.logger, nil, nil, authorizer, "", "test-cursor-key",
-		platformmcp.NewPostgresReader(ti.logger, ti.conn).WithAuthorization(ti.authzEngine), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-		platformmcp.CatalogDescriptor{},
-	).WithAICatalog(aivendorstest.NewStore()).AssistantTools()
+		platformmcp.NewPostgresReader(ti.logger, ti.conn).WithAuthorization(ti.authzEngine), nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		platformmcp.CatalogDescriptor{}).WithAICatalog(aivendorstest.NewStore()).AssistantTools()
 	var listProjects *assistant_platform_mcp_adapter.Tool
 	for _, tool := range assistant_platform_mcp_adapter.Tools(descriptors, authorizer) {
 		if tool.Descriptor().Name == "list_projects" {
