@@ -63,3 +63,14 @@ SELECT (COUNT(*) = 1 AND COALESCE(bool_and(registration.id = sqlc.arg(registrati
               AND details.deleted IS FALSE
         )))
    AND registration.deleted IS FALSE;
+
+-- Turns one seeded sign-in's Example OAuth server choice into the shared
+-- token, which postflight must count as misassigned.
+-- name: MisassignOneLinearChoice :execrows
+UPDATE upstream_client_selections SET auth_client_id = sqlc.arg(auth_client_id)::uuid
+WHERE id = (
+  SELECT id FROM upstream_client_selections
+  WHERE project_id = sqlc.arg(project_id)::uuid AND mcp_server_id = sqlc.arg(mcp_server_id)::uuid
+    AND credential_kind = 'user_session' AND deleted IS FALSE
+  ORDER BY id
+  LIMIT 1);

@@ -101,9 +101,3 @@ func (s *seeder) setSessionTokens(ctx context.Context, sessionID uuid.UUID, orga
 
 	return nil
 }
-
-// localEncryption is the value stores the local fixtures write through. They
-// only store client secrets.
-func localEncryption(opts LocalUpstreamOptions) Encryption {
-	return Encryption{ClientSecrets: opts.ClientSecrets, Tokens: nil}
-}

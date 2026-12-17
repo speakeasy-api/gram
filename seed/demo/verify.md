@@ -133,8 +133,9 @@ remains hidden and the PAGES.md row stays `[~]`, not UI-verified.
    Compare with Watchdog using the same detection-time window and severity.
    Optional finding breakdowns are not the dashboard's display sections.
 
-10. **MCP connections**: on the project **MCP Sign-in** page, the
-    Connections issuer's five registered agents and five connections. Grouped by
+10. **MCP connections**: on the **MCP Sign-in** page, the `default`
+    sign-in (the only one) lists, among its registered agents, the five
+    registered with a credential kind each and their five connections. Grouped by
     **Agent**: `Partner Reconciliation Agent` carries a green
     **Key-authenticated** badge, `Vendor Sync (misconfigured)` a red **Cannot
     authenticate** one, and the remaining three carry none (a missing badge on
@@ -620,44 +621,32 @@ open their effective assignments; the dropdown always offers compact member sear
 30. **Enterprise Managed Authorization**
     - Open **Team → IDP and SSO → Identity providers**. In the demo org the
       Services table lists one service, Acme Wiki (saved order: Acme
-      Identity, Not accepted yet). Locally it also lists the Enterprise
-      Sign-In (ID-JAG) Server (default order).
+      Identity, Not accepted yet).
     - Open Acme Wiki's page. It shows Acme Identity's issuer URL
       `https://login.acme-identity.example` to copy, and the saved order with
       **Use default**.
-    - The Enterprise Sign-In (ID-JAG) Server exists only in the local org.
-      There it has its own organization sign-in (`enterprise-sign-in`) that
-      federates through Acme Identity, a ready binding to its authorization
-      server ("Enterprise Sign-In Authorization Server") and that server's
-      one client; the dev-idp plays Acme Identity (see the `enterprise-sign-in`
-      sign-in below). The demo org
-      has no such server, sign-in or binding.
-    - `acme-workforce` trusts Acme Identity for inbound EMA (ID-JAGs) only.
-      Its sign-in client is unset on purpose, so interactive sign-in through
-      it (the organization gateway) stays on the
-      organization's own login.
+    - The organization has exactly one MCP sign-in, `default`, as every
+      organization does. Every server and gateway signs in through it.
+    - `default` trusts Acme Identity for inbound EMA (ID-JAGs) only. Its sign-in client is unset on purpose, so interactive
+      sign-in stays on the organization's own login.
     - Call the Platform MCP `get_inbound_ema_trust` tool. It must report:
-      - `acme-workforce` trusting Acme Identity: `issuer_url`
+      - `default` trusting Acme Identity: `issuer_url`
         `https://login.acme-identity.example`, and a `key_set_url` that is a
         full URL on that host ending in `/oauth2/v1/keys` (record the URL it
         returns).
-      - `audience` set to the workforce shared authorization server's issuer
-        URL.
-      - `organization_gateway_url` on `acme-workforce`: the URL ending in
+      - `audience` set to the `default` sign-in's shared authorization
+        server's issuer URL.
+      - `organization_gateway_url` on `default`: the URL ending in
         `/mcp/gateway/acme-demo` on the demo org, or `/mcp/gateway/speakeasy`
         after `mise run seed` (enable the organization gateway first, as in
         step 31).
       - `directory.resolvable_directory_users` greater than zero and
         `directory.synced` true.
-    - Locally, after the `enterprise-sign-in` sign-in below, the server's binding reads as
-      accepted and `remote_session_ema_credentials` holds one row for the
-      developer.
     - Open an agent's **MCP sign-in** tab and click **Add servers**. Every
       server appears once, named for what it tests: OpenAPI Server (the
       toolset's canonical wrapper), Example OAuth and Example Shared
       Credential, plus Linear and Notion: five in all in the demo org (Acme
-      Wiki is seeded disabled). Locally the Enterprise Sign-In (ID-JAG)
-      Server makes six. No server is named for a vendor it does not reach.
+      Wiki is seeded disabled), and the same five locally. No server is named for a vendor it does not reach.
     - Locally, with the stack running and after `mise run seed`, connect an MCP
       client to each `GRAM_SERVER_URL/mcp/<org>-<slug>` endpoint and call a
       tool. The fixture-backed servers reach the MCP fixture every Speakeasy
@@ -676,13 +665,6 @@ open their effective assignments; the dropdown always offers compact member sear
         `auth: oauth`.
       - `example-shared-credential` (`whoami`): returns
         `shared-service-account` with `auth: shared-token`.
-      - `enterprise-sign-in` (`whoami`): Speakeasy's sign-in goes to the
-        dev-idp (the company identity provider); the consent page shows the
-        service as handled by enterprise sign-in, with nothing to connect.
-        After **Give access**, `whoami` returns the developer's email with
-        `auth: ema`: Speakeasy got the outbound token through the ID-JAG
-        exchange. The fixture serves `/rpc/demoseed/mcp/ema` only when
-        `GRAM_DEVIDP_EXTERNAL_URL` is set.
       - `linear` and `notion` (each needs your own vendor account and internet
         access): the seed log says it registered the seeded server's client
         with the vendor (cached in `local/cache/demoseed-linear-client.json`

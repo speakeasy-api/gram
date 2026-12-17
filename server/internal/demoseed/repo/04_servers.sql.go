@@ -586,6 +586,10 @@ type ServersInsertDirectGatewayParams struct {
 	UserSessionIssuerID uuid.UUID
 }
 
+// A third gateway, stored in Direct mode, so the gateway pages show all
+// three discovery modes (Acme Agent Gateway is Progressive, Python Code
+// Gateway Code Mode locally). It signs in through the organization's MCP
+// sign-in, like every gateway.
 func (q *Queries) ServersInsertDirectGateway(ctx context.Context, arg ServersInsertDirectGatewayParams) error {
 	_, err := q.db.Exec(ctx, serversInsertDirectGateway,
 		arg.ID,
@@ -593,28 +597,6 @@ func (q *Queries) ServersInsertDirectGateway(ctx context.Context, arg ServersIns
 		arg.ProjectID,
 		arg.UserSessionIssuerID,
 	)
-	return err
-}
-
-const serversInsertDirectGatewayIssuer = `-- name: ServersInsertDirectGatewayIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode) VALUES
-  ($1::uuid, $2::uuid, $3::text, 'engineering-direct-gateway',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint')
-`
-
-type ServersInsertDirectGatewayIssuerParams struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	OrgID     string
-}
-
-// A third gateway, stored in Direct mode, so the gateway pages show all
-// three discovery modes (Acme Agent Gateway is Progressive, Python Code
-// Gateway Code Mode locally). Its own issuer, like every gateway.
-func (q *Queries) ServersInsertDirectGatewayIssuer(ctx context.Context, arg ServersInsertDirectGatewayIssuerParams) error {
-	_, err := q.db.Exec(ctx, serversInsertDirectGatewayIssuer, arg.ID, arg.ProjectID, arg.OrgID)
 	return err
 }
 
@@ -642,13 +624,11 @@ type ServersInsertEMAIdentityProviderParams struct {
 }
 
 // Enterprise Managed Authorization (EMA). Acme Identity is a fictional
-// company identity provider. The shared workforce sign-in only trusts it for
-// inbound EMA, so the other servers' sign-in is unaffected. Speakeasy's own
+// company identity provider. The organization's MCP sign-in only trusts it
+// for inbound EMA, so interactive sign-in is unaffected. Speakeasy's own
 // issuer is not seeded: it needs a KMS signing key. Reserved example hosts
-// and an inert client secret keep every row inert. Locally, the Enterprise
-// Sign-In (ID-JAG) Server signs in through it, and the local fixtures point
-// it at the dev-idp (local_ema.go). The servers are added after role
-// distribution, so plugins skip them.
+// and an inert client secret keep every row inert. The servers are added
+// after role distribution, so plugins skip them.
 func (q *Queries) ServersInsertEMAIdentityProvider(ctx context.Context, arg ServersInsertEMAIdentityProviderParams) error {
 	_, err := q.db.Exec(ctx, serversInsertEMAIdentityProvider, arg.ID, arg.OrgID)
 	return err
@@ -671,9 +651,8 @@ type ServersInsertEMAIdentityProviderClientParams struct {
 	RemoteSessionIssuerID uuid.UUID
 }
 
-// Speakeasy's registration at the company provider. Only the local
-// Enterprise Sign-In issuer signs in through it. The seed stores its secret
-// through clientsecrets.
+// Speakeasy's registration at the company provider. The MCP sign-in does not
+// federate through it. The seed stores its secret through clientsecrets.
 func (q *Queries) ServersInsertEMAIdentityProviderClient(ctx context.Context, arg ServersInsertEMAIdentityProviderClientParams) error {
 	_, err := q.db.Exec(ctx, serversInsertEMAIdentityProviderClient, arg.ID, arg.OrgID, arg.RemoteSessionIssuerID)
 	return err
@@ -738,17 +717,23 @@ INSERT INTO mcp_servers (id, project_id, name, slug, toolset_id,
                          remote_mcp_server_id, user_session_issuer_id,
                          visibility) VALUES
   ($1::uuid, $2::uuid, 'Acme Wiki', 'acme-wiki',
-   NULL, $3::uuid, NULL, 'disabled')
+   NULL, $3::uuid, $4::uuid, 'disabled')
 `
 
 type ServersInsertEMAWikiMCPServerParams struct {
 	ID        uuid.UUID
 	ProjectID uuid.UUID
 	RemoteID  uuid.UUID
+	SignInID  uuid.UUID
 }
 
 func (q *Queries) ServersInsertEMAWikiMCPServer(ctx context.Context, arg ServersInsertEMAWikiMCPServerParams) error {
-	_, err := q.db.Exec(ctx, serversInsertEMAWikiMCPServer, arg.ID, arg.ProjectID, arg.RemoteID)
+	_, err := q.db.Exec(ctx, serversInsertEMAWikiMCPServer,
+		arg.ID,
+		arg.ProjectID,
+		arg.RemoteID,
+		arg.SignInID,
+	)
 	return err
 }
 
@@ -786,11 +771,9 @@ type ServersInsertEMAWikiRemoteMCPServerParams struct {
 	ProjectID uuid.UUID
 }
 
-// Acme Wiki: an EMA service the workforce sign-in has a binding for, seeded
-// disabled and display-only in every org. The server has no sign-in of its
-// own: on the workforce issuer it would be that issuer's only consumer, and so
-// owed every client bound there. Its service has not accepted a provider yet,
-// and it carries a saved provider order. Reserved example hosts and an inert
+// Acme Wiki: an EMA service the MCP sign-in has a binding for, seeded
+// disabled and display-only in every org. Its service has not accepted a
+// provider yet, and it carries a saved provider order. Reserved example hosts and an inert
 // client secret keep every row inert.
 func (q *Queries) ServersInsertEMAWikiRemoteMCPServer(ctx context.Context, arg ServersInsertEMAWikiRemoteMCPServerParams) error {
 	_, err := q.db.Exec(ctx, serversInsertEMAWikiRemoteMCPServer, arg.ID, arg.ProjectID)
@@ -1069,27 +1052,21 @@ INSERT INTO user_session_clients
    client_secret_hash, client_name, redirect_uris, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES
-  ($1::uuid, $2::uuid, $3::text, $4::uuid,
+  ($1::uuid, NULL, $2::text, $3::uuid,
    'gram_demo_client_nightly_report', NULL, 'Nightly report job',
    ARRAY[]::text[], now() - interval '6 days', 'none')
 `
 
 type ServersInsertHeadlessClientParams struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	OrgID     string
-	IssuerID  uuid.UUID
+	ID       uuid.UUID
+	OrgID    string
+	IssuerID uuid.UUID
 }
 
 // An app that signs in to the Example OAuth server without a browser, so it cannot pick a
 // credential on the consent screen.
 func (q *Queries) ServersInsertHeadlessClient(ctx context.Context, arg ServersInsertHeadlessClientParams) error {
-	_, err := q.db.Exec(ctx, serversInsertHeadlessClient,
-		arg.ID,
-		arg.ProjectID,
-		arg.OrgID,
-		arg.IssuerID,
-	)
+	_, err := q.db.Exec(ctx, serversInsertHeadlessClient, arg.ID, arg.OrgID, arg.IssuerID)
 	return err
 }
 
@@ -1098,14 +1075,13 @@ INSERT INTO user_session_clients
   (id, project_id, organization_id, user_session_issuer_id, client_id,
    client_name, redirect_uris, client_id_metadata_uri, client_id_issued_at,
    token_endpoint_auth_method)
-VALUES ($1::uuid, $2::uuid, $3::text, $4::uuid, $5::text,
-        $6::text, ARRAY[$7::text],
-        $8::text, now() - interval '45 days', 'none')
+VALUES ($1::uuid, NULL, $2::text, $3::uuid, $4::text,
+        $5::text, ARRAY[$6::text],
+        $7::text, now() - interval '45 days', 'none')
 `
 
 type ServersInsertHealthClientParams struct {
 	ID          uuid.UUID
-	ProjectID   uuid.UUID
 	OrgID       string
 	IssuerID    uuid.UUID
 	ClientID    string
@@ -1117,7 +1093,6 @@ type ServersInsertHealthClientParams struct {
 func (q *Queries) ServersInsertHealthClient(ctx context.Context, arg ServersInsertHealthClientParams) error {
 	_, err := q.db.Exec(ctx, serversInsertHealthClient,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrgID,
 		arg.IssuerID,
 		arg.ClientID,
@@ -1163,29 +1138,6 @@ func (q *Queries) ServersInsertHealthGateway(ctx context.Context, arg ServersIns
 	return err
 }
 
-const serversInsertHealthIssuer = `-- name: ServersInsertHealthIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode, created_at) VALUES
-  ($1::uuid, $2::uuid, $3::text, 'acme-sso',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint',
-   now() - interval '45 days')
-`
-
-type ServersInsertHealthIssuerParams struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	OrgID     string
-}
-
-// Connection health (seed_04_connection_health.go): one MCP authentication
-// provider with five servers and a gateway, so the provider's Overview,
-// Connections and server tabs have a month of sign-ins to show.
-func (q *Queries) ServersInsertHealthIssuer(ctx context.Context, arg ServersInsertHealthIssuerParams) error {
-	_, err := q.db.Exec(ctx, serversInsertHealthIssuer, arg.ID, arg.ProjectID, arg.OrgID)
-	return err
-}
-
 const serversInsertHealthServer = `-- name: ServersInsertHealthServer :exec
 WITH remote AS (
   INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url, created_at)
@@ -1218,6 +1170,9 @@ type ServersInsertHealthServerParams struct {
 	IssuerID     uuid.UUID
 }
 
+// Connection health (seed_04_connection_health.go): five servers and a
+// gateway on the organization's MCP sign-in, so its Overview, Connections and
+// server tabs have a month of sign-ins to show.
 func (q *Queries) ServersInsertHealthServer(ctx context.Context, arg ServersInsertHealthServerParams) error {
 	_, err := q.db.Exec(ctx, serversInsertHealthServer,
 		arg.EndpointID,
@@ -1237,19 +1192,18 @@ const serversInsertHealthSession = `-- name: ServersInsertHealthSession :exec
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id, user_session_client_id,
    subject_urn, jti, refresh_token_hash, refresh_expires_at, expires_at,
-   last_used_at, created_at, updated_at, deleted_at)
+   last_used_at, created_at, updated_at, deleted_at, resource)
 VALUES
-  ($1::uuid, $2::uuid, $3::text, $4::uuid, $5::uuid,
-   'user:' || $6::text, ($1::uuid)::text, 'demo-inert:' || ($1::uuid)::text,
-   $7::timestamptz, $8::timestamptz,
-   $9::timestamptz, $10::timestamptz,
-   COALESCE($11::timestamptz, $9::timestamptz),
-   $11::timestamptz)
+  ($1::uuid, NULL, $2::text, $3::uuid, $4::uuid,
+   'user:' || $5::text, ($1::uuid)::text, 'demo-inert:' || ($1::uuid)::text,
+   $6::timestamptz, $7::timestamptz,
+   $8::timestamptz, $9::timestamptz,
+   COALESCE($10::timestamptz, $8::timestamptz),
+   $10::timestamptz, $11::text)
 `
 
 type ServersInsertHealthSessionParams struct {
 	ID               uuid.UUID
-	ProjectID        uuid.UUID
 	OrgID            string
 	IssuerID         uuid.UUID
 	ClientID         uuid.UUID
@@ -1259,13 +1213,14 @@ type ServersInsertHealthSessionParams struct {
 	LastUsedAt       pgtype.Timestamptz
 	CreatedAt        pgtype.Timestamptz
 	DeletedAt        pgtype.Timestamptz
+	Resource         string
 }
 
-// One MCP sign-in of a person, ended or live, at explicit times.
+// One MCP sign-in of a person, ended or live, at explicit times, bound to
+// the endpoint it signed in for.
 func (q *Queries) ServersInsertHealthSession(ctx context.Context, arg ServersInsertHealthSessionParams) error {
 	_, err := q.db.Exec(ctx, serversInsertHealthSession,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrgID,
 		arg.IssuerID,
 		arg.ClientID,
@@ -1275,6 +1230,7 @@ func (q *Queries) ServersInsertHealthSession(ctx context.Context, arg ServersIns
 		arg.LastUsedAt,
 		arg.CreatedAt,
 		arg.DeletedAt,
+		arg.Resource,
 	)
 	return err
 }
@@ -1330,25 +1286,24 @@ INSERT INTO issuance_selection_profiles
   (id, organization_id, project_id, user_session_issuer_id,
    user_session_client_id, name)
 VALUES
-  ($1::uuid, $2::text, $3::uuid, $4::uuid,
-   $5::uuid, $6::text)
+  ($1::uuid, $2::text, NULL, $3::uuid,
+   $4::uuid, $5::text)
 `
 
 type ServersInsertIssuanceProfileParams struct {
-	ID        uuid.UUID
-	OrgID     string
-	ProjectID uuid.UUID
-	IssuerID  uuid.UUID
-	ClientID  uuid.UUID
-	Name      string
+	ID       uuid.UUID
+	OrgID    string
+	IssuerID uuid.UUID
+	ClientID uuid.UUID
+	Name     string
 }
 
-// The credential the headless app's sessions use on one server.
+// The credential the headless app's sessions use on one server. The profile
+// of an organization sign-in has no project.
 func (q *Queries) ServersInsertIssuanceProfile(ctx context.Context, arg ServersInsertIssuanceProfileParams) error {
 	_, err := q.db.Exec(ctx, serversInsertIssuanceProfile,
 		arg.ID,
 		arg.OrgID,
-		arg.ProjectID,
 		arg.IssuerID,
 		arg.ClientID,
 		arg.Name,
@@ -1702,28 +1657,29 @@ INSERT INTO mcp_servers (id, project_id, name, slug,
    $4::uuid, 'private'),
   ($5::uuid, $2::uuid, 'Example Shared Credential', 'example-shared-credential',
    $6::uuid,
-   $7::uuid, 'private')
+   $4::uuid, 'private')
 `
 
 type ServersInsertMCPServersParams struct {
 	LinearID       uuid.UUID
 	ProjectID      uuid.UUID
 	RemoteLinearID uuid.UUID
-	IssuerLinearID uuid.UUID
+	SignInID       uuid.UUID
 	SlackID        uuid.UUID
 	RemoteSlackID  uuid.UUID
-	IssuerSlackID  uuid.UUID
 }
 
+// Remote-backed servers must carry a Speakeasy-as-AS issuer for their lifetime
+// (mcp_servers_issuer_required_check). Every server signs in through the
+// organization's one MCP sign-in (seed_03_deployment.go).
 func (q *Queries) ServersInsertMCPServers(ctx context.Context, arg ServersInsertMCPServersParams) error {
 	_, err := q.db.Exec(ctx, serversInsertMCPServers,
 		arg.LinearID,
 		arg.ProjectID,
 		arg.RemoteLinearID,
-		arg.IssuerLinearID,
+		arg.SignInID,
 		arg.SlackID,
 		arg.RemoteSlackID,
-		arg.IssuerSlackID,
 	)
 	return err
 }
@@ -1811,11 +1767,12 @@ func (q *Queries) ServersInsertOrganizationGatewayClient(ctx context.Context, ar
 const serversInsertOrganizationGatewaySession = `-- name: ServersInsertOrganizationGatewaySession :exec
 INSERT INTO user_sessions
  (id, organization_id, user_session_issuer_id, user_session_client_id, subject_urn,
- jti, refresh_token_hash, refresh_expires_at, expires_at, last_used_at, created_at)
+ jti, refresh_token_hash, refresh_expires_at, expires_at, last_used_at, created_at, resource)
 VALUES ($1::uuid, $2::text, $3::uuid, $4::uuid, 'user:' || $5::text,
  $6::text, $7::text,
  now() + ($8::text)::interval,
- now() - interval '1 hour', now() - ($9::text)::interval, now() - ($10::text)::interval)
+ now() - interval '1 hour', now() - ($9::text)::interval, now() - ($10::text)::interval,
+ $11::text)
 `
 
 type ServersInsertOrganizationGatewaySessionParams struct {
@@ -1829,6 +1786,7 @@ type ServersInsertOrganizationGatewaySessionParams struct {
 	RefreshExpiresIn string
 	LastUsedAgo      string
 	CreatedAgo       string
+	Resource         string
 }
 
 // Inert authorizations remain visible while the gateway is disabled.
@@ -1845,6 +1803,7 @@ func (q *Queries) ServersInsertOrganizationGatewaySession(ctx context.Context, a
 		arg.RefreshExpiresIn,
 		arg.LastUsedAgo,
 		arg.CreatedAgo,
+		arg.Resource,
 	)
 	return err
 }
@@ -2108,28 +2067,6 @@ func (q *Queries) ServersInsertShadowOfficialRemoteMCPServer(ctx context.Context
 	return err
 }
 
-const serversInsertShadowOfficialUserSessionIssuer = `-- name: ServersInsertShadowOfficialUserSessionIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode) VALUES
-  ($1::uuid, $2::uuid, $3::text, 'support-tools-official',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint')
-`
-
-type ServersInsertShadowOfficialUserSessionIssuerParams struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	OrgID     string
-}
-
-// It has its own sign-in with no clients bound, so it owes no upstream
-// client associations; on the shared workforce sign-in it would owe one for
-// every client bound there.
-func (q *Queries) ServersInsertShadowOfficialUserSessionIssuer(ctx context.Context, arg ServersInsertShadowOfficialUserSessionIssuerParams) error {
-	_, err := q.db.Exec(ctx, serversInsertShadowOfficialUserSessionIssuer, arg.ID, arg.ProjectID, arg.OrgID)
-	return err
-}
-
 const serversInsertSlackIdentityHeader = `-- name: ServersInsertSlackIdentityHeader :exec
 INSERT INTO remote_mcp_server_headers
   (id, remote_mcp_server_id, name, description, is_required, is_secret, value)
@@ -2278,19 +2215,19 @@ const serversInsertUserSession = `-- name: ServersInsertUserSession :exec
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id, user_session_client_id,
    subject_urn, jti, refresh_token_hash, refresh_expires_at, expires_at,
-   last_used_at, created_at)
+   last_used_at, created_at, resource)
 VALUES
-  ($1::uuid, $2::uuid, $3::text,
-   $4::uuid, $5::uuid,
-   'user:' || $6::text, $7::text,
-   $8::text,
-   now() + ($9::text)::interval, now() + ($10::text)::interval,
-   now() - ($11::text)::interval, now() - ($12::text)::interval)
+  ($1::uuid, NULL, $2::text,
+   $3::uuid, $4::uuid,
+   'user:' || $5::text, $6::text,
+   $7::text,
+   now() + ($8::text)::interval, now() + ($9::text)::interval,
+   now() - ($10::text)::interval, now() - ($11::text)::interval,
+   $12::text)
 `
 
 type ServersInsertUserSessionParams struct {
 	ID                  uuid.UUID
-	ProjectID           uuid.UUID
 	OrgID               string
 	UserSessionIssuerID uuid.UUID
 	UserSessionClientID uuid.UUID
@@ -2301,6 +2238,7 @@ type ServersInsertUserSessionParams struct {
 	ExpiresIn           string
 	LastUsedAgo         string
 	CreatedAgo          string
+	Resource            string
 }
 
 // One live user session. Offsets are interval strings ('11 days',
@@ -2308,7 +2246,6 @@ type ServersInsertUserSessionParams struct {
 func (q *Queries) ServersInsertUserSession(ctx context.Context, arg ServersInsertUserSessionParams) error {
 	_, err := q.db.Exec(ctx, serversInsertUserSession,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrgID,
 		arg.UserSessionIssuerID,
 		arg.UserSessionClientID,
@@ -2319,6 +2256,7 @@ func (q *Queries) ServersInsertUserSession(ctx context.Context, arg ServersInser
 		arg.ExpiresIn,
 		arg.LastUsedAgo,
 		arg.CreatedAgo,
+		arg.Resource,
 	)
 	return err
 }
@@ -2329,95 +2267,39 @@ INSERT INTO user_session_clients
    client_secret_hash, client_name, redirect_uris, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES
-  ($1::uuid, $2::uuid, $3::text,
-   $4::uuid, 'gram_demo_client_linear', NULL,
+  ($1::uuid, NULL, $2::text,
+   $3::uuid, 'gram_demo_client_linear', NULL,
    'Claude Code', ARRAY['http://127.0.0.1:41293/callback'],
    now() - interval '10 days', 'none'),
-  ($5::uuid, $2::uuid, $3::text,
-   $6::uuid, 'gram_demo_client_service_account', NULL,
+  ($4::uuid, NULL, $2::text,
+   $3::uuid, 'gram_demo_client_service_account', NULL,
    'Cursor', ARRAY['http://127.0.0.1:41294/callback'],
    now() - interval '8 days', 'none'),
-  ($7::uuid, $2::uuid, $3::text,
-   $8::uuid, 'gram_demo_client_gateway', NULL,
+  ($5::uuid, NULL, $2::text,
+   $3::uuid, 'gram_demo_client_gateway', NULL,
    'Claude Desktop', ARRAY['http://127.0.0.1:41295/callback'],
    now() - interval '13 days', 'none')
 `
 
 type ServersInsertUserSessionClientsParams struct {
 	LinearClientID  uuid.UUID
-	ProjectID       uuid.UUID
 	OrgID           string
-	LinearIssuerID  uuid.UUID
+	SignInID        uuid.UUID
 	SlackClientID   uuid.UUID
-	SlackIssuerID   uuid.UUID
 	GatewayClientID uuid.UUID
-	GatewayIssuerID uuid.UUID
 }
 
-// Live connections spread across the MCP servers, not pooled on one issuer.
-// The identity page's connections tab groups by MCP server, and every
-// session hanging off the partner gateway collapsed that view to a single
-// row: the one shape that makes a grouping control look broken. Each
-// person also gets at least one, so no one's tab reads "no connections"
-// while their usage panels show a week of traffic.
+// Apps people connect with, registered on the organization's MCP sign-in.
+// A client of an organization sign-in has no project, as the product writes
+// it. Each person also gets at least one connection, so no one's tab reads
+// "no connections" while their usage panels show a week of traffic.
 func (q *Queries) ServersInsertUserSessionClients(ctx context.Context, arg ServersInsertUserSessionClientsParams) error {
 	_, err := q.db.Exec(ctx, serversInsertUserSessionClients,
 		arg.LinearClientID,
-		arg.ProjectID,
 		arg.OrgID,
-		arg.LinearIssuerID,
+		arg.SignInID,
 		arg.SlackClientID,
-		arg.SlackIssuerID,
 		arg.GatewayClientID,
-		arg.GatewayIssuerID,
-	)
-	return err
-}
-
-const serversInsertUserSessionIssuers = `-- name: ServersInsertUserSessionIssuers :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode) VALUES
-  ($1::uuid, NULL, $2::text, 'acme-workforce',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'shared'),
-  ($3::uuid, $4::uuid, $2::text, 'example-oauth',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint'),
-  ($5::uuid, $4::uuid, $2::text, 'example-shared-credential',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint'),
-  ($6::uuid, $4::uuid, $2::text, 'acme-agent-gateway',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint'),
-  ($7::uuid, $4::uuid, $2::text, 'python-code-gateway',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint')
-`
-
-type ServersInsertUserSessionIssuersParams struct {
-	WorkforceID   uuid.UUID
-	OrgID         string
-	LinearID      uuid.UUID
-	ProjectID     uuid.UUID
-	SlackID       uuid.UUID
-	GatewayID     uuid.UUID
-	CodeGatewayID uuid.UUID
-}
-
-// Remote-backed servers must carry a Speakeasy-as-AS issuer for their lifetime
-// (mcp_servers_issuer_required_check); the gateway gets its own so clients
-// authenticate to it rather than to a member.
-// session_duration must be a Microseconds-only interval: the user-session
-// mint rejects Months components (see conv.PGIntervalToDuration).
-// The workforce issuer serves one shared authorization server for its MCP
-// servers at /oauth/usi/{id}. It is left unpinned: this seed runs against
-// every deployment, and an unpinned issuer URL follows the deployment's own
-// server URL.
-func (q *Queries) ServersInsertUserSessionIssuers(ctx context.Context, arg ServersInsertUserSessionIssuersParams) error {
-	_, err := q.db.Exec(ctx, serversInsertUserSessionIssuers,
-		arg.WorkforceID,
-		arg.OrgID,
-		arg.LinearID,
-		arg.ProjectID,
-		arg.SlackID,
-		arg.GatewayID,
-		arg.CodeGatewayID,
 	)
 	return err
 }
@@ -2605,20 +2487,13 @@ WITH remote AS (
   VALUES ($4::uuid, $2::uuid, $5::text, $6::text,
           'streamable-http', $7::text)
   RETURNING id
-), issuer AS (
-  INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                    authn_challenge_mode, session_duration,
-                                    authorization_server_mode)
-  VALUES ($8::uuid, $2::uuid, $9::text, $6::text,
-          'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint')
-  RETURNING id
 ), server AS (
   INSERT INTO mcp_servers (id, project_id, name, slug, toolset_id,
                            remote_mcp_server_id, user_session_issuer_id,
                            visibility)
-  SELECT $10::uuid, $2::uuid, $5::text, $6::text, NULL,
-         remote.id, issuer.id, 'private'
-  FROM remote, issuer
+  SELECT $8::uuid, $2::uuid, $5::text, $6::text, NULL,
+         remote.id, $9::uuid, 'private'
+  FROM remote
   RETURNING id
 )
 INSERT INTO mcp_endpoints (id, project_id, meta_mcp_server_id, mcp_server_id, slug)
@@ -2634,13 +2509,12 @@ type ServersInsertVendorAppServerParams struct {
 	Name       string
 	Key        string
 	Url        string
-	IssuerID   uuid.UUID
-	OrgID      string
 	ServerID   uuid.UUID
+	SignInID   uuid.UUID
 }
 
 // A well-known vendor's MCP server (Linear, Notion), with its own endpoint
-// and sign-in, set up as Auto-Configure would: the vendor's authorization
+// on the organization's MCP sign-in, set up as Auto-Configure would: the vendor's authorization
 // server, a client ID metadata document client Speakeasy serves at the
 // deployment's own URL, and the server's links to them. The vendor fetches
 // the document when someone signs in, so nothing is registered ahead of time
@@ -2656,11 +2530,46 @@ func (q *Queries) ServersInsertVendorAppServer(ctx context.Context, arg ServersI
 		arg.Name,
 		arg.Key,
 		arg.Url,
-		arg.IssuerID,
-		arg.OrgID,
 		arg.ServerID,
+		arg.SignInID,
 	)
 	return err
+}
+
+const serversListSignInCredentials = `-- name: ServersListSignInCredentials :many
+SELECT DISTINCT COALESCE(credential_id, id)::uuid AS credential_id
+FROM user_sessions
+WHERE user_session_issuer_id = $1::uuid
+  AND organization_id = $2::text
+  AND deleted IS FALSE
+ORDER BY 1
+`
+
+type ServersListSignInCredentialsParams struct {
+	SignInID uuid.UUID
+	OrgID    string
+}
+
+// The credential lineages of every unrevoked sign-in on the organization's
+// MCP sign-in, so the seed can record their upstream client choices.
+func (q *Queries) ServersListSignInCredentials(ctx context.Context, arg ServersListSignInCredentialsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, serversListSignInCredentials, arg.SignInID, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var credential_id uuid.UUID
+		if err := rows.Scan(&credential_id); err != nil {
+			return nil, err
+		}
+		items = append(items, credential_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const serversStampRemoteSessionIssuer = `-- name: ServersStampRemoteSessionIssuer :exec
@@ -2696,16 +2605,16 @@ WHERE id = $2::uuid
 `
 
 type ServersTrustEMAIdentityProviderForInboundEMAParams struct {
-	EmaProvider     uuid.UUID
-	WorkforceIssuer uuid.UUID
-	OrgID           string
+	EmaProvider uuid.UUID
+	SignInID    uuid.UUID
+	OrgID       string
 }
 
-// Inbound EMA: the workforce issuer accepts ID-JAGs from Acme Identity. Only
-// the issuer is linked, never the sign-in client, so interactive sign-in stays
-// on the organization's own login.
+// Inbound EMA: the MCP sign-in accepts ID-JAGs from Acme Identity. Only the
+// issuer is linked, never the sign-in client, so interactive sign-in stays on
+// the organization's own login.
 func (q *Queries) ServersTrustEMAIdentityProviderForInboundEMA(ctx context.Context, arg ServersTrustEMAIdentityProviderForInboundEMAParams) (int64, error) {
-	result, err := q.db.Exec(ctx, serversTrustEMAIdentityProviderForInboundEMA, arg.EmaProvider, arg.WorkforceIssuer, arg.OrgID)
+	result, err := q.db.Exec(ctx, serversTrustEMAIdentityProviderForInboundEMA, arg.EmaProvider, arg.SignInID, arg.OrgID)
 	if err != nil {
 		return 0, err
 	}

@@ -95,7 +95,7 @@ func runLocalInspectFixtures(ctx context.Context, logger *slog.Logger, q *repo.Q
 		}
 		if err := q.LocalUpsertInspectMCPServer(ctx, repo.LocalUpsertInspectMCPServerParams{
 			ID: s.det("mcpserver-" + srv.key), ProjectID: proj, Name: srv.name, Slug: srv.key,
-			RemoteMcpServerID: s.det("remotemcp-" + srv.key), UserSessionIssuerID: s.det("issuer-workforce"),
+			RemoteMcpServerID: s.det("remotemcp-" + srv.key), UserSessionIssuerID: s.signIn(),
 			Visibility: srv.visibility,
 		}); err != nil {
 			return nil, fmt.Errorf("upsert %s mcp server: %w", srv.key, err)

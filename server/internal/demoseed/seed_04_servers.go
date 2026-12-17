@@ -13,13 +13,14 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
+	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
 
 // serversUserSession is one live user session row; offsets are Postgres
 // interval strings applied to now().
 type serversUserSession struct {
 	n                int
-	issuer, client   string
+	client           string
 	user             int
 	refreshExpiresIn string
 	expiresIn        string
@@ -64,26 +65,13 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		return fmt.Errorf("insert demo remote mcp servers: %w", err)
 	}
 
-	if err := s.q.ServersInsertUserSessionIssuers(ctx, repo.ServersInsertUserSessionIssuersParams{
-		WorkforceID:   s.det("issuer-workforce"),
-		OrgID:         org,
-		LinearID:      s.det("issuer-linear"),
-		ProjectID:     proj,
-		SlackID:       s.det("issuer-slack"),
-		GatewayID:     s.det("issuer-gateway"),
-		CodeGatewayID: s.det("issuer-code-gateway"),
-	}); err != nil {
-		return fmt.Errorf("insert demo inbound session issuers: %w", err)
-	}
-
 	if err := s.q.ServersInsertMCPServers(ctx, repo.ServersInsertMCPServersParams{
 		ProjectID:      proj,
 		LinearID:       s.det("mcpserver-linear"),
 		RemoteLinearID: s.det("remotemcp-linear"),
-		IssuerLinearID: s.det("issuer-linear"),
+		SignInID:       s.signIn(),
 		SlackID:        s.det("mcpserver-slack"),
 		RemoteSlackID:  s.det("remotemcp-slack"),
-		IssuerSlackID:  s.det("issuer-slack"),
 	}); err != nil {
 		return fmt.Errorf("insert demo mcp servers: %w", err)
 	}
@@ -233,7 +221,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		ID:                  s.det("metamcp-1"),
 		OrgID:               org,
 		ProjectID:           proj,
-		UserSessionIssuerID: s.det("issuer-gateway"),
+		UserSessionIssuerID: s.signIn(),
 	}); err != nil {
 		return fmt.Errorf("insert demo meta mcp server: %w", err)
 	}
@@ -253,7 +241,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		ID:                  s.det("metamcp-code"),
 		OrgID:               org,
 		ProjectID:           proj,
-		UserSessionIssuerID: s.det("issuer-code-gateway"),
+		UserSessionIssuerID: s.signIn(),
 	}); err != nil {
 		return fmt.Errorf("insert demo code gateway: %w", err)
 	}
@@ -306,19 +294,16 @@ func (s *seeder) seedServers(ctx context.Context) error {
 
 	if err := s.q.ServersInsertUserSessionClients(ctx, repo.ServersInsertUserSessionClientsParams{
 		LinearClientID:  s.det("usc-linear"),
-		ProjectID:       proj,
 		OrgID:           org,
-		LinearIssuerID:  s.det("issuer-linear"),
+		SignInID:        s.signIn(),
 		SlackClientID:   s.det("usc-slack"),
-		SlackIssuerID:   s.det("issuer-slack"),
 		GatewayClientID: s.det("usc-gateway"),
-		GatewayIssuerID: s.det("issuer-gateway"),
 	}); err != nil {
 		return fmt.Errorf("insert demo inbound session clients: %w", err)
 	}
 
 	if err := s.q.ServersInsertOrganizationGatewayClient(ctx, repo.ServersInsertOrganizationGatewayClientParams{
-		ID: s.det("usc-organization-gateway"), OrgID: org, IssuerID: s.det("issuer-workforce"),
+		ID: s.det("usc-organization-gateway"), OrgID: org, IssuerID: s.signIn(),
 	}); err != nil {
 		return fmt.Errorf("insert organization gateway client: %w", err)
 	}
@@ -328,34 +313,36 @@ func (s *seeder) seedServers(ctx context.Context) error {
 			days = -1
 		}
 		if err := s.q.ServersInsertOrganizationGatewaySession(ctx, repo.ServersInsertOrganizationGatewaySessionParams{
-			ID: s.det("org-gateway-session-" + strconv.Itoa(i+1)), OrgID: org, IssuerID: s.det("issuer-workforce"),
+			ID: s.det("org-gateway-session-" + strconv.Itoa(i+1)), OrgID: org, IssuerID: s.signIn(),
 			ClientID: s.det("usc-organization-gateway"), UserID: user(userNumber),
 			Jti:              s.det("org-gateway-session-" + strconv.Itoa(i+1)).String(),
 			RefreshTokenHash: "demo-inert:" + s.det("org-gateway-session-"+strconv.Itoa(i+1)).String(),
 			RefreshExpiresIn: strconv.Itoa(int(days)) + " days", LastUsedAgo: strconv.Itoa(i+1) + " hours", CreatedAgo: strconv.Itoa(i+1) + " days",
+			Resource: s.organizationGatewayResource(),
 		}); err != nil {
 			return fmt.Errorf("insert organization gateway session: %w", err)
 		}
 	}
 
 	userSessions := []serversUserSession{
-		{n: 6, issuer: "linear", client: "linear", user: 1, refreshExpiresIn: "11 days", expiresIn: "6 hours", lastUsedAgo: "40 minutes", createdAgo: "10 days"},
-		{n: 7, issuer: "linear", client: "linear", user: 3, refreshExpiresIn: "9 days", expiresIn: "4 hours", lastUsedAgo: "3 hours", createdAgo: "9 days"},
-		{n: 8, issuer: "slack", client: "slack", user: 2, refreshExpiresIn: "12 days", expiresIn: "9 hours", lastUsedAgo: "1 hour", createdAgo: "8 days"},
-		{n: 9, issuer: "slack", client: "slack", user: 5, refreshExpiresIn: "10 days", expiresIn: "2 hours", lastUsedAgo: "20 hours", createdAgo: "7 days"},
+		{n: 6, client: "linear", user: 1, refreshExpiresIn: "11 days", expiresIn: "6 hours", lastUsedAgo: "40 minutes", createdAgo: "10 days"},
+		{n: 7, client: "linear", user: 3, refreshExpiresIn: "9 days", expiresIn: "4 hours", lastUsedAgo: "3 hours", createdAgo: "9 days"},
+		{n: 8, client: "slack", user: 2, refreshExpiresIn: "12 days", expiresIn: "9 hours", lastUsedAgo: "1 hour", createdAgo: "8 days"},
+		{n: 9, client: "slack", user: 5, refreshExpiresIn: "10 days", expiresIn: "2 hours", lastUsedAgo: "20 hours", createdAgo: "7 days"},
 		// The engineering manager reaches everything through the gateway, which
 		// is the whole point of a meta server; without this he was the one person
 		// with no connection at all.
-		{n: 10, issuer: "gateway", client: "gateway", user: 6, refreshExpiresIn: "13 days", expiresIn: "7 hours", lastUsedAgo: "2 hours", createdAgo: "13 days"},
-		{n: 11, issuer: "gateway", client: "gateway", user: 4, refreshExpiresIn: "5 days", expiresIn: "1 hour", lastUsedAgo: "5 hours", createdAgo: "12 days"},
+		{n: 10, client: "gateway", user: 6, refreshExpiresIn: "13 days", expiresIn: "7 hours", lastUsedAgo: "2 hours", createdAgo: "13 days"},
+		{n: 11, client: "gateway", user: 4, refreshExpiresIn: "5 days", expiresIn: "1 hour", lastUsedAgo: "5 hours", createdAgo: "12 days"},
 	}
+	// Each registered client signs in for one endpoint.
+	endpointOf := map[string]string{"linear": "-example-oauth", "slack": "-example-shared-credential", "gateway": "-gateway"}
 	for _, us := range userSessions {
 		num := strconv.Itoa(us.n)
 		if err := s.q.ServersInsertUserSession(ctx, repo.ServersInsertUserSessionParams{
 			ID:                  s.det("user-session-" + num),
-			ProjectID:           proj,
 			OrgID:               org,
-			UserSessionIssuerID: s.det("issuer-" + us.issuer),
+			UserSessionIssuerID: s.signIn(),
 			UserSessionClientID: s.det("usc-" + us.client),
 			UserID:              user(us.user),
 			Jti:                 "demo-jti-" + num,
@@ -364,6 +351,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 			ExpiresIn:           us.expiresIn,
 			LastUsedAgo:         us.lastUsedAgo,
 			CreatedAgo:          us.createdAgo,
+			Resource:            s.endpointResource(s.spec.OrgSlug + endpointOf[us.client]),
 		}); err != nil {
 			return fmt.Errorf("insert demo user session %d: %w", us.n, err)
 		}
@@ -384,85 +372,6 @@ func (s *seeder) seedServers(ctx context.Context) error {
 	if err := s.seedAuthClients(ctx); err != nil {
 		return err
 	}
-	// Each seeded sign-in carries the choice its consent page would have
-	// recorded for every server it reaches: the Example OAuth server through
-	// its main client, the Example Shared Credential server with no upstream
-	// authentication.
-	personalOffers := map[string]string{
-		"linear": "auth-client-linear", "linear-app": "auth-client-linear-app", "notion-app": "auth-client-notion-app", "ema-wiki": "auth-client-ema-wiki",
-	}
-	typedChoice := func(server string) uuid.NullUUID {
-		if server == "slack" {
-			return uuid.NullUUID{UUID: s.sharedSourceAuthClient(), Valid: true}
-		}
-		if key, ok := personalOffers[server]; ok {
-			return uuid.NullUUID{UUID: s.det(key), Valid: true}
-		}
-		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}
-	}
-
-	choices := []struct {
-		session int
-		server  string
-		client  string
-	}{
-		{session: 6, server: "linear", client: "remote-identity-client-linear"},
-		{session: 7, server: "linear", client: "remote-identity-client-linear"},
-		{session: 8, server: "slack", client: ""},
-		{session: 9, server: "slack", client: ""},
-		{session: 10, server: "linear", client: "remote-identity-client-linear"},
-		{session: 10, server: "slack", client: ""},
-		{session: 11, server: "linear", client: "remote-identity-client-linear"},
-		{session: 11, server: "slack", client: ""},
-	}
-	for _, c := range choices {
-		num := strconv.Itoa(c.session)
-		client := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
-		if c.client != "" {
-			client = uuid.NullUUID{UUID: s.det(c.client), Valid: true}
-		}
-		if err := s.q.ServersInsertUpstreamClientChoice(ctx, repo.ServersInsertUpstreamClientChoiceParams{
-			ID:                    s.det("upstream-client-choice-" + num + "-" + c.server),
-			ProjectID:             proj,
-			OrgID:                 org,
-			CredentialKind:        upstreamclients.CredentialKindUserSession,
-			CredentialID:          s.det("user-session-" + num),
-			McpServerID:           s.det("mcpserver-" + c.server),
-			RemoteSessionClientID: client,
-			AuthClientID:          typedChoice(c.server),
-			Source:                upstreamclients.SelectionSourceIssuance,
-		}); err != nil {
-			return fmt.Errorf("insert demo outbound client choice for session %d on %s: %w", c.session, c.server, err)
-		}
-	}
-	// Organization authorizations include Example OAuth, Example Shared
-	// Credential, Acme Wiki, Linear and Notion, including on the expired
-	// history row (the local fixtures add the Enterprise Sign-In (ID-JAG)
-	// Server's). An organization sign-in reaches
-	// every server in the organization, including one with a sign-in of its own.
-	for i := 1; i <= 3; i++ {
-		// Support Tools ("shadow-official") has no outbound client, so the
-		// choice there is no-auth, as on Example Shared Credential.
-		for _, server := range []string{"linear", "slack", "ema-wiki", "linear-app", "notion-app", "shadow-official"} {
-			client := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
-			switch server {
-			case "linear":
-				client = uuid.NullUUID{UUID: s.det("remote-identity-client-linear"), Valid: true}
-			case "ema-wiki":
-				client = uuid.NullUUID{UUID: s.det("ema-client-wiki"), Valid: true}
-			case "linear-app", "notion-app":
-				client = uuid.NullUUID{UUID: s.det("remote-identity-client-" + server), Valid: true}
-			}
-			if err := s.q.ServersInsertUpstreamClientChoice(ctx, repo.ServersInsertUpstreamClientChoiceParams{
-				ID: s.det("org-gateway-choice-" + strconv.Itoa(i) + "-" + server), ProjectID: proj, OrgID: org,
-				CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: s.det("org-gateway-session-" + strconv.Itoa(i)),
-				McpServerID: s.det("mcpserver-" + server), RemoteSessionClientID: client, AuthClientID: typedChoice(server), Source: upstreamclients.SelectionSourceIssuance,
-			}); err != nil {
-				return fmt.Errorf("insert organization gateway upstream choice: %w", err)
-			}
-		}
-	}
-
 	// Every session holds the dummy token, stored the way the product stores
 	// tokens, so it reads as connected until the fixture servers phase swaps
 	// in MCP fixture tokens; the expired history rows keep it.
@@ -476,7 +385,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		{key: "attachment-session-expired", person: 2, expires: -time.Hour},
 	} {
 		sessionOrg, err := s.q.ServersInsertAttachmentSession(ctx, repo.ServersInsertAttachmentSessionParams{
-			ID: s.det(account.key), UserID: user(account.person), UserSessionIssuerID: s.det("issuer-linear"),
+			ID: s.det(account.key), UserID: user(account.person), UserSessionIssuerID: s.signIn(),
 			RemoteSessionClientID: s.det("remote-identity-client-linear"), ExpiresIn: pgtype.Interval{Microseconds: account.expires.Microseconds(), Days: 0, Months: 0, Valid: true},
 		})
 		if err != nil {
@@ -501,7 +410,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 		sessionOrg, err := s.q.ServersInsertValidatedSession(ctx, repo.ServersInsertValidatedSessionParams{
 			ID:                    sessionID,
 			UserID:                user(int(v.n)),
-			UserSessionIssuerID:   s.det("issuer-linear"),
+			UserSessionIssuerID:   s.signIn(),
 			RemoteSessionClientID: s.det("remote-identity-client-linear"),
 			GrantGeneration:       v.grantGeneration,
 			Status:                v.status,
@@ -528,7 +437,7 @@ func (s *seeder) seedServers(ctx context.Context) error {
 			ProjectID:             proj,
 			OrgID:                 org,
 			PrincipalID:           s.det("managed-agent-" + num),
-			UserSessionIssuerID:   s.det("issuer-linear"),
+			UserSessionIssuerID:   s.signIn(),
 			RemoteSessionClientID: s.det("remote-identity-client-linear"),
 			AttachedByUserID:      user(person),
 			RemoteSessionID:       s.det(session),
@@ -712,12 +621,12 @@ func (s *seeder) seedAuthClients(ctx context.Context) error {
 	// The Example OAuth server offers two credentials, so the app that signs in without a
 	// browser has its choice made by an administrator.
 	if err := s.q.ServersInsertHeadlessClient(ctx, repo.ServersInsertHeadlessClientParams{
-		ID: s.det("usc-nightly-report"), ProjectID: proj, OrgID: org, IssuerID: s.det("issuer-linear"),
+		ID: s.det("usc-nightly-report"), OrgID: org, IssuerID: s.signIn(),
 	}); err != nil {
 		return fmt.Errorf("insert demo headless client: %w", err)
 	}
 	if err := s.q.ServersInsertIssuanceProfile(ctx, repo.ServersInsertIssuanceProfileParams{
-		ID: s.det("issuance-profile-nightly-report"), OrgID: org, ProjectID: proj, IssuerID: s.det("issuer-linear"),
+		ID: s.det("issuance-profile-nightly-report"), OrgID: org, IssuerID: s.signIn(),
 		ClientID: s.det("usc-nightly-report"), Name: "Nightly report job",
 	}); err != nil {
 		return fmt.Errorf("insert demo issuance profile: %w", err)
@@ -764,14 +673,11 @@ func (s *seeder) seedAuthClients(ctx context.Context) error {
 }
 
 // seedServersEMA: Enterprise Managed Authorization. Acme Identity is a
-// fictional company identity provider. The workforce issuer trusts it for
-// inbound EMA (ID-JAGs) only, so the other servers' sign-in is unaffected.
-// The working Enterprise Sign-In (ID-JAG) Server that signs in through it is
-// local-only (seedLocalEnterpriseSignIn). Runs after role distribution, so
-// plugins skip Acme Wiki.
+// fictional company identity provider. The MCP sign-in trusts it for inbound
+// EMA (ID-JAGs) only, so interactive sign-in is unaffected. Runs after role
+// distribution, so plugins skip Acme Wiki.
 func (s *seeder) seedServersEMA(ctx context.Context) error {
 	org := s.orgID()
-	workforce := s.det("issuer-workforce")
 
 	if err := s.q.ServersInsertEMAIdentityProvider(ctx, repo.ServersInsertEMAIdentityProviderParams{
 		ID:    s.det("ema-idp"),
@@ -790,28 +696,27 @@ func (s *seeder) seedServersEMA(ctx context.Context) error {
 		return fmt.Errorf("demo ema identity provider client: %w", err)
 	}
 	linked, err := s.q.ServersTrustEMAIdentityProviderForInboundEMA(ctx, repo.ServersTrustEMAIdentityProviderForInboundEMAParams{
-		EmaProvider:     s.det("ema-idp"),
-		WorkforceIssuer: workforce,
-		OrgID:           org,
+		EmaProvider: s.det("ema-idp"),
+		SignInID:    s.signIn(),
+		OrgID:       org,
 	})
 	if err != nil {
 		return fmt.Errorf("trust demo ema identity provider for inbound ema: %w", err)
 	}
 	if linked != 1 {
-		return fmt.Errorf("trust demo ema identity provider for inbound ema: updated %d workforce issuers", linked)
+		return fmt.Errorf("trust demo ema identity provider for inbound ema: updated %d sign-ins", linked)
 	}
 	return s.seedServersEMAWiki(ctx)
 }
 
-// seedServersEMAWiki: Acme Wiki, an EMA service the workforce sign-in has a
-// binding for, seeded disabled so it stays display-only in every org. The
-// server has no sign-in of its own (see the query). Its service has not
-// accepted a provider yet and carries a saved provider order. It is associated
+// seedServersEMAWiki: Acme Wiki, an EMA service the MCP sign-in has a
+// binding for, seeded disabled so it stays display-only in every org. Its
+// service has not accepted a provider yet and carries a saved provider order. It is associated
 // with its own authorization server's client.
 func (s *seeder) seedServersEMAWiki(ctx context.Context) error {
 	org := s.orgID()
 	proj := s.projectID()
-	issuer := s.det("issuer-workforce")
+	issuer := s.signIn()
 
 	if err := s.q.ServersInsertEMAWikiRemoteMCPServer(ctx, repo.ServersInsertEMAWikiRemoteMCPServerParams{
 		ID:        s.det("remotemcp-ema-wiki"),
@@ -823,6 +728,7 @@ func (s *seeder) seedServersEMAWiki(ctx context.Context) error {
 		ID:        s.det("mcpserver-ema-wiki"),
 		ProjectID: proj,
 		RemoteID:  s.det("remotemcp-ema-wiki"),
+		SignInID:  issuer,
 	}); err != nil {
 		return fmt.Errorf("insert demo acme wiki mcp server: %w", err)
 	}
@@ -889,18 +795,11 @@ func (s *seeder) seedServersShadowOfficial(ctx context.Context) error {
 	}); err != nil {
 		return fmt.Errorf("insert demo shadow official remote mcp server: %w", err)
 	}
-	if err := s.q.ServersInsertShadowOfficialUserSessionIssuer(ctx, repo.ServersInsertShadowOfficialUserSessionIssuerParams{
-		ID:        s.det("issuer-shadow-official"),
-		ProjectID: proj,
-		OrgID:     s.orgID(),
-	}); err != nil {
-		return fmt.Errorf("insert demo shadow official inbound session issuer: %w", err)
-	}
 	if err := s.q.ServersInsertShadowOfficialMCPServer(ctx, repo.ServersInsertShadowOfficialMCPServerParams{
 		ID:        s.det("mcpserver-shadow-official"),
 		ProjectID: proj,
 		RemoteID:  s.det("remotemcp-shadow-official"),
-		IssuerID:  s.det("issuer-shadow-official"),
+		IssuerID:  s.signIn(),
 	}); err != nil {
 		return fmt.Errorf("insert demo shadow official mcp server: %w", err)
 	}
@@ -939,6 +838,53 @@ func (s *seeder) seedPluginServers(ctx context.Context) error {
 		SupportServerID: s.supportServer(),
 	}); err != nil {
 		return fmt.Errorf("fill demo role plugin servers: %w", err)
+	}
+	return nil
+}
+
+// signInPick is the consent page's pick of a typed auth client, and its
+// registration, on one server.
+type signInPick struct {
+	server, client, authClient uuid.UUID
+}
+
+// recordSignInChoices records, for every unrevoked sign-in on the
+// organization's MCP sign-in, the upstream client choice its consent page
+// would have recorded for each server it reaches, through the statement
+// issuance uses. An organization sign-in reaches every proxied server in the
+// organization. Each server's choice follows from what it offers, except
+// where the consent page picks: the Example OAuth server offers a person's
+// own account and the shared token, and the consent page records the
+// person's own account; an EMA service's credential is not one the sign-in
+// binds, so the consent page picks it. It runs once every server exists.
+func (s *seeder) recordSignInChoices(ctx context.Context) error {
+	credentials, err := s.q.ServersListSignInCredentials(ctx, repo.ServersListSignInCredentialsParams{SignInID: s.signIn(), OrgID: s.orgID()})
+	if err != nil {
+		return fmt.Errorf("list demo sign-in credentials: %w", err)
+	}
+	picks := []signInPick{
+		{server: s.det("mcpserver-linear"), client: s.det("remote-identity-client-linear"), authClient: s.det("auth-client-linear")},
+		{server: s.det("mcpserver-ema-wiki"), client: s.det("ema-client-wiki"), authClient: s.det("auth-client-ema-wiki")},
+	}
+	servers := make([]uuid.UUID, len(picks))
+	clients := make([]uuid.UUID, len(picks))
+	authClients := make([]uuid.UUID, len(picks))
+	for i, p := range picks {
+		servers[i], clients[i], authClients[i] = p.server, p.client, p.authClient
+	}
+	if _, err := usersessionsrepo.New(s.tx).RecordUpstreamClientSelectionsForCredentials(ctx, usersessionsrepo.RecordUpstreamClientSelectionsForCredentialsParams{
+		CredentialKind:      upstreamclients.CredentialKindUserSession,
+		Source:              upstreamclients.SelectionSourceIssuance,
+		TypedOfferRepair:    false,
+		CredentialIds:       credentials,
+		UserSessionIssuerID: s.signIn(),
+		ScopeMcpServerIds:   nil,
+		PickedMcpServerIds:  servers,
+		PickedClientIds:     clients,
+		PickedAuthClientIds: authClients,
+		TypedOnly:           true,
+	}); err != nil {
+		return fmt.Errorf("record demo sign-in upstream client choices: %w", err)
 	}
 	return nil
 }

@@ -195,7 +195,7 @@ func (s *seeder) savedConnectionRefresh() []mcpconnectionattempts.Option {
 		mcpconnectionattempts.Provider(demoConnectionProvider),
 		mcpconnectionattempts.RemoteSessionClient(s.det("remote-identity-client-linear")),
 		mcpconnectionattempts.RemoteSessionIssuer(s.det("remote-identity-provider-linear")),
-		mcpconnectionattempts.UserSessionIssuer(s.det("issuer-linear")),
+		mcpconnectionattempts.UserSessionIssuer(s.signIn()),
 	}
 }
 
@@ -430,9 +430,9 @@ func (s *seeder) connectionWorkloadRows() ([]mcpconnectionattempts.Row, error) {
 	admitted := urn.NewWorkloadSubject(s.det("workload-issuer-1"), "repo:acme/payments-api:ref:refs/heads/main")
 	stranger := urn.NewWorkloadSubject(s.det("workload-issuer-1"), "repo:acme/sandbox:ref:refs/heads/experiment")
 	person := urn.NewUserSubject(s.userID("amara"))
-	jwtBearer := []mcpconnectionattempts.Option{mcpconnectionattempts.Grant(oauthwire.GrantTypeJWTBearer), mcpconnectionattempts.UserSessionIssuer(s.usIssuer())}
+	jwtBearer := []mcpconnectionattempts.Option{mcpconnectionattempts.Grant(oauthwire.GrantTypeJWTBearer), mcpconnectionattempts.UserSessionIssuer(s.signIn())}
 	server := mcpconnectionattempts.ServerScope(s.orgID(), s.projectID(), s.det("mcpserver-linear"), mcpconnectionattempts.AppWorkload)
-	sharedServer := mcpconnectionattempts.AuthorizationServerScope(s.orgID(), s.projectID(), s.usIssuer(), mcpconnectionattempts.AppWorkload)
+	sharedServer := mcpconnectionattempts.AuthorizationServerScope(s.orgID(), s.projectID(), s.signIn(), mcpconnectionattempts.AppWorkload)
 	assistant := mcpconnectionattempts.ServerScope(s.orgID(), s.projectID(), s.det("mcpserver-linear"), mcpconnectionattempts.AppDCR)
 	organizationGateway := mcpconnectionattempts.OrganizationGatewayScope(s.orgID(), orggateway.GatewayID(s.orgID()), mcpconnectionattempts.AppUnverified)
 	seeded := []struct {

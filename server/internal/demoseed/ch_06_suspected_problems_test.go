@@ -93,7 +93,7 @@ func TestSeededProblemsShowRightAfterAFreshSeed(t *testing.T) {
 		servers = append(servers, id.String())
 	}
 	got, err := problemsOf(problems.Read(ctx, ch, db, mcpconnectionattemptstest.LogsOn, problems.ReadScope{
-		OrganizationID: s.orgID(), ProjectID: s.projectID(), WholeOrganization: false, IssuerID: s.healthIssuer(), IssuerServerIDs: servers,
+		OrganizationID: s.orgID(), ProjectID: s.projectID(), WholeOrganization: false, IssuerID: s.signIn(), IssuerServerIDs: servers,
 	}, since.Time, s.now.Add(time.Minute)))
 	require.NoError(t, err)
 	scopes := make([]string, 0, len(got))
@@ -140,7 +140,7 @@ func seededProblems(t *testing.T, seeded, now time.Time) {
 		servers = append(servers, id.String())
 	}
 	got, err := problemsOf(problems.Read(t.Context(), ch, db, mcpconnectionattemptstest.LogsOn, problems.ReadScope{
-		OrganizationID: s.orgID(), ProjectID: s.projectID(), WholeOrganization: false, IssuerID: s.healthIssuer(), IssuerServerIDs: servers,
+		OrganizationID: s.orgID(), ProjectID: s.projectID(), WholeOrganization: false, IssuerID: s.signIn(), IssuerServerIDs: servers,
 	}, time.Time{}, now))
 	require.NoError(t, err)
 	signIn := 0
@@ -221,12 +221,18 @@ func seededProblems(t *testing.T, seeded, now time.Time) {
 	}, listedProblems, "an app version takes only servers where another app worked: Claude Code on GitHub and on Notion")
 
 	// The Project Overview lists exactly the health stories: the daily failed refreshes of the saved
-	// Linear connection record its MCP sign-in, and the sweep that refreshed it just before seeding ends them.
-	linear, err := problemsOf(problems.Read(t.Context(), ch, db, mcpconnectionattemptstest.LogsOn, problems.ReadScope{
-		OrganizationID: s.orgID(), ProjectID: s.projectID(), WholeOrganization: false, IssuerID: s.det("issuer-linear"), IssuerServerIDs: []string{s.det("mcpserver-linear").String()},
+	// Linear connection record the MCP sign-in, and the sweep that refreshed it just before seeding ends them.
+	// The Example OAuth server's page keeps the sign-in's problems that touch it, as the product does.
+	linearServer := s.det("mcpserver-linear").String()
+	signInProblems, err := problemsOf(problems.Read(t.Context(), ch, db, mcpconnectionattemptstest.LogsOn, problems.ReadScope{
+		OrganizationID: s.orgID(), ProjectID: s.projectID(), WholeOrganization: false, IssuerID: s.signIn(), IssuerServerIDs: []string{linearServer},
 	}, time.Time{}, now))
 	require.NoError(t, err)
-	require.Empty(t, linear, "the person whose refreshes failed is not failing")
+	for _, p := range signInProblems {
+		for _, e := range p.Episodes {
+			require.NotEqual(t, linearServer, e.ServerID, "the person whose refreshes failed is not failing")
+		}
+	}
 	projectWide, err := problemsOf(problems.Read(t.Context(), ch, db, mcpconnectionattemptstest.LogsOn, problems.ReadScope{
 		OrganizationID: s.orgID(), ProjectID: s.projectID(), WholeOrganization: false,
 	}, time.Time{}, now))

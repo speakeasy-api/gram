@@ -73,7 +73,7 @@ type LocalFixturesOptions struct {
 	// Slack connects the org to the developer's Slack test app, when set.
 	Slack LocalSlackOptions
 	// Upstreams wires the servers that need the developer's machine: the
-	// Enterprise Sign-In (ID-JAG) Server and the Linear and Notion clients.
+	// Linear and Notion clients.
 	Upstreams LocalUpstreamOptions
 	// ClickHouse receives the local-only servers' telemetry; nil skips it.
 	ClickHouse driver.Conn
@@ -98,8 +98,7 @@ type LocalFixturesOptions struct {
 //     live in the seed proper;
 //   - a global catalog logo entry and public platform asset when SiteURL is set;
 //   - the upstreams that need the developer's machine (fixture_servers.go):
-//     the Enterprise Sign-In (ID-JAG) Server through the dev-idp, and the
-//     Linear and Notion clients registered with those vendors;
+//     the Linear and Notion clients registered with those vendors;
 //   - the Inspect tab's local-only remote servers (runLocalInspectFixtures).
 //
 // Writes are idempotent. Tenant writes are scoped to LocalSpec's org; the
@@ -136,10 +135,6 @@ func RunLocalFixtures(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool
 	if err != nil {
 		return fmt.Errorf("hash local api key: %w", err)
 	}
-	// The dev-idp calls happen before the transaction opens, so a slow
-	// dev-idp never holds the transaction's locks.
-	emaProvisioned := provisionLocalEMA(ctx, logger, opts.Upstreams, dev)
-
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin local fixtures transaction: %w", err)
@@ -221,7 +216,7 @@ func RunLocalFixtures(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool
 			return q.LocalSetCodeModeGateway(ctx, repo.LocalSetCodeModeGatewayParams{OrganizationID: spec.OrgID, ProjectID: projectID})
 		}},
 		{"local upstreams", func() error {
-			return wireLocalUpstreams(ctx, logger, tx, opts.Upstreams, emaProvisioned)
+			return wireLocalUpstreams(ctx, logger, tx, opts.Upstreams)
 		}},
 	} {
 		if err := step.run(); err != nil {
@@ -234,11 +229,6 @@ func RunLocalFixtures(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool
 		return fmt.Errorf("local fixture %q: %w", "inspect tab servers", err)
 	}
 
-	if emaProvisioned {
-		if err := seedUpstreamAuthGrants(ctx, tx, spec.OrgID); err != nil {
-			return fmt.Errorf("grant local enterprise sign-in access: %w", err)
-		}
-	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit local fixtures: %w", err)
 	}

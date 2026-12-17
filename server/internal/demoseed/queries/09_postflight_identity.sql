@@ -42,8 +42,7 @@ WHERE organization_id = @org_id::text;
 
 -- name: PostflightIDUserOwnedUpstreamSessions :one
 SELECT count(*) FROM remote_sessions
-WHERE user_session_issuer_id IN
-  (SELECT id FROM user_session_issuers WHERE project_id = @project_id::uuid);
+WHERE user_session_issuer_id = @sign_in_id::uuid;
 
 -- The Example OAuth server's sign-ins. The live ones hold MCP fixture
 -- tokens (fixture_servers.go); the expired ones keep the dummy token.
@@ -136,28 +135,32 @@ WHERE project_id = @project_id::uuid
 SELECT count(*) FROM user_session_issuers
 WHERE project_id = @project_id::uuid AND deleted IS FALSE;
 
+-- Every MCP sign-in of the organization, at either tier.
 -- name: PostflightIDOrgUserSessionIssuers :one
 SELECT count(*) FROM user_session_issuers
-WHERE organization_id = @org_id::text AND project_id IS NULL AND deleted IS FALSE;
+WHERE organization_id = @org_id::text AND deleted IS FALSE;
 
--- The workforce issuer shows a shared authorization server.
--- name: PostflightIDWorkforceIssuer :one
+-- The organization's one MCP sign-in, named default and serving a shared
+-- authorization server, as a new organization's is.
+-- name: PostflightIDSignIn :one
 SELECT count(*) FROM user_session_issuers
-WHERE id = @workforce_issuer::uuid
+WHERE id = @sign_in_id::uuid
   AND organization_id = @org_id::text
+  AND project_id IS NULL
+  AND slug = 'default'
   AND authorization_server_mode = 'shared'
   AND deleted IS FALSE;
 
 -- name: PostflightIDUserSessionClients :one
 SELECT count(*) FROM user_session_clients
-WHERE project_id = @project_id::uuid AND deleted IS FALSE;
+WHERE user_session_issuer_id = @sign_in_id::uuid AND deleted IS FALSE;
 
 -- EMA: one ready binding, no cached credentials, and no saved provider
--- order. The workforce issuer accepts ID-JAGs from the fictional provider
+-- order. The MCP sign-in accepts ID-JAGs from the fictional provider
 -- without federating interactive sign-in through it.
--- name: PostflightIDWorkforceInboundEMATrust :one
+-- name: PostflightIDSignInInboundEMATrust :one
 SELECT count(*) FROM user_session_issuers
-WHERE id = @workforce_issuer::uuid
+WHERE id = @sign_in_id::uuid
   AND organization_id = @org_id::text
   AND trusted_remote_session_issuer_id = @ema_provider::uuid
   AND trusted_remote_session_client_id IS NULL;
@@ -225,118 +228,18 @@ WHERE project_id = @project_id::uuid AND deleted IS FALSE
 SELECT count(*) FROM mcp_server_remote_session_clients
 WHERE project_id = @project_id::uuid AND deleted IS FALSE;
 
--- Check both the total and the expected credential/server/client tuples so
--- forty-one misassigned choices cannot satisfy postflight.
--- name: PostflightIDUpstreamClientChoices :one
-WITH live AS (
-  SELECT choice.*, EXISTS (
-    SELECT 1 FROM mcp_server_auth_clients offer
-    JOIN mcp_auth_clients client
-      ON client.id = offer.auth_client_id
-     AND client.organization_id = offer.organization_id
-    JOIN remote_session_clients registration ON registration.id = client.remote_session_client_id AND registration.deleted IS FALSE
-    JOIN remote_session_issuers issuer ON issuer.id = registration.remote_session_issuer_id AND issuer.deleted IS FALSE
-    WHERE offer.mcp_server_id = choice.mcp_server_id
-      AND offer.project_id = choice.project_id
-      AND offer.organization_id = choice.organization_id
-      AND offer.deleted IS FALSE
-      AND client.id = choice.auth_client_id
-      AND client.remote_session_client_id = choice.remote_session_client_id
-      AND client.client_type IN ('remote_session', 'ema')
-      AND client.deleted IS FALSE AND client.enabled
-  ) AS personal_offer
-  FROM upstream_client_selections choice
-  WHERE choice.project_id = @project_id::uuid AND choice.deleted IS FALSE
-    AND choice.credential_kind = 'user_session'
-    AND NOT EXISTS (
-      SELECT 1 FROM user_sessions s
-      WHERE s.id = choice.credential_id AND s.project_id = choice.project_id
-        AND s.user_session_issuer_id = @health_issuer_id::uuid
-    )
-)
-SELECT count(*) FROM live
-WHERE (SELECT count(*) FROM live) = 41
-  AND credential_kind = 'user_session'
-  AND (
-    (credential_id = ANY(@linear_session_ids::uuid[])
-     AND mcp_server_id = @linear_server_id::uuid
-     AND remote_session_client_id = @linear_client_id::uuid
-     AND no_auth IS FALSE
-     AND personal_offer)
-    OR
-    (credential_id = ANY(@slack_session_ids::uuid[])
-     AND mcp_server_id = @slack_server_id::uuid
-     AND remote_session_client_id IS NULL
-     AND auth_client_id = @slack_auth_client_id::uuid
-     AND no_auth IS FALSE)
-    OR
-    (credential_id = ANY(@org_session_ids::uuid[])
-     AND mcp_server_id = ANY(@org_no_auth_server_ids::uuid[])
-     AND remote_session_client_id IS NULL
-     AND client_attachment_scope IS NULL
-     AND no_auth IS TRUE)
-    OR
-    (credential_id = ANY(@org_session_ids::uuid[])
-     AND no_auth IS FALSE
-     AND personal_offer)
-  );
-
--- The connection health provider's held sign-ins each record no upstream
--- sign-in on every server of the provider.
--- name: PostflightIDHealthUpstreamClientChoices :one
-SELECT count(*)
-FROM upstream_client_selections u
-JOIN user_sessions s ON s.id = u.credential_id AND s.project_id = u.project_id AND s.deleted IS FALSE
-JOIN mcp_servers m ON m.id = u.mcp_server_id AND m.project_id = u.project_id
-WHERE u.project_id = @project_id::uuid AND u.deleted IS FALSE
-  AND u.credential_kind = 'user_session'
-  AND s.user_session_issuer_id = @health_issuer_id::uuid
-  AND m.user_session_issuer_id = @health_issuer_id::uuid
-  AND u.no_auth AND u.remote_session_client_id IS NULL;
-
--- Count live choices outside the intended set: the Example OAuth server
--- through its main client, the Example Shared Credential server with no
--- upstream authentication, and the organization gateway's choices of each
--- server's associated client, each on a seeded session. Connection health
--- sign-ins may only choose no upstream sign-in on the provider's own servers.
--- name: PostflightIDMisassignedUpstreamClientChoices :one
+-- Every seeded sign-in's choice on the Example OAuth server is the person's
+-- own account through the server's main client, as its consent page records
+-- it. Counts the choices that are anything else.
+-- name: PostflightIDMisassignedLinearChoices :one
 SELECT count(*)
 FROM upstream_client_selections u
 WHERE u.project_id = @project_id::uuid AND u.deleted IS FALSE
   AND u.credential_kind = 'user_session'
-  AND NOT (
-    EXISTS (SELECT 1 FROM user_sessions hs
-            JOIN mcp_servers hm ON hm.id = u.mcp_server_id AND hm.project_id = u.project_id
-            WHERE hs.id = u.credential_id AND hs.deleted IS FALSE
-              AND hs.user_session_issuer_id = @health_issuer_id::uuid
-              AND hm.user_session_issuer_id = @health_issuer_id::uuid)
-    AND u.no_auth AND u.remote_session_client_id IS NULL
-  )
-  AND NOT (
-    EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = u.credential_id AND s.deleted IS FALSE
-            AND s.user_session_issuer_id IS DISTINCT FROM @health_issuer_id::uuid)
-    AND (
-      (u.mcp_server_id = @linear_server_id::uuid AND u.remote_session_client_id = @linear_client_id::uuid)
-      OR (u.mcp_server_id = @slack_server_id::uuid AND u.auth_client_id = @slack_auth_client_id::uuid AND NOT u.no_auth)
-      OR (u.credential_id = ANY(@org_session_ids::uuid[])
-          AND u.mcp_server_id = ANY(@org_no_auth_server_ids::uuid[]) AND u.no_auth)
-      OR (u.credential_id = ANY(@org_session_ids::uuid[]) AND NOT u.no_auth
-          AND EXISTS (SELECT 1 FROM mcp_server_auth_clients offer
-                      JOIN mcp_auth_clients client
-                        ON client.id = offer.auth_client_id
-                       AND client.organization_id = offer.organization_id
-                      JOIN remote_session_clients registration ON registration.id = client.remote_session_client_id AND registration.deleted IS FALSE
-                      JOIN remote_session_issuers issuer ON issuer.id = registration.remote_session_issuer_id AND issuer.deleted IS FALSE
-                      WHERE offer.mcp_server_id = u.mcp_server_id
-                        AND offer.project_id = u.project_id
-                        AND offer.organization_id = u.organization_id
-                        AND offer.deleted IS FALSE
-                        AND client.id = u.auth_client_id
-                        AND client.remote_session_client_id = u.remote_session_client_id
-                        AND client.client_type IN ('remote_session', 'ema')
-                        AND client.deleted IS FALSE AND client.enabled))
-    )
-  );
+  AND u.mcp_server_id = @linear_server_id::uuid
+  AND (u.remote_session_client_id IS DISTINCT FROM @linear_client_id::uuid
+       OR u.auth_client_id IS DISTINCT FROM @linear_auth_client_id::uuid
+       OR u.no_auth);
 
 -- The headless app's one profile, choosing the shared token on the Example OAuth server,
 -- which is still enabled and offered there.
@@ -395,23 +298,23 @@ WHERE remote.project_id = @project_id::uuid AND header.deleted IS FALSE
   AND lower(header.name) = 'authorization' AND header.value IS NOT NULL;
 
 -- Managed-agent credentials are a separate surface from ordinary MCP
--- connections, even though both fixtures belong to the same project.
--- name: PostflightIDProjectAgentSessions :one
+-- connections, even though both fixtures sign in through the same sign-in.
+-- name: PostflightIDSignInAgentSessions :one
 SELECT count(*) FROM user_sessions
-WHERE project_id = @project_id::uuid AND deleted IS FALSE
+WHERE user_session_issuer_id = @sign_in_id::uuid AND deleted IS FALSE
   AND subject_urn LIKE 'agent:%';
 
 -- name: PostflightIDConnections :one
 SELECT count(*) FROM user_sessions
-WHERE project_id = @project_id::uuid AND deleted IS FALSE
+WHERE user_session_issuer_id = @sign_in_id::uuid AND deleted IS FALSE
   AND subject_urn NOT LIKE 'agent:%'
   AND subject_urn NOT LIKE 'workload:%';
 
--- Spread across servers, not pooled on one: the connections tab groups by
--- MCP server, and a single group makes that view look broken.
--- name: PostflightIDConnectionServers :one
-SELECT count(DISTINCT user_session_issuer_id) FROM user_sessions
-WHERE project_id = @project_id::uuid AND deleted IS FALSE
+-- Spread across apps, not pooled on one: the connections tab can group by
+-- app, and a single group makes that view look broken.
+-- name: PostflightIDConnectionClients :one
+SELECT count(DISTINCT user_session_client_id) FROM user_sessions
+WHERE user_session_issuer_id = @sign_in_id::uuid AND deleted IS FALSE
   AND subject_urn NOT LIKE 'agent:%'
   AND subject_urn NOT LIKE 'workload:%';
 
@@ -421,14 +324,14 @@ WHERE project_id = @project_id::uuid AND deleted IS FALSE
 SELECT count(*) FROM unnest(@user_ids::text[]) AS u(id)
 WHERE NOT EXISTS (
   SELECT 1 FROM user_sessions s
-  WHERE s.project_id = @project_id::uuid AND s.deleted IS FALSE
+  WHERE s.user_session_issuer_id = @sign_in_id::uuid AND s.deleted IS FALSE
     AND s.subject_urn = 'user:' || u.id);
 
 -- Every seeded connection hangs off a registration. One with none would be
 -- filed under "Unknown client" and carry no credential reading at all.
 -- name: PostflightIDUnregisteredConnections :one
 SELECT count(*) FROM user_sessions
-WHERE project_id = @project_id::uuid AND deleted IS FALSE AND user_session_client_id IS NULL
+WHERE user_session_issuer_id = @sign_in_id::uuid AND deleted IS FALSE AND user_session_client_id IS NULL
   AND subject_urn NOT LIKE 'agent:%'
   AND subject_urn NOT LIKE 'workload:%';
 
@@ -582,7 +485,7 @@ WHERE g.organization_id = @org_id::text AND g.deleted IS FALSE
 
 -- name: PostflightIDWorkloadSessions :one
 SELECT count(*) FROM user_sessions
-WHERE project_id = @project_id::uuid AND deleted IS FALSE
+WHERE user_session_issuer_id = @sign_in_id::uuid AND deleted IS FALSE
   AND subject_urn LIKE 'workload:%';
 
 -- The Shadow AI status column is only worth looking at when it shows more

@@ -82,9 +82,9 @@ func (s *seeder) seedVendorApp(ctx context.Context, v vendorApp) error {
 	authClientID := v.id(s, "auth-client")
 
 	if err := s.q.ServersInsertVendorAppServer(ctx, repo.ServersInsertVendorAppServerParams{
-		RemoteID: v.id(s, "remotemcp"), IssuerID: v.id(s, "issuer"), ServerID: serverID,
+		RemoteID: v.id(s, "remotemcp"), SignInID: s.signIn(), ServerID: serverID,
 		EndpointID: v.id(s, "endpoint"), Slug: s.spec.OrgSlug + "-" + v.key,
-		ProjectID: proj, OrgID: org, Name: v.name, Key: v.key, Url: v.resource,
+		ProjectID: proj, Name: v.name, Key: v.key, Url: v.resource,
 	}); err != nil {
 		return fmt.Errorf("insert server: %w", err)
 	}

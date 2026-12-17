@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	platformtoolscore "github.com/speakeasy-api/gram/server/internal/platformtools/core"
+	"github.com/speakeasy-api/gram/server/internal/sessionlimits"
 
 	"github.com/speakeasy-api/gram/tunnel/jwks"
 )
@@ -168,8 +169,8 @@ type deployUserSession struct {
 	createdAgo     string
 }
 
-// seedDeploymentConnections writes the MCP connections: the issuer that gates
-// the partner gateway, the agents registered against it, and the sessions they
+// seedDeploymentConnections writes the MCP connections: the organization's
+// one MCP sign-in, the agents registered against it, and the sessions they
 // hold. Without these the Connections surfaces (the server's Clients and
 // Sessions tab, the organization MCP Sessions page, and a person's connections
 // on their employee page) render an empty state.
@@ -178,22 +179,22 @@ type deployUserSession struct {
 // report, including one that cannot authenticate at all, so the badge and the
 // detail sheet have something to show without a real agent connecting.
 //
-// No explicit deletes: user_session_issuers, user_session_clients, and
-// user_sessions all cascade from projects, which is deleted and recreated
-// earlier in the seed.
+// No explicit deletes here: the preflight deletes the organization's
+// sign-ins, and user_session_clients and user_sessions cascade from them.
 func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 	proj := s.projectID()
 	org := s.orgID()
 
-	// A 30-day session length with a 1-week inactivity timeout, so the MCP
+	// The default limits a new organization's sign-in gets, so the MCP
 	// sign-in's Session length section shows both limits set. The seeded
 	// sessions predate the timeout, as legacy fixed-length sessions do.
 	if err := s.q.DeployInsertUserSessionIssuer(ctx, repo.DeployInsertUserSessionIssuerParams{
-		ID:             s.usIssuer(),
-		ProjectID:      proj,
-		OrganizationID: org,
+		ID:                s.signIn(),
+		OrganizationID:    org,
+		MaximumHours:      sessionlimits.DefaultIssuerMaximumHours,
+		InactivitySeconds: sessionlimits.DefaultIssuerInactivitySeconds,
 	}); err != nil {
-		return fmt.Errorf("insert demo inbound session issuer: %w", err)
+		return fmt.Errorf("insert demo mcp sign-in: %w", err)
 	}
 
 	// Advertised capability and an administrator-declared registration are
@@ -262,9 +263,8 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 	// appears on.
 	if err := s.q.DeployInsertCIMDClient(ctx, repo.DeployInsertCIMDClientParams{
 		ID:                  s.uscKey(),
-		ProjectID:           proj,
 		OrganizationID:      org,
-		UserSessionIssuerID: s.usIssuer(),
+		UserSessionIssuerID: s.signIn(),
 		CimdUrl:             demoCIMDURL,
 	}); err != nil {
 		return fmt.Errorf("insert demo cimd client: %w", err)
@@ -290,9 +290,8 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 	for _, c := range clients {
 		if err := s.q.DeployInsertUserSessionClient(ctx, repo.DeployInsertUserSessionClientParams{
 			ID:                      c.id,
-			ProjectID:               proj,
 			OrganizationID:          org,
-			UserSessionIssuerID:     s.usIssuer(),
+			UserSessionIssuerID:     s.signIn(),
 			ClientID:                c.clientID,
 			ClientSecretHash:        c.secretHash,
 			ClientName:              c.name,
@@ -320,9 +319,8 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 		n := fmt.Sprint(us.n)
 		if err := s.q.DeployInsertUserSession(ctx, repo.DeployInsertUserSessionParams{
 			ID:                  s.det("user-session-" + n),
-			ProjectID:           proj,
 			OrganizationID:      org,
-			UserSessionIssuerID: s.usIssuer(),
+			UserSessionIssuerID: s.signIn(),
 			UserSessionClientID: us.client,
 			SubjectUrn:          "user:" + s.userID(us.user.handle),
 			Jti:                 "demo-jti-" + n,
@@ -331,6 +329,8 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 			ExpiresIn:           us.expiresIn,
 			LastUsedAgo:         us.lastUsedAgo,
 			CreatedAgo:          us.createdAgo,
+			// The registered agents connect to the Example OAuth server.
+			Resource: s.endpointResource(s.spec.OrgSlug + "-example-oauth"),
 		}); err != nil {
 			return fmt.Errorf("insert demo user session %s: %w", n, err)
 		}
@@ -338,9 +338,8 @@ func (s *seeder) seedDeploymentConnections(ctx context.Context) error {
 
 	if err := s.q.DeployInsertManagedAgentSession(ctx, repo.DeployInsertManagedAgentSessionParams{
 		ID:                  s.det("managed-agent-session-1"),
-		ProjectID:           proj,
 		OrganizationID:      org,
-		UserSessionIssuerID: s.usIssuer(),
+		UserSessionIssuerID: s.signIn(),
 		UserSessionClientID: s.uscPublic(),
 		SubjectUrn:          "agent:" + s.det("managed-agent-1").String(),
 		AuthorizerUserID:    s.userID(demoUsers[0].handle),
@@ -471,9 +470,8 @@ func (s *seeder) seedDeploymentWorkloads(ctx context.Context) error {
 	for _, ws := range workloadSessions {
 		if err := s.q.DeployInsertWorkloadSession(ctx, repo.DeployInsertWorkloadSessionParams{
 			ID:                  s.det("workload-session-" + ws.n),
-			ProjectID:           proj,
 			OrganizationID:      org,
-			UserSessionIssuerID: s.usIssuer(),
+			UserSessionIssuerID: s.signIn(),
 			SubjectUrn:          "workload:" + ciIssuer.String() + ":" + ws.subject,
 			Jti:                 s.det("workload-jti-" + ws.n).String(),
 			RefreshTokenHash:    "DEMO-NOT-A-VALID-HASH-" + s.det("workload-refresh-"+ws.n).String(),
@@ -481,6 +479,7 @@ func (s *seeder) seedDeploymentWorkloads(ctx context.Context) error {
 			ExpiredAgo:          ws.expiredAgo,
 			LastUsedAgo:         ws.lastUsedAgo,
 			CreatedAgo:          ws.createdAgo,
+			Resource:            s.endpointResource(s.spec.OrgSlug + "-example-oauth"),
 		}); err != nil {
 			return fmt.Errorf("insert demo workload session %s: %w", ws.n, err)
 		}

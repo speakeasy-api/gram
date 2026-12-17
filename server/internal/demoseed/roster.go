@@ -6,6 +6,9 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
+	"github.com/speakeasy-api/gram/server/internal/orggateway"
 )
 
 // demoUser is one member of the demo employee roster. The identity profile
@@ -206,8 +209,26 @@ func (s *seeder) toolset1() uuid.UUID { return s.fixed("0000-4000-a000-000000005
 // toolset 1 (a hosted toolset's wrapper shares the toolset's id). It is the
 // only server over that toolset: every grant, gateway member, plugin, finding
 // and telemetry row about the OpenAPI Server points at it.
-func (s *seeder) supportServer() uuid.UUID  { return s.toolset1() }
-func (s *seeder) usIssuer() uuid.UUID       { return s.fixed("0000-4000-a000-000000005a01") }
+func (s *seeder) supportServer() uuid.UUID { return s.toolset1() }
+
+// signIn is the organization's one MCP sign-in, named default as in every
+// organization. Every MCP server, gateway, registered client and session the
+// seed writes signs in through it.
+func (s *seeder) signIn() uuid.UUID { return s.fixed("0000-4000-a000-000000005a01") }
+
+// endpointResource is the resource an authorization-code session on the
+// shared sign-in is bound to: the URL of the endpoint (slug, under /mcp) it
+// signed in for, as the product records it (ResolvedMcpEndpoint.RootURL). A
+// gateway's Connections tab lists only the sessions bound to its own URL.
+func (s *seeder) endpointResource(slug string) string {
+	return s.serverURL.JoinPath(mcproute.MCP.String(), slug).String()
+}
+
+// organizationGatewayResource is endpointResource for the organization gateway.
+func (s *seeder) organizationGatewayResource() string {
+	return orggateway.URL(s.serverURL, s.spec.OrgSlug)
+}
+
 func (s *seeder) chainingIssuer() uuid.UUID { return s.fixed("0000-4000-a000-000000005a11") }
 func (s *seeder) chainingClient() uuid.UUID { return s.fixed("0000-4000-a000-000000005c11") }
 

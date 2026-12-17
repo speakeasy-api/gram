@@ -97,6 +97,32 @@ func (q *Queries) HasExactSeedPersonalOffer(ctx context.Context, arg HasExactSee
 	return column_1, err
 }
 
+const misassignOneLinearChoice = `-- name: MisassignOneLinearChoice :execrows
+UPDATE upstream_client_selections SET auth_client_id = $1::uuid
+WHERE id = (
+  SELECT id FROM upstream_client_selections
+  WHERE project_id = $2::uuid AND mcp_server_id = $3::uuid
+    AND credential_kind = 'user_session' AND deleted IS FALSE
+  ORDER BY id
+  LIMIT 1)
+`
+
+type MisassignOneLinearChoiceParams struct {
+	AuthClientID pgtype.UUID
+	ProjectID    pgtype.UUID
+	McpServerID  pgtype.UUID
+}
+
+// Turns one seeded sign-in's Example OAuth server choice into the shared
+// token, which postflight must count as misassigned.
+func (q *Queries) MisassignOneLinearChoice(ctx context.Context, arg MisassignOneLinearChoiceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, misassignOneLinearChoice, arg.AuthClientID, arg.ProjectID, arg.McpServerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const plantVisitorEMABinding = `-- name: PlantVisitorEMABinding :execrows
 INSERT INTO remote_session_ema_bindings (
  organization_id, project_id, user_session_issuer_id,

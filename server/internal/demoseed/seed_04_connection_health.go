@@ -13,11 +13,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
-	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 )
 
-// The connection health dataset: one MCP authentication provider, five servers and a
-// gateway, and a month of sign-ins by the people below. Its people, servers, apps and
+// The connection health dataset: five servers and a gateway on the organization's MCP
+// sign-in, and a month of sign-ins by the people below. Its people, servers, apps and
 // story times make the suspected problems the dashboard lists.
 
 // healthPerson is one person signing in through the provider.
@@ -113,7 +112,6 @@ var healthClients = []healthClient{
 	{mcpconnectionattempts.FamilyCodexCLI, "Codex", false, "http://localhost:1455/auth/callback"},
 }
 
-func (s *seeder) healthIssuer() uuid.UUID             { return s.det("health-issuer") }
 func (s *seeder) healthGateway() uuid.UUID            { return s.det("health-gateway") }
 func (s *seeder) healthServerID(key string) uuid.UUID { return s.det("health-server-" + key) }
 func (s *seeder) healthClientID(family string) uuid.UUID {
@@ -177,22 +175,19 @@ func (r *seedRand) span(lo, hi time.Duration) time.Duration {
 // registrations and the people's sessions. Everything sits in the demo project, so the
 // project delete clears it on reseed.
 func (s *seeder) seedConnectionHealth(ctx context.Context) error {
-	org, proj, issuer := s.orgID(), s.projectID(), s.healthIssuer()
-	if err := s.q.ServersInsertHealthIssuer(ctx, repo.ServersInsertHealthIssuerParams{ID: issuer, ProjectID: proj, OrgID: org}); err != nil {
-		return fmt.Errorf("insert connection health provider: %w", err)
-	}
+	org, proj, issuer := s.orgID(), s.projectID(), s.signIn()
 	for _, srv := range healthServers {
 		if err := s.q.ServersInsertHealthServer(ctx, repo.ServersInsertHealthServerParams{
 			RemoteID: s.det("health-remote-" + srv.key), ProjectID: proj, Name: srv.name, Slug: srv.slug, Url: srv.url,
 			ServerID: s.healthServerID(srv.key), IssuerID: issuer,
-			EndpointID: s.det("health-endpoint-" + srv.key), EndpointSlug: s.spec.OrgSlug + "-" + srv.slug,
+			EndpointID: s.det("health-endpoint-" + srv.key), EndpointSlug: s.healthEndpointSlug(srv.key),
 		}); err != nil {
 			return fmt.Errorf("insert connection health server %s: %w", srv.name, err)
 		}
 	}
 	if err := s.q.ServersInsertHealthGateway(ctx, repo.ServersInsertHealthGatewayParams{
 		ID: s.healthGateway(), OrgID: org, ProjectID: proj, IssuerID: issuer,
-		EndpointID: s.det("health-endpoint-gateway"), EndpointSlug: s.spec.OrgSlug + "-engineering-tools",
+		EndpointID: s.det("health-endpoint-gateway"), EndpointSlug: s.healthEndpointSlug(healthGatewayKey),
 	}); err != nil {
 		return fmt.Errorf("insert connection health gateway: %w", err)
 	}
@@ -209,25 +204,17 @@ func (s *seeder) seedConnectionHealth(ctx context.Context) error {
 			clientID, metadata = demoConnectionApp, pgtype.Text{String: demoConnectionApp, Valid: true}
 		}
 		if err := s.q.ServersInsertHealthClient(ctx, repo.ServersInsertHealthClientParams{
-			ID: s.healthClientID(c.family), ProjectID: proj, OrgID: org, IssuerID: issuer,
+			ID: s.healthClientID(c.family), OrgID: org, IssuerID: issuer,
 			ClientID: clientID, ClientName: c.name, MetadataUri: metadata, RedirectUri: c.redirectURI,
 		}); err != nil {
 			return fmt.Errorf("insert connection health client %s: %w", c.name, err)
 		}
 	}
-	// An organization sign-in reaches every server in the organization, these included.
-	for i := 1; i <= 3; i++ {
-		for _, srv := range healthServers {
-			if err := s.q.ServersInsertUpstreamClientChoice(ctx, repo.ServersInsertUpstreamClientChoiceParams{
-				ID: s.det("health-org-choice-" + strconv.Itoa(i) + "-" + srv.key), ProjectID: proj, OrgID: org,
-				CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: s.det("org-gateway-session-" + strconv.Itoa(i)),
-				McpServerID: s.healthServerID(srv.key), AuthClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, Source: upstreamclients.SelectionSourceIssuance,
-			}); err != nil {
-				return fmt.Errorf("insert organization sign-in choice on %s: %w", srv.name, err)
-			}
-		}
+	if err := s.seedHealthSessions(ctx); err != nil {
+		return err
 	}
-	return s.seedHealthSessions(ctx)
+	// Every server exists now, so each seeded sign-in records its choices.
+	return s.recordSignInChoices(ctx)
 }
 
 func (s *seeder) healthServerIDs() []uuid.UUID {
@@ -243,6 +230,9 @@ type healthSession struct {
 	userID, family                    string
 	created, lastUsed, refreshExpires time.Time
 	deleted                           *time.Time
+	// server is the healthServers key, or healthGatewayKey, of the endpoint
+	// the session signed in for.
+	server string
 }
 
 // healthSessions are each person's past sign-ins over the month and the one they hold
@@ -268,7 +258,7 @@ func (s *seeder) healthSessions() []healthSession {
 				break
 			}
 			ended := end
-			out = append(out, healthSession{userID, p.family, t, end, end.Add(3 * day), &ended})
+			out = append(out, healthSession{userID, p.family, t, end, end.Add(3 * day), &ended, p.servers[0]})
 			t = end.Add(r.span(12*time.Minute, 30*time.Hour))
 		}
 		created := t
@@ -298,7 +288,7 @@ func (s *seeder) healthSessions() []healthSession {
 				created = c
 			}
 		}
-		out = append(out, healthSession{userID, p.family, created, lastUsed, refresh, deleted})
+		out = append(out, healthSession{userID, p.family, created, lastUsed, refresh, deleted, p.servers[0]})
 		// Some people also connect a second app.
 		second := map[string]string{
 			"sam": mcpconnectionattempts.FamilyCursor, "priya": mcpconnectionattempts.FamilyClaudeCode,
@@ -306,7 +296,7 @@ func (s *seeder) healthSessions() []healthSession {
 		}[p.key]
 		if second != "" {
 			used := now.Add(-r.span(time.Hour, 30*time.Hour))
-			out = append(out, healthSession{userID, second, now.Add(-r.span(2*day, 9*day)), used, used.Add(14 * day), nil})
+			out = append(out, healthSession{userID, second, now.Add(-r.span(2*day, 9*day)), used, used.Add(14 * day), nil, p.servers[len(p.servers)-1]})
 		}
 	}
 	return out
@@ -324,27 +314,28 @@ func (s *seeder) seedHealthSessions(ctx context.Context) error {
 		}
 		id := s.det("health-session-" + strconv.Itoa(n))
 		if err := s.q.ServersInsertHealthSession(ctx, repo.ServersInsertHealthSessionParams{
-			ID: id, ProjectID: s.projectID(), OrgID: s.orgID(),
-			IssuerID: s.healthIssuer(), ClientID: s.healthClientID(session.family), UserID: session.userID,
+			ID: id, OrgID: s.orgID(),
+			IssuerID: s.signIn(), ClientID: s.healthClientID(session.family), UserID: session.userID,
 			RefreshExpiresAt: conv.ToPGTimestamptz(session.refreshExpires), ExpiresAt: conv.ToPGTimestamptz(expires),
 			LastUsedAt: conv.ToPGTimestamptz(session.lastUsed), CreatedAt: conv.ToPGTimestamptz(session.created),
-			DeletedAt: deleted,
+			DeletedAt: deleted, Resource: s.endpointResource(s.healthEndpointSlug(session.server)),
 		}); err != nil {
 			return fmt.Errorf("insert connection health session %d: %w", n, err)
 		}
-		if session.deleted != nil {
-			continue
-		}
-		// The servers take no upstream sign-in of their own, as the consent page records it.
-		for _, srv := range healthServers {
-			if err := s.q.ServersInsertUpstreamClientChoice(ctx, repo.ServersInsertUpstreamClientChoiceParams{
-				ID: s.det("health-choice-" + strconv.Itoa(n) + "-" + srv.key), ProjectID: s.projectID(), OrgID: s.orgID(),
-				CredentialKind: upstreamclients.CredentialKindUserSession, CredentialID: id, McpServerID: s.healthServerID(srv.key),
-				AuthClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, Source: upstreamclients.SelectionSourceIssuance,
-			}); err != nil {
-				return fmt.Errorf("insert connection health session %d choice on %s: %w", n, srv.name, err)
-			}
-		}
 	}
 	return nil
+}
+
+// healthEndpointSlug is the endpoint slug of a healthServers key, or of the
+// gateway for healthGatewayKey.
+func (s *seeder) healthEndpointSlug(key string) string {
+	if key == healthGatewayKey {
+		return s.spec.OrgSlug + "-engineering-tools"
+	}
+	for _, srv := range healthServers {
+		if srv.key == key {
+			return s.spec.OrgSlug + "-" + srv.slug
+		}
+	}
+	panic("unknown connection health server " + key)
 }

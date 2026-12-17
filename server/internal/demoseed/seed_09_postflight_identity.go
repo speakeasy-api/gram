@@ -57,6 +57,9 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 	byProj := func(f func(context.Context, uuid.UUID) (int64, error)) func(context.Context) (int64, error) {
 		return func(ctx context.Context) (int64, error) { return f(ctx, proj) }
 	}
+	bySignIn := func(f func(context.Context, uuid.UUID) (int64, error)) func(context.Context) (int64, error) {
+		return func(ctx context.Context) (int64, error) { return f(ctx, s.signIn()) }
+	}
 
 	userIDs := make([]string, len(demoUsers))
 	for i, u := range demoUsers {
@@ -99,7 +102,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 			})
 		}, 2, "demo seed postflight: expected 2 reachable exact-session attachments, found %d"},
 		{byOrg(s.q.PostflightIDSessionBindings), 2, "demo seed postflight: expected 2 principal session bindings, found %d"},
-		{byProj(s.q.PostflightIDUserOwnedUpstreamSessions), 6, "demo seed postflight: expected 6 user-owned outbound sessions, found %d"},
+		{bySignIn(s.q.PostflightIDUserOwnedUpstreamSessions), 6, "demo seed postflight: expected 6 user-owned outbound sessions, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDPerUserUpstreamSessions(ctx, s.det("remote-identity-client-linear"))
 		}, 6, "demo seed postflight: expected 6 Example OAuth server outbound sessions (4 validated-spread, 2 attached), found %d"},
@@ -156,33 +159,26 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		// credential kind, plus the pre-column row. A rerun that dropped or
 		// duplicated any of them would leave the badges telling a different
 		// story than the one they were seeded to tell.
-		// Example OAuth's and Example Shared Credential's issuers, three
-		// independent gateway issuers, one Connections issuer, Linear's,
-		// Notion's, Support Tools' (the Shadow MCP official server) and the
-		// connection health provider's.
-		{byProj(s.q.PostflightIDProjectUserSessionIssuers), 10, "demo seed postflight: expected 10 project inbound session issuers, found %d"},
-		{byProj(s.q.PostflightIDGatewayIssuers), 4, "demo seed postflight: expected 4 distinct gateway issuers, found %d"},
-		// The workforce issuer. The local fixtures add the Enterprise Sign-In
-		// (ID-JAG) Server's own federated sign-in after this check.
-		{byOrg(s.q.PostflightIDOrgUserSessionIssuers), 1, "demo seed postflight: expected 1 organization inbound session issuer, found %d"},
-		// The workforce issuer shows a shared authorization server.
+		// The organization's one MCP sign-in, named default as in every
+		// organization: no project sign-ins, and every gateway signs in
+		// through it.
+		{byProj(s.q.PostflightIDProjectUserSessionIssuers), 0, "demo seed postflight: expected no project MCP sign-ins, found %d"},
+		{byOrg(s.q.PostflightIDOrgUserSessionIssuers), 1, "demo seed postflight: expected exactly 1 MCP sign-in, found %d"},
+		{byProj(s.q.PostflightIDGatewayIssuers), 1, "demo seed postflight: expected every gateway on the one MCP sign-in, found %d sign-ins"},
 		{func(ctx context.Context) (int64, error) {
-			return s.q.PostflightIDWorkforceIssuer(ctx, repo.PostflightIDWorkforceIssuerParams{
-				WorkforceIssuer: s.det("issuer-workforce"),
-				OrgID:           org,
-			})
-		}, 1, "demo seed postflight: expected the workforce inbound session issuer in shared mode, found %d"},
-		{byProj(s.q.PostflightIDUserSessionClients), 9 + int64(len(healthClients)), "demo seed postflight: expected 14 registered agents, found %d"},
+			return s.q.PostflightIDSignIn(ctx, repo.PostflightIDSignInParams{SignInID: s.signIn(), OrgID: org})
+		}, 1, "demo seed postflight: expected the organization MCP sign-in named default in shared mode, found %d"},
+		{bySignIn(s.q.PostflightIDUserSessionClients), 10 + int64(len(healthClients)), "demo seed postflight: expected 15 registered agents, found %d"},
 		// EMA: Acme Wiki's ready binding, no cached credentials, and its
-		// saved provider order. The workforce issuer accepts ID-JAGs from the
+		// saved provider order. The MCP sign-in accepts ID-JAGs from the
 		// fictional provider, but interactive sign-in does not go through it.
 		{func(ctx context.Context) (int64, error) {
-			return s.q.PostflightIDWorkforceInboundEMATrust(ctx, repo.PostflightIDWorkforceInboundEMATrustParams{
-				WorkforceIssuer: s.det("issuer-workforce"),
-				OrgID:           org,
-				EmaProvider:     s.det("ema-idp"),
+			return s.q.PostflightIDSignInInboundEMATrust(ctx, repo.PostflightIDSignInInboundEMATrustParams{
+				SignInID:    s.signIn(),
+				OrgID:       org,
+				EmaProvider: s.det("ema-idp"),
 			})
-		}, 1, "demo seed postflight: expected the workforce issuer to trust Acme Identity for inbound EMA only, found %d"},
+		}, 1, "demo seed postflight: expected the MCP sign-in to trust Acme Identity for inbound EMA only, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDReadyEMABindings(ctx, repo.PostflightIDReadyEMABindingsParams{OrgID: org, ProjectID: proj})
 		}, 1, "demo seed postflight: expected 1 ready EMA binding, found %d"},
@@ -218,39 +214,16 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		}, 1, "demo seed postflight: expected the Example OAuth server's protected resource on the hosted fixture with both scopes pinned, found %d matching rows"},
 		// The Example OAuth, Linear, and Notion OAuth registrations.
 		{byProj(s.q.PostflightIDServerClientAssociations), 3, "demo seed postflight: expected 3 MCP server outbound client associations, found %d"},
-		// One per server each seeded sign-in reaches: the Example OAuth server
-		// and Example Shared Credential server sign-ins on their own server, the gateway
-		// sign-ins on both members, and the organization sign-ins' no-auth
-		// choice on Support Tools and on the connection health servers.
+		// Each seeded sign-in chose the person's own account on the Example
+		// OAuth server.
 		{func(ctx context.Context) (int64, error) {
-			return s.q.PostflightIDUpstreamClientChoices(ctx, repo.PostflightIDUpstreamClientChoicesParams{
-				OrgSessionIds:      []uuid.UUID{s.det("org-gateway-session-1"), s.det("org-gateway-session-2"), s.det("org-gateway-session-3")},
-				OrgNoAuthServerIds: append(s.healthServerIDs(), s.det("mcpserver-shadow-official")),
+			return s.q.PostflightIDMisassignedLinearChoices(ctx, repo.PostflightIDMisassignedLinearChoicesParams{
 				ProjectID:          proj,
-				HealthIssuerID:     s.healthIssuer(),
-				LinearSessionIds:   []uuid.UUID{s.det("user-session-6"), s.det("user-session-7"), s.det("user-session-10"), s.det("user-session-11"), s.det("org-gateway-session-1"), s.det("org-gateway-session-2"), s.det("org-gateway-session-3")},
-				SlackSessionIds:    []uuid.UUID{s.det("user-session-8"), s.det("user-session-9"), s.det("user-session-10"), s.det("user-session-11"), s.det("org-gateway-session-1"), s.det("org-gateway-session-2"), s.det("org-gateway-session-3")},
-				LinearServerID:     s.det("mcpserver-linear"),
-				SlackServerID:      s.det("mcpserver-slack"),
-				SlackAuthClientID:  s.sharedSourceAuthClient(),
-				LinearClientID:     s.det("remote-identity-client-linear"),
-			})
-		}, 41, "demo seed postflight: expected exactly 41 matching outbound client choices, found %d"},
-		{func(ctx context.Context) (int64, error) {
-			return s.q.PostflightIDHealthUpstreamClientChoices(ctx, repo.PostflightIDHealthUpstreamClientChoicesParams{ProjectID: proj, HealthIssuerID: s.healthIssuer()})
-		}, healthHeld * int64(len(healthServers)), "demo seed postflight: expected no upstream sign-in on every connection health server for each held sign-in, found %d"},
-		{func(ctx context.Context) (int64, error) {
-			return s.q.PostflightIDMisassignedUpstreamClientChoices(ctx, repo.PostflightIDMisassignedUpstreamClientChoicesParams{
-				OrgSessionIds:      []uuid.UUID{s.det("org-gateway-session-1"), s.det("org-gateway-session-2"), s.det("org-gateway-session-3")},
-				OrgNoAuthServerIds: append(s.healthServerIDs(), s.det("mcpserver-shadow-official")),
-				ProjectID:          proj,
-				HealthIssuerID:     s.healthIssuer(),
 				LinearServerID:     s.det("mcpserver-linear"),
 				LinearClientID:     s.det("remote-identity-client-linear"),
-				SlackServerID:      s.det("mcpserver-slack"),
-				SlackAuthClientID:  s.sharedSourceAuthClient(),
+				LinearAuthClientID: s.det("auth-client-linear"),
 			})
-		}, 0, "demo seed postflight: %d outbound client choices are not the intended Example OAuth server client or Example Shared Credential server client"},
+		}, 0, "demo seed postflight: %d Example OAuth server choices are not the person's own account"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDIssuanceProfileChoices(ctx, repo.PostflightIDIssuanceProfileChoicesParams{
 				ProjectID:      proj,
@@ -270,20 +243,21 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		{byProj(s.q.PostflightIDServiceAccountHeaders), 1, "demo seed postflight: expected 1 Remote MCP Service Account header, found %d"},
 		// Managed-agent credentials are a separate surface from ordinary MCP
 		// connections, even though both fixtures belong to the same project.
-		{byProj(s.q.PostflightIDProjectAgentSessions), 1, "demo seed postflight: expected 1 project-scoped managed agent session, found %d"},
-		{byProj(s.q.PostflightIDConnections), 11 + healthHeld, "demo seed postflight: expected 11 MCP connections plus the connection health ones, found %d"},
-		// Spread across servers, not pooled on one: the connections tab groups
-		// by MCP server, and a single group makes that view look broken.
-		{byProj(s.q.PostflightIDConnectionServers), 5, "demo seed postflight: connections span %d MCP servers, expected 5"},
+		{bySignIn(s.q.PostflightIDSignInAgentSessions), 1, "demo seed postflight: expected 1 managed agent session, found %d"},
+		// The organization gateway's three sign-ins are counted here too.
+		{bySignIn(s.q.PostflightIDConnections), 14 + healthHeld, "demo seed postflight: expected 14 MCP connections plus the connection health ones, found %d"},
+		// Spread across apps, not pooled on one: a single group makes the
+		// connections tab's grouping look broken.
+		{bySignIn(s.q.PostflightIDConnectionClients), 8 + int64(len(healthClients)), "demo seed postflight: connections span %d apps, expected 13"},
 		// Everyone holds one. A person whose usage panels show a week of
 		// traffic beside an empty connections tab reads as a broken join.
 		{func(ctx context.Context) (int64, error) {
-			return s.q.PostflightIDUsersWithoutConnection(ctx, repo.PostflightIDUsersWithoutConnectionParams{UserIds: userIDs, ProjectID: proj})
+			return s.q.PostflightIDUsersWithoutConnection(ctx, repo.PostflightIDUsersWithoutConnectionParams{UserIds: userIDs, SignInID: s.signIn()})
 		}, 0, "demo seed postflight: %d demo users hold no MCP connection"},
 		// Every seeded connection hangs off a registration. One with none would
 		// be filed under "Unknown client" and carry no credential reading at
 		// all.
-		{byProj(s.q.PostflightIDUnregisteredConnections), 0, "demo seed postflight: %d MCP connections have no registration"},
+		{bySignIn(s.q.PostflightIDUnregisteredConnections), 0, "demo seed postflight: %d MCP connections have no registration"},
 		// The legacy assistant stays without a dedicated agent.
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDAssistants(ctx, repo.PostflightIDAssistantsParams{OrgID: org, ProjectID: proj})
@@ -347,7 +321,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		// suspended or revoked agent resolves and is then denied, which reads
 		// as a broken feature.
 		{byOrg(s.q.PostflightIDWildcardAssignmentsToInactiveAgents), 0, "demo seed postflight: %d wildcard assignments pointing at a suspended or revoked agent"},
-		{byProj(s.q.PostflightIDWorkloadSessions), 2, "demo seed postflight: expected 2 workload sessions, found %d"},
+		{bySignIn(s.q.PostflightIDWorkloadSessions), 2, "demo seed postflight: expected 2 workload sessions, found %d"},
 		// The Shadow AI status column is only worth looking at when it shows
 		// more than one answer. Only a decided tool gets a row here —
 		// unreviewed IS the absence of one — so the table stores just the two

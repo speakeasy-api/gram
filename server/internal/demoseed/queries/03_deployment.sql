@@ -62,9 +62,23 @@ VALUES
 INSERT INTO toolset_versions (toolset_id, version, tool_urns, resource_urns) VALUES
   (@toolset_1, extract(epoch FROM now())::bigint, @toolset_1_urns::text[], '{}');
 
+-- The organization's one MCP sign-in, shaped as a new organization gets it
+-- (usersessions.ProvisionNewOrganizationIssuerTx): organization-level, named
+-- default, interactive, one shared authorization server at /oauth/usi/{id},
+-- and both session limits set. Every MCP server, gateway, registered client
+-- and session in the seed signs in through it. It is left unpinned: this seed
+-- runs against every deployment, and an unpinned issuer URL follows the
+-- deployment's own server URL. session_duration must be a Microseconds-only
+-- interval: the user-session mint rejects Months components (see
+-- conv.PGIntervalToDuration).
 -- name: DeployInsertUserSessionIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds)
-VALUES (@id, @project_id::uuid, @organization_id::text, 'agent-connections', 'interactive', make_interval(secs => 30 * 24 * 60 * 60), 7 * 24 * 60 * 60);
+INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
+                                  authn_challenge_mode, session_duration,
+                                  session_inactivity_timeout_seconds,
+                                  authorization_server_mode)
+VALUES (@id, NULL, @organization_id::text, 'default', 'interactive',
+        make_interval(hours => @maximum_hours::integer),
+        @inactivity_seconds::integer, 'shared');
 
 -- name: DeployInsertChainingIssuer :exec
 INSERT INTO remote_session_issuers
@@ -118,7 +132,7 @@ INSERT INTO user_session_clients
    client_id_metadata_fetched_at, client_id_metadata_cache_expires_at,
    client_id_metadata_etag, token_endpoint_auth_method, client_jwks_uri)
 VALUES
-  (@id, @project_id::uuid, @organization_id::text, @user_session_issuer_id::uuid, @cimd_url, 'Partner Reconciliation Agent',
+  (@id, NULL, @organization_id::text, @user_session_issuer_id::uuid, @cimd_url, 'Partner Reconciliation Agent',
    ARRAY['https://agents.example.com/callback'],
    now() - interval '9 days', @cimd_url, now() - interval '2 hours',
    now() + interval '22 hours', '"demo-etag-v3"',
@@ -130,24 +144,28 @@ INSERT INTO user_session_clients
    client_secret_hash, client_name, redirect_uris, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES
-  (@id, @project_id::uuid, @organization_id::text, @user_session_issuer_id::uuid, @client_id,
+  (@id, NULL, @organization_id::text, @user_session_issuer_id::uuid, @client_id,
    sqlc.narg(client_secret_hash)::text, @client_name, ARRAY[@redirect_uri::text],
    now() - (@issued_ago::text)::interval, sqlc.narg(token_endpoint_auth_method)::text);
 
+-- The shared sign-in binds every authorization-code session to the endpoint
+-- it signed in for: resource holds that endpoint's URL.
 -- name: DeployInsertUserSession :exec
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id, user_session_client_id,
    subject_urn, jti, refresh_token_hash, refresh_expires_at, expires_at,
-   last_used_at, created_at)
+   last_used_at, created_at, resource)
 VALUES
-  (@id, @project_id::uuid, @organization_id::text, @user_session_issuer_id::uuid, @user_session_client_id::uuid,
+  (@id, NULL, @organization_id::text, @user_session_issuer_id::uuid, @user_session_client_id::uuid,
    @subject_urn::text, @jti, @refresh_token_hash::text,
    now() + (@refresh_expires_in::text)::interval, now() + (@expires_in::text)::interval,
-   now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval);
+   now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval,
+   @resource::text);
 
 -- A display-only managed-agent credential: no signing token, an invalid
 -- refresh hash, and an empty delegation prevent usable programmatic access.
--- The issuer/project cascade cleans this row on every reseed.
+-- Like the product's agent sessions it is issuer-wide: no resource.
+-- The sign-in delete cascades this row away on every reseed.
 -- name: DeployInsertManagedAgentSession :exec
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id,
@@ -155,7 +173,7 @@ INSERT INTO user_sessions
    delegated_grants_version, jti, refresh_token_hash, refresh_expires_at,
    expires_at, last_used_at, created_at)
 VALUES
-  (@id, @project_id::uuid, @organization_id::text,
+  (@id, NULL, @organization_id::text,
    @user_session_issuer_id::uuid, @user_session_client_id::uuid,
    @subject_urn::text, @authorizer_user_id::text, '[]'::jsonb, 1,
    @jti, @refresh_token_hash::text,
@@ -184,19 +202,21 @@ INSERT INTO workload_agent_assignments
 VALUES
   (@id, @organization_id::text, @workload_issuer_id, @subject, @match_kind, @agent_id);
 
+-- A workload's exchange is bound to the endpoint it named, like a sign-in.
 -- name: DeployInsertWorkloadSession :exec
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id,
    user_session_client_id, subject_urn, authorizer_user_id, delegated_grants,
    delegated_grants_version, jti, refresh_token_hash, refresh_expires_at,
-   expires_at, last_used_at, created_at)
+   expires_at, last_used_at, created_at, resource)
 VALUES
-  (@id, @project_id::uuid, @organization_id::text,
+  (@id, NULL, @organization_id::text,
    @user_session_issuer_id::uuid, NULL,
    @subject_urn::text, NULL, '[]'::jsonb, 1,
    @jti, @refresh_token_hash::text,
    now() + (@refresh_expires_in::text)::interval, now() - (@expired_ago::text)::interval,
-   now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval);
+   now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval,
+   @resource::text);
 
 -- name: DeployInsertAssistant :exec
 INSERT INTO assistants

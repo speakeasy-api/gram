@@ -57,7 +57,7 @@ func (s *seeder) chCheckArgs() []any {
 		clickhouse.Named("workload_issuer", s.det("workload-issuer-1").String()),
 		clickhouse.Named("workload_subject", demoPaymentsSubject),
 		clickhouse.Named("owner_user", s.userID(demoAgentOwner.handle)),
-		clickhouse.Named("health_issuer", s.healthIssuer().String()),
+		clickhouse.Named("health_issuer", s.signIn().String()),
 		clickhouse.Named("refunds_skill", s.skillID(1).String()),
 	}
 }

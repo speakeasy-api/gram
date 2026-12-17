@@ -18,39 +18,18 @@ INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url)
    'streamable-http', 'https://mcp-fixture.example.com/mcp/shared');
 
 -- Remote-backed servers must carry a Speakeasy-as-AS issuer for their lifetime
--- (mcp_servers_issuer_required_check); the gateway gets its own so clients
--- authenticate to it rather than to a member.
--- session_duration must be a Microseconds-only interval: the user-session
--- mint rejects Months components (see conv.PGIntervalToDuration).
--- The workforce issuer serves one shared authorization server for its MCP
--- servers at /oauth/usi/{id}. It is left unpinned: this seed runs against
--- every deployment, and an unpinned issuer URL follows the deployment's own
--- server URL.
--- name: ServersInsertUserSessionIssuers :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode) VALUES
-  (@workforce_id::uuid, NULL, @org_id::text, 'acme-workforce',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'shared'),
-  (@linear_id::uuid, @project_id::uuid, @org_id::text, 'example-oauth',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint'),
-  (@slack_id::uuid, @project_id::uuid, @org_id::text, 'example-shared-credential',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint'),
-  (@gateway_id::uuid, @project_id::uuid, @org_id::text, 'acme-agent-gateway',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint'),
-  (@code_gateway_id::uuid, @project_id::uuid, @org_id::text, 'python-code-gateway',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint');
-
+-- (mcp_servers_issuer_required_check). Every server signs in through the
+-- organization's one MCP sign-in (seed_03_deployment.go).
 -- name: ServersInsertMCPServers :exec
 INSERT INTO mcp_servers (id, project_id, name, slug,
                          remote_mcp_server_id, user_session_issuer_id,
                          visibility) VALUES
   (@linear_id::uuid, @project_id::uuid, 'Example OAuth', 'example-oauth',
    @remote_linear_id::uuid,
-   @issuer_linear_id::uuid, 'private'),
+   @sign_in_id::uuid, 'private'),
   (@slack_id::uuid, @project_id::uuid, 'Example Shared Credential', 'example-shared-credential',
    @remote_slack_id::uuid,
-   @issuer_slack_id::uuid, 'private');
+   @sign_in_id::uuid, 'private');
 
 -- name: ServersInsertRegistryPromotionCandidate :exec
 -- Synthetic evidence stays ineligible and queues no public publication or messages.
@@ -170,7 +149,7 @@ SELECT @plugin_id::uuid, id, name FROM mcp_servers
 WHERE project_id = @project_id::uuid AND slug = 'example-shared-credential';
 
 -- A well-known vendor's MCP server (Linear, Notion), with its own endpoint
--- and sign-in, set up as Auto-Configure would: the vendor's authorization
+-- on the organization's MCP sign-in, set up as Auto-Configure would: the vendor's authorization
 -- server, a client ID metadata document client Speakeasy serves at the
 -- deployment's own URL, and the server's links to them. The vendor fetches
 -- the document when someone signs in, so nothing is registered ahead of time
@@ -183,20 +162,13 @@ WITH remote AS (
   VALUES (@remote_id::uuid, @project_id::uuid, @name::text, @key::text,
           'streamable-http', @url::text)
   RETURNING id
-), issuer AS (
-  INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                    authn_challenge_mode, session_duration,
-                                    authorization_server_mode)
-  VALUES (@issuer_id::uuid, @project_id::uuid, @org_id::text, @key::text,
-          'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint')
-  RETURNING id
 ), server AS (
   INSERT INTO mcp_servers (id, project_id, name, slug, toolset_id,
                            remote_mcp_server_id, user_session_issuer_id,
                            visibility)
   SELECT @server_id::uuid, @project_id::uuid, @name::text, @key::text, NULL,
-         remote.id, issuer.id, 'private'
-  FROM remote, issuer
+         remote.id, @sign_in_id::uuid, 'private'
+  FROM remote
   RETURNING id
 )
 INSERT INTO mcp_endpoints (id, project_id, meta_mcp_server_id, mcp_server_id, slug)
@@ -405,13 +377,11 @@ INSERT INTO mcp_endpoints (id, project_id, meta_mcp_server_id, mcp_server_id, sl
    @slack_server_id::uuid, @slack_slug::text);
 
 -- Enterprise Managed Authorization (EMA). Acme Identity is a fictional
--- company identity provider. The shared workforce sign-in only trusts it for
--- inbound EMA, so the other servers' sign-in is unaffected. Speakeasy's own
+-- company identity provider. The organization's MCP sign-in only trusts it
+-- for inbound EMA, so interactive sign-in is unaffected. Speakeasy's own
 -- issuer is not seeded: it needs a KMS signing key. Reserved example hosts
--- and an inert client secret keep every row inert. Locally, the Enterprise
--- Sign-In (ID-JAG) Server signs in through it, and the local fixtures point
--- it at the dev-idp (local_ema.go). The servers are added after role
--- distribution, so plugins skip them.
+-- and an inert client secret keep every row inert. The servers are added
+-- after role distribution, so plugins skip them.
 -- name: ServersInsertEMAIdentityProvider :exec
 INSERT INTO remote_session_issuers
   (id, project_id, organization_id, slug, issuer, authorization_endpoint,
@@ -429,9 +399,8 @@ VALUES
    ARRAY['code'], ARRAY['client_secret_basic'], ARRAY['S256'], TRUE,
    'Acme Identity');
 
--- Speakeasy's registration at the company provider. Only the local
--- Enterprise Sign-In issuer signs in through it. The seed stores its secret
--- through clientsecrets.
+-- Speakeasy's registration at the company provider. The MCP sign-in does not
+-- federate through it. The seed stores its secret through clientsecrets.
 -- name: ServersInsertEMAIdentityProviderClient :exec
 INSERT INTO remote_session_clients
   (id, project_id, organization_id, remote_session_issuer_id, client_id,
@@ -442,22 +411,20 @@ VALUES
    'client_secret_basic', ARRAY['authorization_code', 'refresh_token'],
    ARRAY['openid', 'profile', 'email']);
 
--- Inbound EMA: the workforce issuer accepts ID-JAGs from Acme Identity. Only
--- the issuer is linked, never the sign-in client, so interactive sign-in stays
--- on the organization's own login.
+-- Inbound EMA: the MCP sign-in accepts ID-JAGs from Acme Identity. Only the
+-- issuer is linked, never the sign-in client, so interactive sign-in stays on
+-- the organization's own login.
 -- name: ServersTrustEMAIdentityProviderForInboundEMA :execrows
 UPDATE user_session_issuers
 SET trusted_remote_session_issuer_id = @ema_provider::uuid
-WHERE id = @workforce_issuer::uuid
+WHERE id = @sign_in_id::uuid
   AND organization_id = @org_id::text
   AND project_id IS NULL
   AND deleted IS FALSE;
 
--- Acme Wiki: an EMA service the workforce sign-in has a binding for, seeded
--- disabled and display-only in every org. The server has no sign-in of its
--- own: on the workforce issuer it would be that issuer's only consumer, and so
--- owed every client bound there. Its service has not accepted a provider yet,
--- and it carries a saved provider order. Reserved example hosts and an inert
+-- Acme Wiki: an EMA service the MCP sign-in has a binding for, seeded
+-- disabled and display-only in every org. Its service has not accepted a
+-- provider yet, and it carries a saved provider order. Reserved example hosts and an inert
 -- client secret keep every row inert.
 -- name: ServersInsertEMAWikiRemoteMCPServer :exec
 INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url) VALUES
@@ -469,7 +436,7 @@ INSERT INTO mcp_servers (id, project_id, name, slug, toolset_id,
                          remote_mcp_server_id, user_session_issuer_id,
                          visibility) VALUES
   (@id::uuid, @project_id::uuid, 'Acme Wiki', 'acme-wiki',
-   NULL, @remote_id::uuid, NULL, 'disabled');
+   NULL, @remote_id::uuid, @sign_in_id::uuid, 'disabled');
 
 -- name: ServersInsertEMAWikiVendorIssuer :exec
 INSERT INTO remote_session_issuers
@@ -527,28 +494,26 @@ VALUES
   (@id::uuid, @org_id::text, 'https://auth.acme-wiki.example',
    @remote_session_issuer_id::uuid, 0);
 
--- Live connections spread across the MCP servers, not pooled on one issuer.
--- The identity page's connections tab groups by MCP server, and every
--- session hanging off the partner gateway collapsed that view to a single
--- row: the one shape that makes a grouping control look broken. Each
--- person also gets at least one, so no one's tab reads "no connections"
--- while their usage panels show a week of traffic.
+-- Apps people connect with, registered on the organization's MCP sign-in.
+-- A client of an organization sign-in has no project, as the product writes
+-- it. Each person also gets at least one connection, so no one's tab reads
+-- "no connections" while their usage panels show a week of traffic.
 -- name: ServersInsertUserSessionClients :exec
 INSERT INTO user_session_clients
   (id, project_id, organization_id, user_session_issuer_id, client_id,
    client_secret_hash, client_name, redirect_uris, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES
-  (@linear_client_id::uuid, @project_id::uuid, @org_id::text,
-   @linear_issuer_id::uuid, 'gram_demo_client_linear', NULL,
+  (@linear_client_id::uuid, NULL, @org_id::text,
+   @sign_in_id::uuid, 'gram_demo_client_linear', NULL,
    'Claude Code', ARRAY['http://127.0.0.1:41293/callback'],
    now() - interval '10 days', 'none'),
-  (@slack_client_id::uuid, @project_id::uuid, @org_id::text,
-   @slack_issuer_id::uuid, 'gram_demo_client_service_account', NULL,
+  (@slack_client_id::uuid, NULL, @org_id::text,
+   @sign_in_id::uuid, 'gram_demo_client_service_account', NULL,
    'Cursor', ARRAY['http://127.0.0.1:41294/callback'],
    now() - interval '8 days', 'none'),
-  (@gateway_client_id::uuid, @project_id::uuid, @org_id::text,
-   @gateway_issuer_id::uuid, 'gram_demo_client_gateway', NULL,
+  (@gateway_client_id::uuid, NULL, @org_id::text,
+   @sign_in_id::uuid, 'gram_demo_client_gateway', NULL,
    'Claude Desktop', ARRAY['http://127.0.0.1:41295/callback'],
    now() - interval '13 days', 'none');
 
@@ -558,14 +523,15 @@ VALUES
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id, user_session_client_id,
    subject_urn, jti, refresh_token_hash, refresh_expires_at, expires_at,
-   last_used_at, created_at)
+   last_used_at, created_at, resource)
 VALUES
-  (@id::uuid, @project_id::uuid, @org_id::text,
+  (@id::uuid, NULL, @org_id::text,
    @user_session_issuer_id::uuid, @user_session_client_id::uuid,
    'user:' || @user_id::text, @jti::text,
    @refresh_token_hash::text,
    now() + (@refresh_expires_in::text)::interval, now() + (@expires_in::text)::interval,
-   now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval);
+   now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval,
+   @resource::text);
 
 -- Inert upstream account, owned by the human on the Example OAuth server session 6. Both
 -- active release agents share that human owner. The explicit client link
@@ -857,17 +823,18 @@ INSERT INTO user_session_clients
    client_secret_hash, client_name, redirect_uris, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES
-  (@id::uuid, @project_id::uuid, @org_id::text, @issuer_id::uuid,
+  (@id::uuid, NULL, @org_id::text, @issuer_id::uuid,
    'gram_demo_client_nightly_report', NULL, 'Nightly report job',
    ARRAY[]::text[], now() - interval '6 days', 'none');
 
--- The credential the headless app's sessions use on one server.
+-- The credential the headless app's sessions use on one server. The profile
+-- of an organization sign-in has no project.
 -- name: ServersInsertIssuanceProfile :exec
 INSERT INTO issuance_selection_profiles
   (id, organization_id, project_id, user_session_issuer_id,
    user_session_client_id, name)
 VALUES
-  (@id::uuid, @org_id::text, @project_id::uuid, @issuer_id::uuid,
+  (@id::uuid, @org_id::text, NULL, @issuer_id::uuid,
    @client_id::uuid, @name::text);
 
 -- name: ServersInsertIssuanceProfileChoice :exec
@@ -922,11 +889,12 @@ VALUES (@id::uuid, NULL, @org_id::text, @issuer_id::uuid,
 -- Access tokens expired one hour ago; refresh authorization has its own deadline.
 INSERT INTO user_sessions
  (id, organization_id, user_session_issuer_id, user_session_client_id, subject_urn,
- jti, refresh_token_hash, refresh_expires_at, expires_at, last_used_at, created_at)
+ jti, refresh_token_hash, refresh_expires_at, expires_at, last_used_at, created_at, resource)
 VALUES (@id::uuid, @org_id::text, @issuer_id::uuid, @client_id::uuid, 'user:' || @user_id::text,
  @jti::text, @refresh_token_hash::text,
  now() + (@refresh_expires_in::text)::interval,
- now() - interval '1 hour', now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval);
+ now() - interval '1 hour', now() - (@last_used_ago::text)::interval, now() - (@created_ago::text)::interval,
+ @resource::text);
 
 -- Inspect tab: the annotations an admin keeps for a remote server's tools.
 -- One call per server; the arrays are aligned by position. The upsert keeps
@@ -970,14 +938,8 @@ ON CONFLICT DO NOTHING;
 
 -- A third gateway, stored in Direct mode, so the gateway pages show all
 -- three discovery modes (Acme Agent Gateway is Progressive, Python Code
--- Gateway Code Mode locally). Its own issuer, like every gateway.
--- name: ServersInsertDirectGatewayIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode) VALUES
-  (@id::uuid, @project_id::uuid, @org_id::text, 'engineering-direct-gateway',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint');
-
+-- Gateway Code Mode locally). It signs in through the organization's MCP
+-- sign-in, like every gateway.
 -- name: ServersInsertDirectGateway :exec
 INSERT INTO meta_mcp_servers (id, organization_id, project_id, name,
                               user_session_issuer_id, discovery_mode) VALUES
@@ -990,17 +952,9 @@ INSERT INTO meta_mcp_server_members (id, project_id, meta_mcp_server_id,
   (@id::uuid, @project_id::uuid, @meta_id::uuid, @mcp_server_id::uuid, @sort_order::integer)
 ON CONFLICT DO NOTHING;
 
--- Connection health (seed_04_connection_health.go): one MCP authentication
--- provider with five servers and a gateway, so the provider's Overview,
--- Connections and server tabs have a month of sign-ins to show.
--- name: ServersInsertHealthIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode, created_at) VALUES
-  (@id::uuid, @project_id::uuid, @org_id::text, 'acme-sso',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint',
-   now() - interval '45 days');
-
+-- Connection health (seed_04_connection_health.go): five servers and a
+-- gateway on the organization's MCP sign-in, so its Overview, Connections and
+-- server tabs have a month of sign-ins to show.
 -- name: ServersInsertHealthServer :exec
 WITH remote AS (
   INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url, created_at)
@@ -1038,23 +992,24 @@ INSERT INTO user_session_clients
   (id, project_id, organization_id, user_session_issuer_id, client_id,
    client_name, redirect_uris, client_id_metadata_uri, client_id_issued_at,
    token_endpoint_auth_method)
-VALUES (@id::uuid, @project_id::uuid, @org_id::text, @issuer_id::uuid, @client_id::text,
+VALUES (@id::uuid, NULL, @org_id::text, @issuer_id::uuid, @client_id::text,
         @client_name::text, ARRAY[@redirect_uri::text],
         sqlc.narg(metadata_uri)::text, now() - interval '45 days', 'none');
 
--- One MCP sign-in of a person, ended or live, at explicit times.
+-- One MCP sign-in of a person, ended or live, at explicit times, bound to
+-- the endpoint it signed in for.
 -- name: ServersInsertHealthSession :exec
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id, user_session_client_id,
    subject_urn, jti, refresh_token_hash, refresh_expires_at, expires_at,
-   last_used_at, created_at, updated_at, deleted_at)
+   last_used_at, created_at, updated_at, deleted_at, resource)
 VALUES
-  (@id::uuid, @project_id::uuid, @org_id::text, @issuer_id::uuid, @client_id::uuid,
+  (@id::uuid, NULL, @org_id::text, @issuer_id::uuid, @client_id::uuid,
    'user:' || @user_id::text, (@id::uuid)::text, 'demo-inert:' || (@id::uuid)::text,
    @refresh_expires_at::timestamptz, @expires_at::timestamptz,
    @last_used_at::timestamptz, @created_at::timestamptz,
    COALESCE(sqlc.narg(deleted_at)::timestamptz, @last_used_at::timestamptz),
-   sqlc.narg(deleted_at)::timestamptz);
+   sqlc.narg(deleted_at)::timestamptz, @resource::text);
 
 -- Support Tools: the Speakeasy-served version of the Customer Support server
 -- that people also call directly (the Shadow MCP inventory seeds its URL).
@@ -1065,16 +1020,6 @@ VALUES
 INSERT INTO remote_mcp_servers (id, project_id, name, slug, transport_type, url) VALUES
   (@id::uuid, @project_id::uuid, 'Support Tools', 'support-tools-official',
    'streamable-http', 'https://support-tools.example.com/mcp');
-
--- It has its own sign-in with no clients bound, so it owes no upstream
--- client associations; on the shared workforce sign-in it would owe one for
--- every client bound there.
--- name: ServersInsertShadowOfficialUserSessionIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
-                                  authn_challenge_mode, session_duration,
-                                  authorization_server_mode) VALUES
-  (@id::uuid, @project_id::uuid, @org_id::text, 'support-tools-official',
-   'interactive', make_interval(secs => 14 * 24 * 60 * 60), 'endpoint');
 
 -- name: ServersInsertShadowOfficialMCPServer :exec
 INSERT INTO mcp_servers (id, project_id, name, slug,
@@ -1133,3 +1078,13 @@ WHERE p.organization_id = @org_id::text AND p.project_id = @project_id::uuid
               WHERE e.mcp_server_id = s.id AND e.project_id = @project_id::uuid AND NOT e.deleted)
   AND NOT EXISTS (SELECT 1 FROM plugin_servers ps
                   WHERE ps.plugin_id = p.id AND ps.mcp_server_id = s.id AND NOT ps.deleted);
+
+-- The credential lineages of every unrevoked sign-in on the organization's
+-- MCP sign-in, so the seed can record their upstream client choices.
+-- name: ServersListSignInCredentials :many
+SELECT DISTINCT COALESCE(credential_id, id)::uuid AS credential_id
+FROM user_sessions
+WHERE user_session_issuer_id = @sign_in_id::uuid
+  AND organization_id = @org_id::text
+  AND deleted IS FALSE
+ORDER BY 1;

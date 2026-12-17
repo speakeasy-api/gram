@@ -85,7 +85,7 @@ func (a *healthAttempt) row(step mcpconnectionattempts.Step, what mcpconnectiona
 	if latest := a.g.clk.now.Add(-5 * time.Second); at.After(latest) {
 		at = latest
 	}
-	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.UserSessionIssuer(a.g.s.healthIssuer())}
+	opts := []mcpconnectionattempts.Option{mcpconnectionattempts.UserSessionIssuer(a.g.s.signIn())}
 	if f.userID != "" {
 		subject := urn.NewUserSubject(f.userID)
 		opts = append(opts, mcpconnectionattempts.Subject(&subject))

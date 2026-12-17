@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/url"
 	"os"
 	"slices"
@@ -87,16 +86,6 @@ func newDemoSeedCommand() *cli.Command {
 				Name:    "local-slack-email",
 				Usage:   "Your Slack account email, when it differs from your Speakeasy email",
 				EnvVars: []string{"GRAM_DEV_SLACK_EMAIL"},
-			},
-			&cli.StringFlag{
-				Name:    "local-devidp-url",
-				Usage:   "External URL of the local dev-idp; the Enterprise Sign-In (ID-JAG) Server signs in and exchanges identities through it",
-				EnvVars: []string{"GRAM_DEVIDP_EXTERNAL_URL"},
-			},
-			&cli.StringFlag{
-				Name:    "local-devidp-client-id",
-				Usage:   "The dev-idp's static login client id, which Speakeasy's dev-idp registration for the Enterprise Sign-In (ID-JAG) Server reuses",
-				EnvVars: []string{"GRAM_IDP_CLIENT_ID"},
 			},
 			&cli.StringFlag{
 				Name:    "local-cache-dir",
@@ -201,10 +190,6 @@ func newDemoSeedCommand() *cli.Command {
 					return fmt.Errorf("apply seed: %w", err)
 				}
 				return nil
-			}
-
-			if upstreams.ServerURL != nil {
-				upstreams.ClientSecrets = seedEncryption.ClientSecrets
 			}
 
 			slack := demoseed.LocalSlackOptions{BotToken: "", SlackEmail: c.String("local-slack-email"), Credentials: nil, Slack: nil}
@@ -356,7 +341,7 @@ func newDemoSeedOrgEncryption(ctx context.Context, logger *slog.Logger, c *cli.C
 // wires through the developer's machine. Without a server URL they keep the
 // shared seed's setup.
 func localUpstreamOptions(c *cli.Context) (demoseed.LocalUpstreamOptions, error) {
-	opts := demoseed.LocalUpstreamOptions{ServerURL: nil, ClientSecrets: nil, DevIDPURL: "", DevIDPClientID: "", HTTPClient: nil, Policy: nil, CacheDir: ""}
+	opts := demoseed.LocalUpstreamOptions{ServerURL: nil, Policy: nil, CacheDir: ""}
 	raw := c.String("server-url")
 	if raw == "" || raw == "unset" {
 		return opts, nil
@@ -366,21 +351,6 @@ func localUpstreamOptions(c *cli.Context) (demoseed.LocalUpstreamOptions, error)
 		return opts, fmt.Errorf("GRAM_SERVER_URL: %w", err)
 	}
 	opts.ServerURL = serverURL
-	devIDPURL, err := parseDevIDPURL(c.String("local-devidp-url"))
-	if err != nil {
-		return opts, fmt.Errorf("GRAM_DEVIDP_EXTERNAL_URL: %w", err)
-	}
-	opts.DevIDPURL = devIDPURL
-	opts.DevIDPClientID = c.String("local-devidp-client-id")
-	// The dev-idp listens on localhost, which the default egress policy
-	// refuses, so only its client skips the policy; the local seed only ever
-	// calls the developer's own dev-idp with it.
-	unsafePolicy, err := guardian.NewUnsafePolicy(otel.GetTracerProvider(), []string{})
-	if err != nil {
-		return opts, fmt.Errorf("create the dev-idp egress policy: %w", err)
-	}
-	opts.HTTPClient = unsafePolicy.Client()
-	opts.HTTPClient.Timeout = 10 * time.Second
 	// Linear and Notion are public hosts the default egress policy allows.
 	opts.Policy = guardian.NewDefaultPolicy(otel.GetTracerProvider())
 	opts.CacheDir = c.String("local-cache-dir")
@@ -401,32 +371,6 @@ func parseOrigin(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("%q must be an origin, without a path, query or fragment", raw)
 	}
 	return u, nil
-}
-
-// parseDevIDPURL reads the local dev-idp's external URL. Empty or "unset"
-// disables the dev-idp wiring. Otherwise it must be an absolute origin, over
-// HTTPS unless the host is loopback: identity traffic goes there.
-func parseDevIDPURL(raw string) (string, error) {
-	if raw == "" || raw == "unset" {
-		return "", nil
-	}
-	u, err := parseOrigin(raw)
-	if err != nil {
-		return "", err
-	}
-	if u.Scheme != "https" && !isLoopbackHostname(u.Hostname()) {
-		return "", fmt.Errorf("%q must use HTTPS unless it is on a loopback host", raw)
-	}
-	return strings.TrimRight(u.String(), "/"), nil
-}
-
-// isLoopbackHostname reports whether host is localhost or a loopback address.
-func isLoopbackHostname(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // validateMockMCPURL accepts an empty value, which leaves the mock MCP server

@@ -200,16 +200,15 @@ INSERT INTO user_session_clients
    client_id_metadata_fetched_at, client_id_metadata_cache_expires_at,
    client_id_metadata_etag, token_endpoint_auth_method, client_jwks_uri)
 VALUES
-  ($1, $2::uuid, $3::text, $4::uuid, $5, 'Partner Reconciliation Agent',
+  ($1, NULL, $2::text, $3::uuid, $4, 'Partner Reconciliation Agent',
    ARRAY['https://agents.example.com/callback'],
-   now() - interval '9 days', $5, now() - interval '2 hours',
+   now() - interval '9 days', $4, now() - interval '2 hours',
    now() + interval '22 hours', '"demo-etag-v3"',
    'private_key_jwt', 'https://agents.example.com/.well-known/jwks.json')
 `
 
 type DeployInsertCIMDClientParams struct {
 	ID                  uuid.UUID
-	ProjectID           uuid.UUID
 	OrganizationID      string
 	UserSessionIssuerID uuid.UUID
 	CimdUrl             string
@@ -218,7 +217,6 @@ type DeployInsertCIMDClientParams struct {
 func (q *Queries) DeployInsertCIMDClient(ctx context.Context, arg DeployInsertCIMDClientParams) error {
 	_, err := q.db.Exec(ctx, deployInsertCIMDClient,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrganizationID,
 		arg.UserSessionIssuerID,
 		arg.CimdUrl,
@@ -486,17 +484,16 @@ INSERT INTO user_sessions
    delegated_grants_version, jti, refresh_token_hash, refresh_expires_at,
    expires_at, last_used_at, created_at)
 VALUES
-  ($1, $2::uuid, $3::text,
-   $4::uuid, $5::uuid,
-   $6::text, $7::text, '[]'::jsonb, 1,
-   $8, $9::text,
+  ($1, NULL, $2::text,
+   $3::uuid, $4::uuid,
+   $5::text, $6::text, '[]'::jsonb, 1,
+   $7, $8::text,
    now() + interval '7 days', now() - interval '10 minutes',
    now() - interval '20 minutes', now() - interval '3 days')
 `
 
 type DeployInsertManagedAgentSessionParams struct {
 	ID                  uuid.UUID
-	ProjectID           uuid.UUID
 	OrganizationID      string
 	UserSessionIssuerID uuid.UUID
 	UserSessionClientID uuid.UUID
@@ -508,11 +505,11 @@ type DeployInsertManagedAgentSessionParams struct {
 
 // A display-only managed-agent credential: no signing token, an invalid
 // refresh hash, and an empty delegation prevent usable programmatic access.
-// The issuer/project cascade cleans this row on every reseed.
+// Like the product's agent sessions it is issuer-wide: no resource.
+// The sign-in delete cascades this row away on every reseed.
 func (q *Queries) DeployInsertManagedAgentSession(ctx context.Context, arg DeployInsertManagedAgentSessionParams) error {
 	_, err := q.db.Exec(ctx, deployInsertManagedAgentSession,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrganizationID,
 		arg.UserSessionIssuerID,
 		arg.UserSessionClientID,
@@ -700,17 +697,17 @@ const deployInsertUserSession = `-- name: DeployInsertUserSession :exec
 INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id, user_session_client_id,
    subject_urn, jti, refresh_token_hash, refresh_expires_at, expires_at,
-   last_used_at, created_at)
+   last_used_at, created_at, resource)
 VALUES
-  ($1, $2::uuid, $3::text, $4::uuid, $5::uuid,
-   $6::text, $7, $8::text,
-   now() + ($9::text)::interval, now() + ($10::text)::interval,
-   now() - ($11::text)::interval, now() - ($12::text)::interval)
+  ($1, NULL, $2::text, $3::uuid, $4::uuid,
+   $5::text, $6, $7::text,
+   now() + ($8::text)::interval, now() + ($9::text)::interval,
+   now() - ($10::text)::interval, now() - ($11::text)::interval,
+   $12::text)
 `
 
 type DeployInsertUserSessionParams struct {
 	ID                  uuid.UUID
-	ProjectID           uuid.UUID
 	OrganizationID      string
 	UserSessionIssuerID uuid.UUID
 	UserSessionClientID uuid.UUID
@@ -721,12 +718,14 @@ type DeployInsertUserSessionParams struct {
 	ExpiresIn           string
 	LastUsedAgo         string
 	CreatedAgo          string
+	Resource            string
 }
 
+// The shared sign-in binds every authorization-code session to the endpoint
+// it signed in for: resource holds that endpoint's URL.
 func (q *Queries) DeployInsertUserSession(ctx context.Context, arg DeployInsertUserSessionParams) error {
 	_, err := q.db.Exec(ctx, deployInsertUserSession,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrganizationID,
 		arg.UserSessionIssuerID,
 		arg.UserSessionClientID,
@@ -737,6 +736,7 @@ func (q *Queries) DeployInsertUserSession(ctx context.Context, arg DeployInsertU
 		arg.ExpiresIn,
 		arg.LastUsedAgo,
 		arg.CreatedAgo,
+		arg.Resource,
 	)
 	return err
 }
@@ -747,14 +747,13 @@ INSERT INTO user_session_clients
    client_secret_hash, client_name, redirect_uris, client_id_issued_at,
    token_endpoint_auth_method)
 VALUES
-  ($1, $2::uuid, $3::text, $4::uuid, $5,
-   $6::text, $7, ARRAY[$8::text],
-   now() - ($9::text)::interval, $10::text)
+  ($1, NULL, $2::text, $3::uuid, $4,
+   $5::text, $6, ARRAY[$7::text],
+   now() - ($8::text)::interval, $9::text)
 `
 
 type DeployInsertUserSessionClientParams struct {
 	ID                      uuid.UUID
-	ProjectID               uuid.UUID
 	OrganizationID          string
 	UserSessionIssuerID     uuid.UUID
 	ClientID                string
@@ -768,7 +767,6 @@ type DeployInsertUserSessionClientParams struct {
 func (q *Queries) DeployInsertUserSessionClient(ctx context.Context, arg DeployInsertUserSessionClientParams) error {
 	_, err := q.db.Exec(ctx, deployInsertUserSessionClient,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrganizationID,
 		arg.UserSessionIssuerID,
 		arg.ClientID,
@@ -782,18 +780,38 @@ func (q *Queries) DeployInsertUserSessionClient(ctx context.Context, arg DeployI
 }
 
 const deployInsertUserSessionIssuer = `-- name: DeployInsertUserSessionIssuer :exec
-INSERT INTO user_session_issuers (id, project_id, organization_id, slug, authn_challenge_mode, session_duration, session_inactivity_timeout_seconds)
-VALUES ($1, $2::uuid, $3::text, 'agent-connections', 'interactive', make_interval(secs => 30 * 24 * 60 * 60), 7 * 24 * 60 * 60)
+INSERT INTO user_session_issuers (id, project_id, organization_id, slug,
+                                  authn_challenge_mode, session_duration,
+                                  session_inactivity_timeout_seconds,
+                                  authorization_server_mode)
+VALUES ($1, NULL, $2::text, 'default', 'interactive',
+        make_interval(hours => $3::integer),
+        $4::integer, 'shared')
 `
 
 type DeployInsertUserSessionIssuerParams struct {
-	ID             uuid.UUID
-	ProjectID      uuid.UUID
-	OrganizationID string
+	ID                uuid.UUID
+	OrganizationID    string
+	MaximumHours      int32
+	InactivitySeconds int32
 }
 
+// The organization's one MCP sign-in, shaped as a new organization gets it
+// (usersessions.ProvisionNewOrganizationIssuerTx): organization-level, named
+// default, interactive, one shared authorization server at /oauth/usi/{id},
+// and both session limits set. Every MCP server, gateway, registered client
+// and session in the seed signs in through it. It is left unpinned: this seed
+// runs against every deployment, and an unpinned issuer URL follows the
+// deployment's own server URL. session_duration must be a Microseconds-only
+// interval: the user-session mint rejects Months components (see
+// conv.PGIntervalToDuration).
 func (q *Queries) DeployInsertUserSessionIssuer(ctx context.Context, arg DeployInsertUserSessionIssuerParams) error {
-	_, err := q.db.Exec(ctx, deployInsertUserSessionIssuer, arg.ID, arg.ProjectID, arg.OrganizationID)
+	_, err := q.db.Exec(ctx, deployInsertUserSessionIssuer,
+		arg.ID,
+		arg.OrganizationID,
+		arg.MaximumHours,
+		arg.InactivitySeconds,
+	)
 	return err
 }
 
@@ -864,19 +882,19 @@ INSERT INTO user_sessions
   (id, project_id, organization_id, user_session_issuer_id,
    user_session_client_id, subject_urn, authorizer_user_id, delegated_grants,
    delegated_grants_version, jti, refresh_token_hash, refresh_expires_at,
-   expires_at, last_used_at, created_at)
+   expires_at, last_used_at, created_at, resource)
 VALUES
-  ($1, $2::uuid, $3::text,
-   $4::uuid, NULL,
-   $5::text, NULL, '[]'::jsonb, 1,
-   $6, $7::text,
-   now() + ($8::text)::interval, now() - ($9::text)::interval,
-   now() - ($10::text)::interval, now() - ($11::text)::interval)
+  ($1, NULL, $2::text,
+   $3::uuid, NULL,
+   $4::text, NULL, '[]'::jsonb, 1,
+   $5, $6::text,
+   now() + ($7::text)::interval, now() - ($8::text)::interval,
+   now() - ($9::text)::interval, now() - ($10::text)::interval,
+   $11::text)
 `
 
 type DeployInsertWorkloadSessionParams struct {
 	ID                  uuid.UUID
-	ProjectID           uuid.UUID
 	OrganizationID      string
 	UserSessionIssuerID uuid.UUID
 	SubjectUrn          string
@@ -886,12 +904,13 @@ type DeployInsertWorkloadSessionParams struct {
 	ExpiredAgo          string
 	LastUsedAgo         string
 	CreatedAgo          string
+	Resource            string
 }
 
+// A workload's exchange is bound to the endpoint it named, like a sign-in.
 func (q *Queries) DeployInsertWorkloadSession(ctx context.Context, arg DeployInsertWorkloadSessionParams) error {
 	_, err := q.db.Exec(ctx, deployInsertWorkloadSession,
 		arg.ID,
-		arg.ProjectID,
 		arg.OrganizationID,
 		arg.UserSessionIssuerID,
 		arg.SubjectUrn,
@@ -901,6 +920,7 @@ func (q *Queries) DeployInsertWorkloadSession(ctx context.Context, arg DeployIns
 		arg.ExpiredAgo,
 		arg.LastUsedAgo,
 		arg.CreatedAgo,
+		arg.Resource,
 	)
 	return err
 }

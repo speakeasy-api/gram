@@ -107,13 +107,8 @@ func (s *seeder) seedInspect(ctx context.Context) error {
 		}
 	}
 
-	if err := s.q.ServersInsertDirectGatewayIssuer(ctx, repo.ServersInsertDirectGatewayIssuerParams{
-		ID: s.det("issuer-direct-gateway"), ProjectID: proj, OrgID: org,
-	}); err != nil {
-		return fmt.Errorf("insert demo direct gateway issuer: %w", err)
-	}
 	if err := s.q.ServersInsertDirectGateway(ctx, repo.ServersInsertDirectGatewayParams{
-		ID: s.directGatewayID(), OrgID: org, ProjectID: proj, UserSessionIssuerID: s.det("issuer-direct-gateway"),
+		ID: s.directGatewayID(), OrgID: org, ProjectID: proj, UserSessionIssuerID: s.signIn(),
 	}); err != nil {
 		return fmt.Errorf("insert demo direct gateway: %w", err)
 	}
