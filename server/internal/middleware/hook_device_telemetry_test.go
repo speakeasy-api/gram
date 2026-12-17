@@ -13,6 +13,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/speakeasy-api/gram/hooks/wire"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
 )
@@ -178,6 +179,43 @@ func TestHookDeviceTelemetryLeavesContextEmptyWithoutHeaders(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	require.Nil(t, device, "a request without device headers carries no device attributes")
+}
+
+// The organization a hooks sender names reaches the handler on hook routes
+// only. An oversized value is cut, not dropped, so it can match no
+// organization and the request is refused instead of being left unbound.
+func TestHookDeviceTelemetryCarriesTheExpectedOrganization(t *testing.T) {
+	t.Parallel()
+
+	oversized := strings.Repeat("o", 500)
+	for name, tc := range map[string]struct {
+		path   string
+		header string
+		want   string
+	}{
+		"named":       {path: "/rpc/hooks.ingest", header: " org_01Hx7rQkPzT9sN3mVbJw2eYd ", want: "org_01Hx7rQkPzT9sN3mVbJw2eYd"},
+		"not named":   {path: "/rpc/hooks.ingest", header: "", want: ""},
+		"oversized":   {path: "/rpc/hooks.ingest", header: oversized, want: oversized[:128]},
+		"other route": {path: "/rpc/projects.list", header: "org_01Hx7rQkPzT9sN3mVbJw2eYd", want: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := "sentinel"
+			handler := middleware.HookDeviceTelemetry(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = middleware.HookExpectedOrganization(r.Context())
+				w.WriteHeader(http.StatusOK)
+			}))
+			req := httptest.NewRequest(http.MethodPost, tc.path, nil)
+			if tc.header != "" {
+				req.Header.Set(wire.HeaderExpectedOrganization, tc.header)
+			}
+
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			require.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestHookDeviceTelemetryRecordsEndpointGeneration(t *testing.T) {

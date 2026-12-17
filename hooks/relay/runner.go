@@ -157,6 +157,27 @@ const reauthNeededMessage = "Speakeasy hooks need to reconnect. Run the Speakeas
 
 const tokenRejectedMessage = "Speakeasy refused this device's hooks: the device may have been revoked, have no hooks project configured, or not be allowed to send hooks to that project. Contact your Speakeasy administrator."
 
+const workloadRejectedMessage = "Speakeasy did not accept this agent's workload identity for hooks. Check that the agent platform's connection to the Speakeasy device-agent token endpoint covers the hooks paths and applies to this agent, that the workload is assigned to an agent, and that the agent may send hooks to this project."
+
+const workloadNoOrganizationMessage = "Speakeasy hooks are set to authenticate as this agent's workload, but the plugin config names no organization to send its events to. Reinstall the Speakeasy hooks plugin, or set SPEAKEASY_AI_HOOKS_ORG_ID."
+
+const workloadOutageMessage = "Speakeasy could not be reached, so this action is blocked. Hooks that authenticate as this agent's workload do not keep events for later delivery, so an action is not allowed while it cannot be recorded, even where the organization allows actions during an outage."
+
+// workloadMode reports whether this relay sends events as the agent's
+// workload, with the egress proxy attaching the credential. A token command
+// outranks the setting (see resolveAuth).
+func (r *Relay) workloadMode() bool {
+	return r.cfg.WorkloadAuth && !tokenCommandConfigured()
+}
+
+// eventKept reports whether an event, with the prompt attachments it carried,
+// is safe to move past: the server accepted it, or it was queued for replay.
+// Workload mode queues nothing, so an unsent event there is lost and the next
+// delivered hook must carry its attachments again.
+func (r *Relay) eventKept(res ingestResult) bool {
+	return res.accepted() || (res.unsent() && !r.workloadMode())
+}
+
 const envKeyRejectedMessage = "Speakeasy hooks rejected the API key configured in SPEAKEASY_AI_HOOKS_API_KEY (or the deprecated GRAM_HOOKS_API_KEY). Update or unset it, then run the Speakeasy hooks login command to reconnect."
 
 // deliver relays one event to the server, returning the result and the
@@ -166,10 +187,13 @@ func (r *Relay) deliver(ctx context.Context, typed any) (ingestResult, authState
 	// An unreadable speakeasy.json means the deployment identity is unknown:
 	// the default server plus a cached key would route this workspace's events
 	// to whatever project the cache was minted for. Skip the network with the
-	// ratchet's usual split instead.
+	// ratchet's usual split instead. A workload opt-in counts as established:
+	// a workload that delivers leaves no cache or marker behind, and it was
+	// configured to be policed.
+	configured := authEstablished() || r.cfg.WorkloadAuth
 	if r.cfg.ConfigError != "" {
 		r.debugf("event=%s config-error path=%s err=%s", agenthooks.EventOf(typed).NativeName, r.cfg.ConfigPath, r.cfg.ConfigError)
-		if authEstablished() {
+		if configured {
 			msg := fmt.Sprintf("Speakeasy hooks cannot read the plugin config at %q. Reinstall the Speakeasy hooks plugin.", r.cfg.ConfigPath)
 			return ingestResult{statusCode: 0, decision: decision{Decision: "", Reason: "", Message: msg}, authRejected: false, failOpen: nil, skillCapture: nil, blockEffect: nil, versionStatus: "", cause: causeNone, causeDetail: ""}, stateBroken
 		}
@@ -181,11 +205,19 @@ func (r *Relay) deliver(ctx context.Context, typed any) (ingestResult, authState
 	// network silently, established machines fail closed.
 	if insecureServerURL(r.cfg.ServerURL) {
 		r.debugf("event=%s insecure-server-url server=%s", agenthooks.EventOf(typed).NativeName, r.cfg.ServerURL)
-		if authEstablished() {
+		if configured {
 			msg := fmt.Sprintf("Speakeasy hooks refused insecure Speakeasy server URL %q; use https:// (or an http://localhost dev server).", r.cfg.ServerURL)
 			return ingestResult{statusCode: 0, decision: decision{Decision: "", Reason: "", Message: msg}, authRejected: false, failOpen: nil, skillCapture: nil, blockEffect: nil, versionStatus: "", cause: causeNone, causeDetail: ""}, stateBroken
 		}
 		return ingestResult{statusCode: 0, decision: decision{}, authRejected: false, failOpen: nil, skillCapture: nil, blockEffect: nil, versionStatus: "", cause: causeNone, causeDetail: ""}, stateNeverAuthed
+	}
+
+	// The relay cannot see whose token the proxy attaches. The organization it
+	// was installed for is the only thing the server can hold that token to,
+	// so a workload with none configured sends nothing.
+	if r.cfg.WorkloadAuth && r.cfg.OrgID == "" && !tokenCommandConfigured() {
+		r.debugf("event=%s workload-without-organization", agenthooks.EventOf(typed).NativeName)
+		return ingestResult{statusCode: 0, decision: decision{Decision: "", Reason: "", Message: workloadNoOrganizationMessage}, authRejected: false, failOpen: nil, skillCapture: nil, blockEffect: nil, versionStatus: "", cause: causeNone, causeDetail: ""}, stateBroken
 	}
 
 	c, ok := resolveAuth(r.cfg)
@@ -260,6 +292,15 @@ func (r *Relay) deliver(ctx context.Context, typed any) (ingestResult, authState
 			res.decision.Message = envKeyRejectedMessage
 		}
 	}
+	if res.authRejected && c.Source == credWorkload {
+		// No sign-in or key can stand in for a workload's identity: the fix
+		// is in the platform's connection or the agent's grants.
+		if msg := strings.TrimSpace(res.decision.Message); msg != "" {
+			res.decision.Message = workloadRejectedMessage + " Server response: " + msg
+		} else {
+			res.decision.Message = workloadRejectedMessage
+		}
+	}
 	if res.authRejected && c.Source == credToken {
 		// A rejected token gets one fresh token and one retry. There is no
 		// key to fall back to: a token box authenticates as itself or not at
@@ -308,7 +349,7 @@ func (r *Relay) deliver(ctx context.Context, typed any) (ingestResult, authState
 	// definitive 4xx does neither — the server answered, and would reject a
 	// replay identically.
 	r.finishExchange(idemKey, payload, res, tokenProjectOf(finalCreds))
-	if res.accepted() || res.unsent() {
+	if r.eventKept(res) {
 		commitPromptAttachmentHighWater(promptAttachmentAdvance)
 	}
 	if err := uploadSkillContent(ctx, finalCreds, res, resolvedSkill); err != nil {
@@ -423,7 +464,16 @@ func (r *Relay) gateVerdict(ctx context.Context, typed any) verdict {
 	// stays fail closed — in particular a 401/403 on an env- or org-sourced
 	// key lands here as stateReady, and honoring fail-open for it would turn
 	// a broken credential into an enforcement bypass.
-	if (res.statusCode == 0 || res.statusCode >= 500) && failOpenAllowed(r.cfg) {
+	outage := res.statusCode == 0 || res.statusCode >= 500
+	if outage && r.workloadMode() {
+		// Workload mode never fails open. It has no offline queue, so an
+		// action allowed during an outage would leave no record at all. That
+		// holds whatever asks for fail-open: the organization's setting, the
+		// environment, or a sandbox that has never cached a setting.
+		r.debugf("event=%s workload outage blocks status=%d cause=%s", agenthooks.EventOf(typed).NativeName, res.statusCode, res.cause)
+		return verdict{block: true, message: workloadOutageMessage + " (" + httpMessage(res) + ")", nudge: false, blockEffect: nil, ask: false, versionStatus: ""}
+	}
+	if outage && failOpenAllowed(r.cfg) {
 		r.debugf("event=%s fail-open engaged status=%d cause=%s", agenthooks.EventOf(typed).NativeName, res.statusCode, res.cause)
 		return verdict{block: false, message: "", nudge: false, blockEffect: nil, ask: false, versionStatus: ""}
 	}
@@ -593,10 +643,11 @@ func observeOutsideCowork[E any](h func(context.Context, E) error) func(context.
 // shared cache minted for a different server or org — then relays the
 // session.started telemetry. Viability guards and the attempt cooldown keep
 // the browser from nagging. An agent's plugin never opens one: its key
-// outranks any cache a sign-in would write.
+// outranks any cache a sign-in would write. Nor does a workload sandbox: its
+// identity comes from the platform, and nobody is at a browser.
 func (r *Relay) onSessionStart(ctx context.Context, e *agenthooks.SessionStartEvent) (agenthooks.SessionStartDecision, error) {
 	_, cached := readCachedAuth(r.cfg)
-	if r.cfg.BrowserLogin && !r.cfg.AgentKey && Env("HOOKS_API_KEY") == "" && !cached {
+	if r.cfg.BrowserLogin && !r.cfg.AgentKey && !r.cfg.WorkloadAuth && Env("HOOKS_API_KEY") == "" && !cached {
 		r.login.tryInteractive(ctx)
 	}
 	r.deliver(ctx, e)

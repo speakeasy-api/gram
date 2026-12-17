@@ -90,6 +90,26 @@ func WithHookEndpointGeneration(ctx context.Context, generation string) context.
 	return context.WithValue(ctx, hookEndpointGenerationContextKey{}, generation)
 }
 
+// maxExpectedOrganizationLen bounds the organization a hooks sender names.
+// Organization IDs are far shorter.
+const maxExpectedOrganizationLen = 128
+
+type hookExpectedOrganizationContextKey struct{}
+
+// HookExpectedOrganization returns the organization the hooks sender said it
+// is configured for (wire.HeaderExpectedOrganization), or "" when it named
+// none. The value is sender-supplied: it only ever narrows what the request's
+// own credential allows.
+func HookExpectedOrganization(ctx context.Context) string {
+	expected, _ := ctx.Value(hookExpectedOrganizationContextKey{}).(string)
+	return expected
+}
+
+// WithHookExpectedOrganization records the organization a hooks sender named.
+func WithHookExpectedOrganization(ctx context.Context, organizationID string) context.Context {
+	return context.WithValue(ctx, hookExpectedOrganizationContextKey{}, organizationID)
+}
+
 // HookDeviceAttributes returns the machine details (OS, arch, binary build,
 // harness) the speakeasy-hooks binary reported on the current hook request,
 // keyed by their gram.hook.device.* attribute and already sanitized by
@@ -131,6 +151,14 @@ func HookDeviceTelemetry(next http.Handler) http.Handler {
 			device[key] = v
 		}
 		ctx := r.Context()
+		if expected := strings.TrimSpace(r.Header.Get(wire.HeaderExpectedOrganization)); expected != "" {
+			// An oversized value is cut, not dropped: a cut value matches no
+			// organization, so the request is refused rather than unbound.
+			if len(expected) > maxExpectedOrganizationLen {
+				expected = expected[:maxExpectedOrganizationLen]
+			}
+			ctx = WithHookExpectedOrganization(ctx, expected)
+		}
 		if device != nil {
 			ctx = context.WithValue(ctx, hookDeviceContextKey{}, device)
 		}

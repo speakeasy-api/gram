@@ -387,6 +387,14 @@ func (cl *client) send(ctx context.Context, c creds, body components.IngestReque
 		req.GramKey = nil
 		opts = append(opts, operations.WithSetHeaders(map[string]string{"Authorization": "Bearer " + c.Bearer}))
 	}
+	if c.Source == credWorkload {
+		// The egress proxy adds Authorization; the relay sends no credential.
+		// It cannot see whose token the proxy attaches, so it names the
+		// organization it is configured for and the server refuses any other
+		// before evaluating or storing the event.
+		req.GramKey = nil
+		opts = append(opts, operations.WithSetHeaders(map[string]string{wire.HeaderExpectedOrganization: c.Org}))
+	}
 	if cl.replayed {
 		req.XGramReplayed = new(true)
 	}
@@ -417,6 +425,7 @@ func (cl *client) send(ctx context.Context, c creds, body components.IngestReque
 	}
 
 	out := ingestResult{statusCode: res.StatusCode, decision: decision{Decision: "", Reason: "", Message: ""}, authRejected: false, failOpen: nil, skillCapture: nil, blockEffect: nil, versionStatus: "", cause: causeNone, causeDetail: ""}
+	workloadAuthenticated := false
 	if res.IngestHookResult != nil {
 		out.decision = decision{
 			Decision: string(res.IngestHookResult.Decision),
@@ -439,6 +448,34 @@ func (cl *client) send(ctx context.Context, c creds, body components.IngestReque
 		if version, ok := res.IngestHookResult.Effects["hooks_version"].(map[string]any); ok {
 			out.versionStatus, _ = version["status"].(string)
 		}
+		authenticated, _ := res.IngestHookResult.Effects[wire.WorkloadAuthenticatedEffect].(bool)
+		matched, _ := res.IngestHookResult.Effects[wire.ExpectedOrganizationMatchedEffect].(bool)
+		// Both or neither: a token the server authenticated but did not hold
+		// to this plugin's organization is not this workload's confirmation.
+		workloadAuthenticated = authenticated && matched
+	}
+	if c.Source == credWorkload && out.accepted() && !workloadAuthenticated {
+		// The relay sent no credential, so only the server can say the proxy's
+		// token authenticated this request and held it to this plugin's
+		// organization. A current server refuses a credential-less request,
+		// so a success without both marks comes from an older server, which
+		// allows such a request without evaluating it, or from a proxy that
+		// dropped the organization header. Report the refusal a rejected
+		// token would have produced, so a gated action is blocked. A denial
+		// gets no exemption: it blocks either way, and as a success its
+		// settings would be cached. Only its message survives, for the
+		// person who was blocked.
+		denial := ""
+		if out.decision.denied() {
+			denial = out.decision.Message
+		}
+		out.statusCode = http.StatusUnauthorized
+		out.authRejected = true
+		out.decision = decision{Decision: "", Reason: "", Message: denial}
+		out.failOpen = nil
+		out.skillCapture = nil
+		out.blockEffect = nil
+		out.versionStatus = ""
 	}
 	return out
 }

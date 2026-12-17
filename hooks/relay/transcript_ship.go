@@ -166,10 +166,13 @@ func (r *Relay) shipTranscript(ctx context.Context, e *agenthooks.StopEvent) (wa
 		return nil, false
 	}
 	// The transcript endpoint authenticates hooks keys only, like the skill
-	// content upload; a device-agent token box has nothing it can send.
-	if c.Source == credToken {
-		r.debugf("transcript skipped: token credentials are not accepted")
-		return nil, false
+	// content upload; a keyless credential has nothing it can send.
+	if c.keyless() {
+		r.debugf("transcript skipped: only hooks keys are accepted")
+		// A workload can never ship a line of any transcript, so the reply
+		// cannot also arrive from one: Stop sends it as an event instead.
+		// A device-agent token box is unchanged.
+		return nil, c.Source == credWorkload
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, transcriptShipBudget)

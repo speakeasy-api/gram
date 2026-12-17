@@ -9,4 +9,7 @@ import "os"
 // and the queue self-heals as entries drain.
 func lockFile(*os.File) error { return nil }
 
+// tryLockFile always succeeds on Windows, for the same reason as lockFile.
+func tryLockFile(*os.File) error { return nil }
+
 func unlockFile(*os.File) {}

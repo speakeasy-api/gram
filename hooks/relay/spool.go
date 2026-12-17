@@ -49,6 +49,10 @@ const (
 	// older than this have lost their retroactive-scanning value and would
 	// only distort session analytics on replay.
 	spoolMaxAge = 14 * 24 * time.Hour
+
+	// spoolTmpGrace is how old a writer's .tmp orphan must be before a sweep
+	// removes it: old enough that no running writer plausibly owns it.
+	spoolTmpGrace = time.Hour
 )
 
 // spoolEntryCap and spoolBytesCap bound the spool on disk; the oldest
@@ -250,7 +254,7 @@ func trimSpool(dir string, incomingBytes int, now time.Time, entryCap, bytesCap 
 		// inside that window loses only its rename — spoolUnsent retries the
 		// commit under a fresh name, so the event survives the sweep.
 		if before, ok := strings.CutSuffix(de.Name(), ".tmp"); ok {
-			if nanos, ok := spoolNanos(before); ok && nanos < now.Add(-time.Hour).UnixNano() {
+			if nanos, ok := spoolNanos(before); ok && nanos < now.Add(-spoolTmpGrace).UnixNano() {
 				_ = os.Remove(filepath.Join(dir, de.Name()))
 			}
 			continue

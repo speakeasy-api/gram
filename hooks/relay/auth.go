@@ -25,6 +25,10 @@ const (
 	// credToken is a short-lived device-agent bearer from the token command
 	// (tokencommand.go). It authenticates with Authorization, never Gram-Key.
 	credToken
+	// credWorkload carries no credential at all: the sandbox's egress proxy
+	// adds the workload's device-agent bearer to each request
+	// (Config.WorkloadAuth).
+	credWorkload
 )
 
 // creds is the resolved credential used to authenticate an ingest request.
@@ -38,6 +42,13 @@ type creds struct {
 	// Bearer and ExpiresAt are set only for credToken.
 	Bearer    string
 	ExpiresAt time.Time
+}
+
+// keyless reports whether the credential authenticates without a hooks key.
+// The skill content and transcript endpoints accept only keys, so a keyless
+// credential has nothing it can send there.
+func (c creds) keyless() bool {
+	return c.Source == credToken || c.Source == credWorkload
 }
 
 // authFilePath returns the hooks credential cache location: the
@@ -152,9 +163,26 @@ func sameDeployment(gotURL, gotOrg, wantURL, wantOrg string) bool {
 // because each would bypass the server's per-project check: a token box sends
 // only to its configured hooks project, and only if the agent's
 // org:hooks_ingest RBAC allows it.
+//
+// Workload authentication is exclusive for the same reason, and for one more:
+// the server reads the proxy's token before any key, so a key would only ever
+// be used when the proxy attached nothing, and would then record the agent's
+// events under the key's owner instead of failing.
 func resolveAuth(cfg Config) (creds, bool) {
 	if argv, ok := tokenCommandArgv(); ok {
 		return resolveTokenAuth(cfg, argv, false)
+	}
+	if cfg.WorkloadAuth {
+		return creds{
+			ServerURL: cfg.ServerURL,
+			APIKey:    "",
+			Project:   cfg.ProjectSlug,
+			Email:     "",
+			Org:       cfg.OrgID,
+			Source:    credWorkload,
+			Bearer:    "",
+			ExpiresAt: time.Time{},
+		}, true
 	}
 	apiKey := Env("HOOKS_API_KEY")
 	if apiKey != "" {

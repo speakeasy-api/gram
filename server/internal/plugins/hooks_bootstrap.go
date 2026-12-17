@@ -68,6 +68,10 @@ func renderHooksConfig(cfg GenerateConfig) ([]byte, error) {
 		// (hooks_fail_open), not through baked configuration.
 		Nonblocking:  false,
 		InstallRoute: cfg.InstallRoute,
+		// Generated plugins authenticate with the baked key. A sandbox whose
+		// egress proxy attaches a workload token opts in through
+		// SPEAKEASY_AI_HOOKS_WORKLOAD_AUTH instead.
+		WorkloadAuth: false,
 	}, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("marshal speakeasy.json: %w", err)

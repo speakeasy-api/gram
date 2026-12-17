@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,6 +110,31 @@ func withFileLock(path string, fn func()) {
 	}
 	defer unlockFile(f)
 	fn()
+}
+
+// errLockHeld reports that tryLockFile found the lock taken by another holder.
+var errLockHeld = errors.New("lock held")
+
+// withTryFileLock is withFileLock for work that is skipped rather than waited
+// for: when another process holds the lock, fn does not run and it returns
+// false. Like withFileLock, it runs fn unlocked when locking is unavailable.
+func withTryFileLock(path string, fn func()) bool {
+	f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		fn()
+		return true
+	}
+	defer func() { _ = f.Close() }()
+	switch err := tryLockFile(f); {
+	case errors.Is(err, errLockHeld):
+		return false
+	case err != nil:
+		fn()
+		return true
+	}
+	defer unlockFile(f)
+	fn()
+	return true
 }
 
 func readCodexToolQueue(path string) []string {

@@ -20,10 +20,12 @@ import (
 	goahttp "goa.design/goa/v3/http"
 	goa "goa.design/goa/v3/pkg"
 
+	"github.com/speakeasy-api/gram/hooks/wire"
 	gen "github.com/speakeasy-api/gram/server/gen/hooks"
 	srv "github.com/speakeasy-api/gram/server/gen/http/hooks/server"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth"
+	"github.com/speakeasy-api/gram/server/internal/auth/deviceagenttoken"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatRepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/claudetag"
@@ -346,6 +348,11 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 	outcome := hookMetricOutcomeAccepted
 	ctx, riskScanned := withRiskScanTracker(ctx)
 	ctx, blockEffects := withBlockEffectCollector(ctx)
+	// Read from the request as it arrived, so no authentication step can
+	// replace the context it rides on.
+	expectedOrganization := middleware.HookExpectedOrganization(ctx)
+	workloadAuthenticated := false
+	organizationMatched := false
 	defer func() {
 		if err != nil && outcome == hookMetricOutcomeAccepted {
 			outcome = hookMetricOutcomeFailure
@@ -353,6 +360,22 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 		decision := hookMetricDecisionNone
 		if res != nil && res.Result != nil {
 			decision = res.Result.Decision
+			if err == nil && (workloadAuthenticated || organizationMatched) && res.Result.Effects == nil {
+				res.Result.Effects = map[string]any{}
+			}
+			if err == nil && workloadAuthenticated {
+				// A sender whose proxy attaches the token cannot see whether
+				// one was attached, or whether this server is one that predates
+				// this mark. This tells it a workload's token authenticated the
+				// request, on every outcome.
+				res.Result.Effects[wire.WorkloadAuthenticatedEffect] = true
+			}
+			if err == nil && organizationMatched {
+				// The sender asked to be held to one organization. This tells it
+				// the request was, so a header lost on the way does not pass for
+				// a check that ran.
+				res.Result.Effects[wire.ExpectedOrganizationMatchedEffect] = true
+			}
 		}
 		s.metrics.RecordHookEventDuration(ctx, source, eventType, outcome, decision, orgSlug, riskScanned.Load(), time.Since(start))
 	}()
@@ -374,6 +397,24 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 	}
 	source = strings.TrimSpace(payload.Source.Adapter)
 	eventType = strings.TrimSpace(payload.Event.Type)
+	if expectedOrganization != "" && expectedOrganization != authCtx.ActiveOrganizationID {
+		// The sender is configured for one organization and its credential
+		// belongs to another: a proxy that attaches the credential was pointed
+		// elsewhere. Refuse before any policy runs, anything is stored, or the
+		// other organization's settings are returned. Neither organization is
+		// named: the sender is entitled to learn only that they differ.
+		outcome = hookMetricOutcomeUnauthorized
+		s.logger.WarnContext(ctx, "hook refused: credential belongs to another organization than the sender expects",
+			attr.SlogEvent("hooks_ingest_organization_mismatch"),
+			attr.SlogHookSource(source),
+			attr.SlogHookEvent(eventType),
+		)
+		return nil, oops.E(oops.CodeForbidden, nil, "this credential belongs to a different organization than the one this hooks plugin is configured for")
+	}
+	organizationMatched = expectedOrganization != ""
+	// Wherever the request was authenticated, at the HTTP boundary or just
+	// above, admitting a device-agent token made its workload the actor.
+	workloadAuthenticated = deviceagenttoken.IsWorkloadActor(ctx)
 	orgSlug = authCtx.OrganizationSlug
 	if s.observabilityDisabled(ctx, authCtx) {
 		outcome = hookMetricOutcomeDropped

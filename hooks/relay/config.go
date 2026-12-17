@@ -74,6 +74,13 @@ type Config struct {
 	// server can tell install routes apart. SPEAKEASY_AI_HOOKS_INSTALL_ROUTE
 	// overrides it for managed installs.
 	InstallRoute string
+	// WorkloadAuth marks a sandbox whose egress proxy authenticates hooks
+	// requests as the agent's workload: the proxy exchanges the workload's
+	// identity for a device-agent token and adds it as Authorization. Events
+	// are then sent with no key at all, because the relay never holds the
+	// token and a key beside it would record the agent's events under the
+	// key's owner whenever the proxy attached nothing.
+	WorkloadAuth bool
 }
 
 // FileConfig is the on-disk schema of a plugin's speakeasy.json. Evolution is
@@ -90,6 +97,7 @@ type FileConfig struct {
 	BrowserLogin bool   `json:"browser_login,omitempty"`
 	Nonblocking  bool   `json:"nonblocking,omitempty"`
 	InstallRoute string `json:"install_route,omitempty"`
+	WorkloadAuth bool   `json:"workload_auth,omitempty"`
 }
 
 // SplitInlineFlags extracts the deployment flags from a hook command's argv and
@@ -101,7 +109,7 @@ type FileConfig struct {
 // manual overrides layered on top of the file.
 func SplitInlineFlags(defaults Config, args []string) (Config, []string) {
 	cfg := defaults
-	overrides := Config{ServerURL: "", SiteURL: "", ProjectSlug: "", OrgID: "", HooksAPIKey: "", AgentKey: false, BrowserLogin: false, Nonblocking: false, DebugLog: "", ConfigPath: "", ConfigError: "", InstallRoute: ""}
+	overrides := Config{ServerURL: "", SiteURL: "", ProjectSlug: "", OrgID: "", HooksAPIKey: "", AgentKey: false, BrowserLogin: false, Nonblocking: false, DebugLog: "", ConfigPath: "", ConfigError: "", InstallRoute: "", WorkloadAuth: false}
 	rest := make([]string, 0, len(args))
 	for _, a := range args {
 		switch {
@@ -118,6 +126,7 @@ func SplitInlineFlags(defaults Config, args []string) (Config, []string) {
 				cfg.BrowserLogin = fc.BrowserLogin
 				cfg.Nonblocking = fc.Nonblocking
 				cfg.InstallRoute = fc.InstallRoute
+				cfg.WorkloadAuth = fc.WorkloadAuth
 			} else {
 				cfg.ConfigError = err.Error()
 			}
@@ -168,6 +177,14 @@ func envDebugLog() string {
 	return Env("HOOKS_DEBUG_LOG")
 }
 
+// envWorkloadAuth reports whether SPEAKEASY_AI_HOOKS_WORKLOAD_AUTH opts this
+// environment into workload authentication. The environment can only turn it
+// on, so a sandbox cannot drop the setting a plugin's speakeasy.json carries.
+func envWorkloadAuth() bool {
+	v := Env("HOOKS_WORKLOAD_AUTH")
+	return v == "1" || strings.EqualFold(v, "true")
+}
+
 // readFileConfig loads a speakeasy.json. A missing or malformed file yields an
 // error so the caller keeps its defaults; hooks must not crash over config.
 func readFileConfig(path string) (FileConfig, error) {
@@ -216,6 +233,9 @@ func LoadConfig(defaults Config) Config {
 	}
 	if v := Env("HOOKS_INSTALL_ROUTE"); v != "" {
 		cfg.InstallRoute = v
+	}
+	if envWorkloadAuth() {
+		cfg.WorkloadAuth = true
 	}
 	cfg.ServerURL = strings.TrimRight(cfg.ServerURL, "/")
 	cfg.SiteURL = strings.TrimRight(cfg.SiteURL, "/")

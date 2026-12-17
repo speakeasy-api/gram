@@ -99,6 +99,9 @@ func (l *loginFlow) Run(ctx context.Context, force bool) error {
 	if tokenCommandConfigured() {
 		return errors.New("this machine authenticates through the device agent's hooks token; sign-in is not used")
 	}
+	if l.cfg.WorkloadAuth {
+		return errors.New("this plugin authenticates as the agent's workload through the sandbox's egress proxy; sign-in is not used")
+	}
 	// Only an env key or a cached sign-in counts as signed in. The baked key,
 	// even an agent's key that outranks the cache, is not this person's.
 	if _, cached := readCachedAuth(l.cfg); !force && (cached || Env("HOOKS_API_KEY") != "") {

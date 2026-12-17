@@ -34,6 +34,8 @@ type PluginConfig struct {
 	AgentKey bool
 	// InstallRoute is baked into speakeasy.json (see Config.InstallRoute).
 	InstallRoute string
+	// WorkloadAuth is baked into speakeasy.json (see Config.WorkloadAuth).
+	WorkloadAuth bool
 }
 
 const pluginName = "speakeasy-observability"
@@ -246,6 +248,7 @@ func writeConfigFile(dir string, cfg PluginConfig) error {
 		BrowserLogin: cfg.BrowserLogin,
 		Nonblocking:  false,
 		InstallRoute: cfg.InstallRoute,
+		WorkloadAuth: cfg.WorkloadAuth,
 	})
 }
 

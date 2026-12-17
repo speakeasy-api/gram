@@ -84,6 +84,20 @@ func Drain(ctx context.Context) DrainSummary {
 		debugLogf(debugLog, "drain: no writable state dir")
 		return s
 	}
+	if envWorkloadAuth() && !tokenCommandConfigured() {
+		// The drain never runs in workload mode. Workload events are not
+		// queued, and anything queued earlier was captured under a key: the
+		// proxy's token outranks a key on the server, so replaying it here
+		// would record it under the agent. Entries are handled by name,
+		// unopened: those past the age cap are removed as in any drain, and
+		// the rest are reported, so the summary does not show an empty queue.
+		withFileLock(filepath.Join(dir, "drain"), func() {
+			s.Expired, s.Skipped = expireSpoolByName(dir, time.Now())
+			s.Remaining = len(listSpoolEntries(dir))
+		})
+		debugLogf(debugLog, "drain: workload authentication is on, nothing sent expired=%d skipped=%d remaining=%d", s.Expired, s.Skipped, s.Remaining)
+		return s
+	}
 	withFileLock(filepath.Join(dir, "drain"), func() {
 		s = drainSpool(ctx, dir)
 	})
@@ -384,6 +398,15 @@ func resolveDrainAuth(entry spoolEntry, key string, memo map[string]drainAuth) d
 		return a
 	}
 	a := drainAuth{c: creds{ServerURL: "", APIKey: "", Project: "", Email: "", Org: "", Source: credEnv}, ok: false, orgKey: ""}
+	if entry.ConfigPath != "" && !tokenCommandConfigured() {
+		// The drain never runs for a plugin in workload mode (see Drain). This
+		// covers the opt-in that lives in the plugin's config, whatever
+		// deployment that config names now.
+		if fc, err := readFileConfig(entry.ConfigPath); err == nil && fc.WorkloadAuth {
+			memo[key] = a
+			return a
+		}
+	}
 	if !insecureServerURL(entry.ServerURL) {
 		cfg := Config{ServerURL: entry.ServerURL, SiteURL: "", ProjectSlug: entry.ProjectSlug, OrgID: entry.OrgID, HooksAPIKey: "", AgentKey: false, BrowserLogin: false, Nonblocking: false, DebugLog: "", ConfigPath: entry.ConfigPath, ConfigError: "", InstallRoute: ""}
 		if entry.ConfigPath != "" {
@@ -441,7 +464,7 @@ func removeSpoolEntry(path string) bool {
 // Files that don't follow the naming scheme (the drain lock, the spawn
 // marker, strays) are not entries.
 func listSpoolEntries(dir string) []string {
-	des, err := os.ReadDir(dir)
+	des, err := readSpoolDir(dir)
 	if err != nil {
 		return nil
 	}
@@ -506,10 +529,106 @@ func (r *Relay) maybeSpawnDrain() {
 	r.debugf("spool: spawned detached drain")
 }
 
+// readSpoolDir lists the queue directory. A package var so tests can observe
+// when a hook reads the queue.
+var readSpoolDir = os.ReadDir
+
+// expireSpoolByName removes the entries past spoolMaxAge using only their
+// filenames: no entry is opened or sent. It also sweeps writer .tmp orphans
+// older than spoolTmpGrace, as trimSpool does, since no keyed writer runs to
+// sweep them in workload mode. Returns how many entries were removed and how
+// many were left. Lock-free like trimSpool; a removal racing another is
+// harmless.
+func expireSpoolByName(dir string, now time.Time) (expired, kept int) {
+	des, err := readSpoolDir(dir)
+	if err != nil {
+		return 0, 0
+	}
+	cutoff := now.Add(-spoolMaxAge).UnixNano()
+	tmpCutoff := now.Add(-spoolTmpGrace).UnixNano()
+	for _, de := range des {
+		if de.IsDir() {
+			continue
+		}
+		name := de.Name()
+		if before, ok := strings.CutSuffix(name, ".tmp"); ok {
+			if nanos, ok := spoolNanos(before); ok && nanos < tmpCutoff {
+				_ = os.Remove(filepath.Join(dir, name))
+			}
+			continue
+		}
+		nanos, ok := spoolNanos(name)
+		if !ok {
+			continue
+		}
+		if nanos < cutoff && removeSpoolEntry(filepath.Join(dir, name)) {
+			expired++
+			continue
+		}
+		kept++
+	}
+	return expired, kept
+}
+
+// spoolExpiryDebounce spaces out the workload-mode expiry pass. Entries age
+// out over 14 days, so an hourly pass is precise enough and keeps a burst of
+// hooks from listing the queue on every event.
+const spoolExpiryDebounce = time.Hour
+
+// maybeExpireSpool is workload mode's queue upkeep. Workload events are never
+// queued, so the spool writer's trim and the post-success drain never run;
+// entries queued under a key before the switch would otherwise outlive the age
+// cap. This removes expired entries by name and replays nothing: the rest stay
+// for a keyed drain once workload mode is off. Best-effort and debounced;
+// never blocks the hook.
+func (r *Relay) maybeExpireSpool() {
+	dir := spoolDirPath()
+	if dir == "" {
+		return
+	}
+	// The marker is checked before the queue is listed, so a hook inside the
+	// debounce window never reads the directory.
+	marker := filepath.Join(dir, "last-expire")
+	due := func() bool {
+		info, err := os.Stat(marker)
+		return err != nil || time.Since(info.ModTime()) >= spoolExpiryDebounce
+	}
+	if !due() {
+		return
+	}
+	if _, err := os.Stat(dir); err != nil {
+		// No queue was ever written here; leave no marker behind.
+		return
+	}
+	// Concurrent hooks can all find the window due before any of them writes
+	// the marker. The upkeep lock picks one to scan; the rest skip without
+	// waiting. It is not the drain lock, so a hook never waits behind replay.
+	// The marker is checked again under the lock, since a pass may have
+	// finished between the first check and the lock.
+	withTryFileLock(filepath.Join(dir, "upkeep"), func() {
+		if !due() {
+			return
+		}
+		_ = os.WriteFile(marker, nil, 0o600)
+		if expired, kept := expireSpoolByName(dir, time.Now()); expired > 0 {
+			r.debugf("spool: workload mode expired=%d kept=%d, nothing replayed", expired, kept)
+		}
+	})
+}
+
 // finishExchange runs the spool bookkeeping for a final exchange result: an
 // unsent payload is kept for replay; a healthy exchange flushes any backlog
 // via a detached drain.
 func (r *Relay) finishExchange(idemKey string, payload components.IngestRequestBody, res ingestResult, tokenProject string) {
+	if r.workloadMode() {
+		// Workload mode has no offline queue: an event that was not delivered
+		// is dropped, and gated actions are blocked instead (see gateVerdict).
+		if res.unsent() {
+			r.debugf("spool: workload mode does not queue; event dropped status=%d", res.statusCode)
+		}
+		r.maybeExpireSpool()
+		return
+	}
 	switch {
 	case res.unsent():
 		r.spoolUnsent(idemKey, payload, tokenProject)
