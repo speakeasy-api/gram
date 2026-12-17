@@ -25,11 +25,11 @@
     "build:storybook": "storybook build"
   },
   "dependencies": {
-    "@ai-sdk/mcp": "2.0.110",
+    "@ai-sdk/mcp": "2.0.113",
     "@ai-sdk/react": "catalog:",
     "@assistant-ui/react": "catalog:",
-    "@assistant-ui/react-ai-sdk": "~1.4.25",
-    "@assistant-ui/react-markdown": "^0.14.26",
+    "@assistant-ui/react-ai-sdk": "~1.4.26",
+    "@assistant-ui/react-markdown": "^0.14.27",
     "@calcom/embed-react": "^1.5.3",
     "@cfworker/json-schema": "catalog:",
     "@datadog/browser-rum": "^7.7.0",
@@ -65,7 +65,7 @@
     "@xstate/react": "^6.1.0",
     "@xyflow/react": "^12.12.1",
     "ai": "catalog:",
-    "assistant-stream": "^0.3.59",
+    "assistant-stream": "^0.3.60",
     "canvas-confetti": "^1.9.4",
     "chart.js": "^4.6.3",
     "chartjs-plugin-zoom": "^3.0.2",
