@@ -317,7 +317,7 @@ func (s *Service) GetMcpServerAuthentication(ctx context.Context, payload *gen.G
 	server, err := queries.GetOrganizationMCPServer(ctx, repo.GetOrganizationMCPServerParams{ID: serverID, OrganizationID: authCtx.ActiveOrganizationID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, oops.E(oops.CodeNotFound, err, "mcp server not found").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeNotFound, err, "mcp server not found").LogWarn(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
 	}

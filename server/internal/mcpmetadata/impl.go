@@ -1132,7 +1132,7 @@ func resolveMetadataBackend(
 		})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
-			return nil, oops.E(oops.CodeBadRequest, err, "mcp server not found").LogError(ctx, logger, attr.SlogMcpServerID(parsedID.String()))
+			return nil, oops.E(oops.CodeBadRequest, err, "mcp server not found").LogWarn(ctx, logger, attr.SlogMcpServerID(parsedID.String()))
 		case err != nil:
 			return nil, oops.E(oops.CodeUnexpected, err, "fetch mcp server").LogError(ctx, logger, attr.SlogMcpServerID(parsedID.String()))
 		}
