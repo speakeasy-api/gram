@@ -57,6 +57,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgRepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orglifecycle"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
@@ -1583,6 +1584,9 @@ func (s *Service) setOrganizationAccess(ctx context.Context, organizationID stri
 	if errors.Is(err, ErrOrganizationAccessNotFound) {
 		return nil, oops.C(oops.CodeNotFound)
 	}
+	if errors.Is(err, ErrLifecycleTransition) || errors.Is(err, ErrLifecycleConflict) {
+		return nil, oops.E(oops.CodeConflict, err, "organization lifecycle requires its recovery or cleanup workflow")
+	}
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "%s organization", operation).LogError(ctx, logger)
 	}
@@ -1627,6 +1631,10 @@ func ExtendTrialTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, lo
 		return TrialExtension{}, ErrTrialNotRunning
 	case err != nil:
 		return TrialExtension{}, oops.E(oops.CodeUnexpected, err, "extend trial").LogError(ctx, logger)
+	}
+
+	if err := orglifecycle.ApplySourceChangeTx(ctx, tx, organizationID, "account_type", actor.Principal, auditLogger); err != nil {
+		return TrialExtension{}, fmt.Errorf("prepare trial extension lifecycle source: %w", err)
 	}
 
 	// The customer's feed names the organization, not only its id, and extend
@@ -1744,6 +1752,11 @@ func (s *Service) ChangeTrialEndDate(ctx context.Context, payload *gen.ChangeTri
 	}
 
 	actor, actorDisplayName, operatorEmail := adminActor(ctx)
+	if !changed.PreviousEndsAt.Time.Equal(changed.EndsAt.Time) {
+		if err := orglifecycle.ApplySourceChangeTx(ctx, tx, payload.ID, "account_type", actor, s.audit); err != nil {
+			return nil, fmt.Errorf("prepare trial end date lifecycle source: %w", err)
+		}
+	}
 	if err := s.audit.LogOrganizationEnterpriseTrialEndChanged(ctx, tx, audit.LogOrganizationEnterpriseTrialEndChangedEvent{
 		OrganizationID:      payload.ID,
 		Actor:               actor,

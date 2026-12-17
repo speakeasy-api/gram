@@ -89,7 +89,7 @@ func (w *organizationAccessWriter) apply(ctx context.Context, input Organization
 func (w *organizationAccessWriter) register(server *mcp.Server) {
 	name := string(OperationEnableOrganization)
 	title := "Enable Organization"
-	description := "Enable access for one exact canonical organization ID."
+	description := "Enable access for one exact canonical organization ID after ordinary manual suspension. Inactivity-disabled organizations require the support-led lifecycle restoration path and cannot be enabled by this tool."
 	if !w.desiredEnabled() {
 		name = string(OperationDisableOrganization)
 		title = "Disable Organization"

@@ -22,7 +22,9 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgcap"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orglifecycle"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
 
@@ -423,4 +425,40 @@ func TestMirroredOrganizationCap_ParallelBurstKeepsExactlyOneOrganization(t *tes
 	visible, err := orgrepo.New(conn).ListOrganizationsForUser(ctx, conv.ToPGText("user_cap_burst"))
 	require.NoError(t, err)
 	require.Len(t, visible, 1)
+}
+
+func TestMirroredOrganizationCap_AlreadyDisabledRecordsCauseWithoutAccessEvent(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn := newOrgEventsTestConn(t, "mirrored_cap_already_disabled")
+	seedWorkOSOrganization(t, ctx, conn, "gram_org_cap_existing", "org_01HZCAPEXISTING")
+	seedWorkOSOrganization(t, ctx, conn, "gram_org_cap_disabled", "org_01HZCAPDISABLED")
+	seedWorkOSUser(t, ctx, conn, "user_cap_disabled", "user_01HZCAPDISABLED")
+	require.NoError(t, deliverMembershipCreated(t, ctx, conn, "org_01HZCAPEXISTING", "user_01HZCAPDISABLED", "A"))
+	require.NoError(t, testrepo.New(conn).SetOrganizationServingStateFixture(ctx, testrepo.SetOrganizationServingStateFixtureParams{ID: "gram_org_cap_disabled", Disabled: true}))
+	before, err := orgrepo.New(conn).GetOrganizationMetadata(ctx, "gram_org_cap_disabled")
+	require.NoError(t, err)
+
+	for range 2 {
+		tx := testenv.BeginTx(t, ctx, conn)
+		capped, err := joinInTransaction(ctx, tx, "gram_org_cap_disabled", "user_cap_disabled", "user_01HZCAPDISABLED", "mem_01HZCAPDISABLED")
+		require.NoError(t, err)
+		require.False(t, capped, "recording a durable cause does not disable access again")
+		require.NoError(t, tx.Commit(ctx))
+	}
+
+	org, err := orgrepo.New(conn).GetOrganizationMetadata(ctx, "gram_org_cap_disabled")
+	require.NoError(t, err)
+	require.Equal(t, before.DisabledAt, org.DisabledAt)
+	tx := testenv.BeginTx(t, ctx, conn)
+	state, err := orglifecycle.GetTx(ctx, tx, org.ID)
+	require.NoError(t, err)
+	require.True(t, state.SuspensionCauses["membership_cap"])
+	count, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationDisabledByMembershipCap)
+	require.NoError(t, err)
+	require.Zero(t, count)
+	accessEvents, err := testrepo.New(conn).CountOutboxEntriesByEventType(ctx, "audit_log.organization_access_event_v1")
+	require.NoError(t, err)
+	require.Zero(t, accessEvents)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orglifecycle"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 	stripeclient "github.com/speakeasy-api/gram/server/internal/thirdparty/stripe"
@@ -115,6 +116,12 @@ func (s *Service) linkStripeSubscription(ctx context.Context, payload *gen.SetSt
 		if organization.AccountType != string(billing.TierPayg) {
 			if err := s.activateManuallyLinkedPaygTx(ctx, tx, organization, trial, hasTrial); err != nil {
 				return nil, err
+			}
+		}
+		if organization.AccountType == string(billing.TierPayg) {
+			actor, _ := enterpriseTrialConversionAuditActor(ctx)
+			if err := orglifecycle.ApplySourceChangeTx(ctx, tx, id, "account_type", actor, s.audit); err != nil {
+				return nil, fmt.Errorf("prepare subscription lifecycle source: %w", err)
 			}
 		}
 		_, err = q.AdminSetStripeSubscription(ctx, repo.AdminSetStripeSubscriptionParams{

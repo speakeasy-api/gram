@@ -116,6 +116,13 @@ describe("AUDIT_ACTIONS", () => {
     );
   });
 
+  it("describes organization lifecycle changes", () => {
+    expect(isAuditAction("organization:lifecycle_changed")).toBe(true);
+    expect(staticActionPhrase("organization:lifecycle_changed")).toBe(
+      "changed the lifecycle state for",
+    );
+  });
+
   it("describes changed trial end dates", () => {
     expect(
       staticActionPhrase("organization:enterprise_trial_end_changed"),

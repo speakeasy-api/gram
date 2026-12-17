@@ -739,7 +739,7 @@ func (q *Queries) DeleteRetiredOnboardingPlaybookSteps(ctx context.Context, arg 
 	return result.RowsAffected(), nil
 }
 
-const disableOrganizationByWorkosID = `-- name: DisableOrganizationByWorkosID :execrows
+const disableOrganizationByWorkosIDSource = `-- name: DisableOrganizationByWorkosIDSource :execrows
 UPDATE organization_metadata
 SET disabled_at = CASE
         WHEN disabled_at IS NULL OR disabled_at = created_at THEN clock_timestamp()
@@ -750,7 +750,7 @@ SET disabled_at = CASE
 WHERE workos_id = $2
 `
 
-type DisableOrganizationByWorkosIDParams struct {
+type DisableOrganizationByWorkosIDSourceParams struct {
 	WorkosLastEventID pgtype.Text
 	WorkosID          pgtype.Text
 }
@@ -760,20 +760,19 @@ type DisableOrganizationByWorkosIDParams struct {
 // set on first delete event. A self-serve pause quarantine
 // (disabled_at = created_at) is replaced with the delete time, so the delete
 // stays a delete: staff creation lifts only a quarantine, never a delete.
-func (q *Queries) DisableOrganizationByWorkosID(ctx context.Context, arg DisableOrganizationByWorkosIDParams) (int64, error) {
-	result, err := q.db.Exec(ctx, disableOrganizationByWorkosID, arg.WorkosLastEventID, arg.WorkosID)
+func (q *Queries) DisableOrganizationByWorkosIDSource(ctx context.Context, arg DisableOrganizationByWorkosIDSourceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, disableOrganizationByWorkosIDSource, arg.WorkosLastEventID, arg.WorkosID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const disableOrganizationOverUserCap = `-- name: DisableOrganizationOverUserCap :one
+const disableOrganizationOverUserCapSource = `-- name: DisableOrganizationOverUserCapSource :one
 UPDATE organization_metadata AS target
-SET disabled_at = clock_timestamp(),
+SET disabled_at = COALESCE(target.disabled_at, clock_timestamp()),
     updated_at = clock_timestamp()
 WHERE target.id = $1
-  AND target.disabled_at IS NULL
   AND target.creation_source IS NULL
   AND target.sso_enabled IS NOT TRUE
   AND target.scim_enabled IS NOT TRUE
@@ -819,28 +818,28 @@ WHERE target.id = $1
 RETURNING target.id, target.name, target.slug, target.disabled_at
 `
 
-type DisableOrganizationOverUserCapParams struct {
+type DisableOrganizationOverUserCapSourceParams struct {
 	OrganizationID   string
 	UserID           pgtype.Text
 	WorkosUserID     pgtype.Text
 	MaxOrganizations int32
 }
 
-type DisableOrganizationOverUserCapRow struct {
+type DisableOrganizationOverUserCapSourceRow struct {
 	ID         string
 	Name       string
 	Slug       string
 	DisabledAt pgtype.Timestamptz
 }
 
-func (q *Queries) DisableOrganizationOverUserCap(ctx context.Context, arg DisableOrganizationOverUserCapParams) (DisableOrganizationOverUserCapRow, error) {
-	row := q.db.QueryRow(ctx, disableOrganizationOverUserCap,
+func (q *Queries) DisableOrganizationOverUserCapSource(ctx context.Context, arg DisableOrganizationOverUserCapSourceParams) (DisableOrganizationOverUserCapSourceRow, error) {
+	row := q.db.QueryRow(ctx, disableOrganizationOverUserCapSource,
 		arg.OrganizationID,
 		arg.UserID,
 		arg.WorkosUserID,
 		arg.MaxOrganizations,
 	)
-	var i DisableOrganizationOverUserCapRow
+	var i DisableOrganizationOverUserCapSourceRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -3493,24 +3492,7 @@ func (q *Queries) RevokeInvitationForOrganization(ctx context.Context, arg Revok
 	return i, err
 }
 
-const setAccountType = `-- name: SetAccountType :exec
-UPDATE organization_metadata
-SET gram_account_type = $1,
-    updated_at = clock_timestamp()
-WHERE id = $2
-`
-
-type SetAccountTypeParams struct {
-	GramAccountType string
-	ID              string
-}
-
-func (q *Queries) SetAccountType(ctx context.Context, arg SetAccountTypeParams) error {
-	_, err := q.db.Exec(ctx, setAccountType, arg.GramAccountType, arg.ID)
-	return err
-}
-
-const setAccountTypeIfUnchanged = `-- name: SetAccountTypeIfUnchanged :one
+const setAccountTypeIfUnchangedSource = `-- name: SetAccountTypeIfUnchangedSource :one
 UPDATE organization_metadata
 SET gram_account_type = $1,
     updated_at = clock_timestamp()
@@ -3520,14 +3502,14 @@ WHERE id = $2
 RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
 `
 
-type SetAccountTypeIfUnchangedParams struct {
+type SetAccountTypeIfUnchangedSourceParams struct {
 	GramAccountType     string
 	ID                  string
 	PreviousAccountType string
 }
 
-func (q *Queries) SetAccountTypeIfUnchanged(ctx context.Context, arg SetAccountTypeIfUnchangedParams) (OrganizationMetadatum, error) {
-	row := q.db.QueryRow(ctx, setAccountTypeIfUnchanged, arg.GramAccountType, arg.ID, arg.PreviousAccountType)
+func (q *Queries) SetAccountTypeIfUnchangedSource(ctx context.Context, arg SetAccountTypeIfUnchangedSourceParams) (OrganizationMetadatum, error) {
+	row := q.db.QueryRow(ctx, setAccountTypeIfUnchangedSource, arg.GramAccountType, arg.ID, arg.PreviousAccountType)
 	var i OrganizationMetadatum
 	err := row.Scan(
 		&i.ID,
@@ -3554,6 +3536,23 @@ func (q *Queries) SetAccountTypeIfUnchanged(ctx context.Context, arg SetAccountT
 		&i.DisabledAt,
 	)
 	return i, err
+}
+
+const setAccountTypeSource = `-- name: SetAccountTypeSource :exec
+UPDATE organization_metadata
+SET gram_account_type = $1,
+    updated_at = clock_timestamp()
+WHERE id = $2
+`
+
+type SetAccountTypeSourceParams struct {
+	GramAccountType string
+	ID              string
+}
+
+func (q *Queries) SetAccountTypeSource(ctx context.Context, arg SetAccountTypeSourceParams) error {
+	_, err := q.db.Exec(ctx, setAccountTypeSource, arg.GramAccountType, arg.ID)
+	return err
 }
 
 const setOnboardingStepParent = `-- name: SetOnboardingStepParent :exec

@@ -2,7 +2,9 @@ package adminmcp
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -12,7 +14,31 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/urn"
 )
+
+func TestOrganizationEnableCannotBypassLifecycleRestoration(t *testing.T) {
+	t.Parallel()
+	f := newWriteFixture(t, "admin_mcp_lifecycle_restore_guard")
+	ctx := writeContext(t, f)
+	cutoff := time.Now().Add(-time.Hour)
+	encoded, err := json.Marshal(admin.OrganizationLifecycleState{State: "warning_pending", Generation: 1, Eligible: true, EpisodeID: "synthetic-episode", PlannedDisableAt: &cutoff})
+	require.NoError(t, err)
+	_, err = repo.New(f.db).SaveOrganizationLifecycle(ctx, repo.SaveOrganizationLifecycleParams{OrganizationID: f.orgA, Generation: 1, State: encoded})
+	require.NoError(t, err)
+	tx, err := f.db.Begin(ctx) //nolint:glint // notestingrawsql: transaction boundary for lifecycle SQLc queries.
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	disabled, err := admin.MutateOrganizationLifecycleTx(ctx, tx, audit.NewLogger(), admin.OrganizationLifecycleRequest{OrganizationID: f.orgA, ExpectedGeneration: 1, OperationID: "synthetic-disable", Action: "disable", Reason: "inactivity", Actor: urn.NewPrincipal(urn.PrincipalTypeUser, "staff-subject")})
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+	writer := newOrganizationAccessWriter(f, OperationEnableOrganization)
+	_, err = writer.apply(ctx, OrganizationAccessInput{OrganizationID: f.orgA})
+	require.ErrorIs(t, err, admin.ErrLifecycleTransition)
+	require.Equal(t, disabled.DisabledAt, organizationAccessState(t, f, f.orgA).DisabledAt)
+	require.Nil(t, organizationAccessState(t, f, f.orgB).DisabledAt)
+	require.Zero(t, auditCount(t, f, audit.ActionOrganizationEnabled))
+}
 
 func newOrganizationAccessWriter(f writeFixture, operation WriteOperation) *organizationAccessWriter {
 	writes := WriteConfig{Enabled: true}

@@ -69,7 +69,7 @@ func TestGetStripeSubscriptionCandidate_ReturnsDetailsWithoutWriting(t *testing.
 	require.False(t, metadata.StripeSubscriptionID.Valid)
 }
 
-func TestSetStripeSubscription_RecordsSubscriptionAndAnchorWithoutAuditEvent(t *testing.T) {
+func TestSetStripeSubscription_RecordsSubscriptionAndAnchorWithLifecycleAudit(t *testing.T) {
 	t.Parallel()
 	ctx, svc, conn := newTestAdminService(t)
 	fake := enableStripeCustomerLookup(svc)
@@ -104,7 +104,7 @@ func TestSetStripeSubscription_RecordsSubscriptionAndAnchorWithoutAuditEvent(t *
 
 	countAfter, err := audittest.AuditLogCount(ctx, conn)
 	require.NoError(t, err)
-	require.Equal(t, countBefore, countAfter)
+	require.Equal(t, countBefore+1, countAfter)
 	require.Equal(t, 2, fake.subscriptionLookupCount())
 }
 

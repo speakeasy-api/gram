@@ -20,6 +20,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgcap"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orglifecycle"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
@@ -149,6 +150,9 @@ func handleOrganizationMembershipEvent(ctx context.Context, logger *slog.Logger,
 	if enforce {
 		if err := orgcap.LockUser(ctx, dbtx, payload.UserID); err != nil {
 			return none, fmt.Errorf("lock organization cap for membership %q: %w", payload.ID, err)
+		}
+		if err := orglifecycle.LockMetadataTx(ctx, dbtx, org.ID); err != nil {
+			return none, fmt.Errorf("lock lifecycle before membership cap: %w", err)
 		}
 	}
 	applied, err := upsertOrganizationMembership(ctx, dbtx, org.ID, gramUserID, event, payload)

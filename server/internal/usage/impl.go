@@ -245,12 +245,17 @@ func (s *Service) HandlePolarWebhook(w http.ResponseWriter, r *http.Request) err
 	}
 	// we must manually handle a downgrade from pro to free right now since there is no specific product subscription for free
 	if previousAccountType == "pro" && webhookPayload.Type == "subscription.revoked" {
-		err := s.orgRepo.SetAccountType(ctx, orgRepo.SetAccountTypeParams{
-			GramAccountType: "free",
-			ID:              refreshedOrg.ID,
+		_, err := s.orgRepo.SetAccountTypeIfUnchanged(ctx, orgRepo.SetAccountTypeIfUnchangedParams{
+			GramAccountType:     "free",
+			PreviousAccountType: "pro",
+			ID:                  refreshedOrg.ID,
 		})
-		if err != nil {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return oops.E(oops.CodeUnexpected, err, "failed to set account type").LogError(ctx, logger)
+		}
+		refreshedOrg.OrganizationMetadatum, err = s.orgRepo.GetOrganizationMetadata(ctx, refreshedOrg.ID)
+		if err != nil {
+			return oops.E(oops.CodeUnexpected, err, "failed to reload account type").LogError(ctx, logger)
 		}
 	}
 

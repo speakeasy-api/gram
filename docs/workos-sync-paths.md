@@ -71,6 +71,8 @@ This handles three common cases:
 - Replay after backfill: event only applies if it is at least as fresh as the snapshot that wrote `workos_updated_at`.
 - Out-of-order local processing: stale payloads cannot overwrite newer row state.
 
+Replacing an existing WorkOS organization link requires an explicit `external_id` matching the local organization ID and a fresh event under these same row-level rules. WorkOS event IDs are time-ordered across organization streams: changing the WorkOS ID does not reset the local row's freshness boundary. The processor resolves the current link and checks freshness again while holding the organization metadata lock, before relinking or clearing `workos_deleted`. A delayed event from a former link cannot supersede a later replacement or its deletion. An accepted replacement clears only the WorkOS deletion cause; other suspension causes and lifecycle restrictions still apply.
+
 User upserts and deletes do not call `ShouldProcessEvent` directly. They rely on the per-user event cursor and SQL guards that only update the `users` row when the incoming `workos_updated_at` is at least as fresh as the stored value.
 
 ## Membership And User Outcomes

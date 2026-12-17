@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -47,6 +48,53 @@ func SetOrganizationAccessTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.
 	if err != nil {
 		return OrganizationAccessState{}, err
 	}
+	// Redundant writes preserve access and lifecycle state in every phase.
+	if accessEnabled(before) == enabled {
+		if !enabled {
+			// Reconcile historical execution without changing lifecycle state.
+			return setOrganizationAccessTx(ctx, tx, auditLogger, organizationID, enabled, actor, actorDisplayName, false)
+		}
+		return before, nil
+	}
+	lifecycle, err := GetOrganizationLifecycleTx(ctx, tx, organizationID)
+	if err != nil {
+		return OrganizationAccessState{}, err
+	}
+	manualAction := ""
+	if lifecycle.State == "warning_pending" && !enabled {
+		manualAction = "manual_suspend"
+	}
+	if lifecycle.State == "active" && enabled && lifecycle.SuspensionCauses["membership_cap"] {
+		manualAction = "manual_enable"
+	}
+	if manualAction != "" {
+		_, err = MutateOrganizationLifecycleTx(ctx, tx, auditLogger, OrganizationLifecycleRequest{
+			OrganizationID: organizationID, ExpectedGeneration: lifecycle.Generation,
+			OperationID: uuid.NewString(), Action: manualAction, Reason: manualAction,
+			Actor: actor, ActorDisplayName: actorDisplayName,
+			Automated: false, AutomationEnabled: false, Eligible: false, FreshAuthority: false,
+			LastActivityAt: nil, PlannedDisableAt: nil, OutcomeKey: "", Outcome: "",
+		})
+		if err != nil {
+			return OrganizationAccessState{}, err
+		}
+		return LockOrganizationAccessTx(ctx, tx, organizationID)
+	}
+	if lifecycle.State != "active" || (enabled && lifecycle.SuspensionCauses["workos_deleted"]) {
+		return OrganizationAccessState{}, ErrLifecycleTransition
+	}
+	return setOrganizationAccessTx(ctx, tx, auditLogger, organizationID, enabled, actor, actorDisplayName, false)
+}
+
+// setOrganizationAccessTx is the single SQL writer shared by guarded manual
+// access and lifecycle transitions after policy checks under the same lock.
+// Internal lifecycle changes are audited by their caller in this transaction,
+// without an additional customer-visible access event.
+func setOrganizationAccessTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, organizationID string, enabled bool, actor urn.Principal, actorDisplayName *string, internalLifecycle bool) (OrganizationAccessState, error) {
+	before, err := LockOrganizationAccessTx(ctx, tx, organizationID)
+	if err != nil {
+		return OrganizationAccessState{}, err
+	}
 	updated, err := repo.New(tx).SetOrganizationAccess(ctx, repo.SetOrganizationAccessParams{
 		ID: organizationID, Enabled: enabled, ExpectedDisabledAt: organizationAccessDisabledAt(before.DisabledAt),
 	})
@@ -64,7 +112,7 @@ func SetOrganizationAccessTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.
 		}
 	}
 	after := organizationAccessState(updated.ID, updated.Name, updated.Slug, updated.DisabledAt)
-	if accessEnabled(before) == enabled {
+	if internalLifecycle || accessEnabled(before) == enabled {
 		return after, nil
 	}
 	if enabled {

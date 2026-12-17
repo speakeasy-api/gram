@@ -270,7 +270,11 @@ func TestMarkEnterpriseTrialConverted_EligibilityAndIdempotencyBoundary(t *testi
 			afterAudit, err := audittest.AuditLogCount(ctx, conn)
 			require.NoError(t, err)
 			if tc.wantConverted {
-				require.Equal(t, beforeAudit+1, afterAudit)
+				// A first conversion invalidates lifecycle evidence even if the
+				// enterprise tier is unchanged. Only conversion publishes a tenant event.
+				_, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionOrganizationLifecycleChanged)
+				require.NoError(t, err)
+				require.Equal(t, beforeAudit+2, afterAudit)
 			} else {
 				require.Equal(t, beforeAudit, afterAudit)
 			}

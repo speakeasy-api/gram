@@ -10,6 +10,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	org_repo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orglifecycle"
 )
 
 type Description struct {
@@ -50,7 +51,7 @@ func DescribeLoaded(ctx context.Context, logger *slog.Logger, orgRepo *org_repo.
 		switch {
 		case err == nil:
 			org.OrganizationMetadatum = updated
-		case errors.Is(err, pgx.ErrNoRows):
+		case errors.Is(err, pgx.ErrNoRows), errors.Is(err, orglifecycle.ErrConflict):
 			current, reloadErr := orgRepo.GetOrganizationMetadata(ctx, orgID)
 			if reloadErr != nil {
 				logger.ErrorContext(ctx, "error reloading account type after concurrent update", attr.SlogError(reloadErr))

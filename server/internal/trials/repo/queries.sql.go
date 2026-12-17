@@ -83,7 +83,7 @@ func (q *Queries) DeleteTrialFixture(ctx context.Context, organizationID string)
 	return result.RowsAffected(), nil
 }
 
-const demoteOrganizationToFree = `-- name: DemoteOrganizationToFree :one
+const demoteOrganizationToFreeSource = `-- name: DemoteOrganizationToFreeSource :one
 WITH previous AS (
     SELECT organization_metadata.id, organization_metadata.gram_account_type
     FROM organization_metadata
@@ -99,7 +99,7 @@ WHERE organization_metadata.id = previous.id
 RETURNING organization_metadata.name, organization_metadata.slug, previous.gram_account_type AS previous_account_type
 `
 
-type DemoteOrganizationToFreeRow struct {
+type DemoteOrganizationToFreeSourceRow struct {
 	Name                string
 	Slug                string
 	PreviousAccountType string
@@ -109,9 +109,9 @@ type DemoteOrganizationToFreeRow struct {
 // book-a-demo gate. Returns the pre-update account type.
 // The UPDATE joins the CTE so that the locking read runs first: a row this
 // statement has already updated is invisible to FOR UPDATE.
-func (q *Queries) DemoteOrganizationToFree(ctx context.Context, organizationID string) (DemoteOrganizationToFreeRow, error) {
-	row := q.db.QueryRow(ctx, demoteOrganizationToFree, organizationID)
-	var i DemoteOrganizationToFreeRow
+func (q *Queries) DemoteOrganizationToFreeSource(ctx context.Context, organizationID string) (DemoteOrganizationToFreeSourceRow, error) {
+	row := q.db.QueryRow(ctx, demoteOrganizationToFreeSource, organizationID)
+	var i DemoteOrganizationToFreeSourceRow
 	err := row.Scan(&i.Name, &i.Slug, &i.PreviousAccountType)
 	return i, err
 }
@@ -650,7 +650,7 @@ func (q *Queries) RecordTrialPaymentMethod(ctx context.Context, arg RecordTrialP
 	return result.RowsAffected(), nil
 }
 
-const restoreOrganizationFromTrial = `-- name: RestoreOrganizationFromTrial :one
+const restoreOrganizationFromTrialSource = `-- name: RestoreOrganizationFromTrialSource :one
 UPDATE organization_metadata
 SET gram_account_type = $1,
     whitelisted = TRUE,
@@ -659,12 +659,12 @@ WHERE id = $2
 RETURNING name, slug
 `
 
-type RestoreOrganizationFromTrialParams struct {
+type RestoreOrganizationFromTrialSourceParams struct {
 	AccountType    string
 	OrganizationID string
 }
 
-type RestoreOrganizationFromTrialRow struct {
+type RestoreOrganizationFromTrialSourceRow struct {
 	Name string
 	Slug string
 }
@@ -672,9 +672,9 @@ type RestoreOrganizationFromTrialRow struct {
 // Undoes DemoteOrganizationToFree's two writes. whitelisted is set
 // unconditionally because demotion cleared it and the signup arming path never
 // writes it, so replaying that path would leave the book-a-demo gate up.
-func (q *Queries) RestoreOrganizationFromTrial(ctx context.Context, arg RestoreOrganizationFromTrialParams) (RestoreOrganizationFromTrialRow, error) {
-	row := q.db.QueryRow(ctx, restoreOrganizationFromTrial, arg.AccountType, arg.OrganizationID)
-	var i RestoreOrganizationFromTrialRow
+func (q *Queries) RestoreOrganizationFromTrialSource(ctx context.Context, arg RestoreOrganizationFromTrialSourceParams) (RestoreOrganizationFromTrialSourceRow, error) {
+	row := q.db.QueryRow(ctx, restoreOrganizationFromTrialSource, arg.AccountType, arg.OrganizationID)
+	var i RestoreOrganizationFromTrialSourceRow
 	err := row.Scan(&i.Name, &i.Slug)
 	return i, err
 }

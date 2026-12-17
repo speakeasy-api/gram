@@ -111,7 +111,7 @@ func (q *Queries) ActivatePaygBillingMetadata(ctx context.Context, arg ActivateP
 	return i, err
 }
 
-const activatePaygOrganization = `-- name: ActivatePaygOrganization :exec
+const activatePaygOrganizationSource = `-- name: ActivatePaygOrganizationSource :exec
 UPDATE organization_metadata
 SET gram_account_type = 'payg',
     whitelisted = TRUE,
@@ -119,8 +119,8 @@ SET gram_account_type = 'payg',
 WHERE id = $1
 `
 
-func (q *Queries) ActivatePaygOrganization(ctx context.Context, organizationID string) error {
-	_, err := q.db.Exec(ctx, activatePaygOrganization, organizationID)
+func (q *Queries) ActivatePaygOrganizationSource(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, activatePaygOrganizationSource, organizationID)
 	return err
 }
 
@@ -201,7 +201,7 @@ func (q *Queries) DeactivatePaygBillingMetadata(ctx context.Context, arg Deactiv
 	return result.RowsAffected(), nil
 }
 
-const deactivatePaygOrganization = `-- name: DeactivatePaygOrganization :execrows
+const deactivatePaygOrganizationSource = `-- name: DeactivatePaygOrganizationSource :execrows
 UPDATE organization_metadata
 SET gram_account_type = 'free',
     whitelisted = FALSE,
@@ -210,8 +210,8 @@ WHERE id = $1
   AND gram_account_type = 'payg'
 `
 
-func (q *Queries) DeactivatePaygOrganization(ctx context.Context, organizationID string) (int64, error) {
-	result, err := q.db.Exec(ctx, deactivatePaygOrganization, organizationID)
+func (q *Queries) DeactivatePaygOrganizationSource(ctx context.Context, organizationID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deactivatePaygOrganizationSource, organizationID)
 	if err != nil {
 		return 0, err
 	}

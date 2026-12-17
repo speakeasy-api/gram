@@ -36,6 +36,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgexecution"
+	"github.com/speakeasy-api/gram/server/internal/orglifecycle"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginassignments "github.com/speakeasy-api/gram/server/internal/plugins/assignments"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
@@ -518,6 +519,37 @@ func handleOrganizationUpsert(ctx context.Context, logger *slog.Logger, dbtx dat
 			return effects, fmt.Errorf("provision organization user session issuer for organization %q from workos event: %w", payload.ID, err)
 		}
 	default:
+		tx, ok := dbtx.(pgx.Tx)
+		if !ok {
+			return effects, fmt.Errorf("arbitrate WorkOS organization update requires a transaction")
+		}
+		if _, err := adminrepo.New(tx).LockOrganizationAccess(ctx, resolved.organizationID); err != nil {
+			return effects, fmt.Errorf("lock WorkOS organization update: %w", err)
+		}
+		// Resolve again under the metadata lock: a concurrent relink or deletion
+		// may have changed the link and cursor since the initial lookup.
+		current, err := resolveOrgForWorkOSEvent(ctx, repo, payload)
+		if err != nil {
+			return effects, err
+		}
+		if current.isNew || current.organizationID != resolved.organizationID {
+			return effects, orglifecycle.ErrConflict
+		}
+		resolved = current
+		state, err := orglifecycle.GetTx(ctx, tx, resolved.organizationID)
+		if err != nil {
+			return effects, fmt.Errorf("get organization lifecycle for WorkOS update: %w", err)
+		}
+		if state.State == "purge_in_progress" || state.State == "purged" || !shouldApplyOrganizationEvent(resolved.row, payload, event.ID) {
+			return effects, nil
+		}
+		// Only an accepted external_id replacement can retire deletion of the
+		// previous link. Same-link events cannot undo deletion evidence.
+		if resolved.row.WorkosID.Valid && resolved.row.WorkosID.String != "" && resolved.row.WorkosID.String != payload.ID && payload.ExternalID == resolved.organizationID {
+			if err := orglifecycle.ApplySourceChangeTx(ctx, tx, resolved.organizationID, "workos_relinked", workosOrganizationSyncActor, audit.NewLogger()); err != nil {
+				return effects, fmt.Errorf("apply WorkOS organization relink: %w", err)
+			}
+		}
 		if err := updateOrganizationFromWorkOSEvent(ctx, repo, resolved.row, payload, event.ID); err != nil {
 			return effects, err
 		}
@@ -657,11 +689,15 @@ func updateOrganizationFromWorkOSEvent(ctx context.Context, repo *orgrepo.Querie
 
 func shouldApplyOrganizationEvent(row orgrepo.OrganizationMetadatum, payload workosOrganizationEventPayload, eventID string) bool {
 	sameWorkOSLink := !row.WorkosID.Valid || row.WorkosID.String == "" || row.WorkosID.String == payload.ID
-	if !sameWorkOSLink {
-		// The row is being relinked from another WorkOS org. Its stored cursor
-		// belongs to the previous WorkOS org, so this event must apply fresh.
-		return true
+	if !sameWorkOSLink && payload.ExternalID != row.ID {
+		// A derived ID can resolve a row, but only an explicit external_id
+		// match authorizes replacing its existing WorkOS link.
+		return false
 	}
+	// WorkOS event IDs are time-ordered across organization streams. Keep
+	// the current link's freshness boundary when considering a replacement,
+	// including the cursor retained by deletion. A former link's historical
+	// external_id match must not overwrite a newer link or clear its deletion.
 
 	var lastEventID *string
 	if row.WorkosLastEventID.Valid {

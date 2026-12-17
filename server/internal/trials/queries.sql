@@ -233,7 +233,7 @@ WHERE trials.converted_at IS NULL
   AND trials.ends_at <= clock_timestamp()
 RETURNING tier, ends_at;
 
--- name: RestoreOrganizationFromTrial :one
+-- name: RestoreOrganizationFromTrialSource :one
 -- Undoes DemoteOrganizationToFree's two writes. whitelisted is set
 -- unconditionally because demotion cleared it and the signup arming path never
 -- writes it, so replaying that path would leave the book-a-demo gate up.
@@ -244,7 +244,7 @@ SET gram_account_type = @account_type,
 WHERE id = @organization_id
 RETURNING name, slug;
 
--- name: DemoteOrganizationToFree :one
+-- name: DemoteOrganizationToFreeSource :one
 -- Drops the organization to the free tier and back behind the dashboard
 -- book-a-demo gate. Returns the pre-update account type.
 -- The UPDATE joins the CTE so that the locking read runs first: a row this

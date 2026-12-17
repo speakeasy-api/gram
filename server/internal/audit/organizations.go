@@ -1124,6 +1124,87 @@ func (l *Logger) LogOrganizationInternalUpdated(ctx context.Context, dbtx repo.D
 	}, OutboxEvent: nil})
 }
 
+// ActionOrganizationLifecycleChanged is staff-only lifecycle arbitration history.
+const ActionOrganizationLifecycleChanged Action = "organization:lifecycle_changed"
+
+// OrganizationLifecycleSnapshot deliberately excludes provider responses and
+// credentials. Deadlines describe the original disablement, even after retries.
+type OrganizationLifecycleSnapshot struct {
+	State              string            `json:"state"`
+	Reason             string            `json:"reason"`
+	Generation         int64             `json:"generation"`
+	OperationID        string            `json:"operation_id"`
+	EpisodeID          string            `json:"episode_id"`
+	CancelledEpisodeID string            `json:"cancelled_episode_id"`
+	DisabledAt         *time.Time        `json:"disabled_at"`
+	RestoreUntil       *time.Time        `json:"restore_until"`
+	RetrieveUntil      *time.Time        `json:"retrieve_until"`
+	PurgeStartedAt     *time.Time        `json:"purge_started_at"`
+	PurgedAt           *time.Time        `json:"purged_at"`
+	WarningStartedAt   *time.Time        `json:"warning_started_at"`
+	PlannedDisableAt   *time.Time        `json:"planned_disable_at"`
+	Eligible           bool              `json:"eligible"`
+	LastActivityAt     *time.Time        `json:"last_activity_at"`
+	Reminders          map[string]string `json:"reminders"`
+	Steps              map[string]string `json:"steps"`
+	SuspensionCauses   map[string]bool   `json:"suspension_causes"`
+}
+
+// LogOrganizationLifecycleEvent records an internal lifecycle decision.
+type LogOrganizationLifecycleEvent struct {
+	OrganizationID             string
+	Actor                      urn.Principal
+	ActorDisplayName           *string
+	ActorSlug                  *string
+	OrganizationName           string
+	OrganizationSlug           string
+	Reason                     string
+	OperationID                string //nolint:glint // auditeventurnnaming: idempotency key is metadata, not a resource identifier.
+	OrganizationSnapshotBefore *OrganizationLifecycleSnapshot
+	OrganizationSnapshotAfter  *OrganizationLifecycleSnapshot
+}
+
+// LogOrganizationLifecycleChanged participates in the caller's transaction.
+// Explicit internal classification suppresses both customer reads and outbox
+// publication, independently of the ordinary access-change audit event.
+func (l *Logger) LogOrganizationLifecycleChanged(ctx context.Context, dbtx repo.DBTX, event LogOrganizationLifecycleEvent) error {
+	before, err := marshalAuditPayload(event.OrganizationSnapshotBefore)
+	if err != nil {
+		return fmt.Errorf("marshal lifecycle before snapshot: %w", err)
+	}
+	after, err := marshalAuditPayload(event.OrganizationSnapshotAfter)
+	if err != nil {
+		return fmt.Errorf("marshal lifecycle after snapshot: %w", err)
+	}
+	metadata, err := marshalAuditPayload(struct {
+		Reason      string `json:"reason"`
+		OperationID string `json:"operation_id"`
+	}{Reason: event.Reason, OperationID: event.OperationID})
+	if err != nil {
+		return fmt.Errorf("marshal lifecycle metadata: %w", err)
+	}
+	entry := repo.InsertAuditLogParams{
+		IsInternal:         true,
+		OrganizationID:     event.OrganizationID,
+		ProjectID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		ActorID:            event.Actor.ID,
+		ActorType:          string(event.Actor.Type),
+		ActorDisplayName:   conv.PtrToPGTextEmpty(event.ActorDisplayName),
+		ActorSlug:          conv.PtrToPGTextEmpty(event.ActorSlug),
+		Action:             string(ActionOrganizationLifecycleChanged),
+		SubjectID:          event.OrganizationID,
+		SubjectType:        "organization",
+		SubjectDisplayName: conv.ToPGTextEmpty(event.OrganizationName),
+		SubjectSlug:        conv.ToPGTextEmpty(event.OrganizationSlug),
+		BeforeSnapshot:     before,
+		AfterSnapshot:      after,
+		Metadata:           metadata,
+		ActingSurface:      conv.ToPGTextEmpty(""),
+		ActingClientID:     conv.ToPGTextEmpty(""),
+	}
+	return l.log(ctx, dbtx, auditEntry{Params: entry, OutboxEvent: events.OrganizationAccessV1})
+}
+
 // OrganizationAccessSnapshot records whether the organization was disabled.
 type OrganizationAccessSnapshot struct {
 	DisabledAt *time.Time `json:"disabled_at"`

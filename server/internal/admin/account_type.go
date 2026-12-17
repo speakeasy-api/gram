@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orglifecycle"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 	trialsRepo "github.com/speakeasy-api/gram/server/internal/trials/repo"
@@ -136,6 +137,15 @@ func (s *Service) changeAccountTypeTx(ctx context.Context, tx pgx.Tx, id, target
 			if _, err := local.AddAPIKeyDisableCauseWithDB(ctx, tx, id, kt, openrouter.DisableCauseBillingInactive); err != nil {
 				return fmt.Errorf("add inactive billing cause: %w", err)
 			}
+		}
+	}
+	if target != org.AccountType {
+		actor, _ := enterpriseTrialConversionAuditActor(ctx)
+		if err := orglifecycle.ApplySourceChangeTx(ctx, tx, id, "account_type", actor, s.audit); err != nil {
+			if errors.Is(err, orglifecycle.ErrConflict) {
+				return oops.E(oops.CodeConflict, err, "organization lifecycle prevents changing account type")
+			}
+			return fmt.Errorf("invalidate lifecycle account eligibility: %w", err)
 		}
 	}
 	if err := q.AdminUpdateOrganization(ctx, repo.AdminUpdateOrganizationParams{ID: id, AccountType: pgtype.Text{String: target, Valid: true}, Whitelisted: pgtype.Bool{Bool: false, Valid: false}}); err != nil {

@@ -392,7 +392,7 @@ WHERE organization_id = @organization_id
   AND (stripe_subscription_id IS NULL OR stripe_subscription_id = @stripe_subscription_id)
 RETURNING *;
 
--- name: ActivatePaygOrganization :exec
+-- name: ActivatePaygOrganizationSource :exec
 UPDATE organization_metadata
 SET gram_account_type = 'payg',
     whitelisted = TRUE,
@@ -414,7 +414,7 @@ WHERE billing_metadata.organization_id = @organization_id
   AND billing_metadata.stripe_customer_id = @stripe_customer_id
   AND billing_metadata.stripe_subscription_id = @stripe_subscription_id;
 
--- name: DeactivatePaygOrganization :execrows
+-- name: DeactivatePaygOrganizationSource :execrows
 UPDATE organization_metadata
 SET gram_account_type = 'free',
     whitelisted = FALSE,

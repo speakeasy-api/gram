@@ -76,13 +76,13 @@ SELECT
     written.disabled_at
 FROM written;
 
--- name: SetAccountType :exec
+-- name: SetAccountTypeSource :exec
 UPDATE organization_metadata
 SET gram_account_type = @gram_account_type,
     updated_at = clock_timestamp()
 WHERE id = @id;
 
--- name: SetAccountTypeIfUnchanged :one
+-- name: SetAccountTypeIfUnchangedSource :one
 UPDATE organization_metadata
 SET gram_account_type = @gram_account_type,
     updated_at = clock_timestamp()
@@ -1213,12 +1213,11 @@ WHERE id = @id
 -- name: LockUserOrganizationCap :exec
 SELECT pg_advisory_xact_lock(hashtextextended('organization-cap:' || @workos_user_id::text, 0));
 
--- name: DisableOrganizationOverUserCap :one
+-- name: DisableOrganizationOverUserCapSource :one
 UPDATE organization_metadata AS target
-SET disabled_at = clock_timestamp(),
+SET disabled_at = COALESCE(target.disabled_at, clock_timestamp()),
     updated_at = clock_timestamp()
 WHERE target.id = @organization_id
-  AND target.disabled_at IS NULL
   AND target.creation_source IS NULL
   AND target.sso_enabled IS NOT TRUE
   AND target.scim_enabled IS NOT TRUE
@@ -1263,7 +1262,7 @@ WHERE target.id = @organization_id
   ) >= @max_organizations::int
 RETURNING target.id, target.name, target.slug, target.disabled_at;
 
--- name: DisableOrganizationByWorkosID :execrows
+-- name: DisableOrganizationByWorkosIDSource :execrows
 -- Mark a WorkOS-linked organization as disabled. Append-only: keeps
 -- organization_user_relationships intact. Idempotent — disabled_at is only
 -- set on first delete event. A self-serve pause quarantine

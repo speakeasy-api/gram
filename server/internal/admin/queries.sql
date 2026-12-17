@@ -504,7 +504,7 @@ RETURNING whitelisted;
 
 -- name: LockOrganizationAccess :one
 -- Pin canonical identity and current access state before a guarded transition.
-SELECT id, name, slug, disabled_at
+SELECT id, name, slug, disabled_at, gram_account_type
 FROM organization_metadata
 WHERE id = @id
 FOR UPDATE;
@@ -2468,6 +2468,28 @@ WHERE p.deleted IS FALSE
   )
 ORDER BY (p.id::text = lower(coalesce(search.term, ''))) DESC, lower(om.name), lower(p.name), p.id
 LIMIT @row_limit;
+
+-- name: GetOrganizationLifecycle :one
+SELECT generation, state FROM organization_lifecycles WHERE organization_id = @organization_id;
+
+-- name: SaveOrganizationLifecycle :one
+INSERT INTO organization_lifecycles (organization_id, generation, state)
+VALUES (@organization_id, @generation, @state)
+ON CONFLICT (organization_id) DO UPDATE
+SET generation = EXCLUDED.generation, state = EXCLUDED.state, updated_at = clock_timestamp()
+WHERE organization_lifecycles.generation = @expected_generation
+RETURNING generation;
+
+-- name: GetOrganizationLifecycleOperation :one
+SELECT request_hash, result FROM organization_lifecycle_operations
+WHERE organization_id = @organization_id AND operation_id = @operation_id;
+
+-- name: SaveOrganizationLifecycleOperation :exec
+INSERT INTO organization_lifecycle_operations (organization_id, operation_id, request_hash, result)
+VALUES (@organization_id, @operation_id, @request_hash, @result);
+
+-- name: OrganizationLifecycleNow :one
+SELECT clock_timestamp()::timestamptz AS now;
 
 -- name: AdminInsertSignInProviderFixture :one
 INSERT INTO remote_session_issuers (slug, issuer, project_id)

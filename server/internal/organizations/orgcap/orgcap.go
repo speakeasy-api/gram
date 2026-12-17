@@ -76,6 +76,8 @@ type NewMembership struct {
 // Enforce disables an organization the user joins from the identity provider
 // when it would take them past MaxOrganizationsPerUser. Call it once, in the
 // READ COMMITTED transaction that took LockUser and then wrote the membership.
+// It returns whether access changed, even when an already-disabled organization
+// gains a durable membership-cap suspension cause.
 func Enforce(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, membership NewMembership) (bool, error) {
 	if membership.OrganizationID == "" || membership.WorkOSUserID == "" {
 		return false, nil
@@ -101,6 +103,10 @@ func Enforce(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, membersh
 
 	if err := orgexecution.SuspendTx(ctx, tx, auditLogger, disabled.ID, actor, new(actorDisplayName)); err != nil {
 		return false, fmt.Errorf("suspend capped organization execution: %w", err)
+	}
+
+	if !disabled.AccessChanged {
+		return false, nil
 	}
 
 	disabledAt := disabled.DisabledAt.Time

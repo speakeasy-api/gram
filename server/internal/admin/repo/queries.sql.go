@@ -5722,6 +5722,44 @@ func (q *Queries) CreateSignupOffer(ctx context.Context, arg CreateSignupOfferPa
 	return i, err
 }
 
+const getOrganizationLifecycle = `-- name: GetOrganizationLifecycle :one
+SELECT generation, state FROM organization_lifecycles WHERE organization_id = $1
+`
+
+type GetOrganizationLifecycleRow struct {
+	Generation int64
+	State      []byte
+}
+
+func (q *Queries) GetOrganizationLifecycle(ctx context.Context, organizationID string) (GetOrganizationLifecycleRow, error) {
+	row := q.db.QueryRow(ctx, getOrganizationLifecycle, organizationID)
+	var i GetOrganizationLifecycleRow
+	err := row.Scan(&i.Generation, &i.State)
+	return i, err
+}
+
+const getOrganizationLifecycleOperation = `-- name: GetOrganizationLifecycleOperation :one
+SELECT request_hash, result FROM organization_lifecycle_operations
+WHERE organization_id = $1 AND operation_id = $2
+`
+
+type GetOrganizationLifecycleOperationParams struct {
+	OrganizationID string
+	OperationID    string
+}
+
+type GetOrganizationLifecycleOperationRow struct {
+	RequestHash string
+	Result      []byte
+}
+
+func (q *Queries) GetOrganizationLifecycleOperation(ctx context.Context, arg GetOrganizationLifecycleOperationParams) (GetOrganizationLifecycleOperationRow, error) {
+	row := q.db.QueryRow(ctx, getOrganizationLifecycleOperation, arg.OrganizationID, arg.OperationID)
+	var i GetOrganizationLifecycleOperationRow
+	err := row.Scan(&i.RequestHash, &i.Result)
+	return i, err
+}
+
 const getProjectByID = `-- name: GetProjectByID :one
 SELECT id, slug
 FROM projects
@@ -5810,17 +5848,18 @@ func (q *Queries) LockEnterpriseTrialInOrganizations(ctx context.Context, ids []
 }
 
 const lockOrganizationAccess = `-- name: LockOrganizationAccess :one
-SELECT id, name, slug, disabled_at
+SELECT id, name, slug, disabled_at, gram_account_type
 FROM organization_metadata
 WHERE id = $1
 FOR UPDATE
 `
 
 type LockOrganizationAccessRow struct {
-	ID         string
-	Name       string
-	Slug       string
-	DisabledAt pgtype.Timestamptz
+	ID              string
+	Name            string
+	Slug            string
+	DisabledAt      pgtype.Timestamptz
+	GramAccountType string
 }
 
 // Pin canonical identity and current access state before a guarded transition.
@@ -5832,6 +5871,7 @@ func (q *Queries) LockOrganizationAccess(ctx context.Context, id string) (LockOr
 		&i.Name,
 		&i.Slug,
 		&i.DisabledAt,
+		&i.GramAccountType,
 	)
 	return i, err
 }
@@ -5924,6 +5964,17 @@ func (q *Queries) LockSupportMatrix(ctx context.Context) error {
 	return err
 }
 
+const organizationLifecycleNow = `-- name: OrganizationLifecycleNow :one
+SELECT clock_timestamp()::timestamptz AS now
+`
+
+func (q *Queries) OrganizationLifecycleNow(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, organizationLifecycleNow)
+	var now pgtype.Timestamptz
+	err := row.Scan(&now)
+	return now, err
+}
+
 const readSupportMatrix = `-- name: ReadSupportMatrix :one
 WITH reference_facts AS (
   SELECT m.slug AS method_slug, jsonb_object_agg(c.slug, jsonb_build_object('status', r.status, 'note', r.notes, 'verify', r.needs_verification)) AS facts
@@ -5983,6 +6034,56 @@ WHERE deleted_at IS NULL
 // plan: the stack reads plans through deleted_at IS NULL.
 func (q *Queries) RetireSupportPlans(ctx context.Context, catalog []byte) error {
 	_, err := q.db.Exec(ctx, retireSupportPlans, catalog)
+	return err
+}
+
+const saveOrganizationLifecycle = `-- name: SaveOrganizationLifecycle :one
+INSERT INTO organization_lifecycles (organization_id, generation, state)
+VALUES ($1, $2, $3)
+ON CONFLICT (organization_id) DO UPDATE
+SET generation = EXCLUDED.generation, state = EXCLUDED.state, updated_at = clock_timestamp()
+WHERE organization_lifecycles.generation = $4
+RETURNING generation
+`
+
+type SaveOrganizationLifecycleParams struct {
+	OrganizationID     string
+	Generation         int64
+	State              []byte
+	ExpectedGeneration int64
+}
+
+func (q *Queries) SaveOrganizationLifecycle(ctx context.Context, arg SaveOrganizationLifecycleParams) (int64, error) {
+	row := q.db.QueryRow(ctx, saveOrganizationLifecycle,
+		arg.OrganizationID,
+		arg.Generation,
+		arg.State,
+		arg.ExpectedGeneration,
+	)
+	var generation int64
+	err := row.Scan(&generation)
+	return generation, err
+}
+
+const saveOrganizationLifecycleOperation = `-- name: SaveOrganizationLifecycleOperation :exec
+INSERT INTO organization_lifecycle_operations (organization_id, operation_id, request_hash, result)
+VALUES ($1, $2, $3, $4)
+`
+
+type SaveOrganizationLifecycleOperationParams struct {
+	OrganizationID string
+	OperationID    string
+	RequestHash    string
+	Result         []byte
+}
+
+func (q *Queries) SaveOrganizationLifecycleOperation(ctx context.Context, arg SaveOrganizationLifecycleOperationParams) error {
+	_, err := q.db.Exec(ctx, saveOrganizationLifecycleOperation,
+		arg.OrganizationID,
+		arg.OperationID,
+		arg.RequestHash,
+		arg.Result,
+	)
 	return err
 }
 

@@ -61,7 +61,7 @@ func setVerifiedDomains(t *testing.T, ctx context.Context, conn *pgxpool.Pool, o
 		Name:              mockidp.MockOrgName,
 		WorkosID:          conv.ToPGText(mockidp.MockOrgID),
 		WorkosUpdatedAt:   pgtype.Timestamptz{Time: time.Now(), InfinityModifier: pgtype.Finite, Valid: true},
-		WorkosLastEventID: conv.ToPGText("event_" + uuid.NewString()),
+		WorkosLastEventID: conv.ToPGText("event_001"),
 		VerifiedDomains:   domains,
 		ID:                orgID,
 	})
@@ -332,11 +332,12 @@ func TestCheckSignInIdentity_RejectsEachFailedRequirement(t *testing.T) {
 		{name: "disabled organization", want: signins.ReasonOrganizationDisabled, prepare: func(t *testing.T, ctx context.Context, f signInFixture) (string, uuid.UUID) {
 			t.Helper()
 			session := f.linkedSession(t, ctx, signins.MethodSSO, time.Now())
-			_, err := orgrepo.New(f.ti.conn).DisableOrganizationByWorkosID(ctx, orgrepo.DisableOrganizationByWorkosIDParams{
-				WorkosLastEventID: conv.ToPGText("event_" + uuid.NewString()),
+			rows, err := orgrepo.New(f.ti.conn).DisableOrganizationByWorkosID(ctx, orgrepo.DisableOrganizationByWorkosIDParams{
+				WorkosLastEventID: conv.ToPGText("event_002"),
 				WorkosID:          conv.ToPGText(mockidp.MockOrgID),
 			})
 			require.NoError(t, err)
+			require.EqualValues(t, 1, rows)
 			return f.orgID, session.ID
 		}},
 		{name: "another user's sign-in is never linked", want: signins.ReasonNotLinked, prepare: func(t *testing.T, ctx context.Context, f signInFixture) (string, uuid.UUID) {
