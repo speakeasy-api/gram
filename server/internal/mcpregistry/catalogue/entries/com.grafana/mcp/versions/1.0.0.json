@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "com.grafana/mcp",
+    "title": "Grafana Cloud",
+    "description": "Grafana Cloud's hosted MCP server for metrics, logs, traces, and dashboards.",
+    "version": "1.0.0",
+    "websiteUrl": "https://grafana.com/products/cloud/",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.grafana.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/grafana-cloud",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}
