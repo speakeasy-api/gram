@@ -99,7 +99,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	// Public, unauthenticated outbound-CIMD document. Distinct from the
 	// remote-session path at /.well-known/oauth-client/{id}: assistants are
 	// addressed by assistant id, and the document identifies the assistant.
-	o11y.AttachHandler(mux, "GET", "/.well-known/oauth-client/assistants/{id}", oops.ErrHandle(service.logger, service.handleAssistantClientMetadataDocument).ServeHTTP)
+	AttachClientMetadataDocuments(mux, service.logger, service.core.db, service.core.mcpAuthOrigin(), service.core.siteURL)
 }
 
 func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.APIKeyScheme) (context.Context, error) {

@@ -3,6 +3,7 @@ package assistants
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/posthog"
 	goahttp "goa.design/goa/v3/http"
 )
 
@@ -38,6 +41,32 @@ func newCIMDAuthTestService(t *testing.T, conn *pgxpool.Pool) *Service {
 	require.NoError(t, err)
 	svc.core.SetSiteURL(siteURL)
 	return svc
+}
+
+// newTestClientMetadataHandler serves documents with the same inputs Attach
+// takes from the assistants service.
+func newTestClientMetadataHandler(svc *Service) *clientMetadataHandler {
+	return &clientMetadataHandler{
+		logger:  svc.logger,
+		db:      svc.core.db,
+		origin:  svc.core.mcpAuthOrigin(),
+		siteURL: svc.core.siteURL,
+	}
+}
+
+// storeCIMDClient gives the assistant the stored CIMD client its first CIMD
+// sign-in creates.
+func storeCIMDClient(t *testing.T, svc *Service, projectID, assistantID uuid.UUID) {
+	t.Helper()
+	_, err := svc.getOrRegisterMCPAuthClient(t.Context(), projectID, assistantID, "https://auth.example.com", "", svc.core.mcpAuthRedirectURI(assistantID), mcpAuthCIMDOn)
+	require.NoError(t, err)
+}
+
+// failingFlags stands in for a flag provider outage.
+type failingFlags struct{ feature.InMemory }
+
+func (*failingFlags) EvaluateFlag(context.Context, feature.Flag, string, map[string]string) (feature.Evaluation, error) {
+	return feature.EvaluationIndeterminate, errors.New("flag provider unavailable")
 }
 
 func seedAssistantOrgMetadata(t *testing.T, conn *pgxpool.Pool) {
@@ -171,22 +200,51 @@ func TestIssuerSupportsAssistantCIMD(t *testing.T) {
 	}))
 }
 
-func TestAssistantCIMDAllowed(t *testing.T) {
+func TestAssistantCIMDMode(t *testing.T) {
 	t.Parallel()
 
 	svc := newCIMDAuthTestService(t, nil)
-	require.False(t, svc.assistantCIMDAllowed(t.Context(), "org-test", "acme"))
-
 	flags := &feature.InMemory{}
 	flags.SetFlag(feature.FlagAssistantOAuthCIMD, "org-test", true)
+	flags.SetFlag(feature.FlagAssistantOAuthCIMD, "other-org", false)
 	svc.core.SetFeatureProvider(flags)
-	require.True(t, svc.assistantCIMDAllowed(t.Context(), "org-test", "acme"))
-	require.False(t, svc.assistantCIMDAllowed(t.Context(), "other-org", "acme"))
+	require.Equal(t, mcpAuthCIMDOn, svc.assistantCIMDMode(t.Context(), "org-test", "acme"))
+	require.Equal(t, mcpAuthCIMDOff, svc.assistantCIMDMode(t.Context(), "other-org", "acme"))
 
 	plain, err := url.Parse("http://localhost:8080")
 	require.NoError(t, err)
 	svc.core.serverURL = plain
-	require.False(t, svc.assistantCIMDAllowed(t.Context(), "org-test", "acme"), "CIMD client ids must be https")
+	require.Equal(t, mcpAuthCIMDOff, svc.assistantCIMDMode(t.Context(), "org-test", "acme"), "CIMD client ids must be https")
+}
+
+func TestAssistantCIMDModeKeepsStoredClientWhenFlagIsIndeterminate(t *testing.T) {
+	t.Parallel()
+
+	svc := newCIMDAuthTestService(t, nil)
+	svc.core.SetFeatureProvider(new(feature.InMemory))
+
+	require.Equal(t, mcpAuthCIMDKeepStored, svc.assistantCIMDMode(t.Context(), "org-test", "acme"))
+}
+
+func TestAssistantCIMDModeKeepsStoredClientWhenFlagLookupFails(t *testing.T) {
+	t.Parallel()
+
+	svc := newCIMDAuthTestService(t, nil)
+	svc.core.SetFeatureProvider(new(failingFlags))
+
+	require.Equal(t, mcpAuthCIMDKeepStored, svc.assistantCIMDMode(t.Context(), "org-test", "acme"))
+}
+
+func TestAssistantCIMDModeKeepsStoredClientWhenProviderIsUnavailable(t *testing.T) {
+	t.Parallel()
+
+	svc := newCIMDAuthTestService(t, nil)
+	require.Equal(t, mcpAuthCIMDKeepStored, svc.assistantCIMDMode(t.Context(), "org-test", "acme"))
+
+	// A PostHog client that fails to start leaves the same disabled provider
+	// as one with no API key.
+	svc.core.SetFeatureProvider(posthog.New(t.Context(), testenv.NewLogger(t), "", "", ""))
+	require.Equal(t, mcpAuthCIMDKeepStored, svc.assistantCIMDMode(t.Context(), "org-test", "acme"))
 }
 
 func TestNewMCPAuthTokenRequestPublicClient(t *testing.T) {
@@ -234,11 +292,11 @@ func TestGetOrRegisterMCPAuthClientUsesCIMDWithoutRegistration(t *testing.T) {
 	wantClientID := AssistantClientMetadataDocumentURL(service.core.serverURL, assistantID)
 
 	first, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, true,
+		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	second, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, true,
+		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 
@@ -282,13 +340,13 @@ func TestGetOrRegisterMCPAuthClientKeepsDCRWhenCIMDEnabled(t *testing.T) {
 	service := newCIMDAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	first, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.NoError(t, err)
 	require.Equal(t, "dcr-client", first.ClientID)
 
 	second, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, true,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	require.Equal(t, int32(1), registrations.Load())
@@ -318,14 +376,14 @@ func TestGetOrRegisterMCPAuthClientInvalidatedCIMDFallsBackToDCR(t *testing.T) {
 	service := newCIMDAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	cimd, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, true,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	require.Contains(t, cimd.ClientID, "/.well-known/oauth-client/assistants/")
 	service.invalidateMCPAuthClient(t.Context(), projectID, assistantID, registrationServer.URL, cimd.ClientID)
 
 	fallback, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, true,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	require.Equal(t, int32(1), registrations.Load())
@@ -347,14 +405,14 @@ func TestGetOrRegisterMCPAuthClientInvalidatedCIMDRetriesWithoutRegistration(t *
 	wantClientID := AssistantClientMetadataDocumentURL(service.core.serverURL, assistantID)
 
 	first, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, true,
+		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	require.Equal(t, wantClientID, first.ClientID)
 	service.invalidateMCPAuthClient(t.Context(), projectID, assistantID, "https://auth.example.com", first.ClientID)
 
 	second, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, true,
+		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	require.Equal(t, first, second)
@@ -392,7 +450,7 @@ func TestGetOrRegisterMCPAuthClientRetiredDCRMovesToCIMD(t *testing.T) {
 	service := newCIMDAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	dcr, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.NoError(t, err)
 	require.Equal(t, "dcr-client", dcr.ClientID)
@@ -401,7 +459,7 @@ func TestGetOrRegisterMCPAuthClientRetiredDCRMovesToCIMD(t *testing.T) {
 	// The authorization server dropped dynamic registration; the retired
 	// DCR row must not pin the assistant to a path that no longer exists.
 	cimd, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, "", redirectURI, true,
+		t.Context(), projectID, assistantID, registrationServer.URL, "", redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	require.Equal(t, AssistantClientMetadataDocumentURL(service.core.serverURL, assistantID), cimd.ClientID)
@@ -430,7 +488,7 @@ func TestGetOrRegisterMCPAuthClientRetiresCIMDWhenDisabled(t *testing.T) {
 	service := newCIMDAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	cimd, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, true,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 	require.Contains(t, cimd.ClientID, "/.well-known/oauth-client/assistants/")
@@ -440,7 +498,7 @@ func TestGetOrRegisterMCPAuthClientRetiresCIMDWhenDisabled(t *testing.T) {
 	// and a confidential client registered instead of reusing a public
 	// client_id the authorization server no longer accepts.
 	dcr, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.NoError(t, err)
 	require.Equal(t, int32(1), registrations.Load())
@@ -448,6 +506,49 @@ func TestGetOrRegisterMCPAuthClientRetiresCIMDWhenDisabled(t *testing.T) {
 	secret, err := service.core.encryptionClient.Decrypt(dcr.ClientSecretEncrypted)
 	require.NoError(t, err)
 	require.Equal(t, "dcr-secret", secret)
+}
+
+func TestGetOrRegisterMCPAuthClientKeepStoredReusesCIMDClient(t *testing.T) {
+	t.Parallel()
+
+	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_keep_stored")
+	require.NoError(t, err)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
+
+	var registrations atomic.Int32
+	registrationServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		registrations.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(registrationServer.Close)
+
+	service := newCIMDAuthTestService(t, conn)
+	redirectURI := service.core.mcpAuthRedirectURI(assistantID)
+	stored, err := service.getOrRegisterMCPAuthClient(
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOn,
+	)
+	require.NoError(t, err)
+
+	kept, err := service.getOrRegisterMCPAuthClient(
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDKeepStored,
+	)
+	require.NoError(t, err)
+	require.Equal(t, stored, kept)
+	require.Zero(t, registrations.Load(), "a flag outage must not replace a working CIMD client")
+}
+
+func TestGetOrRegisterMCPAuthClientKeepStoredCreatesNoCIMDClient(t *testing.T) {
+	t.Parallel()
+
+	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_keep_stored_none")
+	require.NoError(t, err)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
+
+	service := newCIMDAuthTestService(t, conn)
+	_, err = service.getOrRegisterMCPAuthClient(
+		t.Context(), projectID, assistantID, "https://auth.example.com", "", service.core.mcpAuthRedirectURI(assistantID), mcpAuthCIMDKeepStored,
+	)
+	require.ErrorIs(t, err, errMCPRegistrationUnavailable)
 }
 
 func TestHandleMCPAuthCallbackInvalidClientRetiresCIMDClient(t *testing.T) {
@@ -462,7 +563,7 @@ func TestHandleMCPAuthCallbackInvalidClientRetiresCIMDClient(t *testing.T) {
 	service.signaler = &stubWorkflowSignaler{signalledThreads: nil}
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	cimd, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, true,
+		t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, mcpAuthCIMDOn,
 	)
 	require.NoError(t, err)
 
@@ -510,17 +611,18 @@ func TestHandleMCPAuthCallbackInvalidClientRetiresCIMDClient(t *testing.T) {
 	require.True(t, row.Invalidated.Bool)
 }
 
-func TestHandleAssistantClientMetadataDocumentServesDocument(t *testing.T) {
+func TestServeAssistantClientMetadataDocumentServesDocument(t *testing.T) {
 	t.Parallel()
 
 	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_document")
 	require.NoError(t, err)
 	seedAssistantOrgMetadata(t, conn)
-	_, assistantID, _, _ := insertAssistantFixture(t, conn)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
 
 	service := newCIMDAuthTestService(t, conn)
+	storeCIMDClient(t, service, projectID, assistantID)
 	rec := httptest.NewRecorder()
-	err = service.handleAssistantClientMetadataDocument(rec, assistantCIMDDocumentRequest(t, assistantID.String(), false))
+	err = newTestClientMetadataHandler(service).serveDocument(rec, assistantCIMDDocumentRequest(t, assistantID.String(), false))
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, rec.Code)
 
@@ -536,30 +638,67 @@ func TestHandleAssistantClientMetadataDocumentServesDocument(t *testing.T) {
 	require.Contains(t, rec.Header().Get("Cache-Control"), "max-age=3600")
 }
 
-func TestHandleAssistantClientMetadataDocumentNotFound(t *testing.T) {
+func TestServeAssistantClientMetadataDocumentNotFound(t *testing.T) {
 	t.Parallel()
 
 	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_document_404")
 	require.NoError(t, err)
 	service := newCIMDAuthTestService(t, conn)
 
-	err = service.handleAssistantClientMetadataDocument(httptest.NewRecorder(), assistantCIMDDocumentRequest(t, uuid.NewString(), false))
+	err = newTestClientMetadataHandler(service).serveDocument(httptest.NewRecorder(), assistantCIMDDocumentRequest(t, uuid.NewString(), false))
 	require.Error(t, err)
 	var oopsErr *oops.ShareableError
 	require.ErrorAs(t, err, &oopsErr)
 	require.Equal(t, oops.CodeNotFound, oopsErr.Code)
 }
 
-func TestHandleAssistantClientMetadataDocumentNotFoundOnCustomDomain(t *testing.T) {
+func TestServeAssistantClientMetadataDocumentNotFoundWithoutCIMDClient(t *testing.T) {
+	t.Parallel()
+
+	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_document_unpublished")
+	require.NoError(t, err)
+	seedAssistantOrgMetadata(t, conn)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
+	service := newCIMDAuthTestService(t, conn)
+	handler := newTestClientMetadataHandler(service)
+
+	requireNotFound := func() {
+		t.Helper()
+		err := handler.serveDocument(httptest.NewRecorder(), assistantCIMDDocumentRequest(t, assistantID.String(), false))
+		var oopsErr *oops.ShareableError
+		require.ErrorAs(t, err, &oopsErr)
+		require.Equal(t, oops.CodeNotFound, oopsErr.Code)
+	}
+	requireNotFound()
+
+	registrationServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(mcpAuthClientRegistrationResponse{ClientID: "dcr-client", ClientSecret: "dcr-secret", ClientSecretExpiresAt: 0})
+	}))
+	t.Cleanup(registrationServer.Close)
+	_, err = service.getOrRegisterMCPAuthClient(
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, service.core.mcpAuthRedirectURI(assistantID), mcpAuthCIMDOff,
+	)
+	require.NoError(t, err)
+	requireNotFound()
+
+	storeCIMDClient(t, service, projectID, assistantID)
+	rec := httptest.NewRecorder()
+	require.NoError(t, handler.serveDocument(rec, assistantCIMDDocumentRequest(t, assistantID.String(), false)))
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestServeAssistantClientMetadataDocumentNotFoundOnCustomDomain(t *testing.T) {
 	t.Parallel()
 
 	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_document_custom")
 	require.NoError(t, err)
 	seedAssistantOrgMetadata(t, conn)
-	_, assistantID, _, _ := insertAssistantFixture(t, conn)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
 	service := newCIMDAuthTestService(t, conn)
+	storeCIMDClient(t, service, projectID, assistantID)
 
-	err = service.handleAssistantClientMetadataDocument(httptest.NewRecorder(), assistantCIMDDocumentRequest(t, assistantID.String(), true))
+	err = newTestClientMetadataHandler(service).serveDocument(httptest.NewRecorder(), assistantCIMDDocumentRequest(t, assistantID.String(), true))
 	require.Error(t, err)
 	var oopsErr *oops.ShareableError
 	require.ErrorAs(t, err, &oopsErr)
@@ -591,26 +730,27 @@ func TestMCPAuthURLsUsePinnedOutboundOrigin(t *testing.T) {
 	redirectURI := service.core.mcpAuthRedirectURI(assistantID)
 	require.Equal(t, "https://app.example.test/rpc/assistantMcpAuth/"+assistantID.String()+"/oauth/callback", redirectURI)
 
-	client, err := service.getOrRegisterMCPAuthClient(t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, true)
+	client, err := service.getOrRegisterMCPAuthClient(t.Context(), projectID, assistantID, "https://auth.example.com", "", redirectURI, mcpAuthCIMDOn)
 	require.NoError(t, err)
 	require.Equal(t, "https://app.example.test/.well-known/oauth-client/assistants/"+assistantID.String(), client.ClientID)
 }
 
-func TestHandleAssistantClientMetadataDocumentUsesPinnedOutboundOrigin(t *testing.T) {
+func TestServeAssistantClientMetadataDocumentUsesPinnedOutboundOrigin(t *testing.T) {
 	t.Parallel()
 
 	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_document_pinned")
 	require.NoError(t, err)
 	seedAssistantOrgMetadata(t, conn)
-	_, assistantID, _, _ := insertAssistantFixture(t, conn)
+	projectID, assistantID, _, _ := insertAssistantFixture(t, conn)
 	service := newPinnedCIMDAuthTestService(t, conn)
+	storeCIMDClient(t, service, projectID, assistantID)
 
 	// The same document is served on the server URL host and the pinned host.
 	for _, host := range []string{"ai.example.test", "app.example.test"} {
 		req := assistantCIMDDocumentRequest(t, assistantID.String(), false)
 		req.Host = host
 		rec := httptest.NewRecorder()
-		require.NoError(t, service.handleAssistantClientMetadataDocument(rec, req))
+		require.NoError(t, newTestClientMetadataHandler(service).serveDocument(rec, req))
 		require.Equal(t, http.StatusOK, rec.Code)
 		var got map[string]any
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
@@ -619,7 +759,7 @@ func TestHandleAssistantClientMetadataDocumentUsesPinnedOutboundOrigin(t *testin
 	}
 }
 
-func TestAssistantCIMDAllowedFollowsPinnedOutboundOrigin(t *testing.T) {
+func TestAssistantCIMDModeFollowsPinnedOutboundOrigin(t *testing.T) {
 	t.Parallel()
 
 	svc := newPinnedCIMDAuthTestService(t, nil)
@@ -629,5 +769,5 @@ func TestAssistantCIMDAllowedFollowsPinnedOutboundOrigin(t *testing.T) {
 	plain, err := url.Parse("http://localhost:8080")
 	require.NoError(t, err)
 	svc.core.serverURL = plain
-	require.True(t, svc.assistantCIMDAllowed(t.Context(), "org-test", "acme"), "client_id uses the pinned https origin")
+	require.Equal(t, mcpAuthCIMDOn, svc.assistantCIMDMode(t.Context(), "org-test", "acme"), "client_id uses the pinned https origin")
 }

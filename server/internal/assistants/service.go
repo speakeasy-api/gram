@@ -736,7 +736,13 @@ func (s *ServiceCore) mcpAuthOrigin() *url.URL {
 
 // mcpAuthRedirectURI is the redirect_uri of an assistant's MCP auth client.
 func (s *ServiceCore) mcpAuthRedirectURI(assistantID uuid.UUID) string {
-	return s.mcpAuthOrigin().JoinPath("rpc", "assistantMcpAuth", assistantID.String(), "oauth", "callback").String()
+	return assistantMCPAuthRedirectURI(s.mcpAuthOrigin(), assistantID)
+}
+
+// assistantMCPAuthRedirectURI builds an assistant's MCP auth redirect_uri under
+// origin. The CIMD document and the sign-in request must name the same one.
+func assistantMCPAuthRedirectURI(origin *url.URL, assistantID uuid.UUID) string {
+	return origin.JoinPath("rpc", "assistantMcpAuth", assistantID.String(), "oauth", "callback").String()
 }
 
 // resolveAssistantContextWindow returns the smallest context_length the gram

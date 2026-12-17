@@ -195,7 +195,11 @@ const (
 	// upstream authorization server advertises
 	// client_id_metadata_document_supported, assistants publish a stable
 	// metadata document and send its URL as client_id instead of dynamic
-	// client registration. Off (the default) keeps the DCR reuse path.
+	// client registration. Off (the default) keeps the DCR reuse path and, at
+	// an assistant's next sign-in, retires its stored CIMD client. When the
+	// flag cannot be evaluated or does not exist, a usable stored CIMD client
+	// is kept and no new one is created, so roll back by disabling the flag,
+	// not by deleting it.
 	// Speakeasy-hosted issuers admit assistant documents ahead of their CIMD
 	// admission policy, so enabling this never depends on a catalog preset
 	// or a per-issuer custom URL. Targeted by PostHog organization group

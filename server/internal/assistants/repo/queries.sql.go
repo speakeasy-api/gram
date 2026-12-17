@@ -1267,12 +1267,11 @@ type GetAssistantForClientMetadataDocumentRow struct {
 	OrganizationSlug string
 }
 
-// Public CIMD document endpoint lookup. Intentionally NOT project-scoped: the
-// endpoint is unauthenticated and addresses assistants by their globally
-// unique primary key. The served document exposes the assistant's display
-// name, dashboard URI, and redirect_uri — the same identity sent upstream as
-// client_id. A deleted assistant or missing org/project yields no row, so
-// the handler 404s.
+// Resolves an assistant and its dashboard slugs by its globally unique primary
+// key. Intentionally NOT project-scoped: CIMD admission knows only the id in a
+// client_id. It does not say whether the assistant's document is published, so
+// it must not back the public endpoint. A deleted assistant or missing
+// org/project yields no row.
 func (q *Queries) GetAssistantForClientMetadataDocument(ctx context.Context, assistantID uuid.UUID) (GetAssistantForClientMetadataDocumentRow, error) {
 	row := q.db.QueryRow(ctx, getAssistantForClientMetadataDocument, assistantID)
 	var i GetAssistantForClientMetadataDocumentRow
@@ -2047,6 +2046,58 @@ func (q *Queries) GetProjectName(ctx context.Context, projectID uuid.UUID) (stri
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const getPublishedAssistantClientMetadata = `-- name: GetPublishedAssistantClientMetadata :one
+SELECT
+  a.id,
+  a.name,
+  p.slug AS project_slug,
+  om.slug AS organization_slug
+FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.deleted IS FALSE
+JOIN organization_metadata om ON om.id = a.organization_id
+WHERE a.id = $1
+  AND a.deleted IS FALSE
+  AND EXISTS (
+    SELECT 1
+    FROM assistant_mcp_oauth_clients c
+    WHERE c.project_id = a.project_id
+      AND c.assistant_id = a.id
+      AND c.client_id_metadata_uri = $2
+      AND c.deleted IS FALSE
+  )
+`
+
+type GetPublishedAssistantClientMetadataParams struct {
+	AssistantID         uuid.UUID
+	ClientIDMetadataUri pgtype.Text
+}
+
+type GetPublishedAssistantClientMetadataRow struct {
+	ID               uuid.UUID
+	Name             string
+	ProjectSlug      string
+	OrganizationSlug string
+}
+
+// Public CIMD document endpoint lookup. Intentionally NOT project-scoped: the
+// endpoint is unauthenticated and addresses assistants by their globally
+// unique primary key. The served document exposes the assistant's display
+// name, dashboard URI, and redirect_uri, so it is published only once the
+// assistant has stored a CIMD client for this URL, which happens before the
+// URL is sent to an authorization server as client_id. An invalidated client
+// still publishes: servers may hold the URL, and the next sign-in can reuse it.
+func (q *Queries) GetPublishedAssistantClientMetadata(ctx context.Context, arg GetPublishedAssistantClientMetadataParams) (GetPublishedAssistantClientMetadataRow, error) {
+	row := q.db.QueryRow(ctx, getPublishedAssistantClientMetadata, arg.AssistantID, arg.ClientIDMetadataUri)
+	var i GetPublishedAssistantClientMetadataRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ProjectSlug,
+		&i.OrganizationSlug,
+	)
+	return i, err
 }
 
 const hasAssistantSlackPlatformGrant = `-- name: HasAssistantSlackPlatformGrant :one

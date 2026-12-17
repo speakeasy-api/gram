@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +12,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	goahttp "goa.design/goa/v3/http"
 
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -19,6 +23,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/externalmcp"
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/httpcache"
+	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -37,6 +42,26 @@ const (
 	assistantClientMetadataDocumentPath = "/.well-known/oauth-client/assistants/"
 
 	mcpOAuthTokenEndpointAuthNone = "none"
+)
+
+// mcpAuthCIMDMode says how an assistant's MCP sign-in may use a Client ID
+// Metadata Document (CIMD) client.
+type mcpAuthCIMDMode string
+
+const (
+	// mcpAuthCIMDOff registers clients dynamically and retires a stored CIMD
+	// client.
+	mcpAuthCIMDOff mcpAuthCIMDMode = "off"
+
+	// mcpAuthCIMDKeepStored reuses a usable stored CIMD client but creates no
+	// new one. It applies when the rollout flag has no definite answer, because
+	// the lookup failed or the flag does not exist: a flag outage must not retire a working client, least of all at an
+	// authorization server that offers no registration to replace it.
+	mcpAuthCIMDKeepStored mcpAuthCIMDMode = "keep_stored"
+
+	// mcpAuthCIMDOn uses a CIMD client unless a live dynamically registered
+	// one is stored.
+	mcpAuthCIMDOn mcpAuthCIMDMode = "on"
 )
 
 // AssistantClientMetadataDocumentURL builds the platform-canonical CIMD
@@ -116,20 +141,32 @@ func issuerSupportsAssistantCIMD(metadata *externalmcp.OAuthDiscoveryResult) boo
 	return metadata != nil && issuers.SupportsClientIDMetadataDocument(metadata.ClientIDMetadataDocumentSupported, metadata.TokenEndpointAuthMethodsSupported)
 }
 
-func (s *Service) assistantCIMDAllowed(ctx context.Context, orgID, orgSlug string) bool {
+func (s *Service) assistantCIMDMode(ctx context.Context, orgID, orgSlug string) mcpAuthCIMDMode {
 	// A CIMD client_id must be an HTTPS URL, so a deployment served over
 	// plain HTTP stays on DCR rather than minting a client_id every
 	// authorization server rejects.
 	origin := s.core.mcpAuthOrigin()
-	if origin == nil || origin.Scheme != "https" || s.core.featureFlags == nil || orgID == "" {
-		return false
+	if origin == nil || origin.Scheme != "https" || orgID == "" {
+		return mcpAuthCIMDOff
 	}
-	on, err := s.core.featureFlags.IsFlagEnabled(ctx, feature.FlagAssistantOAuthCIMD, orgID, feature.OrgProjectGroups(orgSlug, ""))
+
+	// IsFlagEnabled reports some provider failures as a plain false, which
+	// would retire stored clients. EvaluateFlag keeps "off" and "unknown" apart.
+	// A provider that is absent or failed to start also counts as unknown.
+	evaluation, err := feature.EvaluateFlag(ctx, s.core.featureFlags, feature.FlagAssistantOAuthCIMD, orgID, feature.OrgProjectGroups(orgSlug, ""))
 	if err != nil {
 		s.logger.WarnContext(ctx, "evaluate assistant oauth cimd flag", attr.SlogError(err))
-		return false
+		return mcpAuthCIMDKeepStored
 	}
-	return on
+
+	switch evaluation {
+	case feature.EvaluationEnabled:
+		return mcpAuthCIMDOn
+	case feature.EvaluationDisabled:
+		return mcpAuthCIMDOff
+	default:
+		return mcpAuthCIMDKeepStored
+	}
 }
 
 func assistantOrgSlug(ctx context.Context) string {
@@ -140,10 +177,41 @@ func assistantOrgSlug(ctx context.Context) string {
 	return authCtx.OrganizationSlug
 }
 
-// handleAssistantClientMetadataDocument serves the public, unauthenticated
-// CIMD document at GET /.well-known/oauth-client/assistants/{id}. The
-// assistant is resolved by its globally unique primary key.
-func (s *Service) handleAssistantClientMetadataDocument(w http.ResponseWriter, r *http.Request) error {
+// clientMetadataHandler serves assistant CIMD documents. It holds only what the
+// document needs, so a process that does not run the assistants service can
+// serve them.
+type clientMetadataHandler struct {
+	logger *slog.Logger
+	db     *pgxpool.Pool
+
+	// origin is the pinned outbound origin of the client_id and redirect_uri.
+	// It must match the origin assistants sign in with.
+	origin *url.URL
+
+	// siteURL is the dashboard base URL client_uri links to.
+	siteURL *url.URL
+}
+
+// AttachClientMetadataDocuments mounts the public, unauthenticated assistant
+// CIMD documents. Every process that receives /.well-known/oauth-client
+// traffic must mount them, because authorization servers, Speakeasy's own
+// included, fetch the document before they accept the client. outboundOrigin is
+// the deployment's pinned outbound origin.
+func AttachClientMetadataDocuments(mux goahttp.Muxer, logger *slog.Logger, db *pgxpool.Pool, outboundOrigin, siteURL *url.URL) {
+	h := &clientMetadataHandler{
+		logger:  logger,
+		db:      db,
+		origin:  outboundOrigin,
+		siteURL: siteURL,
+	}
+	o11y.AttachHandler(mux, http.MethodGet, assistantClientMetadataDocumentPath+"{id}", oops.ErrHandle(h.logger, h.serveDocument).ServeHTTP)
+}
+
+// serveDocument serves GET /.well-known/oauth-client/assistants/{id}. The
+// assistant is resolved by its globally unique primary key. Only an assistant
+// with a stored CIMD client has a document, because the endpoint is public and
+// the document names the assistant, its organization and its project.
+func (h *clientMetadataHandler) serveDocument(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 
 	// Pin the document to the platform host: a custom-domain document would
@@ -159,31 +227,34 @@ func (s *Service) handleAssistantClientMetadataDocument(w http.ResponseWriter, r
 		return oops.E(oops.CodeNotFound, err, "client metadata document not found")
 	}
 
-	if s.core.mcpAuthOrigin() == nil {
+	if h.origin == nil {
 		return oops.E(oops.CodeNotFound, nil, "client metadata document not found")
 	}
 
-	row, err := assistantrepo.New(s.core.db).GetAssistantForClientMetadataDocument(ctx, assistantID)
+	clientID := AssistantClientMetadataDocumentURL(h.origin, assistantID)
+	row, err := assistantrepo.New(h.db).GetPublishedAssistantClientMetadata(ctx, assistantrepo.GetPublishedAssistantClientMetadataParams{
+		AssistantID:         assistantID,
+		ClientIDMetadataUri: pgtype.Text{String: clientID, Valid: true},
+	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return oops.E(oops.CodeNotFound, nil, "client metadata document not found")
 	case err != nil:
-		return oops.E(oops.CodeUnexpected, err, "load assistant client metadata document").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnexpected, err, "load assistant client metadata document").LogError(ctx, h.logger)
 	}
 
-	clientID := AssistantClientMetadataDocumentURL(s.core.mcpAuthOrigin(), assistantID)
-	redirectURI := s.core.mcpAuthRedirectURI(assistantID)
+	redirectURI := assistantMCPAuthRedirectURI(h.origin, assistantID)
 	doc := buildAssistantClientMetadataDocument(
 		clientID,
 		assistantClientName(row.Name),
-		assistantDashboardURI(s.core.siteURL, row.OrganizationSlug, row.ProjectSlug, assistantID.String()),
+		assistantDashboardURI(h.siteURL, row.OrganizationSlug, row.ProjectSlug, assistantID.String()),
 		redirectURI,
 	)
 
 	body, err := json.Marshal(doc)
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "marshal assistant client metadata document").LogError(ctx, s.logger)
+		return oops.E(oops.CodeUnexpected, err, "marshal assistant client metadata document").LogError(ctx, h.logger)
 	}
 
-	return httpcache.WriteCacheableJSON(ctx, w, r, s.logger, "application/json; charset=utf-8", assistantClientMetadataDocumentMaxAgeSeconds, body)
+	return httpcache.WriteCacheableJSON(ctx, w, r, h.logger, "application/json; charset=utf-8", assistantClientMetadataDocumentMaxAgeSeconds, body)
 }

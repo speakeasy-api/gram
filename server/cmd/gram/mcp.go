@@ -26,6 +26,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/agentmanagement"
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
 	"github.com/speakeasy-api/gram/server/internal/aivendors"
+	"github.com/speakeasy-api/gram/server/internal/assistants"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
 	"github.com/speakeasy-api/gram/server/internal/auth/principalcredential"
@@ -506,8 +507,7 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 	if err != nil {
 		return err
 	}
-	internalsessionissuers.AttachDiscovery(mux, db, logger)
-	mcp.Attach(mux, runtime.MCP, runtime.Metadata)
+	attachMCPRoutes(mux, logger, db, runtime, callbackOrigins.Outbound, siteURL)
 	if err := setNotFoundHandler(mux, mcp.NotFoundHandler(logger)); err != nil {
 		return err
 	}
@@ -582,6 +582,15 @@ func runMCPServer(c *cli.Context, shutdown *mcpServerShutdown) error {
 		return fmt.Errorf("serve mcp: %w", serveErr)
 	}
 	return nil
+}
+
+// attachMCPRoutes mounts the tier's MCP, OAuth and OAuth metadata routes. The
+// edge sends all of /.well-known/oauth-client here, so the assistant documents
+// are mounted next to the outbound session client documents mcp.Attach mounts.
+func attachMCPRoutes(mux goahttp.Muxer, logger *slog.Logger, db *pgxpool.Pool, runtime *mcpServerRuntime, outboundOrigin, siteURL *url.URL) {
+	internalsessionissuers.AttachDiscovery(mux, db, logger)
+	assistants.AttachClientMetadataDocuments(mux, logger.With(attr.SlogComponent("assistants")), db, outboundOrigin, siteURL)
+	mcp.Attach(mux, runtime.MCP, runtime.Metadata)
 }
 
 // newMCPServerMux builds the public listener middleware chain for the MCP

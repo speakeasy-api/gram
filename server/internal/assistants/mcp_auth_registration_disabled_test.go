@@ -217,7 +217,7 @@ func TestCreateMCPAuthFlowReusesAStoredClientWhenRegistrationIsDisabled(t *testi
 		_ = json.NewEncoder(w).Encode(mcpAuthClientRegistrationResponse{ClientID: "registered-before", ClientSecret: "secret", ClientSecretExpiresAt: 0})
 	}))
 	t.Cleanup(registrationServer.Close)
-	_, err := h.service.getOrRegisterMCPAuthClient(t.Context(), h.projectID, h.assistantID, mcp.URL+"/mcp/closed", registrationServer.URL, h.service.core.mcpAuthRedirectURI(h.assistantID), false)
+	_, err := h.service.getOrRegisterMCPAuthClient(t.Context(), h.projectID, h.assistantID, mcp.URL+"/mcp/closed", registrationServer.URL, h.service.core.mcpAuthRedirectURI(h.assistantID), mcpAuthCIMDOff)
 	require.NoError(t, err)
 
 	w, err := h.createFlow(t, mcp.URL+"/mcp/closed")

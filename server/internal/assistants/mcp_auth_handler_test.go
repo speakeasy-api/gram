@@ -88,11 +88,11 @@ func TestGetOrRegisterMCPAuthClientReusesRegistration(t *testing.T) {
 	service := newMCPAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	first, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.NoError(t, err)
 	second, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.NoError(t, err)
 
@@ -153,12 +153,12 @@ func TestInvalidateMCPAuthClientForcesRegistration(t *testing.T) {
 	service := newMCPAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	first, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.NoError(t, err)
 	service.invalidateMCPAuthClient(t.Context(), projectID, assistantID, registrationServer.URL, first.ClientID)
 	second, err := service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.NoError(t, err)
 
@@ -188,7 +188,7 @@ func TestGetOrRegisterMCPAuthClientRejectsSoonExpiringRegistration(t *testing.T)
 	service := newMCPAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	_, err = service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.ErrorContains(t, err, "client secret expires before the authorization flow")
 	require.Equal(t, int32(1), registrations.Load())
@@ -214,7 +214,7 @@ func TestGetOrRegisterMCPAuthClientReportsRegistrationDisabled(t *testing.T) {
 	service := newMCPAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	_, err = service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.ErrorIs(t, err, errMCPRegistrationDisabled)
 }
@@ -236,7 +236,7 @@ func TestGetOrRegisterMCPAuthClientKeepsOtherForbiddenRegistrationsGeneric(t *te
 	service := newMCPAuthTestService(t, conn)
 	redirectURI := "https://gram.example.com/rpc/assistantMcpAuth/" + assistantID.String() + "/oauth/callback"
 	_, err = service.getOrRegisterMCPAuthClient(
-		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+		t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 	)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, errMCPRegistrationDisabled)
@@ -276,7 +276,7 @@ func TestGetOrRegisterMCPAuthClientSerializesFirstRegistration(t *testing.T) {
 	var completed atomic.Int32
 	register := func() {
 		result, err := service.getOrRegisterMCPAuthClient(
-			t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, false,
+			t.Context(), projectID, assistantID, registrationServer.URL, registrationServer.URL, redirectURI, mcpAuthCIMDOff,
 		)
 		results <- result
 		errs <- err

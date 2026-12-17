@@ -219,7 +219,11 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 		return oops.E(oops.CodeUnexpected, nil, "mcp authorization server issuer is too long").LogError(ctx, s.logger)
 	}
 
-	useCIMD := s.assistantCIMDAllowed(ctx, claims.OrgID, assistantOrgSlug(ctx)) && issuerSupportsAssistantCIMD(metadata)
+	cimdMode := mcpAuthCIMDOff
+	if issuerSupportsAssistantCIMD(metadata) {
+		cimdMode = s.assistantCIMDMode(ctx, claims.OrgID, assistantOrgSlug(ctx))
+	}
+
 	credentials, err := s.getOrRegisterMCPAuthClient(
 		ctx,
 		projectID,
@@ -227,7 +231,7 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 		metadata.Issuer,
 		metadata.RegistrationEndpoint,
 		redirectURI,
-		useCIMD,
+		cimdMode,
 	)
 	// Ownership is looked up only for a refused or unavailable registration:
 	// it can query custom domains, which a successful flow must not wait on.
@@ -547,7 +551,7 @@ func (s *Service) getOrRegisterMCPAuthClient(
 	oauthServerIssuer string,
 	registrationEndpoint string,
 	redirectURI string,
-	useCIMD bool,
+	cimdMode mcpAuthCIMDMode,
 ) (mcpAuthClientCredentials, error) {
 	queries := assistantrepo.New(s.core.db)
 	coordinationCtx, cancel := context.WithTimeout(ctx, mcpOAuthCoordinationMax)
@@ -576,7 +580,7 @@ func (s *Service) getOrRegisterMCPAuthClient(
 			ClaimLease:        claimLease,
 		})
 		if err == nil && existing.Usable.Bool {
-			if !useCIMD && existing.ClientIDMetadataUri.Valid {
+			if cimdMode == mcpAuthCIMDOff && existing.ClientIDMetadataUri.Valid {
 				// CIMD was switched off, or the authorization server stopped
 				// advertising it. A public client_id it no longer accepts
 				// is retired so the row becomes claimable for DCR below.
@@ -594,7 +598,7 @@ func (s *Service) getOrRegisterMCPAuthClient(
 			}
 		}
 
-		if useCIMD {
+		if cimdMode == mcpAuthCIMDOn {
 			noRow := errors.Is(err, pgx.ErrNoRows)
 			isCIMD := err == nil && existing.ClientIDMetadataUri.Valid
 			invalidatedCIMD := isCIMD && existing.Invalidated.Bool

@@ -1874,13 +1874,39 @@ WHERE
   )
 RETURNING client_id, client_secret_encrypted, client_id_metadata_uri;
 
--- name: GetAssistantForClientMetadataDocument :one
+-- name: GetPublishedAssistantClientMetadata :one
 -- Public CIMD document endpoint lookup. Intentionally NOT project-scoped: the
 -- endpoint is unauthenticated and addresses assistants by their globally
 -- unique primary key. The served document exposes the assistant's display
--- name, dashboard URI, and redirect_uri — the same identity sent upstream as
--- client_id. A deleted assistant or missing org/project yields no row, so
--- the handler 404s.
+-- name, dashboard URI, and redirect_uri, so it is published only once the
+-- assistant has stored a CIMD client for this URL, which happens before the
+-- URL is sent to an authorization server as client_id. An invalidated client
+-- still publishes: servers may hold the URL, and the next sign-in can reuse it.
+SELECT
+  a.id,
+  a.name,
+  p.slug AS project_slug,
+  om.slug AS organization_slug
+FROM assistants a
+JOIN projects p ON p.id = a.project_id AND p.deleted IS FALSE
+JOIN organization_metadata om ON om.id = a.organization_id
+WHERE a.id = @assistant_id
+  AND a.deleted IS FALSE
+  AND EXISTS (
+    SELECT 1
+    FROM assistant_mcp_oauth_clients c
+    WHERE c.project_id = a.project_id
+      AND c.assistant_id = a.id
+      AND c.client_id_metadata_uri = @client_id_metadata_uri
+      AND c.deleted IS FALSE
+  );
+
+-- name: GetAssistantForClientMetadataDocument :one
+-- Resolves an assistant and its dashboard slugs by its globally unique primary
+-- key. Intentionally NOT project-scoped: CIMD admission knows only the id in a
+-- client_id. It does not say whether the assistant's document is published, so
+-- it must not back the public endpoint. A deleted assistant or missing
+-- org/project yields no row.
 SELECT
   a.id,
   a.project_id,
