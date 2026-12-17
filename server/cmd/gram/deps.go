@@ -2283,6 +2283,25 @@ func orgEncryptionUseCaseStores(db *pgxpool.Pool) []orgencryption.UseCaseStores 
 	}
 }
 
+// orgEncryptionCoverageStores lists the copy stores coverage counts
+// platform-key copies through, and whether Speakeasy can move each use case.
+// Every use case orgEncryptionUseCaseStores moves can be moved. Marketplace
+// tokens and function runner keys have stores, but nothing moves them yet. Kept
+// apart from orgEncryptionUseCaseStores so the migrator does not start acting
+// on use cases it was not given.
+func orgEncryptionCoverageStores(db *pgxpool.Pool) []orgencryption.CoverageStores {
+	moved := orgEncryptionUseCaseStores(db)
+	stores := make([]orgencryption.CoverageStores, 0, len(moved)+2)
+	for _, entry := range moved {
+		stores = append(stores, orgencryption.CoverageStores{UseCase: entry.UseCase, Stores: entry.Stores, Movable: true})
+	}
+
+	return append(stores,
+		orgencryption.CoverageStores{UseCase: orgencryption.UseCaseMarketplaceTokens, Stores: []orgencryption.CopyStore{marketplacetokens.NewCopyStore(db)}, Movable: false},
+		orgencryption.CoverageStores{UseCase: orgencryption.UseCaseFunctionRunnerKeys, Stores: []orgencryption.CopyStore{runnerkeys.NewCopyStore(db)}, Movable: false},
+	)
+}
+
 // orgEncryptionSweeper keeps a nil provisioner a nil interface.
 func orgEncryptionSweeper(provisioner *orgencryption.Provisioner) background.OrganizationEncryptionSweeper {
 	if provisioner == nil {

@@ -45,6 +45,46 @@ func BuildListKeysPayload(orgEncryptionListKeysSessionToken string) (*orgencrypt
 	return v, nil
 }
 
+// BuildGetKeyPayload builds the payload for the orgEncryption getKey endpoint
+// from CLI flags.
+func BuildGetKeyPayload(orgEncryptionGetKeyID string, orgEncryptionGetKeySessionToken string) (*orgencryption.GetKeyPayload, error) {
+	var err error
+	var id string
+	{
+		id = orgEncryptionGetKeyID
+		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if orgEncryptionGetKeySessionToken != "" {
+			sessionToken = &orgEncryptionGetKeySessionToken
+		}
+	}
+	v := &orgencryption.GetKeyPayload{}
+	v.ID = id
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
+// BuildListCoveragePayload builds the payload for the orgEncryption
+// listCoverage endpoint from CLI flags.
+func BuildListCoveragePayload(orgEncryptionListCoverageSessionToken string) (*orgencryption.ListCoveragePayload, error) {
+	var sessionToken *string
+	{
+		if orgEncryptionListCoverageSessionToken != "" {
+			sessionToken = &orgEncryptionListCoverageSessionToken
+		}
+	}
+	v := &orgencryption.ListCoveragePayload{}
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildCreateGcpKeyPayload builds the payload for the orgEncryption
 // createGcpKey endpoint from CLI flags.
 func BuildCreateGcpKeyPayload(orgEncryptionCreateGcpKeyBody string, orgEncryptionCreateGcpKeySessionToken string) (*orgencryption.CreateGcpKeyPayload, error) {
@@ -122,6 +162,35 @@ func BuildDeleteKeyPayload(orgEncryptionDeleteKeyID string, orgEncryptionDeleteK
 	}
 	v := &orgencryption.DeleteKeyPayload{}
 	v.ID = id
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
+// BuildStartWithKeyPayload builds the payload for the orgEncryption
+// startWithKey endpoint from CLI flags.
+func BuildStartWithKeyPayload(orgEncryptionStartWithKeyBody string, orgEncryptionStartWithKeySessionToken string) (*orgencryption.StartWithKeyPayload, error) {
+	var err error
+	var body StartWithKeyRequestBody
+	{
+		err = json.Unmarshal([]byte(orgEncryptionStartWithKeyBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"external_key_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.external_key_id", body.ExternalKeyID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if orgEncryptionStartWithKeySessionToken != "" {
+			sessionToken = &orgEncryptionStartWithKeySessionToken
+		}
+	}
+	v := &orgencryption.StartWithKeyPayload{
+		ExternalKeyID: body.ExternalKeyID,
+	}
 	v.SessionToken = sessionToken
 
 	return v, nil

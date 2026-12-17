@@ -618,10 +618,13 @@ orgEncryption.completeSwitch | session | org:admin
 orgEncryption.createGcpKey | session | org:admin
 orgEncryption.deleteKey | session | org:admin
 orgEncryption.getConfig | session | org:read
+orgEncryption.getKey | session | org:read
+orgEncryption.listCoverage | session | org:read
 orgEncryption.listKeys | session | org:read
 orgEncryption.resume | session | org:admin
 orgEncryption.rollbackSwitch | session | org:admin
 orgEncryption.rotateDataKey | session | org:admin
+orgEncryption.startWithKey | session | org:admin
 orgEncryption.switchKey | session | org:admin
 orgEncryption.verifyKey | session | org:admin
 organizationAssets.uploadOrganizationImage | session | org:admin

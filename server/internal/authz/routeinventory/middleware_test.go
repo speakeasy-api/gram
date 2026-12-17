@@ -556,8 +556,8 @@ func isServerField(v *types.Var) bool {
 	if !ok {
 		return false
 	}
-	for i := range server.NumFields() {
-		if server.Field(i) == v {
+	for field := range server.Fields() {
+		if field == v {
 			return true
 		}
 	}

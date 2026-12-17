@@ -59,7 +59,7 @@ export type OrgEncryptionConfigQueryError =
  * getConfig orgEncryption
  *
  * @remarks
- * Get the organization's encryption configuration. Requires org:read. Not found until a feature has encrypted data for the organization.
+ * Get the organization's encryption configuration. Requires org:read. Not found until the organization starts on a key through startWithKey or a feature first encrypts data for it.
  */
 export function useOrgEncryptionConfig(
   request?: GetOrgEncryptionConfigRequest | undefined,
@@ -85,7 +85,7 @@ export function useOrgEncryptionConfig(
  * getConfig orgEncryption
  *
  * @remarks
- * Get the organization's encryption configuration. Requires org:read. Not found until a feature has encrypted data for the organization.
+ * Get the organization's encryption configuration. Requires org:read. Not found until the organization starts on a key through startWithKey or a feature first encrypts data for it.
  */
 export function useOrgEncryptionConfigSuspense(
   request?: GetOrgEncryptionConfigRequest | undefined,

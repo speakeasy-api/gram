@@ -6,13 +6,17 @@ import { orgEncryptionCompleteSwitch } from "../funcs/orgEncryptionCompleteSwitc
 import { orgEncryptionCreateGcpKey } from "../funcs/orgEncryptionCreateGcpKey.js";
 import { orgEncryptionDeleteKey } from "../funcs/orgEncryptionDeleteKey.js";
 import { orgEncryptionGetConfig } from "../funcs/orgEncryptionGetConfig.js";
+import { orgEncryptionGetKey } from "../funcs/orgEncryptionGetKey.js";
+import { orgEncryptionListCoverage } from "../funcs/orgEncryptionListCoverage.js";
 import { orgEncryptionListKeys } from "../funcs/orgEncryptionListKeys.js";
 import { orgEncryptionResume } from "../funcs/orgEncryptionResume.js";
 import { orgEncryptionRollbackSwitch } from "../funcs/orgEncryptionRollbackSwitch.js";
 import { orgEncryptionRotateDataKey } from "../funcs/orgEncryptionRotateDataKey.js";
+import { orgEncryptionStartWithKey } from "../funcs/orgEncryptionStartWithKey.js";
 import { orgEncryptionSwitchKey } from "../funcs/orgEncryptionSwitchKey.js";
 import { orgEncryptionVerifyKey } from "../funcs/orgEncryptionVerifyKey.js";
 import { ClientSDK, RequestOptions } from "../lib/sdks.js";
+import { ListOrgEncryptionCoverageResult } from "../models/components/listorgencryptioncoverageresult.js";
 import { ListOrgEncryptionKeysResult } from "../models/components/listorgencryptionkeysresult.js";
 import { OrgEncryptionConfig } from "../models/components/orgencryptionconfig.js";
 import { OrgEncryptionKey } from "../models/components/orgencryptionkey.js";
@@ -34,6 +38,14 @@ import {
   GetOrgEncryptionConfigSecurity,
 } from "../models/operations/getorgencryptionconfig.js";
 import {
+  GetOrgEncryptionKeyRequest,
+  GetOrgEncryptionKeySecurity,
+} from "../models/operations/getorgencryptionkey.js";
+import {
+  ListOrgEncryptionCoverageRequest,
+  ListOrgEncryptionCoverageSecurity,
+} from "../models/operations/listorgencryptioncoverage.js";
+import {
   ListOrgEncryptionKeysRequest,
   ListOrgEncryptionKeysSecurity,
 } from "../models/operations/listorgencryptionkeys.js";
@@ -50,6 +62,10 @@ import {
   RotateOrgEncryptionDataKeySecurity,
 } from "../models/operations/rotateorgencryptiondatakey.js";
 import {
+  StartOrgEncryptionWithKeyRequest,
+  StartOrgEncryptionWithKeySecurity,
+} from "../models/operations/startorgencryptionwithkey.js";
+import {
   SwitchOrgEncryptionKeyRequest,
   SwitchOrgEncryptionKeySecurity,
 } from "../models/operations/switchorgencryptionkey.js";
@@ -64,7 +80,7 @@ export class OrgEncryption extends ClientSDK {
    * completeSwitch orgEncryption
    *
    * @remarks
-   * Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data.
+   * Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data. Speakeasy first proves the new key works; that check counts against the same per-organization rate limit as verifyKey.
    */
   async completeSwitch(
     request?: CompleteOrgEncryptionKeySwitchRequest | undefined,
@@ -83,7 +99,7 @@ export class OrgEncryption extends ClientSDK {
    * createGcpKey orgEncryption
    *
    * @remarks
-   * Register a customer-managed GCP KMS symmetric key the organization can switch to. Requires org:admin. The key is not used until the organization switches to it.
+   * Register a customer-managed GCP KMS symmetric key. Requires org:admin. The key is not used until the organization starts on it through startWithKey or switches to it through switchKey.
    */
   async createGcpKey(
     request: CreateOrgEncryptionGcpKeyRequest,
@@ -121,7 +137,7 @@ export class OrgEncryption extends ClientSDK {
    * getConfig orgEncryption
    *
    * @remarks
-   * Get the organization's encryption configuration. Requires org:read. Not found until a feature has encrypted data for the organization.
+   * Get the organization's encryption configuration. Requires org:read. Not found until the organization starts on a key through startWithKey or a feature first encrypts data for it.
    */
   async getConfig(
     request?: GetOrgEncryptionConfigRequest | undefined,
@@ -129,6 +145,44 @@ export class OrgEncryption extends ClientSDK {
     options?: RequestOptions,
   ): Promise<OrgEncryptionConfig> {
     return unwrapAsync(orgEncryptionGetConfig(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * getKey orgEncryption
+   *
+   * @remarks
+   * Get one of the organization's encryption keys. Requires org:read.
+   */
+  async getKey(
+    request: GetOrgEncryptionKeyRequest,
+    security?: GetOrgEncryptionKeySecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<OrgEncryptionKey> {
+    return unwrapAsync(orgEncryptionGetKey(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * listCoverage orgEncryption
+   *
+   * @remarks
+   * List which features' stored data the organization's key protects. Requires org:read. Data still sealed with the Speakeasy platform key is not protected by the organization's key until Speakeasy moves it.
+   */
+  async listCoverage(
+    request?: ListOrgEncryptionCoverageRequest | undefined,
+    security?: ListOrgEncryptionCoverageSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<ListOrgEncryptionCoverageResult> {
+    return unwrapAsync(orgEncryptionListCoverage(
       this,
       request,
       security,
@@ -159,7 +213,7 @@ export class OrgEncryption extends ClientSDK {
    * resume orgEncryption
    *
    * @remarks
-   * Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again.
+   * Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again. Resuming a configuration that is not suspended does nothing. The key check counts against the same per-organization rate limit as verifyKey.
    */
   async resume(
     request?: ResumeOrgEncryptionRequest | undefined,
@@ -178,7 +232,7 @@ export class OrgEncryption extends ClientSDK {
    * rollbackSwitch orgEncryption
    *
    * @remarks
-   * Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin.
+   * Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin. Speakeasy first proves the previous key works; that check counts against the same per-organization rate limit as verifyKey.
    */
   async rollbackSwitch(
     request?: RollbackOrgEncryptionKeySwitchRequest | undefined,
@@ -197,7 +251,7 @@ export class OrgEncryption extends ClientSDK {
    * rotateDataKey orgEncryption
    *
    * @remarks
-   * Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written.
+   * Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written. Wrapping the new key counts against the same per-organization rate limit as verifyKey.
    */
   async rotateDataKey(
     request: RotateOrgEncryptionDataKeyRequest,
@@ -213,10 +267,29 @@ export class OrgEncryption extends ClientSDK {
   }
 
   /**
+   * startWithKey orgEncryption
+   *
+   * @remarks
+   * Start protecting the organization's data with a customer-managed key, for an organization that has no encryption configuration yet. Requires org:admin. Speakeasy verifies the key, then records it as the organization's key; features create their data encryption keys under it as they first encrypt. Refused with a conflict once a configuration exists; switch keys instead. The key check counts against the same per-organization rate limit as verifyKey.
+   */
+  async startWithKey(
+    request: StartOrgEncryptionWithKeyRequest,
+    security?: StartOrgEncryptionWithKeySecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<OrgEncryptionConfig> {
+    return unwrapAsync(orgEncryptionStartWithKey(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
    * switchKey orgEncryption
    *
    * @remarks
-   * Start switching the organization to a customer-managed key. Requires org:admin. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back.
+   * Start switching the organization to a customer-managed key. Requires org:admin. Not found until the organization has an encryption configuration; start with startWithKey instead. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back. The key check counts against the same per-organization rate limit as verifyKey.
    */
   async switchKey(
     request: SwitchOrgEncryptionKeyRequest,

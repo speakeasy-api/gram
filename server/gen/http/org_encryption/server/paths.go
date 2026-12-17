@@ -17,6 +17,16 @@ func ListKeysOrgEncryptionPath() string {
 	return "/rpc/orgEncryption.listKeys"
 }
 
+// GetKeyOrgEncryptionPath returns the URL path to the orgEncryption service getKey HTTP endpoint.
+func GetKeyOrgEncryptionPath() string {
+	return "/rpc/orgEncryption.getKey"
+}
+
+// ListCoverageOrgEncryptionPath returns the URL path to the orgEncryption service listCoverage HTTP endpoint.
+func ListCoverageOrgEncryptionPath() string {
+	return "/rpc/orgEncryption.listCoverage"
+}
+
 // CreateGcpKeyOrgEncryptionPath returns the URL path to the orgEncryption service createGcpKey HTTP endpoint.
 func CreateGcpKeyOrgEncryptionPath() string {
 	return "/rpc/orgEncryption.createGcpKey"
@@ -30,6 +40,11 @@ func VerifyKeyOrgEncryptionPath() string {
 // DeleteKeyOrgEncryptionPath returns the URL path to the orgEncryption service deleteKey HTTP endpoint.
 func DeleteKeyOrgEncryptionPath() string {
 	return "/rpc/orgEncryption.deleteKey"
+}
+
+// StartWithKeyOrgEncryptionPath returns the URL path to the orgEncryption service startWithKey HTTP endpoint.
+func StartWithKeyOrgEncryptionPath() string {
+	return "/rpc/orgEncryption.startWithKey"
 }
 
 // SwitchKeyOrgEncryptionPath returns the URL path to the orgEncryption service switchKey HTTP endpoint.

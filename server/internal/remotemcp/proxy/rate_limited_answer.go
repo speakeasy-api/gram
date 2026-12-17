@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"mime"
 	"net/http"
@@ -68,9 +69,7 @@ func (p *Proxy) writeRateLimitedAnswer(ctx context.Context, w http.ResponseWrite
 		}
 	}
 	data := make(map[string]any, len(answer.Data)+1)
-	for k, v := range answer.Data {
-		data[k] = v
-	}
+	maps.Copy(data, answer.Data)
 	seconds, ok := retryAfterSeconds(answer.Header.Get("Retry-After"), time.Now())
 	if ok {
 		data["retry_after_seconds"] = seconds

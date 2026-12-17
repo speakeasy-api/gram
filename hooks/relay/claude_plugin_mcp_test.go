@@ -3,6 +3,7 @@ package relay
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/speakeasy-api/agenthooks"
@@ -44,9 +45,9 @@ func installClaudePlugin(t *testing.T, configRoot, key, scope, projectPath, mcpJ
 
 func lastToolRequest(t *testing.T, fs *fakeServer) components.IngestRequestBody {
 	t.Helper()
-	for i := len(fs.requests) - 1; i >= 0; i-- {
-		if fs.requests[i].Event.Type == components.TypeToolRequested {
-			return fs.requests[i]
+	for _, v := range slices.Backward(fs.requests) {
+		if v.Event.Type == components.TypeToolRequested {
+			return v
 		}
 	}
 	t.Fatal("no tool.requested event relayed")

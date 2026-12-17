@@ -54,7 +54,7 @@ export type RollbackOrgEncryptionKeySwitchMutationError =
  * rollbackSwitch orgEncryption
  *
  * @remarks
- * Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin.
+ * Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin. Speakeasy first proves the previous key works; that check counts against the same per-organization rate limit as verifyKey.
  */
 export function useRollbackOrgEncryptionKeySwitchMutation(
   options?: MutationHookOptions<

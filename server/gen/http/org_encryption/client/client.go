@@ -25,6 +25,13 @@ type Client struct {
 	// endpoint.
 	ListKeysDoer goahttp.Doer
 
+	// GetKey Doer is the HTTP client used to make requests to the getKey endpoint.
+	GetKeyDoer goahttp.Doer
+
+	// ListCoverage Doer is the HTTP client used to make requests to the
+	// listCoverage endpoint.
+	ListCoverageDoer goahttp.Doer
+
 	// CreateGcpKey Doer is the HTTP client used to make requests to the
 	// createGcpKey endpoint.
 	CreateGcpKeyDoer goahttp.Doer
@@ -36,6 +43,10 @@ type Client struct {
 	// DeleteKey Doer is the HTTP client used to make requests to the deleteKey
 	// endpoint.
 	DeleteKeyDoer goahttp.Doer
+
+	// StartWithKey Doer is the HTTP client used to make requests to the
+	// startWithKey endpoint.
+	StartWithKeyDoer goahttp.Doer
 
 	// SwitchKey Doer is the HTTP client used to make requests to the switchKey
 	// endpoint.
@@ -79,9 +90,12 @@ func NewClient(
 	return &Client{
 		GetConfigDoer:       doer,
 		ListKeysDoer:        doer,
+		GetKeyDoer:          doer,
+		ListCoverageDoer:    doer,
 		CreateGcpKeyDoer:    doer,
 		VerifyKeyDoer:       doer,
 		DeleteKeyDoer:       doer,
+		StartWithKeyDoer:    doer,
 		SwitchKeyDoer:       doer,
 		CompleteSwitchDoer:  doer,
 		RollbackSwitchDoer:  doer,
@@ -138,6 +152,54 @@ func (c *Client) ListKeys() goa.Endpoint {
 		resp, err := c.ListKeysDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("orgEncryption", "listKeys", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetKey returns an endpoint that makes HTTP requests to the orgEncryption
+// service getKey server.
+func (c *Client) GetKey() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetKeyRequest(c.encoder)
+		decodeResponse = DecodeGetKeyResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetKeyRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetKeyDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("orgEncryption", "getKey", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListCoverage returns an endpoint that makes HTTP requests to the
+// orgEncryption service listCoverage server.
+func (c *Client) ListCoverage() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListCoverageRequest(c.encoder)
+		decodeResponse = DecodeListCoverageResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListCoverageRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListCoverageDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("orgEncryption", "listCoverage", err)
 		}
 		return decodeResponse(resp)
 	}
@@ -210,6 +272,30 @@ func (c *Client) DeleteKey() goa.Endpoint {
 		resp, err := c.DeleteKeyDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("orgEncryption", "deleteKey", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// StartWithKey returns an endpoint that makes HTTP requests to the
+// orgEncryption service startWithKey server.
+func (c *Client) StartWithKey() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeStartWithKeyRequest(c.encoder)
+		decodeResponse = DecodeStartWithKeyResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildStartWithKeyRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.StartWithKeyDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("orgEncryption", "startWithKey", err)
 		}
 		return decodeResponse(resp)
 	}

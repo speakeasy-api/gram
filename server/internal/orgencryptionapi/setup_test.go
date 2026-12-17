@@ -28,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures/productfeaturestest"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/slackcredentials"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
@@ -54,11 +55,12 @@ func TestMain(m *testing.M) {
 }
 
 type testInstance struct {
-	service  *orgencryptionapi.Service
-	fixture  *orgencryptiontest.Fixture
-	conn     *pgxpool.Pool
-	features *productfeatures.Client
-	orgID    string
+	service     *orgencryptionapi.Service
+	transitions *orgencryption.Transitions
+	fixture     *orgencryptiontest.Fixture
+	conn        *pgxpool.Pool
+	features    *productfeatures.Client
+	orgID       string
 }
 
 func newTestService(t *testing.T) (context.Context, *testInstance) {
@@ -100,10 +102,11 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	fixture := orgencryptiontest.New(t, conn)
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 	features := productfeatures.NewClient(logger, tracerProvider, conn, redisClient)
+	transitions := orgencryption.NewTransitions(logger, conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: 0})
 
-	service := orgencryptionapi.NewService(logger, tracerProvider, testenv.NewMeterProvider(t), conn, sessionManager, authzEngine, audit.NewLogger(), fixture.Provisioner, features, ratelimit.NewRedisStore(redisClient))
+	service := orgencryptionapi.NewService(logger, tracerProvider, testenv.NewMeterProvider(t), conn, sessionManager, authzEngine, audit.NewLogger(), fixture.Provisioner, transitions, []orgencryption.CoverageStores{{UseCase: orgencryption.UseCaseSlackWorkspaceTokens, Stores: []orgencryption.CopyStore{slackcredentials.NewCopyStore(conn)}, Movable: true}}, features, ratelimit.NewRedisStore(redisClient))
 
-	ti := &testInstance{service: service, fixture: fixture, conn: conn, features: features, orgID: orgID}
+	ti := &testInstance{service: service, transitions: transitions, fixture: fixture, conn: conn, features: features, orgID: orgID}
 	productfeaturestest.Enable(t, ctx, conn, features, orgID, productfeatures.FeatureCustomerManagedEncryptionKeys)
 
 	return ctx, ti

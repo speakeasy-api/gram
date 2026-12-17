@@ -172,7 +172,7 @@ func UsageCommands() []string {
 		"okta-resource-connections (list|confirm|reset)",
 		"okta-server-suggestions (list|dismiss|restore)",
 		"organizations (get|get-gateway|get-project-gateway|send-invite|revoke-invite|update-invite-role|list-invites|list-users|remove-user|revoke-member-sign-ins|enable-webhooks|disable-webhooks|create-portal-session|get-onboarding-status|verify-onboarding-hooks-setup|send-enterprise-admin-onboarding-email|generate-work-os-admin-portal-link|list-setup-tasks|update-setup-task|submit-onboarding-survey)",
-		"org-encryption (get-config|list-keys|create-gcp-key|verify-key|delete-key|switch-key|complete-switch|rollback-switch|rotate-data-key|resume)",
+		"org-encryption (get-config|list-keys|get-key|list-coverage|create-gcp-key|verify-key|delete-key|start-with-key|switch-key|complete-switch|rollback-switch|rotate-data-key|resume)",
 		"otel (logs|metrics|traces)",
 		"admin-assets upload-platform-image",
 		"admin-chat-analysis (get-settings|upsert-work-units-settings|upsert-business-memory-settings|trigger-analysis)",
@@ -2394,6 +2394,13 @@ func ParseEndpoint(
 		orgEncryptionListKeysFlags            = flag.NewFlagSet("list-keys", flag.ExitOnError)
 		orgEncryptionListKeysSessionTokenFlag = orgEncryptionListKeysFlags.String("session-token", "", "")
 
+		orgEncryptionGetKeyFlags            = flag.NewFlagSet("get-key", flag.ExitOnError)
+		orgEncryptionGetKeyIDFlag           = orgEncryptionGetKeyFlags.String("id", "REQUIRED", "")
+		orgEncryptionGetKeySessionTokenFlag = orgEncryptionGetKeyFlags.String("session-token", "", "")
+
+		orgEncryptionListCoverageFlags            = flag.NewFlagSet("list-coverage", flag.ExitOnError)
+		orgEncryptionListCoverageSessionTokenFlag = orgEncryptionListCoverageFlags.String("session-token", "", "")
+
 		orgEncryptionCreateGcpKeyFlags            = flag.NewFlagSet("create-gcp-key", flag.ExitOnError)
 		orgEncryptionCreateGcpKeyBodyFlag         = orgEncryptionCreateGcpKeyFlags.String("body", "REQUIRED", "")
 		orgEncryptionCreateGcpKeySessionTokenFlag = orgEncryptionCreateGcpKeyFlags.String("session-token", "", "")
@@ -2405,6 +2412,10 @@ func ParseEndpoint(
 		orgEncryptionDeleteKeyFlags            = flag.NewFlagSet("delete-key", flag.ExitOnError)
 		orgEncryptionDeleteKeyIDFlag           = orgEncryptionDeleteKeyFlags.String("id", "REQUIRED", "")
 		orgEncryptionDeleteKeySessionTokenFlag = orgEncryptionDeleteKeyFlags.String("session-token", "", "")
+
+		orgEncryptionStartWithKeyFlags            = flag.NewFlagSet("start-with-key", flag.ExitOnError)
+		orgEncryptionStartWithKeyBodyFlag         = orgEncryptionStartWithKeyFlags.String("body", "REQUIRED", "")
+		orgEncryptionStartWithKeySessionTokenFlag = orgEncryptionStartWithKeyFlags.String("session-token", "", "")
 
 		orgEncryptionSwitchKeyFlags            = flag.NewFlagSet("switch-key", flag.ExitOnError)
 		orgEncryptionSwitchKeyBodyFlag         = orgEncryptionSwitchKeyFlags.String("body", "REQUIRED", "")
@@ -6440,9 +6451,12 @@ func ParseEndpoint(
 	orgEncryptionFlags.Usage = orgEncryptionUsage
 	orgEncryptionGetConfigFlags.Usage = orgEncryptionGetConfigUsage
 	orgEncryptionListKeysFlags.Usage = orgEncryptionListKeysUsage
+	orgEncryptionGetKeyFlags.Usage = orgEncryptionGetKeyUsage
+	orgEncryptionListCoverageFlags.Usage = orgEncryptionListCoverageUsage
 	orgEncryptionCreateGcpKeyFlags.Usage = orgEncryptionCreateGcpKeyUsage
 	orgEncryptionVerifyKeyFlags.Usage = orgEncryptionVerifyKeyUsage
 	orgEncryptionDeleteKeyFlags.Usage = orgEncryptionDeleteKeyUsage
+	orgEncryptionStartWithKeyFlags.Usage = orgEncryptionStartWithKeyUsage
 	orgEncryptionSwitchKeyFlags.Usage = orgEncryptionSwitchKeyUsage
 	orgEncryptionCompleteSwitchFlags.Usage = orgEncryptionCompleteSwitchUsage
 	orgEncryptionRollbackSwitchFlags.Usage = orgEncryptionRollbackSwitchUsage
@@ -8821,6 +8835,12 @@ func ParseEndpoint(
 			case "list-keys":
 				epf = orgEncryptionListKeysFlags
 
+			case "get-key":
+				epf = orgEncryptionGetKeyFlags
+
+			case "list-coverage":
+				epf = orgEncryptionListCoverageFlags
+
 			case "create-gcp-key":
 				epf = orgEncryptionCreateGcpKeyFlags
 
@@ -8829,6 +8849,9 @@ func ParseEndpoint(
 
 			case "delete-key":
 				epf = orgEncryptionDeleteKeyFlags
+
+			case "start-with-key":
+				epf = orgEncryptionStartWithKeyFlags
 
 			case "switch-key":
 				epf = orgEncryptionSwitchKeyFlags
@@ -12422,6 +12445,12 @@ func ParseEndpoint(
 			case "list-keys":
 				endpoint = c.ListKeys()
 				data, err = orgencryptionc.BuildListKeysPayload(*orgEncryptionListKeysSessionTokenFlag)
+			case "get-key":
+				endpoint = c.GetKey()
+				data, err = orgencryptionc.BuildGetKeyPayload(*orgEncryptionGetKeyIDFlag, *orgEncryptionGetKeySessionTokenFlag)
+			case "list-coverage":
+				endpoint = c.ListCoverage()
+				data, err = orgencryptionc.BuildListCoveragePayload(*orgEncryptionListCoverageSessionTokenFlag)
 			case "create-gcp-key":
 				endpoint = c.CreateGcpKey()
 				data, err = orgencryptionc.BuildCreateGcpKeyPayload(*orgEncryptionCreateGcpKeyBodyFlag, *orgEncryptionCreateGcpKeySessionTokenFlag)
@@ -12431,6 +12460,9 @@ func ParseEndpoint(
 			case "delete-key":
 				endpoint = c.DeleteKey()
 				data, err = orgencryptionc.BuildDeleteKeyPayload(*orgEncryptionDeleteKeyIDFlag, *orgEncryptionDeleteKeySessionTokenFlag)
+			case "start-with-key":
+				endpoint = c.StartWithKey()
+				data, err = orgencryptionc.BuildStartWithKeyPayload(*orgEncryptionStartWithKeyBodyFlag, *orgEncryptionStartWithKeySessionTokenFlag)
 			case "switch-key":
 				endpoint = c.SwitchKey()
 				data, err = orgencryptionc.BuildSwitchKeyPayload(*orgEncryptionSwitchKeyBodyFlag, *orgEncryptionSwitchKeySessionTokenFlag)
@@ -24356,16 +24388,19 @@ func orgEncryptionUsage() {
 	fmt.Fprintln(os.Stderr, `Manage the key encryption key that protects an organization's data: Speakeasy-managed by default, or a customer-managed GCP KMS key.`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] org-encryption COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    get-config: Get the organization's encryption configuration. Requires org:read. Not found until a feature has encrypted data for the organization.`)
+	fmt.Fprintln(os.Stderr, `    get-config: Get the organization's encryption configuration. Requires org:read. Not found until the organization starts on a key through startWithKey or a feature first encrypts data for it.`)
 	fmt.Fprintln(os.Stderr, `    list-keys: List the organization's encryption keys, Speakeasy-managed and customer-managed. Requires org:read.`)
-	fmt.Fprintln(os.Stderr, `    create-gcp-key: Register a customer-managed GCP KMS symmetric key the organization can switch to. Requires org:admin. The key is not used until the organization switches to it.`)
+	fmt.Fprintln(os.Stderr, `    get-key: Get one of the organization's encryption keys. Requires org:read.`)
+	fmt.Fprintln(os.Stderr, `    list-coverage: List which features' stored data the organization's key protects. Requires org:read. Data still sealed with the Speakeasy platform key is not protected by the organization's key until Speakeasy moves it.`)
+	fmt.Fprintln(os.Stderr, `    create-gcp-key: Register a customer-managed GCP KMS symmetric key. Requires org:admin. The key is not used until the organization starts on it through startWithKey or switches to it through switchKey.`)
 	fmt.Fprintln(os.Stderr, `    verify-key: Probe that Speakeasy can reach an encryption key and use it: encrypt a probe payload and decrypt it again. Performs real KMS operations, billed to the key's owner and recorded in their audit log. Nothing is persisted. Rate limited per organization. Requires org:admin.`)
 	fmt.Fprintln(os.Stderr, `    delete-key: Delete a customer-managed encryption key. Requires org:admin. Refused with a conflict while the key is the organization's key, is being switched to or away from, or still wraps any data encryption key, because the data it protects would become unreadable. Speakeasy-managed keys cannot be deleted.`)
-	fmt.Fprintln(os.Stderr, `    switch-key: Start switching the organization to a customer-managed key. Requires org:admin. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back.`)
-	fmt.Fprintln(os.Stderr, `    complete-switch: Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data.`)
-	fmt.Fprintln(os.Stderr, `    rollback-switch: Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin.`)
-	fmt.Fprintln(os.Stderr, `    rotate-data-key: Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written.`)
-	fmt.Fprintln(os.Stderr, `    resume: Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again.`)
+	fmt.Fprintln(os.Stderr, `    start-with-key: Start protecting the organization's data with a customer-managed key, for an organization that has no encryption configuration yet. Requires org:admin. Speakeasy verifies the key, then records it as the organization's key; features create their data encryption keys under it as they first encrypt. Refused with a conflict once a configuration exists; switch keys instead. The key check counts against the same per-organization rate limit as verifyKey.`)
+	fmt.Fprintln(os.Stderr, `    switch-key: Start switching the organization to a customer-managed key. Requires org:admin. Not found until the organization has an encryption configuration; start with startWithKey instead. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back. The key check counts against the same per-organization rate limit as verifyKey.`)
+	fmt.Fprintln(os.Stderr, `    complete-switch: Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data. Speakeasy first proves the new key works; that check counts against the same per-organization rate limit as verifyKey.`)
+	fmt.Fprintln(os.Stderr, `    rollback-switch: Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin. Speakeasy first proves the previous key works; that check counts against the same per-organization rate limit as verifyKey.`)
+	fmt.Fprintln(os.Stderr, `    rotate-data-key: Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written. Wrapping the new key counts against the same per-organization rate limit as verifyKey.`)
+	fmt.Fprintln(os.Stderr, `    resume: Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again. Resuming a configuration that is not suspended does nothing. The key check counts against the same per-organization rate limit as verifyKey.`)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Additional help:")
 	fmt.Fprintf(os.Stderr, "    %s org-encryption COMMAND --help\n", os.Args[0])
@@ -24378,7 +24413,7 @@ func orgEncryptionGetConfigUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Get the organization's encryption configuration. Requires org:read. Not found until a feature has encrypted data for the organization.`)
+	fmt.Fprintln(os.Stderr, `Get the organization's encryption configuration. Requires org:read. Not found until the organization starts on a key through startWithKey or a feature first encrypts data for it.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
@@ -24406,6 +24441,44 @@ func orgEncryptionListKeysUsage() {
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "org-encryption list-keys --session-token \"abc123\"")
 }
 
+func orgEncryptionGetKeyUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] org-encryption get-key", os.Args[0])
+	fmt.Fprint(os.Stderr, " -id STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Get one of the organization's encryption keys. Requires org:read.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "org-encryption get-key --id \"550e8400-e29b-41d4-a716-446655440000\" --session-token \"abc123\"")
+}
+
+func orgEncryptionListCoverageUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] org-encryption list-coverage", os.Args[0])
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `List which features' stored data the organization's key protects. Requires org:read. Data still sealed with the Speakeasy platform key is not protected by the organization's key until Speakeasy moves it.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "org-encryption list-coverage --session-token \"abc123\"")
+}
+
 func orgEncryptionCreateGcpKeyUsage() {
 	// Header with flags
 	fmt.Fprintf(os.Stderr, "%s [flags] org-encryption create-gcp-key", os.Args[0])
@@ -24415,7 +24488,7 @@ func orgEncryptionCreateGcpKeyUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Register a customer-managed GCP KMS symmetric key the organization can switch to. Requires org:admin. The key is not used until the organization switches to it.`)
+	fmt.Fprintln(os.Stderr, `Register a customer-managed GCP KMS symmetric key. Requires org:admin. The key is not used until the organization starts on it through startWithKey or switches to it through switchKey.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)
@@ -24466,6 +24539,26 @@ func orgEncryptionDeleteKeyUsage() {
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "org-encryption delete-key --id \"550e8400-e29b-41d4-a716-446655440000\" --session-token \"abc123\"")
 }
 
+func orgEncryptionStartWithKeyUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] org-encryption start-with-key", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Start protecting the organization's data with a customer-managed key, for an organization that has no encryption configuration yet. Requires org:admin. Speakeasy verifies the key, then records it as the organization's key; features create their data encryption keys under it as they first encrypt. Refused with a conflict once a configuration exists; switch keys instead. The key check counts against the same per-organization rate limit as verifyKey.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "org-encryption start-with-key --body '{\n      \"external_key_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }' --session-token \"abc123\"")
+}
+
 func orgEncryptionSwitchKeyUsage() {
 	// Header with flags
 	fmt.Fprintf(os.Stderr, "%s [flags] org-encryption switch-key", os.Args[0])
@@ -24475,7 +24568,7 @@ func orgEncryptionSwitchKeyUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Start switching the organization to a customer-managed key. Requires org:admin. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back.`)
+	fmt.Fprintln(os.Stderr, `Start switching the organization to a customer-managed key. Requires org:admin. Not found until the organization has an encryption configuration; start with startWithKey instead. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back. The key check counts against the same per-organization rate limit as verifyKey.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)
@@ -24494,7 +24587,7 @@ func orgEncryptionCompleteSwitchUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data.`)
+	fmt.Fprintln(os.Stderr, `Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data. Speakeasy first proves the new key works; that check counts against the same per-organization rate limit as verifyKey.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
@@ -24512,7 +24605,7 @@ func orgEncryptionRollbackSwitchUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin.`)
+	fmt.Fprintln(os.Stderr, `Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin. Speakeasy first proves the previous key works; that check counts against the same per-organization rate limit as verifyKey.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
@@ -24531,7 +24624,7 @@ func orgEncryptionRotateDataKeyUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written.`)
+	fmt.Fprintln(os.Stderr, `Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written. Wrapping the new key counts against the same per-organization rate limit as verifyKey.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)
@@ -24550,7 +24643,7 @@ func orgEncryptionResumeUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again.`)
+	fmt.Fprintln(os.Stderr, `Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again. Resuming a configuration that is not suspended does nothing. The key check counts against the same per-organization rate limit as verifyKey.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)

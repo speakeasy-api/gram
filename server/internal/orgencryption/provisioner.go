@@ -70,12 +70,27 @@ type Actor struct {
 
 	// DisplayName renders the actor in the audit log, when known.
 	DisplayName *string
+
+	// ChargeProbe takes one key check from the actor's budget before a
+	// change contacts KMS to prove a key. It runs only once the change is
+	// otherwise eligible, so a refused request costs nothing. Nil for
+	// Speakeasy's own work, such as the health probe, which is not charged.
+	ChargeProbe func(ctx context.Context) error
+}
+
+// chargeProbe takes one key check from the actor's budget, if it has one.
+func (a Actor) chargeProbe(ctx context.Context) error {
+	if a.ChargeProbe == nil {
+		return nil
+	}
+
+	return a.ChargeProbe(ctx)
 }
 
 // SystemActor attributes a change to the provisioner itself, for lazy
 // provisioning and the health probe.
 func SystemActor() Actor {
-	return Actor{Principal: urn.NewSystemPrincipal(systemActorComponent), DisplayName: new("Speakeasy")}
+	return Actor{Principal: urn.NewSystemPrincipal(systemActorComponent), DisplayName: new("Speakeasy"), ChargeProbe: nil}
 }
 
 // ProvisionerConfig configures key management.
@@ -355,6 +370,13 @@ func (p *Provisioner) createDataKey(ctx context.Context, logger *slog.Logger, co
 	if err := requireUsableState(config.State); err != nil {
 		return err
 	}
+	// A rotation an admin asks for wraps under KMS like a key check, so it
+	// draws on the same budget; lazy provisioning is Speakeasy's own work.
+	if rotate {
+		if err := actor.chargeProbe(ctx); err != nil {
+			return err
+		}
+	}
 
 	dataKeyID, err := uuid.NewV7()
 	if err != nil {
@@ -450,9 +472,23 @@ func (p *Provisioner) RotateDataKey(ctx context.Context, organizationID string, 
 	}
 	logger := p.logger.With(attr.SlogOrganizationID(organizationID))
 
-	config, err := getConfig(ctx, repo.New(p.db), organizationID)
+	q := repo.New(p.db)
+	config, err := getConfig(ctx, q, organizationID)
 	if err != nil {
 		return err
+	}
+	if err := requireUsableState(config.State); err != nil {
+		return err
+	}
+	// Only an existing data key can be rotated. Check before createDataKey
+	// charges the actor's budget and wraps a new key under KMS; the
+	// transaction checks again under the lock.
+	_, err = q.GetActiveDataEncryptionKey(ctx, repo.GetActiveDataEncryptionKeyParams{OrganizationID: organizationID, UseCase: string(useCase)})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return ErrNotProvisioned
+	case err != nil:
+		return fmt.Errorf("load active data encryption key: %w", err)
 	}
 
 	return p.createDataKey(ctx, logger, config, useCase, actor, true)
@@ -521,8 +557,11 @@ func (p *Provisioner) SwitchKey(ctx context.Context, organizationID string, keyI
 	}
 	defer o11y.LogDefer(ctx, logger, "close kms encryption client", next.Close)
 
-	if result := gcpkms.VerifyEncryptionKey(ctx, next.client, next.resourceName); !result.Verified {
-		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("%w: key failed verification (%s): %s", ErrInvalidKey, result.Reason, conv.TruncateDetail(result.Detail, reasonMaxLen))
+	if err := actor.chargeProbe(ctx); err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
+	}
+	if err := verifyKeyInUse(ctx, next); err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
 	}
 
 	current, err := p.keys.open(ctx, logger, q, organizationID, config.KekExternalKeyID)
@@ -629,6 +668,102 @@ func (p *Provisioner) SwitchKey(ctx context.Context, organizationID string, keyI
 	return switched, nil
 }
 
+// StartWithKey creates the organization's configuration with a customer key
+// it registered as the KEK, for an organization that has none yet. Nothing
+// is wrapped yet; EnsureUseCase later creates each use case's DEK under the
+// key. It returns ErrAlreadyProvisioned once a configuration exists, including
+// one a concurrent request created first, and the caller switches keys
+// instead.
+func (p *Provisioner) StartWithKey(ctx context.Context, organizationID string, keyID uuid.UUID, actor Actor) (repo.OrganizationEncryptionConfig, error) {
+	logger := p.logger.With(attr.SlogOrganizationID(organizationID))
+	q := repo.New(p.db)
+
+	_, err := q.GetOrganizationEncryptionConfig(ctx, organizationID)
+	switch {
+	case err == nil:
+		return repo.OrganizationEncryptionConfig{}, ErrAlreadyProvisioned
+	case !errors.Is(err, pgx.ErrNoRows):
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("load organization encryption config: %w", err)
+	}
+
+	key, err := p.keys.open(ctx, logger, q, organizationID, keyID)
+	if err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
+	}
+	defer o11y.LogDefer(ctx, logger, "close kms encryption client", key.Close)
+
+	// A managed KEK is only ever minted together with the configuration
+	// naming it, so it never stands alone to start on.
+	if key.managed {
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("%w: only customer-managed keys can be started on", ErrInvalidKey)
+	}
+	if err := actor.chargeProbe(ctx); err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
+	}
+	if err := verifyKeyInUse(ctx, key); err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
+	}
+
+	tx, err := p.db.Begin(ctx)
+	if err != nil {
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("begin organization encryption transaction: %w", err)
+	}
+	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	tq := repo.New(tx)
+	if err := lockOrganization(ctx, tq, organizationID); err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
+	}
+
+	_, err = tq.GetOrganizationEncryptionConfig(ctx, organizationID)
+	switch {
+	case err == nil:
+		return repo.OrganizationEncryptionConfig{}, ErrAlreadyProvisioned
+	case !errors.Is(err, pgx.ErrNoRows):
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("re-read organization encryption config: %w", err)
+	}
+
+	// The key was verified before the transaction; re-check it under a lock
+	// that a concurrent delete must wait on.
+	target, err := tq.LockEncryptionKeyForSwitch(ctx, repo.LockEncryptionKeyForSwitchParams{ID: keyID, OrganizationID: organizationID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("%w: key was deleted", ErrInvalidKey)
+	case err != nil:
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("lock key encryption key to start on: %w", err)
+	}
+	if target.Managed {
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("%w: only customer-managed keys can be started on", ErrInvalidKey)
+	}
+
+	config, err := tq.CreateOrganizationEncryptionConfig(ctx, repo.CreateOrganizationEncryptionConfigParams{
+		OrganizationID:   organizationID,
+		Mode:             string(ModeCustomerManaged),
+		State:            string(ConfigStateActive),
+		KekExternalKeyID: keyID,
+	})
+	if err != nil {
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("create organization encryption config: %w", err)
+	}
+
+	if err := p.audit.LogOrganizationEncryptionConfigCreate(ctx, tx, configEvent(actor, nil, &config)); err != nil {
+		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("audit organization encryption config create: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return repo.OrganizationEncryptionConfig{}, &commitError{err: err}
+	}
+	p.forget(organizationID)
+
+	return config, nil
+}
+
+// SwitchGracePeriod is how long a switch keeps the previous KEK's wraps before
+// the health probe may complete it.
+func (p *Provisioner) SwitchGracePeriod() time.Duration {
+	return p.cfg.SwitchGracePeriod
+}
+
 // CompleteSwitch drops the previous KEK's wraps once the current KEK is proven
 // to unwrap every readable DEK. A managed previous KEK is then disabled by the
 // sweep after the managed key retention.
@@ -644,6 +779,9 @@ func (p *Provisioner) CompleteSwitch(ctx context.Context, organizationID string,
 	}
 	if ConfigState(pending.State) != ConfigStateSwitching || !pending.PreviousKekExternalKeyID.Valid {
 		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("%w: no switch is in flight", ErrInvalidState)
+	}
+	if err := actor.chargeProbe(ctx); err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
 	}
 	if err := p.requireUnwrapsAll(ctx, logger, organizationID, pending.KekExternalKeyID); err != nil {
 		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("current key cannot take over: %w", err)
@@ -709,6 +847,9 @@ func (p *Provisioner) RollbackSwitch(ctx context.Context, organizationID string,
 	}
 	if ConfigState(pending.State) != ConfigStateSwitching || !pending.PreviousKekExternalKeyID.Valid {
 		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("%w: no switch is in flight", ErrInvalidState)
+	}
+	if err := actor.chargeProbe(ctx); err != nil {
+		return repo.OrganizationEncryptionConfig{}, err
 	}
 	if err := p.requireUnwrapsAll(ctx, logger, organizationID, pending.PreviousKekExternalKeyID.UUID); err != nil {
 		return repo.OrganizationEncryptionConfig{}, fmt.Errorf("previous key cannot take back over: %w", err)
@@ -787,6 +928,14 @@ func (p *Provisioner) Resume(ctx context.Context, organizationID string, actor A
 
 	config, err := getConfig(ctx, repo.New(p.db), organizationID)
 	if err != nil {
+		return err
+	}
+	// Only a suspended configuration resumes; anything else is already
+	// resumed, so there is no key to prove and no KMS call to make.
+	if ConfigState(config.State) != ConfigStateSuspended {
+		return nil
+	}
+	if err := actor.chargeProbe(ctx); err != nil {
 		return err
 	}
 	if _, err := p.probeKey(ctx, logger, organizationID, config.KekExternalKeyID); err != nil {
@@ -1010,6 +1159,11 @@ func (p *Provisioner) requireUnwrapsAll(ctx context.Context, logger *slog.Logger
 	rows, err := q.ListDataEncryptionKeyWrapsForKey(ctx, repo.ListDataEncryptionKeyWrapsForKeyParams{ExternalKeyID: keyID, OrganizationID: organizationID})
 	if err != nil {
 		return fmt.Errorf("list data encryption key wraps: %w", err)
+	}
+	// With no DEK to unwrap, as when a switch starts before any feature has
+	// encrypted, a round trip is the only proof the key works.
+	if len(rows) == 0 {
+		return verifyKeyInUse(ctx, key)
 	}
 	for _, row := range rows {
 		if !row.WrapID.Valid {

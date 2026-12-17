@@ -18,14 +18,21 @@ import (
 // Speakeasy-managed by default, or a customer-managed GCP KMS key.
 type Service interface {
 	// Get the organization's encryption configuration. Requires org:read. Not
-	// found until a feature has encrypted data for the organization.
+	// found until the organization starts on a key through startWithKey or a
+	// feature first encrypts data for it.
 	GetConfig(context.Context, *GetConfigPayload) (res *OrgEncryptionConfig, err error)
 	// List the organization's encryption keys, Speakeasy-managed and
 	// customer-managed. Requires org:read.
 	ListKeys(context.Context, *ListKeysPayload) (res *ListOrgEncryptionKeysResult, err error)
-	// Register a customer-managed GCP KMS symmetric key the organization can
-	// switch to. Requires org:admin. The key is not used until the organization
-	// switches to it.
+	// Get one of the organization's encryption keys. Requires org:read.
+	GetKey(context.Context, *GetKeyPayload) (res *OrgEncryptionKey, err error)
+	// List which features' stored data the organization's key protects. Requires
+	// org:read. Data still sealed with the Speakeasy platform key is not protected
+	// by the organization's key until Speakeasy moves it.
+	ListCoverage(context.Context, *ListCoveragePayload) (res *ListOrgEncryptionCoverageResult, err error)
+	// Register a customer-managed GCP KMS symmetric key. Requires org:admin. The
+	// key is not used until the organization starts on it through startWithKey or
+	// switches to it through switchKey.
 	CreateGcpKey(context.Context, *CreateGcpKeyPayload) (res *OrgEncryptionKey, err error)
 	// Probe that Speakeasy can reach an encryption key and use it: encrypt a probe
 	// payload and decrypt it again. Performs real KMS operations, billed to the
@@ -37,26 +44,43 @@ type Service interface {
 	// away from, or still wraps any data encryption key, because the data it
 	// protects would become unreadable. Speakeasy-managed keys cannot be deleted.
 	DeleteKey(context.Context, *DeleteKeyPayload) (err error)
+	// Start protecting the organization's data with a customer-managed key, for an
+	// organization that has no encryption configuration yet. Requires org:admin.
+	// Speakeasy verifies the key, then records it as the organization's key;
+	// features create their data encryption keys under it as they first encrypt.
+	// Refused with a conflict once a configuration exists; switch keys instead.
+	// The key check counts against the same per-organization rate limit as
+	// verifyKey.
+	StartWithKey(context.Context, *StartWithKeyPayload) (res *OrgEncryptionConfig, err error)
 	// Start switching the organization to a customer-managed key. Requires
-	// org:admin. Speakeasy verifies the key, then wraps every data encryption key
-	// under it; the previous key keeps everything readable until the switch
-	// completes, either through completeSwitch or automatically after the grace
-	// period, or rolls back.
+	// org:admin. Not found until the organization has an encryption configuration;
+	// start with startWithKey instead. Speakeasy verifies the key, then wraps
+	// every data encryption key under it; the previous key keeps everything
+	// readable until the switch completes, either through completeSwitch or
+	// automatically after the grace period, or rolls back. The key check counts
+	// against the same per-organization rate limit as verifyKey.
 	SwitchKey(context.Context, *SwitchKeyPayload) (res *OrgEncryptionConfig, err error)
 	// Complete an in-flight key switch now instead of waiting for the grace
 	// period: drop the previous key's wraps. Requires org:admin. After this the
-	// previous key is no longer needed to read the organization's data.
+	// previous key is no longer needed to read the organization's data. Speakeasy
+	// first proves the new key works; that check counts against the same
+	// per-organization rate limit as verifyKey.
 	CompleteSwitch(context.Context, *CompleteSwitchPayload) (res *OrgEncryptionConfig, err error)
 	// Roll back an in-flight key switch: return to the previous key and drop the
-	// wraps made under the new one. Requires org:admin.
+	// wraps made under the new one. Requires org:admin. Speakeasy first proves the
+	// previous key works; that check counts against the same per-organization rate
+	// limit as verifyKey.
 	RollbackSwitch(context.Context, *RollbackSwitchPayload) (res *OrgEncryptionConfig, err error)
 	// Replace a use case's data encryption key with a new one. Requires org:admin.
 	// Values encrypted before the rotation stay readable and are re-encrypted
-	// under the new key when next written.
+	// under the new key when next written. Wrapping the new key counts against the
+	// same per-organization rate limit as verifyKey.
 	RotateDataKey(context.Context, *RotateDataKeyPayload) (res *OrgEncryptionConfig, err error)
 	// Resume a suspended organization after its key was fixed. Requires org:admin.
 	// Speakeasy first proves the key unwraps every data encryption key; the hourly
-	// health probe also resumes on its own once the key works again.
+	// health probe also resumes on its own once the key works again. Resuming a
+	// configuration that is not suspended does nothing. The key check counts
+	// against the same per-organization rate limit as verifyKey.
 	Resume(context.Context, *ResumePayload) (res *OrgEncryptionConfig, err error)
 }
 
@@ -80,7 +104,7 @@ const ServiceName = "orgEncryption"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [10]string{"getConfig", "listKeys", "createGcpKey", "verifyKey", "deleteKey", "switchKey", "completeSwitch", "rollbackSwitch", "rotateDataKey", "resume"}
+var MethodNames = [13]string{"getConfig", "listKeys", "getKey", "listCoverage", "createGcpKey", "verifyKey", "deleteKey", "startWithKey", "switchKey", "completeSwitch", "rollbackSwitch", "rotateDataKey", "resume"}
 
 // CompleteSwitchPayload is the payload type of the orgEncryption service
 // completeSwitch method.
@@ -124,10 +148,33 @@ type GetConfigPayload struct {
 	SessionToken *string
 }
 
+// GetKeyPayload is the payload type of the orgEncryption service getKey method.
+type GetKeyPayload struct {
+	// The ID of the key.
+	ID           string
+	SessionToken *string
+}
+
+// ListCoveragePayload is the payload type of the orgEncryption service
+// listCoverage method.
+type ListCoveragePayload struct {
+	SessionToken *string
+}
+
 // ListKeysPayload is the payload type of the orgEncryption service listKeys
 // method.
 type ListKeysPayload struct {
 	SessionToken *string
+}
+
+// ListOrgEncryptionCoverageResult is the result type of the orgEncryption
+// service listCoverage method.
+type ListOrgEncryptionCoverageResult struct {
+	// Who controls the organization's current key. Omitted until the organization
+	// has an encryption configuration.
+	KeyMode *string
+	// Every feature that encrypts organization data, in a stable order.
+	UseCases []*OrgEncryptionUseCaseCoverage
 }
 
 // ListOrgEncryptionKeysResult is the result type of the orgEncryption service
@@ -154,6 +201,12 @@ type OrgEncryptionConfig struct {
 	PreviousKeyID *string
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string
 	// When the last switch completed.
 	SwitchCompletedAt *string
 	// When the configuration was suspended.
@@ -166,8 +219,8 @@ type OrgEncryptionConfig struct {
 	LastCheckError *string
 }
 
-// OrgEncryptionKey is the result type of the orgEncryption service
-// createGcpKey method.
+// OrgEncryptionKey is the result type of the orgEncryption service getKey
+// method.
 type OrgEncryptionKey struct {
 	// The ID of the key.
 	ID string
@@ -190,6 +243,27 @@ type OrgEncryptionKey struct {
 	CreatedAt string
 }
 
+// Whether one feature's stored values are protected by the organization's key
+// encryption key.
+type OrgEncryptionUseCaseCoverage struct {
+	// The use case: the feature whose values are reported.
+	UseCase string
+	// protected: every stored value is protected by the organization's key alone.
+	// While a key switch is in flight, the previous key can also decrypt until the
+	// switch completes. moving: Speakeasy is moving the values from its platform
+	// key to the organization's key and has not yet confirmed that every
+	// platform-key copy is gone. not_moved: the values are still under the
+	// Speakeasy platform key; Speakeasy can move them but has not started.
+	// new_values_only: values are written under the organization's key, but values
+	// stored earlier, under the Speakeasy platform key or in plaintext, may remain
+	// unprotected. A feature whose values have never been stored any other way
+	// reports new_values_only until the organization has a key, because none exist
+	// yet. not_available: Speakeasy does not yet report these values as protected
+	// by the organization's key. Nothing is protected while the organization has
+	// no key.
+	CoverageStatus string
+}
+
 // ResumePayload is the payload type of the orgEncryption service resume method.
 type ResumePayload struct {
 	SessionToken *string
@@ -207,6 +281,14 @@ type RotateDataKeyPayload struct {
 	// The use case whose data encryption key to rotate.
 	UseCase      string
 	SessionToken *string
+}
+
+// StartWithKeyPayload is the payload type of the orgEncryption service
+// startWithKey method.
+type StartWithKeyPayload struct {
+	// The ID of the registered encryption key to start on.
+	ExternalKeyID string
+	SessionToken  *string
 }
 
 // SwitchKeyPayload is the payload type of the orgEncryption service switchKey

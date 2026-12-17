@@ -2,11 +2,13 @@ package orgencryptionapi_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/org_encryption"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures/productfeaturestest"
 )
@@ -169,4 +171,23 @@ func TestRotateDataKey_RejectsAnUnknownUseCase(t *testing.T) {
 
 	_, err = ti.service.RotateDataKey(asAdmin(t, ctx), &gen.RotateDataKeyPayload{UseCase: "tailscale-gateway-state", SessionToken: nil})
 	require.NoError(t, err)
+}
+
+func TestSwitchKey_ReportsWhenTheSwitchCompletesOnItsOwn(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	ti.provision(t)
+	key := ti.createKey(t, ctx, "customer-kek")
+
+	switched, err := ti.service.SwitchKey(asAdmin(t, ctx), &gen.SwitchKeyPayload{ExternalKeyID: key.ID, SessionToken: nil})
+	require.NoError(t, err)
+	require.NotNil(t, switched.SwitchStartedAt)
+	require.NotNil(t, switched.SwitchCompletesAt)
+
+	startedAt, err := time.Parse(time.RFC3339, *switched.SwitchStartedAt)
+	require.NoError(t, err)
+	completesAt, err := time.Parse(time.RFC3339, *switched.SwitchCompletesAt)
+	require.NoError(t, err)
+	require.Equal(t, orgencryption.DefaultSwitchGracePeriod, completesAt.Sub(startedAt))
 }

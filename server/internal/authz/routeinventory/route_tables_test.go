@@ -465,15 +465,15 @@ func (ev *evaluator) composite(e *ast.CompositeLit, env map[types.Object]any) (a
 	case *types.Struct:
 		// Omitted fields hold their zero value; only basic types are modeled.
 		s := structValue{}
-		for i := range typ.NumFields() {
-			if b, ok := typ.Field(i).Type().Underlying().(*types.Basic); ok {
+		for field := range typ.Fields() {
+			if b, ok := field.Type().Underlying().(*types.Basic); ok {
 				switch {
 				case b.Info()&types.IsBoolean != 0:
-					s[typ.Field(i).Name()] = false
+					s[field.Name()] = false
 				case b.Info()&types.IsString != 0:
-					s[typ.Field(i).Name()] = ""
+					s[field.Name()] = ""
 				case b.Info()&types.IsInteger != 0:
-					s[typ.Field(i).Name()] = int64(0)
+					s[field.Name()] = int64(0)
 				}
 			}
 		}

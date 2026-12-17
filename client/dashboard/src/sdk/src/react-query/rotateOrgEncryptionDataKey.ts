@@ -54,7 +54,7 @@ export type RotateOrgEncryptionDataKeyMutationError =
  * rotateDataKey orgEncryption
  *
  * @remarks
- * Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written.
+ * Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written. Wrapping the new key counts against the same per-organization rate limit as verifyKey.
  */
 export function useRotateOrgEncryptionDataKeyMutation(
   options?: MutationHookOptions<

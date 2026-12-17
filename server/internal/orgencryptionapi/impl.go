@@ -59,6 +59,8 @@ type Service struct {
 	authz           *authz.Engine
 	audit           *audit.Logger
 	provisioner     *orgencryption.Provisioner
+	transitions     *orgencryption.Transitions
+	coverageStores  []orgencryption.CoverageStores
 	productFeatures *productfeatures.Client
 	verifyLimiter   *ratelimit.Limiter
 }
@@ -70,6 +72,8 @@ var (
 
 // NewService builds the service. provisioner may be nil when organization
 // encryption is not configured; every method then reports it unavailable.
+// transitions and coverageStores report which use cases' values the
+// organization's key protects.
 func NewService(
 	logger *slog.Logger,
 	tracerProvider trace.TracerProvider,
@@ -79,6 +83,8 @@ func NewService(
 	authzEngine *authz.Engine,
 	auditLogger *audit.Logger,
 	provisioner *orgencryption.Provisioner,
+	transitions *orgencryption.Transitions,
+	coverageStores []orgencryption.CoverageStores,
 	productFeatures *productfeatures.Client,
 	verifyStore ratelimit.Store,
 ) *Service {
@@ -92,6 +98,8 @@ func NewService(
 		authz:           authzEngine,
 		audit:           auditLogger,
 		provisioner:     provisioner,
+		transitions:     transitions,
+		coverageStores:  coverageStores,
 		productFeatures: productFeatures,
 		verifyLimiter: ratelimit.New(verifyStore, "org-encryption-key-verify",
 			ratelimit.PerMinute(verifyRatePerMin).WithBurst(verifyRateBurst),
@@ -143,15 +151,31 @@ func (s *Service) requireOrgAccess(ctx context.Context, permission func(authz.Or
 	return authCtx, logger, nil
 }
 
-func actorFor(authCtx *contextvalues.AuthContext) orgencryption.Actor {
-	return orgencryption.Actor{Principal: urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID), DisplayName: authCtx.Email}
+// actorFor attributes a change to the signed-in user and charges the key
+// checks it makes to the organization's probe budget.
+func (s *Service) actorFor(authCtx *contextvalues.AuthContext, logger *slog.Logger) orgencryption.Actor {
+	organizationID := authCtx.ActiveOrganizationID
+
+	return orgencryption.Actor{
+		Principal:   urn.NewPrincipal(urn.PrincipalTypeUser, authCtx.UserID),
+		DisplayName: authCtx.Email,
+		ChargeProbe: func(ctx context.Context) error { return s.allowKeyProbe(ctx, logger, organizationID) },
+	}
 }
 
 // domainError maps an orgencryption error onto the response a caller acts on.
 func domainError(ctx context.Context, logger *slog.Logger, err error) error {
+	// A refusal already shaped for the caller, such as the key check budget
+	// the provisioner charges through the actor, passes through unchanged.
+	if shareable, ok := errors.AsType[*oops.ShareableError](err); ok {
+		return shareable
+	}
+
 	switch {
 	case errors.Is(err, orgencryption.ErrNotProvisioned):
 		return oops.E(oops.CodeNotFound, err, "organization encryption is not set up yet").LogInfo(ctx, logger)
+	case errors.Is(err, orgencryption.ErrAlreadyProvisioned):
+		return oops.E(oops.CodeConflict, err, "organization encryption is already set up; switch keys instead").LogInfo(ctx, logger)
 	case errors.Is(err, orgencryption.ErrUnknownUseCase):
 		return oops.E(oops.CodeBadRequest, err, "unknown use case").LogInfo(ctx, logger)
 	case errors.Is(err, orgencryption.ErrInvalidKey):
@@ -162,6 +186,10 @@ func domainError(ctx context.Context, logger *slog.Logger, err error) error {
 		return oops.E(oops.CodeConflict, err, "the encryption configuration changed while this request ran; try again").LogInfo(ctx, logger)
 	case errors.Is(err, orgencryption.ErrSuspended):
 		return oops.E(oops.CodeFailedPrecondition, err, "organization encryption is suspended; fix the key and resume").LogInfo(ctx, logger)
+	case errors.Is(err, orgencryption.ErrKMSUnavailable):
+		return oops.E(oops.CodeUnavailable, err, "the key's KMS could not be reached; try again").LogWarn(ctx, logger)
+	case errors.Is(err, orgencryption.ErrKeyCheckFailed):
+		return oops.E(oops.CodeUnexpected, err, "the key check failed unexpectedly: %s", conv.TruncateDetail(err.Error(), detailMaxLen)).LogWarn(ctx, logger)
 	case errors.Is(err, orgencryption.ErrKeyUnavailable):
 		return oops.E(oops.CodeFailedPrecondition, err, "the current key could not unwrap the organization's data keys: %s", conv.TruncateDetail(err.Error(), detailMaxLen)).LogWarn(ctx, logger)
 	default:
@@ -183,7 +211,7 @@ func (s *Service) GetConfig(ctx context.Context, _ *gen.GetConfigPayload) (*gen.
 		return nil, oops.E(oops.CodeUnexpected, err, "error loading organization encryption").LogError(ctx, logger)
 	}
 
-	return mv.BuildOrgEncryptionConfigView(config), nil
+	return mv.BuildOrgEncryptionConfigView(config, s.provisioner.SwitchGracePeriod()), nil
 }
 
 func (s *Service) ListKeys(ctx context.Context, _ *gen.ListKeysPayload) (*gen.ListOrgEncryptionKeysResult, error) {
@@ -203,6 +231,42 @@ func (s *Service) ListKeys(ctx context.Context, _ *gen.ListKeysPayload) (*gen.Li
 	}
 
 	return &gen.ListOrgEncryptionKeysResult{Keys: keys}, nil
+}
+
+func (s *Service) GetKey(ctx context.Context, payload *gen.GetKeyPayload) (*gen.OrgEncryptionKey, error) {
+	authCtx, logger, err := s.requireOrgAccess(ctx, authz.OrgRef.Read)
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := uuid.Parse(payload.ID)
+	if err != nil {
+		return nil, oops.E(oops.CodeBadRequest, err, "invalid key id").LogInfo(ctx, logger)
+	}
+
+	row, err := repo.New(s.db).GetEncryptionExternalKey(ctx, repo.GetEncryptionExternalKeyParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, oops.E(oops.CodeNotFound, nil, "encryption key not found").LogInfo(ctx, logger)
+	case err != nil:
+		return nil, oops.E(oops.CodeUnexpected, err, "error loading encryption key").LogError(ctx, logger)
+	}
+
+	return mv.BuildOrgEncryptionKeyView(row.ExternalKey, row.ResourceName, row.Managed), nil
+}
+
+func (s *Service) ListCoverage(ctx context.Context, _ *gen.ListCoveragePayload) (*gen.ListOrgEncryptionCoverageResult, error) {
+	authCtx, logger, err := s.requireOrgAccess(ctx, authz.OrgRef.Read)
+	if err != nil {
+		return nil, err
+	}
+
+	coverage, err := s.transitions.Coverage(ctx, authCtx.ActiveOrganizationID, s.coverageStores)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "error loading organization encryption coverage").LogError(ctx, logger)
+	}
+
+	return mv.BuildOrgEncryptionCoverageView(coverage), nil
 }
 
 func (s *Service) CreateGcpKey(ctx context.Context, payload *gen.CreateGcpKeyPayload) (*gen.OrgEncryptionKey, error) {
@@ -292,13 +356,8 @@ func (s *Service) VerifyKey(ctx context.Context, payload *gen.VerifyKeyPayload) 
 		return nil, oops.E(oops.CodeBadRequest, err, "invalid key id").LogInfo(ctx, logger)
 	}
 
-	// Best effort: a limiter outage allows the probe rather than blocking key
-	// management on a Redis blip.
-	switch res, limitErr := s.verifyLimiter.Allow(ctx, authCtx.ActiveOrganizationID); {
-	case limitErr != nil:
-		logger.WarnContext(ctx, "encryption key verify rate limiter unavailable, allowing", attr.SlogError(limitErr))
-	case !res.Allowed:
-		return nil, oops.E(oops.CodeRateLimitExceeded, nil, "key verification rate limit exceeded, try again shortly")
+	if err := s.allowKeyProbe(ctx, logger, authCtx.ActiveOrganizationID); err != nil {
+		return nil, err
 	}
 
 	if _, err := repo.New(s.db).GetEncryptionExternalKey(ctx, repo.GetEncryptionExternalKeyParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID}); err != nil {
@@ -404,36 +463,81 @@ func (s *Service) DeleteKey(ctx context.Context, payload *gen.DeleteKeyPayload) 
 	return nil
 }
 
+func (s *Service) StartWithKey(ctx context.Context, payload *gen.StartWithKeyPayload) (*gen.OrgEncryptionConfig, error) {
+	authCtx, logger, err := s.requireOrgAccess(ctx, authz.OrgRef.Admin)
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := s.customerKeyID(ctx, logger, authCtx.ActiveOrganizationID, payload.ExternalKeyID)
+	if err != nil {
+		return nil, err
+	}
+
+	config, err := s.provisioner.StartWithKey(ctx, authCtx.ActiveOrganizationID, id, s.actorFor(authCtx, logger))
+	if err != nil {
+		return nil, domainError(ctx, logger, err)
+	}
+
+	return mv.BuildOrgEncryptionConfigView(config, s.provisioner.SwitchGracePeriod()), nil
+}
+
 func (s *Service) SwitchKey(ctx context.Context, payload *gen.SwitchKeyPayload) (*gen.OrgEncryptionConfig, error) {
 	authCtx, logger, err := s.requireOrgAccess(ctx, authz.OrgRef.Admin)
 	if err != nil {
 		return nil, err
 	}
 
-	id, err := uuid.Parse(payload.ExternalKeyID)
+	id, err := s.customerKeyID(ctx, logger, authCtx.ActiveOrganizationID, payload.ExternalKeyID)
 	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, err, "invalid key id").LogInfo(ctx, logger)
+		return nil, err
 	}
 
-	key, err := repo.New(s.db).GetEncryptionExternalKey(ctx, repo.GetEncryptionExternalKeyParams{ID: id, OrganizationID: authCtx.ActiveOrganizationID})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return nil, oops.E(oops.CodeNotFound, nil, "encryption key not found").LogInfo(ctx, logger)
-	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "error loading encryption key").LogError(ctx, logger)
-	}
-	// Returning to a Speakeasy-managed key is a staff-assisted offboarding
-	// flow, not a customer action.
-	if key.Managed {
-		return nil, oops.E(oops.CodeBadRequest, nil, "only customer-managed keys can be switched to").LogInfo(ctx, logger)
-	}
-
-	config, err := s.provisioner.SwitchKey(ctx, authCtx.ActiveOrganizationID, id, actorFor(authCtx))
+	config, err := s.provisioner.SwitchKey(ctx, authCtx.ActiveOrganizationID, id, s.actorFor(authCtx, logger))
 	if err != nil {
 		return nil, domainError(ctx, logger, err)
 	}
 
-	return mv.BuildOrgEncryptionConfigView(config), nil
+	return mv.BuildOrgEncryptionConfigView(config, s.provisioner.SwitchGracePeriod()), nil
+}
+
+// allowKeyProbe takes one probe from the organization's budget for
+// customer-triggered key checks. Each check is KMS operations billed to the
+// key's owner. Best effort: a limiter outage allows the probe rather than
+// blocking key management on a Redis blip.
+func (s *Service) allowKeyProbe(ctx context.Context, logger *slog.Logger, organizationID string) error {
+	switch res, limitErr := s.verifyLimiter.Allow(ctx, organizationID); {
+	case limitErr != nil:
+		logger.WarnContext(ctx, "encryption key verify rate limiter unavailable, allowing", attr.SlogError(limitErr))
+	case !res.Allowed:
+		return oops.E(oops.CodeRateLimitExceeded, nil, "key check rate limit exceeded, try again shortly")
+	}
+
+	return nil
+}
+
+// customerKeyID parses and loads a customer-managed key of the organization
+// that it can start on or switch to.
+func (s *Service) customerKeyID(ctx context.Context, logger *slog.Logger, organizationID string, value string) (uuid.UUID, error) {
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, oops.E(oops.CodeBadRequest, err, "invalid key id").LogInfo(ctx, logger)
+	}
+
+	key, err := repo.New(s.db).GetEncryptionExternalKey(ctx, repo.GetEncryptionExternalKeyParams{ID: id, OrganizationID: organizationID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return uuid.Nil, oops.E(oops.CodeNotFound, nil, "encryption key not found").LogInfo(ctx, logger)
+	case err != nil:
+		return uuid.Nil, oops.E(oops.CodeUnexpected, err, "error loading encryption key").LogError(ctx, logger)
+	}
+	// Returning to a Speakeasy-managed key is a staff-assisted offboarding
+	// flow, not a customer action.
+	if key.Managed {
+		return uuid.Nil, oops.E(oops.CodeBadRequest, nil, "only customer-managed keys can protect organization data").LogInfo(ctx, logger)
+	}
+
+	return id, nil
 }
 
 func (s *Service) CompleteSwitch(ctx context.Context, _ *gen.CompleteSwitchPayload) (*gen.OrgEncryptionConfig, error) {
@@ -442,12 +546,12 @@ func (s *Service) CompleteSwitch(ctx context.Context, _ *gen.CompleteSwitchPaylo
 		return nil, err
 	}
 
-	config, err := s.provisioner.CompleteSwitch(ctx, authCtx.ActiveOrganizationID, actorFor(authCtx))
+	config, err := s.provisioner.CompleteSwitch(ctx, authCtx.ActiveOrganizationID, s.actorFor(authCtx, logger))
 	if err != nil {
 		return nil, domainError(ctx, logger, err)
 	}
 
-	return mv.BuildOrgEncryptionConfigView(config), nil
+	return mv.BuildOrgEncryptionConfigView(config, s.provisioner.SwitchGracePeriod()), nil
 }
 
 func (s *Service) RollbackSwitch(ctx context.Context, _ *gen.RollbackSwitchPayload) (*gen.OrgEncryptionConfig, error) {
@@ -456,12 +560,12 @@ func (s *Service) RollbackSwitch(ctx context.Context, _ *gen.RollbackSwitchPaylo
 		return nil, err
 	}
 
-	config, err := s.provisioner.RollbackSwitch(ctx, authCtx.ActiveOrganizationID, actorFor(authCtx))
+	config, err := s.provisioner.RollbackSwitch(ctx, authCtx.ActiveOrganizationID, s.actorFor(authCtx, logger))
 	if err != nil {
 		return nil, domainError(ctx, logger, err)
 	}
 
-	return mv.BuildOrgEncryptionConfigView(config), nil
+	return mv.BuildOrgEncryptionConfigView(config, s.provisioner.SwitchGracePeriod()), nil
 }
 
 func (s *Service) RotateDataKey(ctx context.Context, payload *gen.RotateDataKeyPayload) (*gen.OrgEncryptionConfig, error) {
@@ -475,7 +579,7 @@ func (s *Service) RotateDataKey(ctx context.Context, payload *gen.RotateDataKeyP
 		return nil, domainError(ctx, logger, err)
 	}
 
-	if err := s.provisioner.RotateDataKey(ctx, authCtx.ActiveOrganizationID, useCase, actorFor(authCtx)); err != nil {
+	if err := s.provisioner.RotateDataKey(ctx, authCtx.ActiveOrganizationID, useCase, s.actorFor(authCtx, logger)); err != nil {
 		return nil, domainError(ctx, logger, err)
 	}
 
@@ -488,7 +592,7 @@ func (s *Service) Resume(ctx context.Context, _ *gen.ResumePayload) (*gen.OrgEnc
 		return nil, err
 	}
 
-	if err := s.provisioner.Resume(ctx, authCtx.ActiveOrganizationID, actorFor(authCtx)); err != nil {
+	if err := s.provisioner.Resume(ctx, authCtx.ActiveOrganizationID, s.actorFor(authCtx, logger)); err != nil {
 		return nil, domainError(ctx, logger, err)
 	}
 
@@ -504,5 +608,5 @@ func (s *Service) configAfterChange(ctx context.Context, logger *slog.Logger, or
 		return nil, oops.E(oops.CodeUnexpected, err, "the change was applied but the configuration could not be read").LogError(ctx, logger)
 	}
 
-	return mv.BuildOrgEncryptionConfigView(config), nil
+	return mv.BuildOrgEncryptionConfigView(config, s.provisioner.SwitchGracePeriod()), nil
 }

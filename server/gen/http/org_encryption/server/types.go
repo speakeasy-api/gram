@@ -33,6 +33,13 @@ type CreateGcpKeyRequestBody struct {
 	CustomerGrantReference *string `form:"customer_grant_reference,omitempty" json:"customer_grant_reference,omitempty" xml:"customer_grant_reference,omitempty"`
 }
 
+// StartWithKeyRequestBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP request body.
+type StartWithKeyRequestBody struct {
+	// The ID of the registered encryption key to start on.
+	ExternalKeyID *string `form:"external_key_id,omitempty" json:"external_key_id,omitempty" xml:"external_key_id,omitempty"`
+}
+
 // SwitchKeyRequestBody is the type of the "orgEncryption" service "switchKey"
 // endpoint HTTP request body.
 type SwitchKeyRequestBody struct {
@@ -64,6 +71,12 @@ type GetConfigResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -81,6 +94,40 @@ type GetConfigResponseBody struct {
 type ListKeysResponseBody struct {
 	// The organization's encryption keys, newest first.
 	Keys []*OrgEncryptionKeyResponseBody `form:"keys" json:"keys" xml:"keys"`
+}
+
+// GetKeyResponseBody is the type of the "orgEncryption" service "getKey"
+// endpoint HTTP response body.
+type GetKeyResponseBody struct {
+	// The ID of the key.
+	ID string `form:"id" json:"id" xml:"id"`
+	// A human-readable name for the key.
+	Name string `form:"name" json:"name" xml:"name"`
+	// The cloud KMS provider of the key.
+	Provider string `form:"provider" json:"provider" xml:"provider"`
+	// The GCP KMS crypto key resource name (projects/.../cryptoKeys/...).
+	ResourceName string `form:"resource_name" json:"resource_name" xml:"resource_name"`
+	// Whether Speakeasy minted and controls the key.
+	Managed bool `form:"managed" json:"managed" xml:"managed"`
+	// The external credential Speakeasy reaches the key with. Omitted for
+	// Speakeasy-managed keys.
+	ExternalCredentialID *string `form:"external_credential_id,omitempty" json:"external_credential_id,omitempty" xml:"external_credential_id,omitempty"`
+	// The Speakeasy principal the customer granted
+	// roles/iam.serviceAccountTokenCreator on the credential's service account.
+	// Not a secret.
+	CustomerGrantReference *string `form:"customer_grant_reference,omitempty" json:"customer_grant_reference,omitempty" xml:"customer_grant_reference,omitempty"`
+	// When the key was registered.
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+}
+
+// ListCoverageResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body.
+type ListCoverageResponseBody struct {
+	// Who controls the organization's current key. Omitted until the organization
+	// has an encryption configuration.
+	KeyMode *string `form:"key_mode,omitempty" json:"key_mode,omitempty" xml:"key_mode,omitempty"`
+	// Every feature that encrypts organization data, in a stable order.
+	UseCases []*OrgEncryptionUseCaseCoverageResponseBody `form:"use_cases" json:"use_cases" xml:"use_cases"`
 }
 
 // CreateGcpKeyResponseBody is the type of the "orgEncryption" service
@@ -119,6 +166,41 @@ type VerifyKeyResponseBody struct {
 	Detail *string `form:"detail,omitempty" json:"detail,omitempty" xml:"detail,omitempty"`
 }
 
+// StartWithKeyResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body.
+type StartWithKeyResponseBody struct {
+	// The ID of the configuration.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Who controls the current key.
+	KeyMode string `form:"key_mode" json:"key_mode" xml:"key_mode"`
+	// active: one key protects all data. switching: data is readable under both
+	// the current and previous key. suspended: the key is unusable and every
+	// encrypt and decrypt fails.
+	ConfigState string `form:"config_state" json:"config_state" xml:"config_state"`
+	// The ID of the current key encryption key.
+	KeyID string `form:"key_id" json:"key_id" xml:"key_id"`
+	// The ID of the key being switched away from, while a switch is in flight.
+	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
+	// When the in-flight or last switch started.
+	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
+	// When the last switch completed.
+	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
+	// When the configuration was suspended.
+	SuspendedAt *string `form:"suspended_at,omitempty" json:"suspended_at,omitempty" xml:"suspended_at,omitempty"`
+	// The provider error that caused the suspension.
+	SuspendedReason *string `form:"suspended_reason,omitempty" json:"suspended_reason,omitempty" xml:"suspended_reason,omitempty"`
+	// When the hourly health probe last checked the keys.
+	LastCheckAt *string `form:"last_check_at,omitempty" json:"last_check_at,omitempty" xml:"last_check_at,omitempty"`
+	// The error from the last health probe, when it failed.
+	LastCheckError *string `form:"last_check_error,omitempty" json:"last_check_error,omitempty" xml:"last_check_error,omitempty"`
+}
+
 // SwitchKeyResponseBody is the type of the "orgEncryption" service "switchKey"
 // endpoint HTTP response body.
 type SwitchKeyResponseBody struct {
@@ -136,6 +218,12 @@ type SwitchKeyResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -165,6 +253,12 @@ type CompleteSwitchResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -194,6 +288,12 @@ type RollbackSwitchResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -223,6 +323,12 @@ type RotateDataKeyResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -252,6 +358,12 @@ type ResumeResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -687,6 +799,449 @@ type ListKeysUnavailableResponseBody struct {
 // service "listKeys" endpoint HTTP response body for the "failed_precondition"
 // error.
 type ListKeysFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyUnauthorizedResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "unauthorized" error.
+type GetKeyUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyForbiddenResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "forbidden" error.
+type GetKeyForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyBadRequestResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "bad_request" error.
+type GetKeyBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyNotFoundResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "not_found" error.
+type GetKeyNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyConflictResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "conflict" error.
+type GetKeyConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyUnsupportedMediaResponseBody is the type of the "orgEncryption"
+// service "getKey" endpoint HTTP response body for the "unsupported_media"
+// error.
+type GetKeyUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyInvalidResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "invalid" error.
+type GetKeyInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyInvariantViolationResponseBody is the type of the "orgEncryption"
+// service "getKey" endpoint HTTP response body for the "invariant_violation"
+// error.
+type GetKeyInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyUnexpectedResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "unexpected" error.
+type GetKeyUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyGatewayErrorResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "gateway_error" error.
+type GetKeyGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyUnavailableResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "unavailable" error.
+type GetKeyUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetKeyFailedPreconditionResponseBody is the type of the "orgEncryption"
+// service "getKey" endpoint HTTP response body for the "failed_precondition"
+// error.
+type GetKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageUnauthorizedResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "unauthorized"
+// error.
+type ListCoverageUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageForbiddenResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "forbidden" error.
+type ListCoverageForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageBadRequestResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "bad_request"
+// error.
+type ListCoverageBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageNotFoundResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "not_found" error.
+type ListCoverageNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageConflictResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "conflict" error.
+type ListCoverageConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageUnsupportedMediaResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the
+// "unsupported_media" error.
+type ListCoverageUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageInvalidResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "invalid" error.
+type ListCoverageInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageInvariantViolationResponseBody is the type of the
+// "orgEncryption" service "listCoverage" endpoint HTTP response body for the
+// "invariant_violation" error.
+type ListCoverageInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageUnexpectedResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "unexpected"
+// error.
+type ListCoverageUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageGatewayErrorResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "gateway_error"
+// error.
+type ListCoverageGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageUnavailableResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "unavailable"
+// error.
+type ListCoverageUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListCoverageFailedPreconditionResponseBody is the type of the
+// "orgEncryption" service "listCoverage" endpoint HTTP response body for the
+// "failed_precondition" error.
+type ListCoverageFailedPreconditionResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -1383,6 +1938,268 @@ type DeleteKeyFailedPreconditionResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// StartWithKeyRateLimitExceededResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type StartWithKeyRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyUnauthorizedResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "unauthorized"
+// error.
+type StartWithKeyUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyForbiddenResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "forbidden" error.
+type StartWithKeyForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyBadRequestResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "bad_request"
+// error.
+type StartWithKeyBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyNotFoundResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "not_found" error.
+type StartWithKeyNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyConflictResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "conflict" error.
+type StartWithKeyConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyUnsupportedMediaResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the
+// "unsupported_media" error.
+type StartWithKeyUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyInvalidResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "invalid" error.
+type StartWithKeyInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyInvariantViolationResponseBody is the type of the
+// "orgEncryption" service "startWithKey" endpoint HTTP response body for the
+// "invariant_violation" error.
+type StartWithKeyInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyUnexpectedResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "unexpected"
+// error.
+type StartWithKeyUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyGatewayErrorResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "gateway_error"
+// error.
+type StartWithKeyGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyUnavailableResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "unavailable"
+// error.
+type StartWithKeyUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// StartWithKeyFailedPreconditionResponseBody is the type of the
+// "orgEncryption" service "startWithKey" endpoint HTTP response body for the
+// "failed_precondition" error.
+type StartWithKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SwitchKeyRateLimitExceededResponseBody is the type of the "orgEncryption"
+// service "switchKey" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type SwitchKeyRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // SwitchKeyUnauthorizedResponseBody is the type of the "orgEncryption" service
 // "switchKey" endpoint HTTP response body for the "unauthorized" error.
 type SwitchKeyUnauthorizedResponseBody struct {
@@ -1587,6 +2404,25 @@ type SwitchKeyUnavailableResponseBody struct {
 // service "switchKey" endpoint HTTP response body for the
 // "failed_precondition" error.
 type SwitchKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CompleteSwitchRateLimitExceededResponseBody is the type of the
+// "orgEncryption" service "completeSwitch" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type CompleteSwitchRateLimitExceededResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -1829,6 +2665,25 @@ type CompleteSwitchFailedPreconditionResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// RollbackSwitchRateLimitExceededResponseBody is the type of the
+// "orgEncryption" service "rollbackSwitch" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type RollbackSwitchRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // RollbackSwitchUnauthorizedResponseBody is the type of the "orgEncryption"
 // service "rollbackSwitch" endpoint HTTP response body for the "unauthorized"
 // error.
@@ -2056,6 +2911,25 @@ type RollbackSwitchFailedPreconditionResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// RotateDataKeyRateLimitExceededResponseBody is the type of the
+// "orgEncryption" service "rotateDataKey" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type RotateDataKeyRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // RotateDataKeyUnauthorizedResponseBody is the type of the "orgEncryption"
 // service "rotateDataKey" endpoint HTTP response body for the "unauthorized"
 // error.
@@ -2266,6 +3140,25 @@ type RotateDataKeyUnavailableResponseBody struct {
 // "orgEncryption" service "rotateDataKey" endpoint HTTP response body for the
 // "failed_precondition" error.
 type RotateDataKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ResumeRateLimitExceededResponseBody is the type of the "orgEncryption"
+// service "resume" endpoint HTTP response body for the "rate_limit_exceeded"
+// error.
+type ResumeRateLimitExceededResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -2523,6 +3416,27 @@ type OrgEncryptionKeyResponseBody struct {
 	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
 }
 
+// OrgEncryptionUseCaseCoverageResponseBody is used to define fields on
+// response body types.
+type OrgEncryptionUseCaseCoverageResponseBody struct {
+	// The use case: the feature whose values are reported.
+	UseCase string `form:"use_case" json:"use_case" xml:"use_case"`
+	// protected: every stored value is protected by the organization's key alone.
+	// While a key switch is in flight, the previous key can also decrypt until the
+	// switch completes. moving: Speakeasy is moving the values from its platform
+	// key to the organization's key and has not yet confirmed that every
+	// platform-key copy is gone. not_moved: the values are still under the
+	// Speakeasy platform key; Speakeasy can move them but has not started.
+	// new_values_only: values are written under the organization's key, but values
+	// stored earlier, under the Speakeasy platform key or in plaintext, may remain
+	// unprotected. A feature whose values have never been stored any other way
+	// reports new_values_only until the organization has a key, because none exist
+	// yet. not_available: Speakeasy does not yet report these values as protected
+	// by the organization's key. Nothing is protected while the organization has
+	// no key.
+	CoverageStatus string `form:"coverage_status" json:"coverage_status" xml:"coverage_status"`
+}
+
 // NewGetConfigResponseBody builds the HTTP response body from the result of
 // the "getConfig" endpoint of the "orgEncryption" service.
 func NewGetConfigResponseBody(res *orgencryption.OrgEncryptionConfig) *GetConfigResponseBody {
@@ -2533,6 +3447,7 @@ func NewGetConfigResponseBody(res *orgencryption.OrgEncryptionConfig) *GetConfig
 		KeyID:             res.KeyID,
 		PreviousKeyID:     res.PreviousKeyID,
 		SwitchStartedAt:   res.SwitchStartedAt,
+		SwitchCompletesAt: res.SwitchCompletesAt,
 		SwitchCompletedAt: res.SwitchCompletedAt,
 		SuspendedAt:       res.SuspendedAt,
 		SuspendedReason:   res.SuspendedReason,
@@ -2557,6 +3472,43 @@ func NewListKeysResponseBody(res *orgencryption.ListOrgEncryptionKeysResult) *Li
 		}
 	} else {
 		body.Keys = []*OrgEncryptionKeyResponseBody{}
+	}
+	return body
+}
+
+// NewGetKeyResponseBody builds the HTTP response body from the result of the
+// "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyResponseBody(res *orgencryption.OrgEncryptionKey) *GetKeyResponseBody {
+	body := &GetKeyResponseBody{
+		ID:                     res.ID,
+		Name:                   res.Name,
+		Provider:               res.Provider,
+		ResourceName:           res.ResourceName,
+		Managed:                res.Managed,
+		ExternalCredentialID:   res.ExternalCredentialID,
+		CustomerGrantReference: res.CustomerGrantReference,
+		CreatedAt:              res.CreatedAt,
+	}
+	return body
+}
+
+// NewListCoverageResponseBody builds the HTTP response body from the result of
+// the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageResponseBody(res *orgencryption.ListOrgEncryptionCoverageResult) *ListCoverageResponseBody {
+	body := &ListCoverageResponseBody{
+		KeyMode: res.KeyMode,
+	}
+	if res.UseCases != nil {
+		body.UseCases = make([]*OrgEncryptionUseCaseCoverageResponseBody, len(res.UseCases))
+		for i, val := range res.UseCases {
+			if val == nil {
+				body.UseCases[i] = nil
+				continue
+			}
+			body.UseCases[i] = marshalOrgencryptionOrgEncryptionUseCaseCoverageToOrgEncryptionUseCaseCoverageResponseBody(val)
+		}
+	} else {
+		body.UseCases = []*OrgEncryptionUseCaseCoverageResponseBody{}
 	}
 	return body
 }
@@ -2588,6 +3540,26 @@ func NewVerifyKeyResponseBody(res *orgencryption.VerifyOrgEncryptionKeyResult) *
 	return body
 }
 
+// NewStartWithKeyResponseBody builds the HTTP response body from the result of
+// the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyResponseBody(res *orgencryption.OrgEncryptionConfig) *StartWithKeyResponseBody {
+	body := &StartWithKeyResponseBody{
+		ID:                res.ID,
+		KeyMode:           res.KeyMode,
+		ConfigState:       res.ConfigState,
+		KeyID:             res.KeyID,
+		PreviousKeyID:     res.PreviousKeyID,
+		SwitchStartedAt:   res.SwitchStartedAt,
+		SwitchCompletesAt: res.SwitchCompletesAt,
+		SwitchCompletedAt: res.SwitchCompletedAt,
+		SuspendedAt:       res.SuspendedAt,
+		SuspendedReason:   res.SuspendedReason,
+		LastCheckAt:       res.LastCheckAt,
+		LastCheckError:    res.LastCheckError,
+	}
+	return body
+}
+
 // NewSwitchKeyResponseBody builds the HTTP response body from the result of
 // the "switchKey" endpoint of the "orgEncryption" service.
 func NewSwitchKeyResponseBody(res *orgencryption.OrgEncryptionConfig) *SwitchKeyResponseBody {
@@ -2598,6 +3570,7 @@ func NewSwitchKeyResponseBody(res *orgencryption.OrgEncryptionConfig) *SwitchKey
 		KeyID:             res.KeyID,
 		PreviousKeyID:     res.PreviousKeyID,
 		SwitchStartedAt:   res.SwitchStartedAt,
+		SwitchCompletesAt: res.SwitchCompletesAt,
 		SwitchCompletedAt: res.SwitchCompletedAt,
 		SuspendedAt:       res.SuspendedAt,
 		SuspendedReason:   res.SuspendedReason,
@@ -2617,6 +3590,7 @@ func NewCompleteSwitchResponseBody(res *orgencryption.OrgEncryptionConfig) *Comp
 		KeyID:             res.KeyID,
 		PreviousKeyID:     res.PreviousKeyID,
 		SwitchStartedAt:   res.SwitchStartedAt,
+		SwitchCompletesAt: res.SwitchCompletesAt,
 		SwitchCompletedAt: res.SwitchCompletedAt,
 		SuspendedAt:       res.SuspendedAt,
 		SuspendedReason:   res.SuspendedReason,
@@ -2636,6 +3610,7 @@ func NewRollbackSwitchResponseBody(res *orgencryption.OrgEncryptionConfig) *Roll
 		KeyID:             res.KeyID,
 		PreviousKeyID:     res.PreviousKeyID,
 		SwitchStartedAt:   res.SwitchStartedAt,
+		SwitchCompletesAt: res.SwitchCompletesAt,
 		SwitchCompletedAt: res.SwitchCompletedAt,
 		SuspendedAt:       res.SuspendedAt,
 		SuspendedReason:   res.SuspendedReason,
@@ -2655,6 +3630,7 @@ func NewRotateDataKeyResponseBody(res *orgencryption.OrgEncryptionConfig) *Rotat
 		KeyID:             res.KeyID,
 		PreviousKeyID:     res.PreviousKeyID,
 		SwitchStartedAt:   res.SwitchStartedAt,
+		SwitchCompletesAt: res.SwitchCompletesAt,
 		SwitchCompletedAt: res.SwitchCompletedAt,
 		SuspendedAt:       res.SuspendedAt,
 		SuspendedReason:   res.SuspendedReason,
@@ -2674,6 +3650,7 @@ func NewResumeResponseBody(res *orgencryption.OrgEncryptionConfig) *ResumeRespon
 		KeyID:             res.KeyID,
 		PreviousKeyID:     res.PreviousKeyID,
 		SwitchStartedAt:   res.SwitchStartedAt,
+		SwitchCompletesAt: res.SwitchCompletesAt,
 		SwitchCompletedAt: res.SwitchCompletedAt,
 		SuspendedAt:       res.SuspendedAt,
 		SuspendedReason:   res.SuspendedReason,
@@ -3009,6 +3986,345 @@ func NewListKeysUnavailableResponseBody(res *goa.ServiceError) *ListKeysUnavaila
 // the result of the "listKeys" endpoint of the "orgEncryption" service.
 func NewListKeysFailedPreconditionResponseBody(res *goa.ServiceError) *ListKeysFailedPreconditionResponseBody {
 	body := &ListKeysFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyUnauthorizedResponseBody builds the HTTP response body from the
+// result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyUnauthorizedResponseBody(res *goa.ServiceError) *GetKeyUnauthorizedResponseBody {
+	body := &GetKeyUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyForbiddenResponseBody builds the HTTP response body from the result
+// of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyForbiddenResponseBody(res *goa.ServiceError) *GetKeyForbiddenResponseBody {
+	body := &GetKeyForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyBadRequestResponseBody builds the HTTP response body from the
+// result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyBadRequestResponseBody(res *goa.ServiceError) *GetKeyBadRequestResponseBody {
+	body := &GetKeyBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyNotFoundResponseBody builds the HTTP response body from the result
+// of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyNotFoundResponseBody(res *goa.ServiceError) *GetKeyNotFoundResponseBody {
+	body := &GetKeyNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyConflictResponseBody builds the HTTP response body from the result
+// of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyConflictResponseBody(res *goa.ServiceError) *GetKeyConflictResponseBody {
+	body := &GetKeyConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyUnsupportedMediaResponseBody builds the HTTP response body from the
+// result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyUnsupportedMediaResponseBody(res *goa.ServiceError) *GetKeyUnsupportedMediaResponseBody {
+	body := &GetKeyUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyInvalidResponseBody builds the HTTP response body from the result
+// of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyInvalidResponseBody(res *goa.ServiceError) *GetKeyInvalidResponseBody {
+	body := &GetKeyInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyInvariantViolationResponseBody builds the HTTP response body from
+// the result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyInvariantViolationResponseBody(res *goa.ServiceError) *GetKeyInvariantViolationResponseBody {
+	body := &GetKeyInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyUnexpectedResponseBody builds the HTTP response body from the
+// result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyUnexpectedResponseBody(res *goa.ServiceError) *GetKeyUnexpectedResponseBody {
+	body := &GetKeyUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyGatewayErrorResponseBody builds the HTTP response body from the
+// result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyGatewayErrorResponseBody(res *goa.ServiceError) *GetKeyGatewayErrorResponseBody {
+	body := &GetKeyGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyUnavailableResponseBody builds the HTTP response body from the
+// result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyUnavailableResponseBody(res *goa.ServiceError) *GetKeyUnavailableResponseBody {
+	body := &GetKeyUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetKeyFailedPreconditionResponseBody builds the HTTP response body from
+// the result of the "getKey" endpoint of the "orgEncryption" service.
+func NewGetKeyFailedPreconditionResponseBody(res *goa.ServiceError) *GetKeyFailedPreconditionResponseBody {
+	body := &GetKeyFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageUnauthorizedResponseBody builds the HTTP response body from
+// the result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageUnauthorizedResponseBody(res *goa.ServiceError) *ListCoverageUnauthorizedResponseBody {
+	body := &ListCoverageUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageForbiddenResponseBody builds the HTTP response body from the
+// result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageForbiddenResponseBody(res *goa.ServiceError) *ListCoverageForbiddenResponseBody {
+	body := &ListCoverageForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageBadRequestResponseBody builds the HTTP response body from the
+// result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageBadRequestResponseBody(res *goa.ServiceError) *ListCoverageBadRequestResponseBody {
+	body := &ListCoverageBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageNotFoundResponseBody builds the HTTP response body from the
+// result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageNotFoundResponseBody(res *goa.ServiceError) *ListCoverageNotFoundResponseBody {
+	body := &ListCoverageNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageConflictResponseBody builds the HTTP response body from the
+// result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageConflictResponseBody(res *goa.ServiceError) *ListCoverageConflictResponseBody {
+	body := &ListCoverageConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "listCoverage" endpoint of the "orgEncryption"
+// service.
+func NewListCoverageUnsupportedMediaResponseBody(res *goa.ServiceError) *ListCoverageUnsupportedMediaResponseBody {
+	body := &ListCoverageUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageInvalidResponseBody builds the HTTP response body from the
+// result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageInvalidResponseBody(res *goa.ServiceError) *ListCoverageInvalidResponseBody {
+	body := &ListCoverageInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageInvariantViolationResponseBody builds the HTTP response body
+// from the result of the "listCoverage" endpoint of the "orgEncryption"
+// service.
+func NewListCoverageInvariantViolationResponseBody(res *goa.ServiceError) *ListCoverageInvariantViolationResponseBody {
+	body := &ListCoverageInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageUnexpectedResponseBody builds the HTTP response body from the
+// result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageUnexpectedResponseBody(res *goa.ServiceError) *ListCoverageUnexpectedResponseBody {
+	body := &ListCoverageUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageGatewayErrorResponseBody builds the HTTP response body from
+// the result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageGatewayErrorResponseBody(res *goa.ServiceError) *ListCoverageGatewayErrorResponseBody {
+	body := &ListCoverageGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageUnavailableResponseBody builds the HTTP response body from
+// the result of the "listCoverage" endpoint of the "orgEncryption" service.
+func NewListCoverageUnavailableResponseBody(res *goa.ServiceError) *ListCoverageUnavailableResponseBody {
+	body := &ListCoverageUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListCoverageFailedPreconditionResponseBody builds the HTTP response body
+// from the result of the "listCoverage" endpoint of the "orgEncryption"
+// service.
+func NewListCoverageFailedPreconditionResponseBody(res *goa.ServiceError) *ListCoverageFailedPreconditionResponseBody {
+	body := &ListCoverageFailedPreconditionResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -3540,6 +4856,206 @@ func NewDeleteKeyFailedPreconditionResponseBody(res *goa.ServiceError) *DeleteKe
 	return body
 }
 
+// NewStartWithKeyRateLimitExceededResponseBody builds the HTTP response body
+// from the result of the "startWithKey" endpoint of the "orgEncryption"
+// service.
+func NewStartWithKeyRateLimitExceededResponseBody(res *goa.ServiceError) *StartWithKeyRateLimitExceededResponseBody {
+	body := &StartWithKeyRateLimitExceededResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyUnauthorizedResponseBody builds the HTTP response body from
+// the result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyUnauthorizedResponseBody(res *goa.ServiceError) *StartWithKeyUnauthorizedResponseBody {
+	body := &StartWithKeyUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyForbiddenResponseBody builds the HTTP response body from the
+// result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyForbiddenResponseBody(res *goa.ServiceError) *StartWithKeyForbiddenResponseBody {
+	body := &StartWithKeyForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyBadRequestResponseBody builds the HTTP response body from the
+// result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyBadRequestResponseBody(res *goa.ServiceError) *StartWithKeyBadRequestResponseBody {
+	body := &StartWithKeyBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyNotFoundResponseBody builds the HTTP response body from the
+// result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyNotFoundResponseBody(res *goa.ServiceError) *StartWithKeyNotFoundResponseBody {
+	body := &StartWithKeyNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyConflictResponseBody builds the HTTP response body from the
+// result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyConflictResponseBody(res *goa.ServiceError) *StartWithKeyConflictResponseBody {
+	body := &StartWithKeyConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyUnsupportedMediaResponseBody builds the HTTP response body
+// from the result of the "startWithKey" endpoint of the "orgEncryption"
+// service.
+func NewStartWithKeyUnsupportedMediaResponseBody(res *goa.ServiceError) *StartWithKeyUnsupportedMediaResponseBody {
+	body := &StartWithKeyUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyInvalidResponseBody builds the HTTP response body from the
+// result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyInvalidResponseBody(res *goa.ServiceError) *StartWithKeyInvalidResponseBody {
+	body := &StartWithKeyInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyInvariantViolationResponseBody builds the HTTP response body
+// from the result of the "startWithKey" endpoint of the "orgEncryption"
+// service.
+func NewStartWithKeyInvariantViolationResponseBody(res *goa.ServiceError) *StartWithKeyInvariantViolationResponseBody {
+	body := &StartWithKeyInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyUnexpectedResponseBody builds the HTTP response body from the
+// result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyUnexpectedResponseBody(res *goa.ServiceError) *StartWithKeyUnexpectedResponseBody {
+	body := &StartWithKeyUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyGatewayErrorResponseBody builds the HTTP response body from
+// the result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyGatewayErrorResponseBody(res *goa.ServiceError) *StartWithKeyGatewayErrorResponseBody {
+	body := &StartWithKeyGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyUnavailableResponseBody builds the HTTP response body from
+// the result of the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyUnavailableResponseBody(res *goa.ServiceError) *StartWithKeyUnavailableResponseBody {
+	body := &StartWithKeyUnavailableResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewStartWithKeyFailedPreconditionResponseBody builds the HTTP response body
+// from the result of the "startWithKey" endpoint of the "orgEncryption"
+// service.
+func NewStartWithKeyFailedPreconditionResponseBody(res *goa.ServiceError) *StartWithKeyFailedPreconditionResponseBody {
+	body := &StartWithKeyFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSwitchKeyRateLimitExceededResponseBody builds the HTTP response body from
+// the result of the "switchKey" endpoint of the "orgEncryption" service.
+func NewSwitchKeyRateLimitExceededResponseBody(res *goa.ServiceError) *SwitchKeyRateLimitExceededResponseBody {
+	body := &SwitchKeyRateLimitExceededResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewSwitchKeyUnauthorizedResponseBody builds the HTTP response body from the
 // result of the "switchKey" endpoint of the "orgEncryption" service.
 func NewSwitchKeyUnauthorizedResponseBody(res *goa.ServiceError) *SwitchKeyUnauthorizedResponseBody {
@@ -3698,6 +5214,21 @@ func NewSwitchKeyUnavailableResponseBody(res *goa.ServiceError) *SwitchKeyUnavai
 // from the result of the "switchKey" endpoint of the "orgEncryption" service.
 func NewSwitchKeyFailedPreconditionResponseBody(res *goa.ServiceError) *SwitchKeyFailedPreconditionResponseBody {
 	body := &SwitchKeyFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCompleteSwitchRateLimitExceededResponseBody builds the HTTP response body
+// from the result of the "completeSwitch" endpoint of the "orgEncryption"
+// service.
+func NewCompleteSwitchRateLimitExceededResponseBody(res *goa.ServiceError) *CompleteSwitchRateLimitExceededResponseBody {
+	body := &CompleteSwitchRateLimitExceededResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -3879,6 +5410,21 @@ func NewCompleteSwitchFailedPreconditionResponseBody(res *goa.ServiceError) *Com
 	return body
 }
 
+// NewRollbackSwitchRateLimitExceededResponseBody builds the HTTP response body
+// from the result of the "rollbackSwitch" endpoint of the "orgEncryption"
+// service.
+func NewRollbackSwitchRateLimitExceededResponseBody(res *goa.ServiceError) *RollbackSwitchRateLimitExceededResponseBody {
+	body := &RollbackSwitchRateLimitExceededResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewRollbackSwitchUnauthorizedResponseBody builds the HTTP response body from
 // the result of the "rollbackSwitch" endpoint of the "orgEncryption" service.
 func NewRollbackSwitchUnauthorizedResponseBody(res *goa.ServiceError) *RollbackSwitchUnauthorizedResponseBody {
@@ -4050,6 +5596,21 @@ func NewRollbackSwitchFailedPreconditionResponseBody(res *goa.ServiceError) *Rol
 	return body
 }
 
+// NewRotateDataKeyRateLimitExceededResponseBody builds the HTTP response body
+// from the result of the "rotateDataKey" endpoint of the "orgEncryption"
+// service.
+func NewRotateDataKeyRateLimitExceededResponseBody(res *goa.ServiceError) *RotateDataKeyRateLimitExceededResponseBody {
+	body := &RotateDataKeyRateLimitExceededResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewRotateDataKeyUnauthorizedResponseBody builds the HTTP response body from
 // the result of the "rotateDataKey" endpoint of the "orgEncryption" service.
 func NewRotateDataKeyUnauthorizedResponseBody(res *goa.ServiceError) *RotateDataKeyUnauthorizedResponseBody {
@@ -4211,6 +5772,20 @@ func NewRotateDataKeyUnavailableResponseBody(res *goa.ServiceError) *RotateDataK
 // service.
 func NewRotateDataKeyFailedPreconditionResponseBody(res *goa.ServiceError) *RotateDataKeyFailedPreconditionResponseBody {
 	body := &RotateDataKeyFailedPreconditionResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewResumeRateLimitExceededResponseBody builds the HTTP response body from
+// the result of the "resume" endpoint of the "orgEncryption" service.
+func NewResumeRateLimitExceededResponseBody(res *goa.ServiceError) *ResumeRateLimitExceededResponseBody {
+	body := &ResumeRateLimitExceededResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -4406,6 +5981,24 @@ func NewListKeysPayload(sessionToken *string) *orgencryption.ListKeysPayload {
 	return v
 }
 
+// NewGetKeyPayload builds a orgEncryption service getKey endpoint payload.
+func NewGetKeyPayload(id string, sessionToken *string) *orgencryption.GetKeyPayload {
+	v := &orgencryption.GetKeyPayload{}
+	v.ID = id
+	v.SessionToken = sessionToken
+
+	return v
+}
+
+// NewListCoveragePayload builds a orgEncryption service listCoverage endpoint
+// payload.
+func NewListCoveragePayload(sessionToken *string) *orgencryption.ListCoveragePayload {
+	v := &orgencryption.ListCoveragePayload{}
+	v.SessionToken = sessionToken
+
+	return v
+}
+
 // NewCreateGcpKeyPayload builds a orgEncryption service createGcpKey endpoint
 // payload.
 func NewCreateGcpKeyPayload(body *CreateGcpKeyRequestBody, sessionToken *string) *orgencryption.CreateGcpKeyPayload {
@@ -4435,6 +6028,17 @@ func NewVerifyKeyPayload(id string, sessionToken *string) *orgencryption.VerifyK
 func NewDeleteKeyPayload(id string, sessionToken *string) *orgencryption.DeleteKeyPayload {
 	v := &orgencryption.DeleteKeyPayload{}
 	v.ID = id
+	v.SessionToken = sessionToken
+
+	return v
+}
+
+// NewStartWithKeyPayload builds a orgEncryption service startWithKey endpoint
+// payload.
+func NewStartWithKeyPayload(body *StartWithKeyRequestBody, sessionToken *string) *orgencryption.StartWithKeyPayload {
+	v := &orgencryption.StartWithKeyPayload{
+		ExternalKeyID: *body.ExternalKeyID,
+	}
 	v.SessionToken = sessionToken
 
 	return v
@@ -4502,6 +6106,18 @@ func ValidateCreateGcpKeyRequestBody(body *CreateGcpKeyRequestBody) (err error) 
 	}
 	if body.ExternalCredentialID != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.external_credential_id", *body.ExternalCredentialID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateStartWithKeyRequestBody runs the validations defined on
+// StartWithKeyRequestBody
+func ValidateStartWithKeyRequestBody(body *StartWithKeyRequestBody) (err error) {
+	if body.ExternalKeyID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("external_key_id", "body"))
+	}
+	if body.ExternalKeyID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.external_key_id", *body.ExternalKeyID, goa.FormatUUID))
 	}
 	return
 }

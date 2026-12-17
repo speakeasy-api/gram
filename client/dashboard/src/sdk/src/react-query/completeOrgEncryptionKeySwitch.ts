@@ -54,7 +54,7 @@ export type CompleteOrgEncryptionKeySwitchMutationError =
  * completeSwitch orgEncryption
  *
  * @remarks
- * Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data.
+ * Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data. Speakeasy first proves the new key works; that check counts against the same per-organization rate limit as verifyKey.
  */
 export function useCompleteOrgEncryptionKeySwitchMutation(
   options?: MutationHookOptions<

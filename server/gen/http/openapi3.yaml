@@ -57881,7 +57881,7 @@ paths:
                 name: RestoreOktaServerSuggestion
     /rpc/orgEncryption.completeSwitch:
         post:
-            description: 'Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key''s wraps. Requires org:admin. After this the previous key is no longer needed to read the organization''s data.'
+            description: 'Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key''s wraps. Requires org:admin. After this the previous key is no longer needed to read the organization''s data. Speakeasy first proves the new key works; that check counts against the same per-organization rate limit as verifyKey.'
             operationId: completeOrgEncryptionKeySwitch
             parameters:
                 - allowEmptyValue: true
@@ -57946,6 +57946,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'invalid: request contains one or more invalidation fields'
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'rate_limit_exceeded: rate limit exceeded'
                 "500":
                     content:
                         application/json:
@@ -57974,7 +57980,7 @@ paths:
                 name: CompleteOrgEncryptionKeySwitch
     /rpc/orgEncryption.createGcpKey:
         post:
-            description: Register a customer-managed GCP KMS symmetric key the organization can switch to. Requires org:admin. The key is not used until the organization switches to it.
+            description: Register a customer-managed GCP KMS symmetric key. Requires org:admin. The key is not used until the organization starts on it through startWithKey or switches to it through switchKey.
             operationId: createOrgEncryptionGcpKey
             parameters:
                 - allowEmptyValue: true
@@ -58171,7 +58177,7 @@ paths:
                 name: DeleteOrgEncryptionKey
     /rpc/orgEncryption.getConfig:
         get:
-            description: Get the organization's encryption configuration. Requires org:read. Not found until a feature has encrypted data for the organization.
+            description: Get the organization's encryption configuration. Requires org:read. Not found until the organization starts on a key through startWithKey or a feature first encrypts data for it.
             operationId: getOrgEncryptionConfig
             parameters:
                 - allowEmptyValue: true
@@ -58262,6 +58268,201 @@ paths:
             x-speakeasy-name-override: getConfig
             x-speakeasy-react-hook:
                 name: OrgEncryptionConfig
+    /rpc/orgEncryption.getKey:
+        get:
+            description: Get one of the organization's encryption keys. Requires org:read.
+            operationId: getOrgEncryptionKey
+            parameters:
+                - allowEmptyValue: true
+                  description: The ID of the key.
+                  in: query
+                  name: id
+                  required: true
+                  schema:
+                    description: The ID of the key.
+                    format: uuid
+                    type: string
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/OrgEncryptionKey'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "412":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'failed_precondition: resource is not in a valid state for this operation'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - session_header_Gram-Session: []
+            summary: getKey orgEncryption
+            tags:
+                - orgEncryption
+            x-speakeasy-name-override: getKey
+            x-speakeasy-react-hook:
+                name: OrgEncryptionKey
+    /rpc/orgEncryption.listCoverage:
+        get:
+            description: List which features' stored data the organization's key protects. Requires org:read. Data still sealed with the Speakeasy platform key is not protected by the organization's key until Speakeasy moves it.
+            operationId: listOrgEncryptionCoverage
+            parameters:
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListOrgEncryptionCoverageResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "412":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'failed_precondition: resource is not in a valid state for this operation'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - session_header_Gram-Session: []
+            summary: listCoverage orgEncryption
+            tags:
+                - orgEncryption
+            x-speakeasy-name-override: listCoverage
+            x-speakeasy-react-hook:
+                name: OrgEncryptionCoverage
     /rpc/orgEncryption.listKeys:
         get:
             description: List the organization's encryption keys, Speakeasy-managed and customer-managed. Requires org:read.
@@ -58357,7 +58558,7 @@ paths:
                 name: OrgEncryptionKeys
     /rpc/orgEncryption.resume:
         post:
-            description: Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again.
+            description: Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again. Resuming a configuration that is not suspended does nothing. The key check counts against the same per-organization rate limit as verifyKey.
             operationId: resumeOrgEncryption
             parameters:
                 - allowEmptyValue: true
@@ -58422,6 +58623,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'invalid: request contains one or more invalidation fields'
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'rate_limit_exceeded: rate limit exceeded'
                 "500":
                     content:
                         application/json:
@@ -58450,7 +58657,7 @@ paths:
                 name: ResumeOrgEncryption
     /rpc/orgEncryption.rollbackSwitch:
         post:
-            description: 'Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin.'
+            description: 'Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin. Speakeasy first proves the previous key works; that check counts against the same per-organization rate limit as verifyKey.'
             operationId: rollbackOrgEncryptionKeySwitch
             parameters:
                 - allowEmptyValue: true
@@ -58515,6 +58722,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'invalid: request contains one or more invalidation fields'
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'rate_limit_exceeded: rate limit exceeded'
                 "500":
                     content:
                         application/json:
@@ -58543,7 +58756,7 @@ paths:
                 name: RollbackOrgEncryptionKeySwitch
     /rpc/orgEncryption.rotateDataKey:
         post:
-            description: Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written.
+            description: Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written. Wrapping the new key counts against the same per-organization rate limit as verifyKey.
             operationId: rotateOrgEncryptionDataKey
             parameters:
                 - allowEmptyValue: true
@@ -58614,6 +58827,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'invalid: request contains one or more invalidation fields'
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'rate_limit_exceeded: rate limit exceeded'
                 "500":
                     content:
                         application/json:
@@ -58640,9 +58859,114 @@ paths:
             x-speakeasy-name-override: rotateDataKey
             x-speakeasy-react-hook:
                 name: RotateOrgEncryptionDataKey
+    /rpc/orgEncryption.startWithKey:
+        post:
+            description: Start protecting the organization's data with a customer-managed key, for an organization that has no encryption configuration yet. Requires org:admin. Speakeasy verifies the key, then records it as the organization's key; features create their data encryption keys under it as they first encrypt. Refused with a conflict once a configuration exists; switch keys instead. The key check counts against the same per-organization rate limit as verifyKey.
+            operationId: startOrgEncryptionWithKey
+            parameters:
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/StartOrgEncryptionWithKeyRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/OrgEncryptionConfig'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "412":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'failed_precondition: resource is not in a valid state for this operation'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'rate_limit_exceeded: rate limit exceeded'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unavailable: service temporarily unavailable'
+            security:
+                - session_header_Gram-Session: []
+            summary: startWithKey orgEncryption
+            tags:
+                - orgEncryption
+            x-speakeasy-name-override: startWithKey
+            x-speakeasy-react-hook:
+                name: StartOrgEncryptionWithKey
     /rpc/orgEncryption.switchKey:
         post:
-            description: Start switching the organization to a customer-managed key. Requires org:admin. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back.
+            description: Start switching the organization to a customer-managed key. Requires org:admin. Not found until the organization has an encryption configuration; start with startWithKey instead. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back. The key check counts against the same per-organization rate limit as verifyKey.
             operationId: switchOrgEncryptionKey
             parameters:
                 - allowEmptyValue: true
@@ -58713,6 +59037,12 @@ paths:
                             schema:
                                 $ref: '#/components/schemas/Error'
                     description: 'invalid: request contains one or more invalidation fields'
+                "429":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'rate_limit_exceeded: rate limit exceeded'
                 "500":
                     content:
                         application/json:
@@ -127440,6 +127770,22 @@ components:
                 - suggestions
                 - open_count
                 - total_count
+        ListOrgEncryptionCoverageResult:
+            type: object
+            properties:
+                key_mode:
+                    type: string
+                    description: Who controls the organization's current key. Omitted until the organization has an encryption configuration.
+                    enum:
+                        - speakeasy_managed
+                        - customer_managed
+                use_cases:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/OrgEncryptionUseCaseCoverage'
+                    description: Every feature that encrypts organization data, in a stable order.
+            required:
+                - use_cases
         ListOrgEncryptionKeysResult:
             type: object
             properties:
@@ -131818,6 +132164,10 @@ components:
                     type: string
                     description: When the last switch completed.
                     format: date-time
+                switch_completes_at:
+                    type: string
+                    description: 'While a switch is in flight, the earliest time a successful health check may complete it on its own. There is no upper bound: completion waits for a check that succeeds. Confirm the switch completed before retiring the previous key. If the new key becomes permanently unusable while the previous key still works, the switch is rolled back instead.'
+                    format: date-time
                 switch_started_at:
                     type: string
                     description: When the in-flight or last switch started.
@@ -131868,6 +132218,25 @@ components:
                 - resource_name
                 - managed
                 - created_at
+        OrgEncryptionUseCaseCoverage:
+            type: object
+            properties:
+                coverage_status:
+                    type: string
+                    description: 'protected: every stored value is protected by the organization''s key alone. While a key switch is in flight, the previous key can also decrypt until the switch completes. moving: Speakeasy is moving the values from its platform key to the organization''s key and has not yet confirmed that every platform-key copy is gone. not_moved: the values are still under the Speakeasy platform key; Speakeasy can move them but has not started. new_values_only: values are written under the organization''s key, but values stored earlier, under the Speakeasy platform key or in plaintext, may remain unprotected. A feature whose values have never been stored any other way reports new_values_only until the organization has a key, because none exist yet. not_available: Speakeasy does not yet report these values as protected by the organization''s key. Nothing is protected while the organization has no key.'
+                    enum:
+                        - protected
+                        - moving
+                        - not_moved
+                        - new_values_only
+                        - not_available
+                use_case:
+                    type: string
+                    description: 'The use case: the feature whose values are reported.'
+            description: Whether one feature's stored values are protected by the organization's key encryption key.
+            required:
+                - use_case
+                - coverage_status
         Organization:
             type: object
             properties:
@@ -143785,6 +144154,15 @@ components:
                     $ref: '#/components/schemas/AdminMemoryEvalRunConfig'
             required:
                 - config
+        StartOrgEncryptionWithKeyRequestBody:
+            type: object
+            properties:
+                external_key_id:
+                    type: string
+                    description: The ID of the registered encryption key to start on.
+                    format: uuid
+            required:
+                - external_key_id
         StartTrialRequestBody:
             type: object
             properties:

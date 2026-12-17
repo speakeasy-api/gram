@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * completeSwitch orgEncryption
  *
  * @remarks
- * Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data.
+ * Complete an in-flight key switch now instead of waiting for the grace period: drop the previous key's wraps. Requires org:admin. After this the previous key is no longer needed to read the organization's data. Speakeasy first proves the new key works; that check counts against the same per-organization rate limit as verifyKey.
  */
 export function orgEncryptionCompleteSwitch(
   client: GramCore,
@@ -188,7 +188,7 @@ async function $do(
   >(
     M.json(200, OrgEncryptionConfig$inboundSchema),
     M.jsonErr(
-      [400, 401, 403, 404, 409, 412, 415, 422],
+      [400, 401, 403, 404, 409, 412, 415, 422, 429],
       ServiceError$inboundSchema,
     ),
     M.jsonErr([500, 502, 503], ServiceError$inboundSchema),

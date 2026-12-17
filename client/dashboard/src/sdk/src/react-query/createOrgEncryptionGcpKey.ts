@@ -54,7 +54,7 @@ export type CreateOrgEncryptionGcpKeyMutationError =
  * createGcpKey orgEncryption
  *
  * @remarks
- * Register a customer-managed GCP KMS symmetric key the organization can switch to. Requires org:admin. The key is not used until the organization switches to it.
+ * Register a customer-managed GCP KMS symmetric key. Requires org:admin. The key is not used until the organization starts on it through startWithKey or switches to it through switchKey.
  */
 export function useCreateOrgEncryptionGcpKeyMutation(
   options?: MutationHookOptions<

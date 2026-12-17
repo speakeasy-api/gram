@@ -389,7 +389,7 @@ func (a *OrganizationEncryptionBackfillActivities) BackfillOrganization(ctx cont
 		if err != nil {
 			return empty, temporal.NewNonRetryableApplicationError("invalid organization encryption run actor", OrganizationEncryptionBackfillRejectedErrorType, err)
 		}
-		actor = orgencryption.Actor{Principal: principal, DisplayName: params.ActorDisplayName}
+		actor = orgencryption.Actor{Principal: principal, DisplayName: params.ActorDisplayName, ChargeProbe: nil}
 	}
 
 	result, err := a.migrator.RunOnDemand(itemCtx, params.OrganizationID, useCase, actor)

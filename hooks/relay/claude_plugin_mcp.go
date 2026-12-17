@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,9 +165,7 @@ func mergeClaudePluginMCPInline(servers map[string]claudePluginMCPEntry, data []
 	if json.Unmarshal(data, &inline) != nil {
 		return false
 	}
-	for name, server := range inline {
-		servers[name] = server
-	}
+	maps.Copy(servers, inline)
 	return true
 }
 

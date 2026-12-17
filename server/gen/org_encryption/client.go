@@ -17,9 +17,12 @@ import (
 type Client struct {
 	GetConfigEndpoint      goa.Endpoint
 	ListKeysEndpoint       goa.Endpoint
+	GetKeyEndpoint         goa.Endpoint
+	ListCoverageEndpoint   goa.Endpoint
 	CreateGcpKeyEndpoint   goa.Endpoint
 	VerifyKeyEndpoint      goa.Endpoint
 	DeleteKeyEndpoint      goa.Endpoint
+	StartWithKeyEndpoint   goa.Endpoint
 	SwitchKeyEndpoint      goa.Endpoint
 	CompleteSwitchEndpoint goa.Endpoint
 	RollbackSwitchEndpoint goa.Endpoint
@@ -28,13 +31,16 @@ type Client struct {
 }
 
 // NewClient initializes a "orgEncryption" service client given the endpoints.
-func NewClient(getConfig, listKeys, createGcpKey, verifyKey, deleteKey, switchKey, completeSwitch, rollbackSwitch, rotateDataKey, resume goa.Endpoint) *Client {
+func NewClient(getConfig, listKeys, getKey, listCoverage, createGcpKey, verifyKey, deleteKey, startWithKey, switchKey, completeSwitch, rollbackSwitch, rotateDataKey, resume goa.Endpoint) *Client {
 	return &Client{
 		GetConfigEndpoint:      getConfig,
 		ListKeysEndpoint:       listKeys,
+		GetKeyEndpoint:         getKey,
+		ListCoverageEndpoint:   listCoverage,
 		CreateGcpKeyEndpoint:   createGcpKey,
 		VerifyKeyEndpoint:      verifyKey,
 		DeleteKeyEndpoint:      deleteKey,
+		StartWithKeyEndpoint:   startWithKey,
 		SwitchKeyEndpoint:      switchKey,
 		CompleteSwitchEndpoint: completeSwitch,
 		RollbackSwitchEndpoint: rollbackSwitch,
@@ -89,6 +95,55 @@ func (c *Client) ListKeys(ctx context.Context, p *ListKeysPayload) (res *ListOrg
 		return
 	}
 	return ires.(*ListOrgEncryptionKeysResult), nil
+}
+
+// GetKey calls the "getKey" endpoint of the "orgEncryption" service.
+// GetKey may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
+//   - error: internal error
+func (c *Client) GetKey(ctx context.Context, p *GetKeyPayload) (res *OrgEncryptionKey, err error) {
+	var ires any
+	ires, err = c.GetKeyEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*OrgEncryptionKey), nil
+}
+
+// ListCoverage calls the "listCoverage" endpoint of the "orgEncryption"
+// service.
+// ListCoverage may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
+//   - error: internal error
+func (c *Client) ListCoverage(ctx context.Context, p *ListCoveragePayload) (res *ListOrgEncryptionCoverageResult, err error) {
+	var ires any
+	ires, err = c.ListCoverageEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*ListOrgEncryptionCoverageResult), nil
 }
 
 // CreateGcpKey calls the "createGcpKey" endpoint of the "orgEncryption"
@@ -161,8 +216,35 @@ func (c *Client) DeleteKey(ctx context.Context, p *DeleteKeyPayload) (err error)
 	return
 }
 
+// StartWithKey calls the "startWithKey" endpoint of the "orgEncryption"
+// service.
+// StartWithKey may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): rate limit exceeded
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
+//   - "failed_precondition" (type *goa.ServiceError): resource is not in a valid state for this operation
+//   - error: internal error
+func (c *Client) StartWithKey(ctx context.Context, p *StartWithKeyPayload) (res *OrgEncryptionConfig, err error) {
+	var ires any
+	ires, err = c.StartWithKeyEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*OrgEncryptionConfig), nil
+}
+
 // SwitchKey calls the "switchKey" endpoint of the "orgEncryption" service.
 // SwitchKey may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): rate limit exceeded
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid
@@ -188,6 +270,7 @@ func (c *Client) SwitchKey(ctx context.Context, p *SwitchKeyPayload) (res *OrgEn
 // CompleteSwitch calls the "completeSwitch" endpoint of the "orgEncryption"
 // service.
 // CompleteSwitch may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): rate limit exceeded
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid
@@ -213,6 +296,7 @@ func (c *Client) CompleteSwitch(ctx context.Context, p *CompleteSwitchPayload) (
 // RollbackSwitch calls the "rollbackSwitch" endpoint of the "orgEncryption"
 // service.
 // RollbackSwitch may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): rate limit exceeded
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid
@@ -238,6 +322,7 @@ func (c *Client) RollbackSwitch(ctx context.Context, p *RollbackSwitchPayload) (
 // RotateDataKey calls the "rotateDataKey" endpoint of the "orgEncryption"
 // service.
 // RotateDataKey may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): rate limit exceeded
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid
@@ -262,6 +347,7 @@ func (c *Client) RotateDataKey(ctx context.Context, p *RotateDataKeyPayload) (re
 
 // Resume calls the "resume" endpoint of the "orgEncryption" service.
 // Resume may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): rate limit exceeded
 //   - "unauthorized" (type *goa.ServiceError): unauthorized access
 //   - "forbidden" (type *goa.ServiceError): permission denied
 //   - "bad_request" (type *goa.ServiceError): request is invalid

@@ -54,7 +54,7 @@ export type ResumeOrgEncryptionMutationError =
  * resume orgEncryption
  *
  * @remarks
- * Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again.
+ * Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again. Resuming a configuration that is not suspended does nothing. The key check counts against the same per-organization rate limit as verifyKey.
  */
 export function useResumeOrgEncryptionMutation(
   options?: MutationHookOptions<

@@ -21,9 +21,12 @@ type Server struct {
 	Mounts         []*MountPoint
 	GetConfig      http.Handler
 	ListKeys       http.Handler
+	GetKey         http.Handler
+	ListCoverage   http.Handler
 	CreateGcpKey   http.Handler
 	VerifyKey      http.Handler
 	DeleteKey      http.Handler
+	StartWithKey   http.Handler
 	SwitchKey      http.Handler
 	CompleteSwitch http.Handler
 	RollbackSwitch http.Handler
@@ -60,9 +63,12 @@ func New(
 		Mounts: []*MountPoint{
 			{"GetConfig", "GET", "/rpc/orgEncryption.getConfig"},
 			{"ListKeys", "GET", "/rpc/orgEncryption.listKeys"},
+			{"GetKey", "GET", "/rpc/orgEncryption.getKey"},
+			{"ListCoverage", "GET", "/rpc/orgEncryption.listCoverage"},
 			{"CreateGcpKey", "POST", "/rpc/orgEncryption.createGcpKey"},
 			{"VerifyKey", "POST", "/rpc/orgEncryption.verifyKey"},
 			{"DeleteKey", "DELETE", "/rpc/orgEncryption.deleteKey"},
+			{"StartWithKey", "POST", "/rpc/orgEncryption.startWithKey"},
 			{"SwitchKey", "POST", "/rpc/orgEncryption.switchKey"},
 			{"CompleteSwitch", "POST", "/rpc/orgEncryption.completeSwitch"},
 			{"RollbackSwitch", "POST", "/rpc/orgEncryption.rollbackSwitch"},
@@ -71,9 +77,12 @@ func New(
 		},
 		GetConfig:      NewGetConfigHandler(e.GetConfig, mux, decoder, encoder, errhandler, formatter),
 		ListKeys:       NewListKeysHandler(e.ListKeys, mux, decoder, encoder, errhandler, formatter),
+		GetKey:         NewGetKeyHandler(e.GetKey, mux, decoder, encoder, errhandler, formatter),
+		ListCoverage:   NewListCoverageHandler(e.ListCoverage, mux, decoder, encoder, errhandler, formatter),
 		CreateGcpKey:   NewCreateGcpKeyHandler(e.CreateGcpKey, mux, decoder, encoder, errhandler, formatter),
 		VerifyKey:      NewVerifyKeyHandler(e.VerifyKey, mux, decoder, encoder, errhandler, formatter),
 		DeleteKey:      NewDeleteKeyHandler(e.DeleteKey, mux, decoder, encoder, errhandler, formatter),
+		StartWithKey:   NewStartWithKeyHandler(e.StartWithKey, mux, decoder, encoder, errhandler, formatter),
 		SwitchKey:      NewSwitchKeyHandler(e.SwitchKey, mux, decoder, encoder, errhandler, formatter),
 		CompleteSwitch: NewCompleteSwitchHandler(e.CompleteSwitch, mux, decoder, encoder, errhandler, formatter),
 		RollbackSwitch: NewRollbackSwitchHandler(e.RollbackSwitch, mux, decoder, encoder, errhandler, formatter),
@@ -89,9 +98,12 @@ func (s *Server) Service() string { return "orgEncryption" }
 func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.GetConfig = m(s.GetConfig)
 	s.ListKeys = m(s.ListKeys)
+	s.GetKey = m(s.GetKey)
+	s.ListCoverage = m(s.ListCoverage)
 	s.CreateGcpKey = m(s.CreateGcpKey)
 	s.VerifyKey = m(s.VerifyKey)
 	s.DeleteKey = m(s.DeleteKey)
+	s.StartWithKey = m(s.StartWithKey)
 	s.SwitchKey = m(s.SwitchKey)
 	s.CompleteSwitch = m(s.CompleteSwitch)
 	s.RollbackSwitch = m(s.RollbackSwitch)
@@ -106,9 +118,12 @@ func (s *Server) MethodNames() []string { return orgencryption.MethodNames[:] }
 func Mount(mux goahttp.Muxer, h *Server) {
 	MountGetConfigHandler(mux, h.GetConfig)
 	MountListKeysHandler(mux, h.ListKeys)
+	MountGetKeyHandler(mux, h.GetKey)
+	MountListCoverageHandler(mux, h.ListCoverage)
 	MountCreateGcpKeyHandler(mux, h.CreateGcpKey)
 	MountVerifyKeyHandler(mux, h.VerifyKey)
 	MountDeleteKeyHandler(mux, h.DeleteKey)
+	MountStartWithKeyHandler(mux, h.StartWithKey)
 	MountSwitchKeyHandler(mux, h.SwitchKey)
 	MountCompleteSwitchHandler(mux, h.CompleteSwitch)
 	MountRollbackSwitchHandler(mux, h.RollbackSwitch)
@@ -204,6 +219,112 @@ func NewListKeysHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "listKeys")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "orgEncryption")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetKeyHandler configures the mux to serve the "orgEncryption" service
+// "getKey" endpoint.
+func MountGetKeyHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/rpc/orgEncryption.getKey", f)
+}
+
+// NewGetKeyHandler creates a HTTP handler which loads the HTTP request and
+// calls the "orgEncryption" service "getKey" endpoint.
+func NewGetKeyHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetKeyRequest(mux, decoder)
+		encodeResponse = EncodeGetKeyResponse(encoder)
+		encodeError    = EncodeGetKeyError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getKey")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "orgEncryption")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListCoverageHandler configures the mux to serve the "orgEncryption"
+// service "listCoverage" endpoint.
+func MountListCoverageHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/rpc/orgEncryption.listCoverage", f)
+}
+
+// NewListCoverageHandler creates a HTTP handler which loads the HTTP request
+// and calls the "orgEncryption" service "listCoverage" endpoint.
+func NewListCoverageHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListCoverageRequest(mux, decoder)
+		encodeResponse = EncodeListCoverageResponse(encoder)
+		encodeError    = EncodeListCoverageError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listCoverage")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "orgEncryption")
 		payload, err := decodeRequest(r)
 		if err != nil {
@@ -363,6 +484,59 @@ func NewDeleteKeyHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "deleteKey")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "orgEncryption")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountStartWithKeyHandler configures the mux to serve the "orgEncryption"
+// service "startWithKey" endpoint.
+func MountStartWithKeyHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/orgEncryption.startWithKey", f)
+}
+
+// NewStartWithKeyHandler creates a HTTP handler which loads the HTTP request
+// and calls the "orgEncryption" service "startWithKey" endpoint.
+func NewStartWithKeyHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeStartWithKeyRequest(mux, decoder)
+		encodeResponse = EncodeStartWithKeyResponse(encoder)
+		encodeError    = EncodeStartWithKeyError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "startWithKey")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "orgEncryption")
 		payload, err := decodeRequest(r)
 		if err != nil {

@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * rollbackSwitch orgEncryption
  *
  * @remarks
- * Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin.
+ * Roll back an in-flight key switch: return to the previous key and drop the wraps made under the new one. Requires org:admin. Speakeasy first proves the previous key works; that check counts against the same per-organization rate limit as verifyKey.
  */
 export function orgEncryptionRollbackSwitch(
   client: GramCore,
@@ -188,7 +188,7 @@ async function $do(
   >(
     M.json(200, OrgEncryptionConfig$inboundSchema),
     M.jsonErr(
-      [400, 401, 403, 404, 409, 412, 415, 422],
+      [400, 401, 403, 404, 409, 412, 415, 422, 429],
       ServiceError$inboundSchema,
     ),
     M.jsonErr([500, 502, 503], ServiceError$inboundSchema),

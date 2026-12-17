@@ -495,7 +495,7 @@ func (s *Service) encryptionUseCaseAfterChange(ctx context.Context, logger *slog
 func encryptionActor(ctx context.Context) orgencryption.Actor {
 	principal, displayName, _ := adminActor(ctx)
 
-	return orgencryption.Actor{Principal: principal, DisplayName: displayName}
+	return orgencryption.Actor{Principal: principal, DisplayName: displayName, ChargeProbe: nil}
 }
 
 func mapOrganizationEncryptionError(ctx context.Context, logger *slog.Logger, err error, action string) error {

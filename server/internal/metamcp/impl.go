@@ -164,8 +164,7 @@ func gatewayWriteError(ctx context.Context, logger *slog.Logger, err error, unex
 			return oops.E(refusal.code, err, "%s", refusal.err.Error()).LogError(ctx, logger)
 		}
 	}
-	var structured *oops.ShareableError
-	if errors.As(err, &structured) {
+	if structured, ok := errors.AsType[*oops.ShareableError](err); ok {
 		return structured
 	}
 	return oops.E(oops.CodeUnexpected, err, "%s", unexpected).LogError(ctx, logger)

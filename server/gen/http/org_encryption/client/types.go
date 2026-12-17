@@ -33,6 +33,13 @@ type CreateGcpKeyRequestBody struct {
 	CustomerGrantReference *string `form:"customer_grant_reference,omitempty" json:"customer_grant_reference,omitempty" xml:"customer_grant_reference,omitempty"`
 }
 
+// StartWithKeyRequestBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP request body.
+type StartWithKeyRequestBody struct {
+	// The ID of the registered encryption key to start on.
+	ExternalKeyID string `form:"external_key_id" json:"external_key_id" xml:"external_key_id"`
+}
+
 // SwitchKeyRequestBody is the type of the "orgEncryption" service "switchKey"
 // endpoint HTTP request body.
 type SwitchKeyRequestBody struct {
@@ -64,6 +71,12 @@ type GetConfigResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -81,6 +94,40 @@ type GetConfigResponseBody struct {
 type ListKeysResponseBody struct {
 	// The organization's encryption keys, newest first.
 	Keys []*OrgEncryptionKeyResponseBody `form:"keys,omitempty" json:"keys,omitempty" xml:"keys,omitempty"`
+}
+
+// GetKeyResponseBody is the type of the "orgEncryption" service "getKey"
+// endpoint HTTP response body.
+type GetKeyResponseBody struct {
+	// The ID of the key.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// A human-readable name for the key.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// The cloud KMS provider of the key.
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty" xml:"provider,omitempty"`
+	// The GCP KMS crypto key resource name (projects/.../cryptoKeys/...).
+	ResourceName *string `form:"resource_name,omitempty" json:"resource_name,omitempty" xml:"resource_name,omitempty"`
+	// Whether Speakeasy minted and controls the key.
+	Managed *bool `form:"managed,omitempty" json:"managed,omitempty" xml:"managed,omitempty"`
+	// The external credential Speakeasy reaches the key with. Omitted for
+	// Speakeasy-managed keys.
+	ExternalCredentialID *string `form:"external_credential_id,omitempty" json:"external_credential_id,omitempty" xml:"external_credential_id,omitempty"`
+	// The Speakeasy principal the customer granted
+	// roles/iam.serviceAccountTokenCreator on the credential's service account.
+	// Not a secret.
+	CustomerGrantReference *string `form:"customer_grant_reference,omitempty" json:"customer_grant_reference,omitempty" xml:"customer_grant_reference,omitempty"`
+	// When the key was registered.
+	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+}
+
+// ListCoverageResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body.
+type ListCoverageResponseBody struct {
+	// Who controls the organization's current key. Omitted until the organization
+	// has an encryption configuration.
+	KeyMode *string `form:"key_mode,omitempty" json:"key_mode,omitempty" xml:"key_mode,omitempty"`
+	// Every feature that encrypts organization data, in a stable order.
+	UseCases []*OrgEncryptionUseCaseCoverageResponseBody `form:"use_cases,omitempty" json:"use_cases,omitempty" xml:"use_cases,omitempty"`
 }
 
 // CreateGcpKeyResponseBody is the type of the "orgEncryption" service
@@ -119,6 +166,41 @@ type VerifyKeyResponseBody struct {
 	Detail *string `form:"detail,omitempty" json:"detail,omitempty" xml:"detail,omitempty"`
 }
 
+// StartWithKeyResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body.
+type StartWithKeyResponseBody struct {
+	// The ID of the configuration.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Who controls the current key.
+	KeyMode *string `form:"key_mode,omitempty" json:"key_mode,omitempty" xml:"key_mode,omitempty"`
+	// active: one key protects all data. switching: data is readable under both
+	// the current and previous key. suspended: the key is unusable and every
+	// encrypt and decrypt fails.
+	ConfigState *string `form:"config_state,omitempty" json:"config_state,omitempty" xml:"config_state,omitempty"`
+	// The ID of the current key encryption key.
+	KeyID *string `form:"key_id,omitempty" json:"key_id,omitempty" xml:"key_id,omitempty"`
+	// The ID of the key being switched away from, while a switch is in flight.
+	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
+	// When the in-flight or last switch started.
+	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
+	// When the last switch completed.
+	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
+	// When the configuration was suspended.
+	SuspendedAt *string `form:"suspended_at,omitempty" json:"suspended_at,omitempty" xml:"suspended_at,omitempty"`
+	// The provider error that caused the suspension.
+	SuspendedReason *string `form:"suspended_reason,omitempty" json:"suspended_reason,omitempty" xml:"suspended_reason,omitempty"`
+	// When the hourly health probe last checked the keys.
+	LastCheckAt *string `form:"last_check_at,omitempty" json:"last_check_at,omitempty" xml:"last_check_at,omitempty"`
+	// The error from the last health probe, when it failed.
+	LastCheckError *string `form:"last_check_error,omitempty" json:"last_check_error,omitempty" xml:"last_check_error,omitempty"`
+}
+
 // SwitchKeyResponseBody is the type of the "orgEncryption" service "switchKey"
 // endpoint HTTP response body.
 type SwitchKeyResponseBody struct {
@@ -136,6 +218,12 @@ type SwitchKeyResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -165,6 +253,12 @@ type CompleteSwitchResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -194,6 +288,12 @@ type RollbackSwitchResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -223,6 +323,12 @@ type RotateDataKeyResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -252,6 +358,12 @@ type ResumeResponseBody struct {
 	PreviousKeyID *string `form:"previous_key_id,omitempty" json:"previous_key_id,omitempty" xml:"previous_key_id,omitempty"`
 	// When the in-flight or last switch started.
 	SwitchStartedAt *string `form:"switch_started_at,omitempty" json:"switch_started_at,omitempty" xml:"switch_started_at,omitempty"`
+	// While a switch is in flight, the earliest time a successful health check may
+	// complete it on its own. There is no upper bound: completion waits for a
+	// check that succeeds. Confirm the switch completed before retiring the
+	// previous key. If the new key becomes permanently unusable while the previous
+	// key still works, the switch is rolled back instead.
+	SwitchCompletesAt *string `form:"switch_completes_at,omitempty" json:"switch_completes_at,omitempty" xml:"switch_completes_at,omitempty"`
 	// When the last switch completed.
 	SwitchCompletedAt *string `form:"switch_completed_at,omitempty" json:"switch_completed_at,omitempty" xml:"switch_completed_at,omitempty"`
 	// When the configuration was suspended.
@@ -687,6 +799,449 @@ type ListKeysUnavailableResponseBody struct {
 // service "listKeys" endpoint HTTP response body for the "failed_precondition"
 // error.
 type ListKeysFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyUnauthorizedResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "unauthorized" error.
+type GetKeyUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyForbiddenResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "forbidden" error.
+type GetKeyForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyBadRequestResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "bad_request" error.
+type GetKeyBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyNotFoundResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "not_found" error.
+type GetKeyNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyConflictResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "conflict" error.
+type GetKeyConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyUnsupportedMediaResponseBody is the type of the "orgEncryption"
+// service "getKey" endpoint HTTP response body for the "unsupported_media"
+// error.
+type GetKeyUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyInvalidResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "invalid" error.
+type GetKeyInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyInvariantViolationResponseBody is the type of the "orgEncryption"
+// service "getKey" endpoint HTTP response body for the "invariant_violation"
+// error.
+type GetKeyInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyUnexpectedResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "unexpected" error.
+type GetKeyUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyGatewayErrorResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "gateway_error" error.
+type GetKeyGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyUnavailableResponseBody is the type of the "orgEncryption" service
+// "getKey" endpoint HTTP response body for the "unavailable" error.
+type GetKeyUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetKeyFailedPreconditionResponseBody is the type of the "orgEncryption"
+// service "getKey" endpoint HTTP response body for the "failed_precondition"
+// error.
+type GetKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageUnauthorizedResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "unauthorized"
+// error.
+type ListCoverageUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageForbiddenResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "forbidden" error.
+type ListCoverageForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageBadRequestResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "bad_request"
+// error.
+type ListCoverageBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageNotFoundResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "not_found" error.
+type ListCoverageNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageConflictResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "conflict" error.
+type ListCoverageConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageUnsupportedMediaResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the
+// "unsupported_media" error.
+type ListCoverageUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageInvalidResponseBody is the type of the "orgEncryption" service
+// "listCoverage" endpoint HTTP response body for the "invalid" error.
+type ListCoverageInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageInvariantViolationResponseBody is the type of the
+// "orgEncryption" service "listCoverage" endpoint HTTP response body for the
+// "invariant_violation" error.
+type ListCoverageInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageUnexpectedResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "unexpected"
+// error.
+type ListCoverageUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageGatewayErrorResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "gateway_error"
+// error.
+type ListCoverageGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageUnavailableResponseBody is the type of the "orgEncryption"
+// service "listCoverage" endpoint HTTP response body for the "unavailable"
+// error.
+type ListCoverageUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListCoverageFailedPreconditionResponseBody is the type of the
+// "orgEncryption" service "listCoverage" endpoint HTTP response body for the
+// "failed_precondition" error.
+type ListCoverageFailedPreconditionResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -1383,6 +1938,268 @@ type DeleteKeyFailedPreconditionResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// StartWithKeyRateLimitExceededResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type StartWithKeyRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyUnauthorizedResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "unauthorized"
+// error.
+type StartWithKeyUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyForbiddenResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "forbidden" error.
+type StartWithKeyForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyBadRequestResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "bad_request"
+// error.
+type StartWithKeyBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyNotFoundResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "not_found" error.
+type StartWithKeyNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyConflictResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "conflict" error.
+type StartWithKeyConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyUnsupportedMediaResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the
+// "unsupported_media" error.
+type StartWithKeyUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyInvalidResponseBody is the type of the "orgEncryption" service
+// "startWithKey" endpoint HTTP response body for the "invalid" error.
+type StartWithKeyInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyInvariantViolationResponseBody is the type of the
+// "orgEncryption" service "startWithKey" endpoint HTTP response body for the
+// "invariant_violation" error.
+type StartWithKeyInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyUnexpectedResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "unexpected"
+// error.
+type StartWithKeyUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyGatewayErrorResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "gateway_error"
+// error.
+type StartWithKeyGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyUnavailableResponseBody is the type of the "orgEncryption"
+// service "startWithKey" endpoint HTTP response body for the "unavailable"
+// error.
+type StartWithKeyUnavailableResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartWithKeyFailedPreconditionResponseBody is the type of the
+// "orgEncryption" service "startWithKey" endpoint HTTP response body for the
+// "failed_precondition" error.
+type StartWithKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SwitchKeyRateLimitExceededResponseBody is the type of the "orgEncryption"
+// service "switchKey" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type SwitchKeyRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // SwitchKeyUnauthorizedResponseBody is the type of the "orgEncryption" service
 // "switchKey" endpoint HTTP response body for the "unauthorized" error.
 type SwitchKeyUnauthorizedResponseBody struct {
@@ -1587,6 +2404,25 @@ type SwitchKeyUnavailableResponseBody struct {
 // service "switchKey" endpoint HTTP response body for the
 // "failed_precondition" error.
 type SwitchKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// CompleteSwitchRateLimitExceededResponseBody is the type of the
+// "orgEncryption" service "completeSwitch" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type CompleteSwitchRateLimitExceededResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -1829,6 +2665,25 @@ type CompleteSwitchFailedPreconditionResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// RollbackSwitchRateLimitExceededResponseBody is the type of the
+// "orgEncryption" service "rollbackSwitch" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type RollbackSwitchRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // RollbackSwitchUnauthorizedResponseBody is the type of the "orgEncryption"
 // service "rollbackSwitch" endpoint HTTP response body for the "unauthorized"
 // error.
@@ -2056,6 +2911,25 @@ type RollbackSwitchFailedPreconditionResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// RotateDataKeyRateLimitExceededResponseBody is the type of the
+// "orgEncryption" service "rotateDataKey" endpoint HTTP response body for the
+// "rate_limit_exceeded" error.
+type RotateDataKeyRateLimitExceededResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // RotateDataKeyUnauthorizedResponseBody is the type of the "orgEncryption"
 // service "rotateDataKey" endpoint HTTP response body for the "unauthorized"
 // error.
@@ -2266,6 +3140,25 @@ type RotateDataKeyUnavailableResponseBody struct {
 // "orgEncryption" service "rotateDataKey" endpoint HTTP response body for the
 // "failed_precondition" error.
 type RotateDataKeyFailedPreconditionResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ResumeRateLimitExceededResponseBody is the type of the "orgEncryption"
+// service "resume" endpoint HTTP response body for the "rate_limit_exceeded"
+// error.
+type ResumeRateLimitExceededResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -2523,6 +3416,27 @@ type OrgEncryptionKeyResponseBody struct {
 	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
 }
 
+// OrgEncryptionUseCaseCoverageResponseBody is used to define fields on
+// response body types.
+type OrgEncryptionUseCaseCoverageResponseBody struct {
+	// The use case: the feature whose values are reported.
+	UseCase *string `form:"use_case,omitempty" json:"use_case,omitempty" xml:"use_case,omitempty"`
+	// protected: every stored value is protected by the organization's key alone.
+	// While a key switch is in flight, the previous key can also decrypt until the
+	// switch completes. moving: Speakeasy is moving the values from its platform
+	// key to the organization's key and has not yet confirmed that every
+	// platform-key copy is gone. not_moved: the values are still under the
+	// Speakeasy platform key; Speakeasy can move them but has not started.
+	// new_values_only: values are written under the organization's key, but values
+	// stored earlier, under the Speakeasy platform key or in plaintext, may remain
+	// unprotected. A feature whose values have never been stored any other way
+	// reports new_values_only until the organization has a key, because none exist
+	// yet. not_available: Speakeasy does not yet report these values as protected
+	// by the organization's key. Nothing is protected while the organization has
+	// no key.
+	CoverageStatus *string `form:"coverage_status,omitempty" json:"coverage_status,omitempty" xml:"coverage_status,omitempty"`
+}
+
 // NewCreateGcpKeyRequestBody builds the HTTP request body from the payload of
 // the "createGcpKey" endpoint of the "orgEncryption" service.
 func NewCreateGcpKeyRequestBody(p *orgencryption.CreateGcpKeyPayload) *CreateGcpKeyRequestBody {
@@ -2531,6 +3445,15 @@ func NewCreateGcpKeyRequestBody(p *orgencryption.CreateGcpKeyPayload) *CreateGcp
 		Name:                   p.Name,
 		ResourceName:           p.ResourceName,
 		CustomerGrantReference: p.CustomerGrantReference,
+	}
+	return body
+}
+
+// NewStartWithKeyRequestBody builds the HTTP request body from the payload of
+// the "startWithKey" endpoint of the "orgEncryption" service.
+func NewStartWithKeyRequestBody(p *orgencryption.StartWithKeyPayload) *StartWithKeyRequestBody {
+	body := &StartWithKeyRequestBody{
+		ExternalKeyID: p.ExternalKeyID,
 	}
 	return body
 }
@@ -2563,6 +3486,7 @@ func NewGetConfigOrgEncryptionConfigOK(body *GetConfigResponseBody) *orgencrypti
 		KeyID:             *body.KeyID,
 		PreviousKeyID:     body.PreviousKeyID,
 		SwitchStartedAt:   body.SwitchStartedAt,
+		SwitchCompletesAt: body.SwitchCompletesAt,
 		SwitchCompletedAt: body.SwitchCompletedAt,
 		SuspendedAt:       body.SuspendedAt,
 		SuspendedReason:   body.SuspendedReason,
@@ -2937,6 +3861,401 @@ func NewListKeysUnavailable(body *ListKeysUnavailableResponseBody) *goa.ServiceE
 // NewListKeysFailedPrecondition builds a orgEncryption service listKeys
 // endpoint failed_precondition error.
 func NewListKeysFailedPrecondition(body *ListKeysFailedPreconditionResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyOrgEncryptionKeyOK builds a "orgEncryption" service "getKey"
+// endpoint result from a HTTP "OK" response.
+func NewGetKeyOrgEncryptionKeyOK(body *GetKeyResponseBody) *orgencryption.OrgEncryptionKey {
+	v := &orgencryption.OrgEncryptionKey{
+		ID:                     *body.ID,
+		Name:                   *body.Name,
+		Provider:               *body.Provider,
+		ResourceName:           *body.ResourceName,
+		Managed:                *body.Managed,
+		ExternalCredentialID:   body.ExternalCredentialID,
+		CustomerGrantReference: body.CustomerGrantReference,
+		CreatedAt:              *body.CreatedAt,
+	}
+
+	return v
+}
+
+// NewGetKeyUnauthorized builds a orgEncryption service getKey endpoint
+// unauthorized error.
+func NewGetKeyUnauthorized(body *GetKeyUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyForbidden builds a orgEncryption service getKey endpoint forbidden
+// error.
+func NewGetKeyForbidden(body *GetKeyForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyBadRequest builds a orgEncryption service getKey endpoint
+// bad_request error.
+func NewGetKeyBadRequest(body *GetKeyBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyNotFound builds a orgEncryption service getKey endpoint not_found
+// error.
+func NewGetKeyNotFound(body *GetKeyNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyConflict builds a orgEncryption service getKey endpoint conflict
+// error.
+func NewGetKeyConflict(body *GetKeyConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyUnsupportedMedia builds a orgEncryption service getKey endpoint
+// unsupported_media error.
+func NewGetKeyUnsupportedMedia(body *GetKeyUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyInvalid builds a orgEncryption service getKey endpoint invalid
+// error.
+func NewGetKeyInvalid(body *GetKeyInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyInvariantViolation builds a orgEncryption service getKey endpoint
+// invariant_violation error.
+func NewGetKeyInvariantViolation(body *GetKeyInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyUnexpected builds a orgEncryption service getKey endpoint
+// unexpected error.
+func NewGetKeyUnexpected(body *GetKeyUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyGatewayError builds a orgEncryption service getKey endpoint
+// gateway_error error.
+func NewGetKeyGatewayError(body *GetKeyGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyUnavailable builds a orgEncryption service getKey endpoint
+// unavailable error.
+func NewGetKeyUnavailable(body *GetKeyUnavailableResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetKeyFailedPrecondition builds a orgEncryption service getKey endpoint
+// failed_precondition error.
+func NewGetKeyFailedPrecondition(body *GetKeyFailedPreconditionResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageListOrgEncryptionCoverageResultOK builds a "orgEncryption"
+// service "listCoverage" endpoint result from a HTTP "OK" response.
+func NewListCoverageListOrgEncryptionCoverageResultOK(body *ListCoverageResponseBody) *orgencryption.ListOrgEncryptionCoverageResult {
+	v := &orgencryption.ListOrgEncryptionCoverageResult{
+		KeyMode: body.KeyMode,
+	}
+	v.UseCases = make([]*orgencryption.OrgEncryptionUseCaseCoverage, len(body.UseCases))
+	for i, val := range body.UseCases {
+		if val == nil {
+			v.UseCases[i] = nil
+			continue
+		}
+		v.UseCases[i] = unmarshalOrgEncryptionUseCaseCoverageResponseBodyToOrgencryptionOrgEncryptionUseCaseCoverage(val)
+	}
+
+	return v
+}
+
+// NewListCoverageUnauthorized builds a orgEncryption service listCoverage
+// endpoint unauthorized error.
+func NewListCoverageUnauthorized(body *ListCoverageUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageForbidden builds a orgEncryption service listCoverage
+// endpoint forbidden error.
+func NewListCoverageForbidden(body *ListCoverageForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageBadRequest builds a orgEncryption service listCoverage
+// endpoint bad_request error.
+func NewListCoverageBadRequest(body *ListCoverageBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageNotFound builds a orgEncryption service listCoverage endpoint
+// not_found error.
+func NewListCoverageNotFound(body *ListCoverageNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageConflict builds a orgEncryption service listCoverage endpoint
+// conflict error.
+func NewListCoverageConflict(body *ListCoverageConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageUnsupportedMedia builds a orgEncryption service listCoverage
+// endpoint unsupported_media error.
+func NewListCoverageUnsupportedMedia(body *ListCoverageUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageInvalid builds a orgEncryption service listCoverage endpoint
+// invalid error.
+func NewListCoverageInvalid(body *ListCoverageInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageInvariantViolation builds a orgEncryption service
+// listCoverage endpoint invariant_violation error.
+func NewListCoverageInvariantViolation(body *ListCoverageInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageUnexpected builds a orgEncryption service listCoverage
+// endpoint unexpected error.
+func NewListCoverageUnexpected(body *ListCoverageUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageGatewayError builds a orgEncryption service listCoverage
+// endpoint gateway_error error.
+func NewListCoverageGatewayError(body *ListCoverageGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageUnavailable builds a orgEncryption service listCoverage
+// endpoint unavailable error.
+func NewListCoverageUnavailable(body *ListCoverageUnavailableResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListCoverageFailedPrecondition builds a orgEncryption service
+// listCoverage endpoint failed_precondition error.
+func NewListCoverageFailedPrecondition(body *ListCoverageFailedPreconditionResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -3533,6 +4852,222 @@ func NewDeleteKeyFailedPrecondition(body *DeleteKeyFailedPreconditionResponseBod
 	return v
 }
 
+// NewStartWithKeyOrgEncryptionConfigOK builds a "orgEncryption" service
+// "startWithKey" endpoint result from a HTTP "OK" response.
+func NewStartWithKeyOrgEncryptionConfigOK(body *StartWithKeyResponseBody) *orgencryption.OrgEncryptionConfig {
+	v := &orgencryption.OrgEncryptionConfig{
+		ID:                *body.ID,
+		KeyMode:           *body.KeyMode,
+		ConfigState:       *body.ConfigState,
+		KeyID:             *body.KeyID,
+		PreviousKeyID:     body.PreviousKeyID,
+		SwitchStartedAt:   body.SwitchStartedAt,
+		SwitchCompletesAt: body.SwitchCompletesAt,
+		SwitchCompletedAt: body.SwitchCompletedAt,
+		SuspendedAt:       body.SuspendedAt,
+		SuspendedReason:   body.SuspendedReason,
+		LastCheckAt:       body.LastCheckAt,
+		LastCheckError:    body.LastCheckError,
+	}
+
+	return v
+}
+
+// NewStartWithKeyRateLimitExceeded builds a orgEncryption service startWithKey
+// endpoint rate_limit_exceeded error.
+func NewStartWithKeyRateLimitExceeded(body *StartWithKeyRateLimitExceededResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyUnauthorized builds a orgEncryption service startWithKey
+// endpoint unauthorized error.
+func NewStartWithKeyUnauthorized(body *StartWithKeyUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyForbidden builds a orgEncryption service startWithKey
+// endpoint forbidden error.
+func NewStartWithKeyForbidden(body *StartWithKeyForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyBadRequest builds a orgEncryption service startWithKey
+// endpoint bad_request error.
+func NewStartWithKeyBadRequest(body *StartWithKeyBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyNotFound builds a orgEncryption service startWithKey endpoint
+// not_found error.
+func NewStartWithKeyNotFound(body *StartWithKeyNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyConflict builds a orgEncryption service startWithKey endpoint
+// conflict error.
+func NewStartWithKeyConflict(body *StartWithKeyConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyUnsupportedMedia builds a orgEncryption service startWithKey
+// endpoint unsupported_media error.
+func NewStartWithKeyUnsupportedMedia(body *StartWithKeyUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyInvalid builds a orgEncryption service startWithKey endpoint
+// invalid error.
+func NewStartWithKeyInvalid(body *StartWithKeyInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyInvariantViolation builds a orgEncryption service
+// startWithKey endpoint invariant_violation error.
+func NewStartWithKeyInvariantViolation(body *StartWithKeyInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyUnexpected builds a orgEncryption service startWithKey
+// endpoint unexpected error.
+func NewStartWithKeyUnexpected(body *StartWithKeyUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyGatewayError builds a orgEncryption service startWithKey
+// endpoint gateway_error error.
+func NewStartWithKeyGatewayError(body *StartWithKeyGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyUnavailable builds a orgEncryption service startWithKey
+// endpoint unavailable error.
+func NewStartWithKeyUnavailable(body *StartWithKeyUnavailableResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartWithKeyFailedPrecondition builds a orgEncryption service
+// startWithKey endpoint failed_precondition error.
+func NewStartWithKeyFailedPrecondition(body *StartWithKeyFailedPreconditionResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewSwitchKeyOrgEncryptionConfigOK builds a "orgEncryption" service
 // "switchKey" endpoint result from a HTTP "OK" response.
 func NewSwitchKeyOrgEncryptionConfigOK(body *SwitchKeyResponseBody) *orgencryption.OrgEncryptionConfig {
@@ -3543,11 +5078,27 @@ func NewSwitchKeyOrgEncryptionConfigOK(body *SwitchKeyResponseBody) *orgencrypti
 		KeyID:             *body.KeyID,
 		PreviousKeyID:     body.PreviousKeyID,
 		SwitchStartedAt:   body.SwitchStartedAt,
+		SwitchCompletesAt: body.SwitchCompletesAt,
 		SwitchCompletedAt: body.SwitchCompletedAt,
 		SuspendedAt:       body.SuspendedAt,
 		SuspendedReason:   body.SuspendedReason,
 		LastCheckAt:       body.LastCheckAt,
 		LastCheckError:    body.LastCheckError,
+	}
+
+	return v
+}
+
+// NewSwitchKeyRateLimitExceeded builds a orgEncryption service switchKey
+// endpoint rate_limit_exceeded error.
+func NewSwitchKeyRateLimitExceeded(body *SwitchKeyRateLimitExceededResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
 	}
 
 	return v
@@ -3743,11 +5294,27 @@ func NewCompleteSwitchOrgEncryptionConfigOK(body *CompleteSwitchResponseBody) *o
 		KeyID:             *body.KeyID,
 		PreviousKeyID:     body.PreviousKeyID,
 		SwitchStartedAt:   body.SwitchStartedAt,
+		SwitchCompletesAt: body.SwitchCompletesAt,
 		SwitchCompletedAt: body.SwitchCompletedAt,
 		SuspendedAt:       body.SuspendedAt,
 		SuspendedReason:   body.SuspendedReason,
 		LastCheckAt:       body.LastCheckAt,
 		LastCheckError:    body.LastCheckError,
+	}
+
+	return v
+}
+
+// NewCompleteSwitchRateLimitExceeded builds a orgEncryption service
+// completeSwitch endpoint rate_limit_exceeded error.
+func NewCompleteSwitchRateLimitExceeded(body *CompleteSwitchRateLimitExceededResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
 	}
 
 	return v
@@ -3943,11 +5510,27 @@ func NewRollbackSwitchOrgEncryptionConfigOK(body *RollbackSwitchResponseBody) *o
 		KeyID:             *body.KeyID,
 		PreviousKeyID:     body.PreviousKeyID,
 		SwitchStartedAt:   body.SwitchStartedAt,
+		SwitchCompletesAt: body.SwitchCompletesAt,
 		SwitchCompletedAt: body.SwitchCompletedAt,
 		SuspendedAt:       body.SuspendedAt,
 		SuspendedReason:   body.SuspendedReason,
 		LastCheckAt:       body.LastCheckAt,
 		LastCheckError:    body.LastCheckError,
+	}
+
+	return v
+}
+
+// NewRollbackSwitchRateLimitExceeded builds a orgEncryption service
+// rollbackSwitch endpoint rate_limit_exceeded error.
+func NewRollbackSwitchRateLimitExceeded(body *RollbackSwitchRateLimitExceededResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
 	}
 
 	return v
@@ -4143,11 +5726,27 @@ func NewRotateDataKeyOrgEncryptionConfigOK(body *RotateDataKeyResponseBody) *org
 		KeyID:             *body.KeyID,
 		PreviousKeyID:     body.PreviousKeyID,
 		SwitchStartedAt:   body.SwitchStartedAt,
+		SwitchCompletesAt: body.SwitchCompletesAt,
 		SwitchCompletedAt: body.SwitchCompletedAt,
 		SuspendedAt:       body.SuspendedAt,
 		SuspendedReason:   body.SuspendedReason,
 		LastCheckAt:       body.LastCheckAt,
 		LastCheckError:    body.LastCheckError,
+	}
+
+	return v
+}
+
+// NewRotateDataKeyRateLimitExceeded builds a orgEncryption service
+// rotateDataKey endpoint rate_limit_exceeded error.
+func NewRotateDataKeyRateLimitExceeded(body *RotateDataKeyRateLimitExceededResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
 	}
 
 	return v
@@ -4343,11 +5942,27 @@ func NewResumeOrgEncryptionConfigOK(body *ResumeResponseBody) *orgencryption.Org
 		KeyID:             *body.KeyID,
 		PreviousKeyID:     body.PreviousKeyID,
 		SwitchStartedAt:   body.SwitchStartedAt,
+		SwitchCompletesAt: body.SwitchCompletesAt,
 		SwitchCompletedAt: body.SwitchCompletedAt,
 		SuspendedAt:       body.SuspendedAt,
 		SuspendedReason:   body.SuspendedReason,
 		LastCheckAt:       body.LastCheckAt,
 		LastCheckError:    body.LastCheckError,
+	}
+
+	return v
+}
+
+// NewResumeRateLimitExceeded builds a orgEncryption service resume endpoint
+// rate_limit_exceeded error.
+func NewResumeRateLimitExceeded(body *ResumeRateLimitExceededResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
 	}
 
 	return v
@@ -4570,6 +6185,9 @@ func ValidateGetConfigResponseBody(body *GetConfigResponseBody) (err error) {
 	if body.SwitchStartedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_started_at", *body.SwitchStartedAt, goa.FormatDateTime))
 	}
+	if body.SwitchCompletesAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completes_at", *body.SwitchCompletesAt, goa.FormatDateTime))
+	}
 	if body.SwitchCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completed_at", *body.SwitchCompletedAt, goa.FormatDateTime))
 	}
@@ -4591,6 +6209,64 @@ func ValidateListKeysResponseBody(body *ListKeysResponseBody) (err error) {
 	for _, e := range body.Keys {
 		if e != nil {
 			if err2 := ValidateOrgEncryptionKeyResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateGetKeyResponseBody runs the validations defined on GetKeyResponseBody
+func ValidateGetKeyResponseBody(body *GetKeyResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.Provider == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("provider", "body"))
+	}
+	if body.ResourceName == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("resource_name", "body"))
+	}
+	if body.Managed == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("managed", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.Provider != nil {
+		if !(*body.Provider == "gcp_kms") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.provider", *body.Provider, []any{"gcp_kms"}))
+		}
+	}
+	if body.ExternalCredentialID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.external_credential_id", *body.ExternalCredentialID, goa.FormatUUID))
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateListCoverageResponseBody runs the validations defined on
+// ListCoverageResponseBody
+func ValidateListCoverageResponseBody(body *ListCoverageResponseBody) (err error) {
+	if body.UseCases == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("use_cases", "body"))
+	}
+	if body.KeyMode != nil {
+		if !(*body.KeyMode == "speakeasy_managed" || *body.KeyMode == "customer_managed") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.key_mode", *body.KeyMode, []any{"speakeasy_managed", "customer_managed"}))
+		}
+	}
+	for _, e := range body.UseCases {
+		if e != nil {
+			if err2 := ValidateOrgEncryptionUseCaseCoverageResponseBody(e); err2 != nil {
 				err = goa.MergeErrors(err, err2)
 			}
 		}
@@ -4653,6 +6329,58 @@ func ValidateVerifyKeyResponseBody(body *VerifyKeyResponseBody) (err error) {
 	return
 }
 
+// ValidateStartWithKeyResponseBody runs the validations defined on
+// StartWithKeyResponseBody
+func ValidateStartWithKeyResponseBody(body *StartWithKeyResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.KeyMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("key_mode", "body"))
+	}
+	if body.ConfigState == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("config_state", "body"))
+	}
+	if body.KeyID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("key_id", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.KeyMode != nil {
+		if !(*body.KeyMode == "speakeasy_managed" || *body.KeyMode == "customer_managed") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.key_mode", *body.KeyMode, []any{"speakeasy_managed", "customer_managed"}))
+		}
+	}
+	if body.ConfigState != nil {
+		if !(*body.ConfigState == "active" || *body.ConfigState == "switching" || *body.ConfigState == "suspended") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.config_state", *body.ConfigState, []any{"active", "switching", "suspended"}))
+		}
+	}
+	if body.KeyID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.key_id", *body.KeyID, goa.FormatUUID))
+	}
+	if body.PreviousKeyID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.previous_key_id", *body.PreviousKeyID, goa.FormatUUID))
+	}
+	if body.SwitchStartedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_started_at", *body.SwitchStartedAt, goa.FormatDateTime))
+	}
+	if body.SwitchCompletesAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completes_at", *body.SwitchCompletesAt, goa.FormatDateTime))
+	}
+	if body.SwitchCompletedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completed_at", *body.SwitchCompletedAt, goa.FormatDateTime))
+	}
+	if body.SuspendedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.suspended_at", *body.SuspendedAt, goa.FormatDateTime))
+	}
+	if body.LastCheckAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.last_check_at", *body.LastCheckAt, goa.FormatDateTime))
+	}
+	return
+}
+
 // ValidateSwitchKeyResponseBody runs the validations defined on
 // SwitchKeyResponseBody
 func ValidateSwitchKeyResponseBody(body *SwitchKeyResponseBody) (err error) {
@@ -4689,6 +6417,9 @@ func ValidateSwitchKeyResponseBody(body *SwitchKeyResponseBody) (err error) {
 	}
 	if body.SwitchStartedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_started_at", *body.SwitchStartedAt, goa.FormatDateTime))
+	}
+	if body.SwitchCompletesAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completes_at", *body.SwitchCompletesAt, goa.FormatDateTime))
 	}
 	if body.SwitchCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completed_at", *body.SwitchCompletedAt, goa.FormatDateTime))
@@ -4739,6 +6470,9 @@ func ValidateCompleteSwitchResponseBody(body *CompleteSwitchResponseBody) (err e
 	if body.SwitchStartedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_started_at", *body.SwitchStartedAt, goa.FormatDateTime))
 	}
+	if body.SwitchCompletesAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completes_at", *body.SwitchCompletesAt, goa.FormatDateTime))
+	}
 	if body.SwitchCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completed_at", *body.SwitchCompletedAt, goa.FormatDateTime))
 	}
@@ -4787,6 +6521,9 @@ func ValidateRollbackSwitchResponseBody(body *RollbackSwitchResponseBody) (err e
 	}
 	if body.SwitchStartedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_started_at", *body.SwitchStartedAt, goa.FormatDateTime))
+	}
+	if body.SwitchCompletesAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completes_at", *body.SwitchCompletesAt, goa.FormatDateTime))
 	}
 	if body.SwitchCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completed_at", *body.SwitchCompletedAt, goa.FormatDateTime))
@@ -4837,6 +6574,9 @@ func ValidateRotateDataKeyResponseBody(body *RotateDataKeyResponseBody) (err err
 	if body.SwitchStartedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_started_at", *body.SwitchStartedAt, goa.FormatDateTime))
 	}
+	if body.SwitchCompletesAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completes_at", *body.SwitchCompletesAt, goa.FormatDateTime))
+	}
 	if body.SwitchCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completed_at", *body.SwitchCompletedAt, goa.FormatDateTime))
 	}
@@ -4884,6 +6624,9 @@ func ValidateResumeResponseBody(body *ResumeResponseBody) (err error) {
 	}
 	if body.SwitchStartedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_started_at", *body.SwitchStartedAt, goa.FormatDateTime))
+	}
+	if body.SwitchCompletesAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completes_at", *body.SwitchCompletesAt, goa.FormatDateTime))
 	}
 	if body.SwitchCompletedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.switch_completed_at", *body.SwitchCompletedAt, goa.FormatDateTime))
@@ -5452,6 +7195,582 @@ func ValidateListKeysUnavailableResponseBody(body *ListKeysUnavailableResponseBo
 // ValidateListKeysFailedPreconditionResponseBody runs the validations defined
 // on listKeys_failed_precondition_response_body
 func ValidateListKeysFailedPreconditionResponseBody(body *ListKeysFailedPreconditionResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyUnauthorizedResponseBody runs the validations defined on
+// getKey_unauthorized_response_body
+func ValidateGetKeyUnauthorizedResponseBody(body *GetKeyUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyForbiddenResponseBody runs the validations defined on
+// getKey_forbidden_response_body
+func ValidateGetKeyForbiddenResponseBody(body *GetKeyForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyBadRequestResponseBody runs the validations defined on
+// getKey_bad_request_response_body
+func ValidateGetKeyBadRequestResponseBody(body *GetKeyBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyNotFoundResponseBody runs the validations defined on
+// getKey_not_found_response_body
+func ValidateGetKeyNotFoundResponseBody(body *GetKeyNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyConflictResponseBody runs the validations defined on
+// getKey_conflict_response_body
+func ValidateGetKeyConflictResponseBody(body *GetKeyConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyUnsupportedMediaResponseBody runs the validations defined on
+// getKey_unsupported_media_response_body
+func ValidateGetKeyUnsupportedMediaResponseBody(body *GetKeyUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyInvalidResponseBody runs the validations defined on
+// getKey_invalid_response_body
+func ValidateGetKeyInvalidResponseBody(body *GetKeyInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyInvariantViolationResponseBody runs the validations defined on
+// getKey_invariant_violation_response_body
+func ValidateGetKeyInvariantViolationResponseBody(body *GetKeyInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyUnexpectedResponseBody runs the validations defined on
+// getKey_unexpected_response_body
+func ValidateGetKeyUnexpectedResponseBody(body *GetKeyUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyGatewayErrorResponseBody runs the validations defined on
+// getKey_gateway_error_response_body
+func ValidateGetKeyGatewayErrorResponseBody(body *GetKeyGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyUnavailableResponseBody runs the validations defined on
+// getKey_unavailable_response_body
+func ValidateGetKeyUnavailableResponseBody(body *GetKeyUnavailableResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetKeyFailedPreconditionResponseBody runs the validations defined on
+// getKey_failed_precondition_response_body
+func ValidateGetKeyFailedPreconditionResponseBody(body *GetKeyFailedPreconditionResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageUnauthorizedResponseBody runs the validations defined on
+// listCoverage_unauthorized_response_body
+func ValidateListCoverageUnauthorizedResponseBody(body *ListCoverageUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageForbiddenResponseBody runs the validations defined on
+// listCoverage_forbidden_response_body
+func ValidateListCoverageForbiddenResponseBody(body *ListCoverageForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageBadRequestResponseBody runs the validations defined on
+// listCoverage_bad_request_response_body
+func ValidateListCoverageBadRequestResponseBody(body *ListCoverageBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageNotFoundResponseBody runs the validations defined on
+// listCoverage_not_found_response_body
+func ValidateListCoverageNotFoundResponseBody(body *ListCoverageNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageConflictResponseBody runs the validations defined on
+// listCoverage_conflict_response_body
+func ValidateListCoverageConflictResponseBody(body *ListCoverageConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageUnsupportedMediaResponseBody runs the validations
+// defined on listCoverage_unsupported_media_response_body
+func ValidateListCoverageUnsupportedMediaResponseBody(body *ListCoverageUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageInvalidResponseBody runs the validations defined on
+// listCoverage_invalid_response_body
+func ValidateListCoverageInvalidResponseBody(body *ListCoverageInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageInvariantViolationResponseBody runs the validations
+// defined on listCoverage_invariant_violation_response_body
+func ValidateListCoverageInvariantViolationResponseBody(body *ListCoverageInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageUnexpectedResponseBody runs the validations defined on
+// listCoverage_unexpected_response_body
+func ValidateListCoverageUnexpectedResponseBody(body *ListCoverageUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageGatewayErrorResponseBody runs the validations defined on
+// listCoverage_gateway_error_response_body
+func ValidateListCoverageGatewayErrorResponseBody(body *ListCoverageGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageUnavailableResponseBody runs the validations defined on
+// listCoverage_unavailable_response_body
+func ValidateListCoverageUnavailableResponseBody(body *ListCoverageUnavailableResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListCoverageFailedPreconditionResponseBody runs the validations
+// defined on listCoverage_failed_precondition_response_body
+func ValidateListCoverageFailedPreconditionResponseBody(body *ListCoverageFailedPreconditionResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -6361,6 +8680,342 @@ func ValidateDeleteKeyFailedPreconditionResponseBody(body *DeleteKeyFailedPrecon
 	return
 }
 
+// ValidateStartWithKeyRateLimitExceededResponseBody runs the validations
+// defined on startWithKey_rate_limit_exceeded_response_body
+func ValidateStartWithKeyRateLimitExceededResponseBody(body *StartWithKeyRateLimitExceededResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyUnauthorizedResponseBody runs the validations defined on
+// startWithKey_unauthorized_response_body
+func ValidateStartWithKeyUnauthorizedResponseBody(body *StartWithKeyUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyForbiddenResponseBody runs the validations defined on
+// startWithKey_forbidden_response_body
+func ValidateStartWithKeyForbiddenResponseBody(body *StartWithKeyForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyBadRequestResponseBody runs the validations defined on
+// startWithKey_bad_request_response_body
+func ValidateStartWithKeyBadRequestResponseBody(body *StartWithKeyBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyNotFoundResponseBody runs the validations defined on
+// startWithKey_not_found_response_body
+func ValidateStartWithKeyNotFoundResponseBody(body *StartWithKeyNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyConflictResponseBody runs the validations defined on
+// startWithKey_conflict_response_body
+func ValidateStartWithKeyConflictResponseBody(body *StartWithKeyConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyUnsupportedMediaResponseBody runs the validations
+// defined on startWithKey_unsupported_media_response_body
+func ValidateStartWithKeyUnsupportedMediaResponseBody(body *StartWithKeyUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyInvalidResponseBody runs the validations defined on
+// startWithKey_invalid_response_body
+func ValidateStartWithKeyInvalidResponseBody(body *StartWithKeyInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyInvariantViolationResponseBody runs the validations
+// defined on startWithKey_invariant_violation_response_body
+func ValidateStartWithKeyInvariantViolationResponseBody(body *StartWithKeyInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyUnexpectedResponseBody runs the validations defined on
+// startWithKey_unexpected_response_body
+func ValidateStartWithKeyUnexpectedResponseBody(body *StartWithKeyUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyGatewayErrorResponseBody runs the validations defined on
+// startWithKey_gateway_error_response_body
+func ValidateStartWithKeyGatewayErrorResponseBody(body *StartWithKeyGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyUnavailableResponseBody runs the validations defined on
+// startWithKey_unavailable_response_body
+func ValidateStartWithKeyUnavailableResponseBody(body *StartWithKeyUnavailableResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartWithKeyFailedPreconditionResponseBody runs the validations
+// defined on startWithKey_failed_precondition_response_body
+func ValidateStartWithKeyFailedPreconditionResponseBody(body *StartWithKeyFailedPreconditionResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSwitchKeyRateLimitExceededResponseBody runs the validations defined
+// on switchKey_rate_limit_exceeded_response_body
+func ValidateSwitchKeyRateLimitExceededResponseBody(body *SwitchKeyRateLimitExceededResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateSwitchKeyUnauthorizedResponseBody runs the validations defined on
 // switchKey_unauthorized_response_body
 func ValidateSwitchKeyUnauthorizedResponseBody(body *SwitchKeyUnauthorizedResponseBody) (err error) {
@@ -6628,6 +9283,30 @@ func ValidateSwitchKeyUnavailableResponseBody(body *SwitchKeyUnavailableResponse
 // ValidateSwitchKeyFailedPreconditionResponseBody runs the validations defined
 // on switchKey_failed_precondition_response_body
 func ValidateSwitchKeyFailedPreconditionResponseBody(body *SwitchKeyFailedPreconditionResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateCompleteSwitchRateLimitExceededResponseBody runs the validations
+// defined on completeSwitch_rate_limit_exceeded_response_body
+func ValidateCompleteSwitchRateLimitExceededResponseBody(body *CompleteSwitchRateLimitExceededResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -6937,6 +9616,30 @@ func ValidateCompleteSwitchFailedPreconditionResponseBody(body *CompleteSwitchFa
 	return
 }
 
+// ValidateRollbackSwitchRateLimitExceededResponseBody runs the validations
+// defined on rollbackSwitch_rate_limit_exceeded_response_body
+func ValidateRollbackSwitchRateLimitExceededResponseBody(body *RollbackSwitchRateLimitExceededResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateRollbackSwitchUnauthorizedResponseBody runs the validations defined
 // on rollbackSwitch_unauthorized_response_body
 func ValidateRollbackSwitchUnauthorizedResponseBody(body *RollbackSwitchUnauthorizedResponseBody) (err error) {
@@ -7225,6 +9928,30 @@ func ValidateRollbackSwitchFailedPreconditionResponseBody(body *RollbackSwitchFa
 	return
 }
 
+// ValidateRotateDataKeyRateLimitExceededResponseBody runs the validations
+// defined on rotateDataKey_rate_limit_exceeded_response_body
+func ValidateRotateDataKeyRateLimitExceededResponseBody(body *RotateDataKeyRateLimitExceededResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateRotateDataKeyUnauthorizedResponseBody runs the validations defined
 // on rotateDataKey_unauthorized_response_body
 func ValidateRotateDataKeyUnauthorizedResponseBody(body *RotateDataKeyUnauthorizedResponseBody) (err error) {
@@ -7492,6 +10219,30 @@ func ValidateRotateDataKeyUnavailableResponseBody(body *RotateDataKeyUnavailable
 // ValidateRotateDataKeyFailedPreconditionResponseBody runs the validations
 // defined on rotateDataKey_failed_precondition_response_body
 func ValidateRotateDataKeyFailedPreconditionResponseBody(body *RotateDataKeyFailedPreconditionResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateResumeRateLimitExceededResponseBody runs the validations defined on
+// resume_rate_limit_exceeded_response_body
+func ValidateResumeRateLimitExceededResponseBody(body *ResumeRateLimitExceededResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -7835,6 +10586,23 @@ func ValidateOrgEncryptionKeyResponseBody(body *OrgEncryptionKeyResponseBody) (e
 	}
 	if body.CreatedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateOrgEncryptionUseCaseCoverageResponseBody runs the validations
+// defined on OrgEncryptionUseCaseCoverageResponseBody
+func ValidateOrgEncryptionUseCaseCoverageResponseBody(body *OrgEncryptionUseCaseCoverageResponseBody) (err error) {
+	if body.UseCase == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("use_case", "body"))
+	}
+	if body.CoverageStatus == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("coverage_status", "body"))
+	}
+	if body.CoverageStatus != nil {
+		if !(*body.CoverageStatus == "protected" || *body.CoverageStatus == "moving" || *body.CoverageStatus == "not_moved" || *body.CoverageStatus == "new_values_only" || *body.CoverageStatus == "not_available") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.coverage_status", *body.CoverageStatus, []any{"protected", "moving", "not_moved", "new_values_only", "not_available"}))
+		}
 	}
 	return
 }

@@ -67,6 +67,21 @@ var (
 	// Provisioner.EnsureUseCase.
 	ErrNotProvisioned = errors.New("orgencryption: organization encryption is not provisioned for this use case")
 
+	// ErrKMSUnavailable means a key could not be checked because its KMS was
+	// unreachable, rate limited or timed out. Nothing changed; the caller can
+	// retry the same request.
+	ErrKMSUnavailable = errors.New("orgencryption: key management service unavailable")
+
+	// ErrKeyCheckFailed means a key check failed in a way that is neither the
+	// customer's key or access nor an outage, such as a round trip whose
+	// decrypted payload did not match or an unexpected provider error.
+	ErrKeyCheckFailed = errors.New("orgencryption: key check failed unexpectedly")
+
+	// ErrAlreadyProvisioned means the organization already has a
+	// configuration, so it cannot start on a key. Callers switch keys
+	// instead.
+	ErrAlreadyProvisioned = errors.New("orgencryption: organization encryption is already provisioned")
+
 	// ErrSuspended means the organization's KEK is unusable, typically because
 	// the customer disabled it or removed Speakeasy's access.
 	ErrSuspended = errors.New("orgencryption: organization encryption is suspended")
@@ -165,6 +180,8 @@ var keyProblems = []error{
 	ErrInvalidState,
 	ErrPlatformCredentialUnusable,
 	ErrOrganizationEncryptionUnavailable,
+	ErrKMSUnavailable,
+	ErrKeyCheckFailed,
 	ErrConcurrentChange,
 	ErrFenced,
 	ErrDecisionExpired,

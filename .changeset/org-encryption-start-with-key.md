@@ -1,0 +1,5 @@
+---
+"server": minor
+---
+
+Adds `orgEncryption.startWithKey`, which lets an organization with no encryption configuration yet start protecting its data with a verified customer-managed key instead of a Speakeasy-managed one. Adds `orgEncryption.getKey`. Adds `orgEncryption.listCoverage`, which reports who controls the organization's key and, for each feature, one status: protected, moving, not moved, new values only, or not available. Adds `switch_completes_at` to the encryption configuration: the earliest time an in-flight key switch completes on its own. The hourly key health check now also verifies a key that has no data keys yet, so a customer key that stops working right after an organization starts on it suspends encryption instead of reporting healthy. Starting on, switching, completing or rolling back a switch, resuming and rotating a data key now draw on the same per-organization rate limit as `verifyKey`, charged only when the request is eligible to check a key, and reports a KMS outage as retryable (503) rather than as an invalid key (400). Completing or rolling back a switch made before any feature encrypted now checks that the remaining key works.

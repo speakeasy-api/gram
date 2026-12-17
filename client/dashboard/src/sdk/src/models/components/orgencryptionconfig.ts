@@ -80,6 +80,10 @@ export type OrgEncryptionConfig = {
    */
   switchCompletedAt?: Date | undefined;
   /**
+   * While a switch is in flight, the earliest time a successful health check may complete it on its own. There is no upper bound: completion waits for a check that succeeds. Confirm the switch completed before retiring the previous key. If the new key becomes permanently unusable while the previous key still works, the switch is rolled back instead.
+   */
+  switchCompletesAt?: Date | undefined;
+  /**
    * When the in-flight or last switch started.
    */
   switchStartedAt?: Date | undefined;
@@ -115,6 +119,9 @@ export const OrgEncryptionConfig$inboundSchema: z.ZodMiniType<
     switch_completed_at: z.optional(
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
     ),
+    switch_completes_at: z.optional(
+      z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
+    ),
     switch_started_at: z.optional(
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
     ),
@@ -130,6 +137,7 @@ export const OrgEncryptionConfig$inboundSchema: z.ZodMiniType<
       "suspended_at": "suspendedAt",
       "suspended_reason": "suspendedReason",
       "switch_completed_at": "switchCompletedAt",
+      "switch_completes_at": "switchCompletesAt",
       "switch_started_at": "switchStartedAt",
     });
   }),

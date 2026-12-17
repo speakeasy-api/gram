@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * resume orgEncryption
  *
  * @remarks
- * Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again.
+ * Resume a suspended organization after its key was fixed. Requires org:admin. Speakeasy first proves the key unwraps every data encryption key; the hourly health probe also resumes on its own once the key works again. Resuming a configuration that is not suspended does nothing. The key check counts against the same per-organization rate limit as verifyKey.
  */
 export function orgEncryptionResume(
   client: GramCore,
@@ -185,7 +185,7 @@ async function $do(
   >(
     M.json(200, OrgEncryptionConfig$inboundSchema),
     M.jsonErr(
-      [400, 401, 403, 404, 409, 412, 415, 422],
+      [400, 401, 403, 404, 409, 412, 415, 422, 429],
       ServiceError$inboundSchema,
     ),
     M.jsonErr([500, 502, 503], ServiceError$inboundSchema),

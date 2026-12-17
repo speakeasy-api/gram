@@ -7,15 +7,23 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/org_encryption"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/repo"
 )
 
 // BuildOrgEncryptionConfigView renders an organization's encryption
-// configuration. It names keys by id only.
-func BuildOrgEncryptionConfigView(config repo.OrganizationEncryptionConfig) *gen.OrgEncryptionConfig {
+// configuration. It names keys by id only. switchGracePeriod is how long a
+// switch runs before the health probe may complete it; it comes from this
+// process's configuration, which must match the worker's that completes it.
+func BuildOrgEncryptionConfigView(config repo.OrganizationEncryptionConfig, switchGracePeriod time.Duration) *gen.OrgEncryptionConfig {
 	var previous *string
 	if config.PreviousKekExternalKeyID.Valid {
 		previous = new(config.PreviousKekExternalKeyID.UUID.String())
+	}
+
+	var completesAt *string
+	if orgencryption.ConfigState(config.State) == orgencryption.ConfigStateSwitching && config.SwitchStartedAt.Valid {
+		completesAt = new(config.SwitchStartedAt.Time.Add(switchGracePeriod).Format(time.RFC3339))
 	}
 
 	return &gen.OrgEncryptionConfig{
@@ -25,6 +33,7 @@ func BuildOrgEncryptionConfigView(config repo.OrganizationEncryptionConfig) *gen
 		KeyID:             config.KekExternalKeyID.String(),
 		PreviousKeyID:     previous,
 		SwitchStartedAt:   timestampView(config.SwitchStartedAt),
+		SwitchCompletesAt: completesAt,
 		SwitchCompletedAt: timestampView(config.SwitchCompletedAt),
 		SuspendedAt:       timestampView(config.SuspendedAt),
 		SuspendedReason:   conv.FromPGText[string](config.SuspendedReason),
@@ -51,6 +60,25 @@ func BuildOrgEncryptionKeyView(key repo.ExternalKey, resourceName string, manage
 		CustomerGrantReference: conv.FromPGText[string](key.CustomerGrantReference),
 		CreatedAt:              key.CreatedAt.Time.Format(time.RFC3339),
 	}
+}
+
+// BuildOrgEncryptionCoverageView renders which use cases' stored values the
+// organization's key protects.
+func BuildOrgEncryptionCoverageView(coverage orgencryption.OrganizationCoverage) *gen.ListOrgEncryptionCoverageResult {
+	var keyMode *string
+	if coverage.KeyMode != "" {
+		keyMode = new(string(coverage.KeyMode))
+	}
+
+	useCases := make([]*gen.OrgEncryptionUseCaseCoverage, 0, len(coverage.UseCases))
+	for _, entry := range coverage.UseCases {
+		useCases = append(useCases, &gen.OrgEncryptionUseCaseCoverage{
+			UseCase:        string(entry.UseCase),
+			CoverageStatus: string(entry.Status),
+		})
+	}
+
+	return &gen.ListOrgEncryptionCoverageResult{KeyMode: keyMode, UseCases: useCases}
 }
 
 func timestampView(ts pgtype.Timestamptz) *string {

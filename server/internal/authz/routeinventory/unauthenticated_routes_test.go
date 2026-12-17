@@ -56,8 +56,7 @@ func TestUnauthenticatedRoutes(t *testing.T) {
 	rows = append(rows, unpublished...)
 
 	mux, err := scanMuxRoutes()
-	var scanErr *unexpandedError
-	if errors.As(err, &scanErr) {
+	if scanErr, ok := errors.AsType[*unexpandedError](err); ok {
 		abs, absErr := filepath.Abs(*serverDir)
 		require.NoError(t, absErr)
 		rows = append(rows, scanErr.rows(abs)...)

@@ -22,7 +22,7 @@ func TestService_SearchAIDetections_BoundedScopedMetadata(t *testing.T) {
 	ctx, orgID, _ := withUniqueDetectionOrg(t, ctx, ti)
 	now := time.Now().UTC()
 	// More matches than the search cap; the late target must remain searchable.
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		category := "assistant"
 		if i%2 == 0 {
 			category = "harness"
@@ -55,7 +55,7 @@ func TestService_SearchAIDetections_BoundedScopedMetadata(t *testing.T) {
 	require.Equal(t, "claude-code", result.Detections[0].TargetID)
 	require.Equal(t, "Claude Code", result.Detections[0].DisplayName)
 	// Exact catalog display names rank above more than a cap of ID substrings.
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		seedAIDetection(t, ctx, ti, orgID, fmt.Sprintf("a-claude code-%02d", i), "serial", "member@example.com", "installed", "assistant", "", now)
 	}
 	result, err = ti.service.SearchAIDetections(ctx, &gen.SearchAIDetectionsPayload{Q: "cLaUdE cOdE"})

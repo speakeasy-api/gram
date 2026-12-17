@@ -18,9 +18,12 @@ import (
 type Endpoints struct {
 	GetConfig      goa.Endpoint
 	ListKeys       goa.Endpoint
+	GetKey         goa.Endpoint
+	ListCoverage   goa.Endpoint
 	CreateGcpKey   goa.Endpoint
 	VerifyKey      goa.Endpoint
 	DeleteKey      goa.Endpoint
+	StartWithKey   goa.Endpoint
 	SwitchKey      goa.Endpoint
 	CompleteSwitch goa.Endpoint
 	RollbackSwitch goa.Endpoint
@@ -35,9 +38,12 @@ func NewEndpoints(s Service) *Endpoints {
 	return &Endpoints{
 		GetConfig:      NewGetConfigEndpoint(s, a.APIKeyAuth),
 		ListKeys:       NewListKeysEndpoint(s, a.APIKeyAuth),
+		GetKey:         NewGetKeyEndpoint(s, a.APIKeyAuth),
+		ListCoverage:   NewListCoverageEndpoint(s, a.APIKeyAuth),
 		CreateGcpKey:   NewCreateGcpKeyEndpoint(s, a.APIKeyAuth),
 		VerifyKey:      NewVerifyKeyEndpoint(s, a.APIKeyAuth),
 		DeleteKey:      NewDeleteKeyEndpoint(s, a.APIKeyAuth),
+		StartWithKey:   NewStartWithKeyEndpoint(s, a.APIKeyAuth),
 		SwitchKey:      NewSwitchKeyEndpoint(s, a.APIKeyAuth),
 		CompleteSwitch: NewCompleteSwitchEndpoint(s, a.APIKeyAuth),
 		RollbackSwitch: NewRollbackSwitchEndpoint(s, a.APIKeyAuth),
@@ -51,9 +57,12 @@ func NewEndpoints(s Service) *Endpoints {
 func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.GetConfig = m(e.GetConfig)
 	e.ListKeys = m(e.ListKeys)
+	e.GetKey = m(e.GetKey)
+	e.ListCoverage = m(e.ListCoverage)
 	e.CreateGcpKey = m(e.CreateGcpKey)
 	e.VerifyKey = m(e.VerifyKey)
 	e.DeleteKey = m(e.DeleteKey)
+	e.StartWithKey = m(e.StartWithKey)
 	e.SwitchKey = m(e.SwitchKey)
 	e.CompleteSwitch = m(e.CompleteSwitch)
 	e.RollbackSwitch = m(e.RollbackSwitch)
@@ -104,6 +113,52 @@ func NewListKeysEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.En
 			return nil, err
 		}
 		return s.ListKeys(ctx, p)
+	}
+}
+
+// NewGetKeyEndpoint returns an endpoint function that calls the method
+// "getKey" of service "orgEncryption".
+func NewGetKeyEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetKeyPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetKey(ctx, p)
+	}
+}
+
+// NewListCoverageEndpoint returns an endpoint function that calls the method
+// "listCoverage" of service "orgEncryption".
+func NewListCoverageEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListCoveragePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListCoverage(ctx, p)
 	}
 }
 
@@ -173,6 +228,29 @@ func NewDeleteKeyEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.E
 			return nil, err
 		}
 		return nil, s.DeleteKey(ctx, p)
+	}
+}
+
+// NewStartWithKeyEndpoint returns an endpoint function that calls the method
+// "startWithKey" of service "orgEncryption".
+func NewStartWithKeyEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*StartWithKeyPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.StartWithKey(ctx, p)
 	}
 }
 

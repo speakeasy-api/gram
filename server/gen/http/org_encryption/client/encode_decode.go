@@ -538,6 +538,529 @@ func DecodeListKeysResponse(decoder func(*http.Response) goahttp.Decoder, restor
 	}
 }
 
+// BuildGetKeyRequest instantiates a HTTP request object with method and path
+// set to call the "orgEncryption" service "getKey" endpoint
+func (c *Client) BuildGetKeyRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetKeyOrgEncryptionPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("orgEncryption", "getKey", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetKeyRequest returns an encoder for requests sent to the
+// orgEncryption getKey server.
+func EncodeGetKeyRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*orgencryption.GetKeyPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("orgEncryption", "getKey", "*orgencryption.GetKeyPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		values := req.URL.Query()
+		values.Add("id", p.ID)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetKeyResponse returns a decoder for responses returned by the
+// orgEncryption getKey endpoint. restoreBody controls whether the response
+// body should be restored after having been read.
+// DecodeGetKeyResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
+//   - error: internal error
+func DecodeGetKeyResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetKeyResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			res := NewGetKeyOrgEncryptionKeyOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetKeyUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetKeyForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetKeyBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetKeyNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetKeyConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetKeyUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetKeyInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetKeyInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+				}
+				err = ValidateGetKeyInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+				}
+				return nil, NewGetKeyInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetKeyUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+				}
+				err = ValidateGetKeyUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+				}
+				return nil, NewGetKeyUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("orgEncryption", "getKey", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetKeyGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyGatewayError(&body)
+		case http.StatusServiceUnavailable:
+			var (
+				body GetKeyUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyUnavailable(&body)
+		case http.StatusPreconditionFailed:
+			var (
+				body GetKeyFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "getKey", err)
+			}
+			err = ValidateGetKeyFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "getKey", err)
+			}
+			return nil, NewGetKeyFailedPrecondition(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("orgEncryption", "getKey", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListCoverageRequest instantiates a HTTP request object with method and
+// path set to call the "orgEncryption" service "listCoverage" endpoint
+func (c *Client) BuildListCoverageRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListCoverageOrgEncryptionPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("orgEncryption", "listCoverage", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListCoverageRequest returns an encoder for requests sent to the
+// orgEncryption listCoverage server.
+func EncodeListCoverageRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*orgencryption.ListCoveragePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("orgEncryption", "listCoverage", "*orgencryption.ListCoveragePayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListCoverageResponse returns a decoder for responses returned by the
+// orgEncryption listCoverage endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeListCoverageResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
+//   - error: internal error
+func DecodeListCoverageResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListCoverageResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			res := NewListCoverageListOrgEncryptionCoverageResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListCoverageUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListCoverageForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListCoverageBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListCoverageNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListCoverageConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListCoverageUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListCoverageInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListCoverageInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+				}
+				err = ValidateListCoverageInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+				}
+				return nil, NewListCoverageInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListCoverageUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+				}
+				err = ValidateListCoverageUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+				}
+				return nil, NewListCoverageUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("orgEncryption", "listCoverage", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListCoverageGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageGatewayError(&body)
+		case http.StatusServiceUnavailable:
+			var (
+				body ListCoverageUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageUnavailable(&body)
+		case http.StatusPreconditionFailed:
+			var (
+				body ListCoverageFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "listCoverage", err)
+			}
+			err = ValidateListCoverageFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "listCoverage", err)
+			}
+			return nil, NewListCoverageFailedPrecondition(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("orgEncryption", "listCoverage", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildCreateGcpKeyRequest instantiates a HTTP request object with method and
 // path set to call the "orgEncryption" service "createGcpKey" endpoint
 func (c *Client) BuildCreateGcpKeyRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -1330,6 +1853,285 @@ func DecodeDeleteKeyResponse(decoder func(*http.Response) goahttp.Decoder, resto
 	}
 }
 
+// BuildStartWithKeyRequest instantiates a HTTP request object with method and
+// path set to call the "orgEncryption" service "startWithKey" endpoint
+func (c *Client) BuildStartWithKeyRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: StartWithKeyOrgEncryptionPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("orgEncryption", "startWithKey", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeStartWithKeyRequest returns an encoder for requests sent to the
+// orgEncryption startWithKey server.
+func EncodeStartWithKeyRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*orgencryption.StartWithKeyPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("orgEncryption", "startWithKey", "*orgencryption.StartWithKeyPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		body := NewStartWithKeyRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("orgEncryption", "startWithKey", err)
+		}
+		return nil
+	}
+}
+
+// DecodeStartWithKeyResponse returns a decoder for responses returned by the
+// orgEncryption startWithKey endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeStartWithKeyResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - "unavailable" (type *goa.ServiceError): http.StatusServiceUnavailable
+//   - "failed_precondition" (type *goa.ServiceError): http.StatusPreconditionFailed
+//   - error: internal error
+func DecodeStartWithKeyResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body StartWithKeyResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			res := NewStartWithKeyOrgEncryptionConfigOK(&body)
+			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body StartWithKeyRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyRateLimitExceeded(&body)
+		case http.StatusUnauthorized:
+			var (
+				body StartWithKeyUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body StartWithKeyForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body StartWithKeyBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body StartWithKeyNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body StartWithKeyConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body StartWithKeyUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body StartWithKeyInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body StartWithKeyInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+				}
+				err = ValidateStartWithKeyInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+				}
+				return nil, NewStartWithKeyInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body StartWithKeyUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+				}
+				err = ValidateStartWithKeyUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+				}
+				return nil, NewStartWithKeyUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("orgEncryption", "startWithKey", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body StartWithKeyGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyGatewayError(&body)
+		case http.StatusServiceUnavailable:
+			var (
+				body StartWithKeyUnavailableResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyUnavailableResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyUnavailable(&body)
+		case http.StatusPreconditionFailed:
+			var (
+				body StartWithKeyFailedPreconditionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "startWithKey", err)
+			}
+			err = ValidateStartWithKeyFailedPreconditionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "startWithKey", err)
+			}
+			return nil, NewStartWithKeyFailedPrecondition(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("orgEncryption", "startWithKey", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildSwitchKeyRequest instantiates a HTTP request object with method and
 // path set to call the "orgEncryption" service "switchKey" endpoint
 func (c *Client) BuildSwitchKeyRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -1369,6 +2171,7 @@ func EncodeSwitchKeyRequest(encoder func(*http.Request) goahttp.Encoder) func(*h
 // orgEncryption switchKey endpoint. restoreBody controls whether the response
 // body should be restored after having been read.
 // DecodeSwitchKeyResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -1412,6 +2215,20 @@ func DecodeSwitchKeyResponse(decoder func(*http.Response) goahttp.Decoder, resto
 			}
 			res := NewSwitchKeyOrgEncryptionConfigOK(&body)
 			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body SwitchKeyRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "switchKey", err)
+			}
+			err = ValidateSwitchKeyRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "switchKey", err)
+			}
+			return nil, NewSwitchKeyRateLimitExceeded(&body)
 		case http.StatusUnauthorized:
 			var (
 				body SwitchKeyUnauthorizedResponseBody
@@ -1629,6 +2446,7 @@ func EncodeCompleteSwitchRequest(encoder func(*http.Request) goahttp.Encoder) fu
 // orgEncryption completeSwitch endpoint. restoreBody controls whether the
 // response body should be restored after having been read.
 // DecodeCompleteSwitchResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -1672,6 +2490,20 @@ func DecodeCompleteSwitchResponse(decoder func(*http.Response) goahttp.Decoder, 
 			}
 			res := NewCompleteSwitchOrgEncryptionConfigOK(&body)
 			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body CompleteSwitchRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "completeSwitch", err)
+			}
+			err = ValidateCompleteSwitchRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "completeSwitch", err)
+			}
+			return nil, NewCompleteSwitchRateLimitExceeded(&body)
 		case http.StatusUnauthorized:
 			var (
 				body CompleteSwitchUnauthorizedResponseBody
@@ -1889,6 +2721,7 @@ func EncodeRollbackSwitchRequest(encoder func(*http.Request) goahttp.Encoder) fu
 // orgEncryption rollbackSwitch endpoint. restoreBody controls whether the
 // response body should be restored after having been read.
 // DecodeRollbackSwitchResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -1932,6 +2765,20 @@ func DecodeRollbackSwitchResponse(decoder func(*http.Response) goahttp.Decoder, 
 			}
 			res := NewRollbackSwitchOrgEncryptionConfigOK(&body)
 			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body RollbackSwitchRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "rollbackSwitch", err)
+			}
+			err = ValidateRollbackSwitchRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "rollbackSwitch", err)
+			}
+			return nil, NewRollbackSwitchRateLimitExceeded(&body)
 		case http.StatusUnauthorized:
 			var (
 				body RollbackSwitchUnauthorizedResponseBody
@@ -2153,6 +3000,7 @@ func EncodeRotateDataKeyRequest(encoder func(*http.Request) goahttp.Encoder) fun
 // orgEncryption rotateDataKey endpoint. restoreBody controls whether the
 // response body should be restored after having been read.
 // DecodeRotateDataKeyResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -2196,6 +3044,20 @@ func DecodeRotateDataKeyResponse(decoder func(*http.Response) goahttp.Decoder, r
 			}
 			res := NewRotateDataKeyOrgEncryptionConfigOK(&body)
 			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body RotateDataKeyRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "rotateDataKey", err)
+			}
+			err = ValidateRotateDataKeyRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "rotateDataKey", err)
+			}
+			return nil, NewRotateDataKeyRateLimitExceeded(&body)
 		case http.StatusUnauthorized:
 			var (
 				body RotateDataKeyUnauthorizedResponseBody
@@ -2413,6 +3275,7 @@ func EncodeResumeRequest(encoder func(*http.Request) goahttp.Encoder) func(*http
 // orgEncryption resume endpoint. restoreBody controls whether the response
 // body should be restored after having been read.
 // DecodeResumeResponse may return the following errors:
+//   - "rate_limit_exceeded" (type *goa.ServiceError): http.StatusTooManyRequests
 //   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
 //   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
 //   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
@@ -2456,6 +3319,20 @@ func DecodeResumeResponse(decoder func(*http.Response) goahttp.Decoder, restoreB
 			}
 			res := NewResumeOrgEncryptionConfigOK(&body)
 			return res, nil
+		case http.StatusTooManyRequests:
+			var (
+				body ResumeRateLimitExceededResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("orgEncryption", "resume", err)
+			}
+			err = ValidateResumeRateLimitExceededResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("orgEncryption", "resume", err)
+			}
+			return nil, NewResumeRateLimitExceeded(&body)
 		case http.StatusUnauthorized:
 			var (
 				body ResumeUnauthorizedResponseBody
@@ -2651,6 +3528,18 @@ func unmarshalOrgEncryptionKeyResponseBodyToOrgencryptionOrgEncryptionKey(v *Org
 		ExternalCredentialID:   v.ExternalCredentialID,
 		CustomerGrantReference: v.CustomerGrantReference,
 		CreatedAt:              *v.CreatedAt,
+	}
+
+	return res
+}
+
+// unmarshalOrgEncryptionUseCaseCoverageResponseBodyToOrgencryptionOrgEncryptionUseCaseCoverage
+// builds a value of type *orgencryption.OrgEncryptionUseCaseCoverage from a
+// value of type *OrgEncryptionUseCaseCoverageResponseBody.
+func unmarshalOrgEncryptionUseCaseCoverageResponseBodyToOrgencryptionOrgEncryptionUseCaseCoverage(v *OrgEncryptionUseCaseCoverageResponseBody) *orgencryption.OrgEncryptionUseCaseCoverage {
+	res := &orgencryption.OrgEncryptionUseCaseCoverage{
+		UseCase:        *v.UseCase,
+		CoverageStatus: *v.CoverageStatus,
 	}
 
 	return res

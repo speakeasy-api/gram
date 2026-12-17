@@ -150,6 +150,12 @@ func (p *Provisioner) probeKey(ctx context.Context, logger *slog.Logger, organiz
 		return 0, fmt.Errorf("list data encryption key wraps: %w", err)
 	}
 
+	// With no DEK to unwrap yet, as after starting on a customer key before
+	// any feature encrypted, a round trip is the only proof the key works.
+	if len(rows) == 0 {
+		return 0, verifyKeyInUse(ctx, key)
+	}
+
 	rewrapped := 0
 	for _, row := range rows {
 		dek := row.DataEncryptionKey
@@ -188,6 +194,35 @@ func (p *Provisioner) probeKey(ctx context.Context, logger *slog.Logger, organiz
 	}
 
 	return rewrapped, nil
+}
+
+// verifyKeyInUse encrypts and decrypts a probe payload with a KEK. Only a
+// failure that needs someone to fix the key or its access wraps ErrInvalidKey,
+// which suspends or rolls back. An outage wraps ErrKMSUnavailable, which a
+// caller can retry; anything else, including a decrypted payload that did not
+// match, wraps ErrKeyCheckFailed. The health probe rides out both.
+func verifyKeyInUse(ctx context.Context, key *openKey) error {
+	return keyCheckError(gcpkms.VerifyEncryptionKey(ctx, key.client, key.resourceName))
+}
+
+// keyCheckError maps a key check's outcome onto the sentinel its callers
+// branch on, or nil when the key verified.
+func keyCheckError(result gcpkms.VerifyResult) error {
+	if result.Verified {
+		return nil
+	}
+
+	var sentinel error
+	switch result.Reason {
+	case gcpkms.ReasonInvalidResourceName, gcpkms.ReasonKeyNotFound, gcpkms.ReasonPermissionDenied, gcpkms.ReasonKeyUnusable:
+		sentinel = ErrInvalidKey
+	case gcpkms.ReasonUnavailable:
+		sentinel = ErrKMSUnavailable
+	default:
+		sentinel = ErrKeyCheckFailed
+	}
+
+	return fmt.Errorf("%w: key failed verification (%s): %s", sentinel, result.Reason, conv.TruncateDetail(result.Detail, reasonMaxLen))
 }
 
 // permanentKeyFailure reports whether a KEK failure needs someone to fix

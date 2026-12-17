@@ -487,10 +487,13 @@ trackedFiles:
   src/funcs/orgEncryptionCreateGcpKey.ts: {}
   src/funcs/orgEncryptionDeleteKey.ts: {}
   src/funcs/orgEncryptionGetConfig.ts: {}
+  src/funcs/orgEncryptionGetKey.ts: {}
+  src/funcs/orgEncryptionListCoverage.ts: {}
   src/funcs/orgEncryptionListKeys.ts: {}
   src/funcs/orgEncryptionResume.ts: {}
   src/funcs/orgEncryptionRollbackSwitch.ts: {}
   src/funcs/orgEncryptionRotateDataKey.ts: {}
+  src/funcs/orgEncryptionStartWithKey.ts: {}
   src/funcs/orgEncryptionSwitchKey.ts: {}
   src/funcs/orgEncryptionVerifyKey.ts: {}
   src/funcs/organizationAssetsUploadImage.ts: {}
@@ -1628,6 +1631,7 @@ trackedFiles:
   src/models/components/listorganizationremotesessionissuersresult.ts: {}
   src/models/components/listorganizationremotesessionsresult.ts: {}
   src/models/components/listorganizationusersessionissuersresult.ts: {}
+  src/models/components/listorgencryptioncoverageresult.ts: {}
   src/models/components/listorgencryptionkeysresult.ts: {}
   src/models/components/listpendingaccessrequestsresult.ts: {}
   src/models/components/listpersonaccountsresponsebody.ts: {}
@@ -1806,6 +1810,7 @@ trackedFiles:
   src/models/components/organizationusersessionissuerreference.ts: {}
   src/models/components/orgencryptionconfig.ts: {}
   src/models/components/orgencryptionkey.ts: {}
+  src/models/components/orgencryptionusecasecoverage.ts: {}
   src/models/components/otelattribute.ts: {}
   src/models/components/otelattributevalue.ts: {}
   src/models/components/oteldestination.ts: {}
@@ -2148,6 +2153,7 @@ trackedFiles:
   src/models/components/spendrulesoverviewresult.ts: {}
   src/models/components/spendruletargetcondition.ts: {}
   src/models/components/spendruleusage.ts: {}
+  src/models/components/startorgencryptionwithkeyrequestbody.ts: {}
   src/models/components/stripeembeddedcheckout.ts: {}
   src/models/components/stripesubscription.ts: {}
   src/models/components/submitfeedbackrequestbody.ts: {}
@@ -2735,6 +2741,7 @@ trackedFiles:
   src/models/operations/getorganizationusersessionissuerdeletepreflight.ts: {}
   src/models/operations/getorganizationusersessionissuermigratepreflight.ts: {}
   src/models/operations/getorgencryptionconfig.ts: {}
+  src/models/operations/getorgencryptionkey.ts: {}
   src/models/operations/getorgmcpserveractivity.ts: {}
   src/models/operations/getpaygbillingsummary.ts: {}
   src/models/operations/getperiodusage.ts: {}
@@ -2942,6 +2949,7 @@ trackedFiles:
   src/models/operations/listorganizationusersessionissuercimdclients.ts: {}
   src/models/operations/listorganizationusersessionissuermcpservers.ts: {}
   src/models/operations/listorganizationusersessionissuers.ts: {}
+  src/models/operations/listorgencryptioncoverage.ts: {}
   src/models/operations/listorgencryptionkeys.ts: {}
   src/models/operations/listplugins.ts: {}
   src/models/operations/listprojects.ts: {}
@@ -3181,6 +3189,7 @@ trackedFiles:
   src/models/operations/shareskill.ts: {}
   src/models/operations/skillfeedback.ts: {}
   src/models/operations/startmcpresearch.ts: {}
+  src/models/operations/startorgencryptionwithkey.ts: {}
   src/models/operations/submitfeedback.ts: {}
   src/models/operations/submitidentityproviderconnectionclientid.ts: {}
   src/models/operations/submitonboardingsurvey.ts: {}
@@ -4005,6 +4014,10 @@ trackedFiles:
   src/react-query/onboardingStatus.ts: {}
   src/react-query/orgEncryptionConfig.core.ts: {}
   src/react-query/orgEncryptionConfig.ts: {}
+  src/react-query/orgEncryptionCoverage.core.ts: {}
+  src/react-query/orgEncryptionCoverage.ts: {}
+  src/react-query/orgEncryptionKey.core.ts: {}
+  src/react-query/orgEncryptionKey.ts: {}
   src/react-query/orgEncryptionKeys.core.ts: {}
   src/react-query/orgEncryptionKeys.ts: {}
   src/react-query/organization.core.ts: {}
@@ -4408,6 +4421,7 @@ trackedFiles:
   src/react-query/spendRulesPreviewRule.ts: {}
   src/react-query/spendRulesUpdateRule.ts: {}
   src/react-query/startMcpResearch.ts: {}
+  src/react-query/startOrgEncryptionWithKey.ts: {}
   src/react-query/submitIdentityProviderConnectionClientId.ts: {}
   src/react-query/submitOnboardingSurvey.ts: {}
   src/react-query/summarizeChat.ts: {}
@@ -8574,6 +8588,18 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  getOrgEncryptionKey:
+    speakeasy-default-get-org-encryption-key:
+      parameters:
+        query:
+          id: "ff197192-8ca8-4de2-b882-b842ad3ebb11"
+      responses:
+        "200":
+          application/json: {"created_at": "2026-06-29T04:52:52.317Z", "id": "98a8592e-9d08-4d94-8650-be321579a196", "managed": true, "name": "<value>", "provider": "gcp_kms", "resource_name": "<value>"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   getOrgMcpServerActivity:
     speakeasy-default-get-org-mcp-server-activity:
       requestBody:
@@ -11235,6 +11261,15 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  listOrgEncryptionCoverage:
+    speakeasy-default-list-org-encryption-coverage:
+      responses:
+        "200":
+          application/json: {"use_cases": []}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   listOrgEncryptionKeys:
     speakeasy-default-list-org-encryption-keys:
       responses:
@@ -14331,6 +14366,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  startOrgEncryptionWithKey:
+    speakeasy-default-start-org-encryption-with-key:
+      requestBody:
+        application/json: {"external_key_id": "a2db083a-7f9d-49eb-9101-d1b3ef9c436d"}
+      responses:
+        "200":
+          application/json: {"config_state": "active", "id": "f8f7429a-df7f-4b12-b3a7-2760f36b20df", "key_id": "b8c34ef8-5a2a-4d45-8876-4a1298818b8b", "key_mode": "customer_managed"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   startPlatformMCPOnboarding:
     speakeasy-default-start-platform-MCP-onboarding:
       requestBody:

@@ -54,7 +54,7 @@ export type SwitchOrgEncryptionKeyMutationError =
  * switchKey orgEncryption
  *
  * @remarks
- * Start switching the organization to a customer-managed key. Requires org:admin. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back.
+ * Start switching the organization to a customer-managed key. Requires org:admin. Not found until the organization has an encryption configuration; start with startWithKey instead. Speakeasy verifies the key, then wraps every data encryption key under it; the previous key keeps everything readable until the switch completes, either through completeSwitch or automatically after the grace period, or rolls back. The key check counts against the same per-organization rate limit as verifyKey.
  */
 export function useSwitchOrgEncryptionKeyMutation(
   options?: MutationHookOptions<

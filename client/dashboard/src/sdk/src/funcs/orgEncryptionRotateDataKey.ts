@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * rotateDataKey orgEncryption
  *
  * @remarks
- * Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written.
+ * Replace a use case's data encryption key with a new one. Requires org:admin. Values encrypted before the rotation stay readable and are re-encrypted under the new key when next written. Wrapping the new key counts against the same per-organization rate limit as verifyKey.
  */
 export function orgEncryptionRotateDataKey(
   client: GramCore,
@@ -189,7 +189,7 @@ async function $do(
   >(
     M.json(200, OrgEncryptionConfig$inboundSchema),
     M.jsonErr(
-      [400, 401, 403, 404, 409, 412, 415, 422],
+      [400, 401, 403, 404, 409, 412, 415, 422, 429],
       ServiceError$inboundSchema,
     ),
     M.jsonErr([500, 502, 503], ServiceError$inboundSchema),

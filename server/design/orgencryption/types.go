@@ -27,6 +27,9 @@ var OrgEncryptionConfig = Type("OrgEncryptionConfig", func() {
 	Attribute("switch_started_at", String, "When the in-flight or last switch started.", func() {
 		Format(FormatDateTime)
 	})
+	Attribute("switch_completes_at", String, "While a switch is in flight, the earliest time a successful health check may complete it on its own. There is no upper bound: completion waits for a check that succeeds. Confirm the switch completed before retiring the previous key. If the new key becomes permanently unusable while the previous key still works, the switch is rolled back instead.", func() {
+		Format(FormatDateTime)
+	})
 	Attribute("switch_completed_at", String, "When the last switch completed.", func() {
 		Format(FormatDateTime)
 	})
@@ -108,4 +111,27 @@ var VerifyOrgEncryptionKeyResult = Type("VerifyOrgEncryptionKeyResult", func() {
 	Attribute("detail", String, "Human-readable detail about the probe outcome, including the failure reason when it did not verify.")
 
 	Required("verified", "key_probe_outcome")
+})
+
+// OrgEncryptionUseCaseCoverage is whether one feature's stored values are
+// protected by the organization's key.
+var OrgEncryptionUseCaseCoverage = Type("OrgEncryptionUseCaseCoverage", func() {
+	Description("Whether one feature's stored values are protected by the organization's key encryption key.")
+
+	Attribute("use_case", String, "The use case: the feature whose values are reported.")
+	Attribute("coverage_status", String, "protected: every stored value is protected by the organization's key alone. While a key switch is in flight, the previous key can also decrypt until the switch completes. moving: Speakeasy is moving the values from its platform key to the organization's key and has not yet confirmed that every platform-key copy is gone. not_moved: the values are still under the Speakeasy platform key; Speakeasy can move them but has not started. new_values_only: values are written under the organization's key, but values stored earlier, under the Speakeasy platform key or in plaintext, may remain unprotected. A feature whose values have never been stored any other way reports new_values_only until the organization has a key, because none exist yet. not_available: Speakeasy does not yet report these values as protected by the organization's key. Nothing is protected while the organization has no key.", func() {
+		Enum("protected", "moving", "not_moved", "new_values_only", "not_available")
+	})
+
+	Required("use_case", "coverage_status")
+})
+
+// ListOrgEncryptionCoverageResult wraps the coverage of every use case.
+var ListOrgEncryptionCoverageResult = Type("ListOrgEncryptionCoverageResult", func() {
+	Attribute("key_mode", String, "Who controls the organization's current key. Omitted until the organization has an encryption configuration.", func() {
+		Enum("speakeasy_managed", "customer_managed")
+	})
+	Attribute("use_cases", ArrayOf(OrgEncryptionUseCaseCoverage), "Every feature that encrypts organization data, in a stable order.")
+
+	Required("use_cases")
 })
