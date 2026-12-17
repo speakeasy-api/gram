@@ -30,6 +30,7 @@ type Server struct {
 	ListPolicyGrants       http.Handler
 	CheckPolicyGrants      http.Handler
 	CheckServerAccess      http.Handler
+	ListServerAddresses    http.Handler
 	CreatePolicyGrant      http.Handler
 	UpdatePolicyGrant      http.Handler
 	DeletePolicyGrant      http.Handler
@@ -82,6 +83,7 @@ func New(
 			{"ListPolicyGrants", "GET", "/rpc/agents.listPolicyGrants"},
 			{"CheckPolicyGrants", "POST", "/rpc/agents.checkPolicyGrants"},
 			{"CheckServerAccess", "POST", "/rpc/agents.checkServerAccess"},
+			{"ListServerAddresses", "POST", "/rpc/agents.listServerAddresses"},
 			{"CreatePolicyGrant", "POST", "/rpc/agents.createPolicyGrant"},
 			{"UpdatePolicyGrant", "POST", "/rpc/agents.updatePolicyGrant"},
 			{"DeletePolicyGrant", "POST", "/rpc/agents.deletePolicyGrant"},
@@ -106,6 +108,7 @@ func New(
 		ListPolicyGrants:       NewListPolicyGrantsHandler(e.ListPolicyGrants, mux, decoder, encoder, errhandler, formatter),
 		CheckPolicyGrants:      NewCheckPolicyGrantsHandler(e.CheckPolicyGrants, mux, decoder, encoder, errhandler, formatter),
 		CheckServerAccess:      NewCheckServerAccessHandler(e.CheckServerAccess, mux, decoder, encoder, errhandler, formatter),
+		ListServerAddresses:    NewListServerAddressesHandler(e.ListServerAddresses, mux, decoder, encoder, errhandler, formatter),
 		CreatePolicyGrant:      NewCreatePolicyGrantHandler(e.CreatePolicyGrant, mux, decoder, encoder, errhandler, formatter),
 		UpdatePolicyGrant:      NewUpdatePolicyGrantHandler(e.UpdatePolicyGrant, mux, decoder, encoder, errhandler, formatter),
 		DeletePolicyGrant:      NewDeletePolicyGrantHandler(e.DeletePolicyGrant, mux, decoder, encoder, errhandler, formatter),
@@ -137,6 +140,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListPolicyGrants = m(s.ListPolicyGrants)
 	s.CheckPolicyGrants = m(s.CheckPolicyGrants)
 	s.CheckServerAccess = m(s.CheckServerAccess)
+	s.ListServerAddresses = m(s.ListServerAddresses)
 	s.CreatePolicyGrant = m(s.CreatePolicyGrant)
 	s.UpdatePolicyGrant = m(s.UpdatePolicyGrant)
 	s.DeletePolicyGrant = m(s.DeletePolicyGrant)
@@ -167,6 +171,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListPolicyGrantsHandler(mux, h.ListPolicyGrants)
 	MountCheckPolicyGrantsHandler(mux, h.CheckPolicyGrants)
 	MountCheckServerAccessHandler(mux, h.CheckServerAccess)
+	MountListServerAddressesHandler(mux, h.ListServerAddresses)
 	MountCreatePolicyGrantHandler(mux, h.CreatePolicyGrant)
 	MountUpdatePolicyGrantHandler(mux, h.UpdatePolicyGrant)
 	MountDeletePolicyGrantHandler(mux, h.DeletePolicyGrant)
@@ -746,6 +751,59 @@ func NewCheckServerAccessHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "checkServerAccess")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "agents")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListServerAddressesHandler configures the mux to serve the "agents"
+// service "listServerAddresses" endpoint.
+func MountListServerAddressesHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/agents.listServerAddresses", f)
+}
+
+// NewListServerAddressesHandler creates a HTTP handler which loads the HTTP
+// request and calls the "agents" service "listServerAddresses" endpoint.
+func NewListServerAddressesHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListServerAddressesRequest(mux, decoder)
+		encodeResponse = EncodeListServerAddressesResponse(encoder)
+		encodeError    = EncodeListServerAddressesError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listServerAddresses")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "agents")
 		payload, err := decodeRequest(r)
 		if err != nil {

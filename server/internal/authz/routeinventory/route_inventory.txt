@@ -276,6 +276,7 @@ agents.list | session | none
 agents.listConnectionBlocks | session | none
 agents.listDelegableGrants | session | none
 agents.listPolicyGrants | session | none
+agents.listServerAddresses | session | agent:authorize, agent:read, agent:transfer, agent:write, mcp:read, org:admin
 agents.listSessions | session | none
 agents.reassign | session | none
 agents.removeConnectionBlock | session | none

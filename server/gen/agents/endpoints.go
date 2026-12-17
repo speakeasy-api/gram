@@ -27,6 +27,7 @@ type Endpoints struct {
 	ListPolicyGrants       goa.Endpoint
 	CheckPolicyGrants      goa.Endpoint
 	CheckServerAccess      goa.Endpoint
+	ListServerAddresses    goa.Endpoint
 	CreatePolicyGrant      goa.Endpoint
 	UpdatePolicyGrant      goa.Endpoint
 	DeletePolicyGrant      goa.Endpoint
@@ -57,6 +58,7 @@ func NewEndpoints(s Service) *Endpoints {
 		ListPolicyGrants:       NewListPolicyGrantsEndpoint(s, a.APIKeyAuth),
 		CheckPolicyGrants:      NewCheckPolicyGrantsEndpoint(s, a.APIKeyAuth),
 		CheckServerAccess:      NewCheckServerAccessEndpoint(s, a.APIKeyAuth),
+		ListServerAddresses:    NewListServerAddressesEndpoint(s, a.APIKeyAuth),
 		CreatePolicyGrant:      NewCreatePolicyGrantEndpoint(s, a.APIKeyAuth),
 		UpdatePolicyGrant:      NewUpdatePolicyGrantEndpoint(s, a.APIKeyAuth),
 		DeletePolicyGrant:      NewDeletePolicyGrantEndpoint(s, a.APIKeyAuth),
@@ -85,6 +87,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.ListPolicyGrants = m(e.ListPolicyGrants)
 	e.CheckPolicyGrants = m(e.CheckPolicyGrants)
 	e.CheckServerAccess = m(e.CheckServerAccess)
+	e.ListServerAddresses = m(e.ListServerAddresses)
 	e.CreatePolicyGrant = m(e.CreatePolicyGrant)
 	e.UpdatePolicyGrant = m(e.UpdatePolicyGrant)
 	e.DeletePolicyGrant = m(e.DeletePolicyGrant)
@@ -349,6 +352,29 @@ func NewCheckServerAccessEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFun
 			return nil, err
 		}
 		return s.CheckServerAccess(ctx, p)
+	}
+}
+
+// NewListServerAddressesEndpoint returns an endpoint function that calls the
+// method "listServerAddresses" of service "agents".
+func NewListServerAddressesEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListServerAddressesPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "session",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.SessionToken != nil {
+			key = *p.SessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListServerAddresses(ctx, p)
 	}
 }
 

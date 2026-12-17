@@ -286,8 +286,35 @@ func (s *Service) requireTunneledPublicConsent(
 	endpoint *mcpendpointsrepo.McpEndpoint,
 	mcpServer *mcpserversrepo.McpServer,
 ) (*tunneledmcprepo.TunneledMcpServer, error) {
+	source, refusal, err := s.tunneledPublicConsent(ctx, endpoint, mcpServer)
+	switch {
+	case err != nil:
+		return nil, oops.E(oops.CodeUnexpected, err, "load tunneled mcp server").LogError(ctx, logger)
+	case refusal == tunneledPublicSourceMissing:
+		return nil, oops.E(oops.CodeNotFound, nil, "not found")
+	case refusal != "":
+		return nil, oops.E(oops.CodeNotFound, nil, "not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage(refusal)))
+	}
+	return source, nil
+}
+
+// Reasons tunneledPublicConsent refuses anonymous public serving.
+const (
+	tunneledPublicRuntimeUnavailable = "public tunnel runtime unavailable"
+	tunneledPublicSourceMissing      = "tunnel source not found"
+	tunneledPublicNotAllowed         = "tunnel source does not allow public serving"
+)
+
+// tunneledPublicConsent is the decision behind requireTunneledPublicConsent:
+// the tunnel source when anonymous public serving may go ahead, otherwise the
+// reason it may not. err is set only when the decision could not be made.
+func (s *Service) tunneledPublicConsent(
+	ctx context.Context,
+	endpoint *mcpendpointsrepo.McpEndpoint,
+	mcpServer *mcpserversrepo.McpServer,
+) (*tunneledmcprepo.TunneledMcpServer, string, error) {
 	if s.tunnelPublic == nil {
-		return nil, oops.E(oops.CodeNotFound, nil, "not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage("public tunnel runtime unavailable")))
+		return nil, tunneledPublicRuntimeUnavailable, nil
 	}
 
 	source, err := tunneledmcprepo.New(s.db).GetServerByID(ctx, tunneledmcprepo.GetServerByIDParams{
@@ -296,14 +323,14 @@ func (s *Service) requireTunneledPublicConsent(
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return nil, oops.E(oops.CodeNotFound, err, "not found")
+		return nil, tunneledPublicSourceMissing, nil
 	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "load tunneled mcp server").LogError(ctx, logger)
+		return nil, "", fmt.Errorf("load tunneled mcp server: %w", err)
 	}
 	if !source.AllowPublic {
-		return nil, oops.E(oops.CodeNotFound, nil, "not found").LogWarn(ctx, logger.With(attr.SlogErrorMessage("tunnel source does not allow public serving")))
+		return nil, tunneledPublicNotAllowed, nil
 	}
-	return &source, nil
+	return &source, "", nil
 }
 
 // serveTunneledPublicBackend is the anonymous serving path for a tunneled

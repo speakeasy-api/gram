@@ -2346,13 +2346,7 @@ export function CredentialsWizard({
           <StepAuthentication
             // On the agent's MCP sign-in tab the tab's own title says this.
             showHeader={!section}
-            showAddresses={section}
-            // Only a read that answered says a server is gone.
-            currentServers={
-              inventory.isLoading || inventory.isError
-                ? undefined
-                : inventory.servers
-            }
+            addressesForAgent={section ? agent?.id : undefined}
             servers={
               allServers ? listedServers : selected.map((entry) => entry.server)
             }

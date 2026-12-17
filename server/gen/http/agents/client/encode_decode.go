@@ -2621,6 +2621,241 @@ func DecodeCheckServerAccessResponse(decoder func(*http.Response) goahttp.Decode
 	}
 }
 
+// BuildListServerAddressesRequest instantiates a HTTP request object with
+// method and path set to call the "agents" service "listServerAddresses"
+// endpoint
+func (c *Client) BuildListServerAddressesRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListServerAddressesAgentsPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("agents", "listServerAddresses", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListServerAddressesRequest returns an encoder for requests sent to the
+// agents listServerAddresses server.
+func EncodeListServerAddressesRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*agents.ListServerAddressesPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("agents", "listServerAddresses", "*agents.ListServerAddressesPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		body := NewListServerAddressesRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("agents", "listServerAddresses", err)
+		}
+		return nil
+	}
+}
+
+// DecodeListServerAddressesResponse returns a decoder for responses returned
+// by the agents listServerAddresses endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeListServerAddressesResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListServerAddressesResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListServerAddressesResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			res := NewListServerAddressesListAgentServerAddressesResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListServerAddressesUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListServerAddressesForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListServerAddressesBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListServerAddressesNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListServerAddressesConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListServerAddressesUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListServerAddressesInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListServerAddressesInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+				}
+				err = ValidateListServerAddressesInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+				}
+				return nil, NewListServerAddressesInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListServerAddressesUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+				}
+				err = ValidateListServerAddressesUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+				}
+				return nil, NewListServerAddressesUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("agents", "listServerAddresses", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListServerAddressesGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("agents", "listServerAddresses", err)
+			}
+			err = ValidateListServerAddressesGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("agents", "listServerAddresses", err)
+			}
+			return nil, NewListServerAddressesGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("agents", "listServerAddresses", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildCreatePolicyGrantRequest instantiates a HTTP request object with method
 // and path set to call the "agents" service "createPolicyGrant" endpoint
 func (c *Client) BuildCreatePolicyGrantRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -5636,6 +5871,61 @@ func unmarshalAgentServerAccessResponseBodyToAgentsAgentServerAccess(v *AgentSer
 		AgentAllowed: *v.AgentAllowed,
 		Owner:        *v.Owner,
 	}
+
+	return res
+}
+
+// unmarshalAgentServerAddressesResponseBodyToAgentsAgentServerAddresses builds
+// a value of type *agents.AgentServerAddresses from a value of type
+// *AgentServerAddressesResponseBody.
+func unmarshalAgentServerAddressesResponseBodyToAgentsAgentServerAddresses(v *AgentServerAddressesResponseBody) *agents.AgentServerAddresses {
+	res := &agents.AgentServerAddresses{
+		McpServerID:            *v.McpServerID,
+		PrivateAddressWithheld: *v.PrivateAddressWithheld,
+	}
+	if v.Address != nil {
+		res.Address = unmarshalAgentServerAddressResponseBodyToAgentsAgentServerAddress(v.Address)
+	}
+	res.Gateways = make([]*agents.AgentServerGatewayAddress, len(v.Gateways))
+	for i, val := range v.Gateways {
+		if val == nil {
+			res.Gateways[i] = nil
+			continue
+		}
+		res.Gateways[i] = unmarshalAgentServerGatewayAddressResponseBodyToAgentsAgentServerGatewayAddress(val)
+	}
+
+	return res
+}
+
+// unmarshalAgentServerAddressResponseBodyToAgentsAgentServerAddress builds a
+// value of type *agents.AgentServerAddress from a value of type
+// *AgentServerAddressResponseBody.
+func unmarshalAgentServerAddressResponseBodyToAgentsAgentServerAddress(v *AgentServerAddressResponseBody) *agents.AgentServerAddress {
+	if v == nil {
+		return nil
+	}
+	res := &agents.AgentServerAddress{
+		URL:     *v.URL,
+		Network: *v.Network,
+	}
+
+	return res
+}
+
+// unmarshalAgentServerGatewayAddressResponseBodyToAgentsAgentServerGatewayAddress
+// builds a value of type *agents.AgentServerGatewayAddress from a value of
+// type *AgentServerGatewayAddressResponseBody.
+func unmarshalAgentServerGatewayAddressResponseBodyToAgentsAgentServerGatewayAddress(v *AgentServerGatewayAddressResponseBody) *agents.AgentServerGatewayAddress {
+	res := &agents.AgentServerGatewayAddress{
+		ID:                           *v.ID,
+		ProjectID:                    *v.ProjectID,
+		Name:                         *v.Name,
+		AdmitsMachineCallers:         *v.AdmitsMachineCallers,
+		AdmissionDependsOnCredential: *v.AdmissionDependsOnCredential,
+		DependsOnServerSignIn:        *v.DependsOnServerSignIn,
+	}
+	res.Address = unmarshalAgentServerAddressResponseBodyToAgentsAgentServerAddress(v.Address)
 
 	return res
 }

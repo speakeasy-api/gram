@@ -24214,6 +24214,93 @@ paths:
             tags:
                 - agents
             x-speakeasy-name-override: listPolicyGrants
+    /rpc/agents.listServerAddresses:
+        post:
+            description: 'List the addresses the agent can call each of its MCP servers at: the server''s own address and the gateways that serve it. Resolved by the runtime''s endpoint resolution, custom-domain lockdown and gateway admission. Open to people who can read the agent; each server and gateway also needs mcp:read, and private-network addresses need org:admin; anyone else is told only that a private address is withheld.'
+            operationId: listAgentServerAddresses
+            parameters:
+                - allowEmptyValue: true
+                  description: Session header
+                  in: header
+                  name: Gram-Session
+                  schema:
+                    description: Session header
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ListAgentServerAddressesForm'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListAgentServerAddressesResult'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - session_header_Gram-Session: []
+            summary: listServerAddresses agents
+            tags:
+                - agents
+            x-speakeasy-name-override: listServerAddresses
+            x-speakeasy-react-hook:
+                disabled: true
     /rpc/agents.listSessions:
         get:
             operationId: listAgentSessions
@@ -111213,6 +111300,44 @@ components:
             required:
                 - agent_allowed
                 - owner
+        AgentServerAddress:
+            type: object
+            properties:
+                network:
+                    type: string
+                    description: The network the address is served on.
+                    enum:
+                        - public
+                        - private
+                url:
+                    type: string
+                    description: The absolute MCP URL.
+            description: One address the runtime serves, and the network it is served on.
+            required:
+                - url
+                - network
+        AgentServerAddresses:
+            type: object
+            properties:
+                address:
+                    $ref: '#/components/schemas/AgentServerAddress'
+                gateways:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AgentServerGatewayAddress'
+                    description: The gateways the caller may read that serve this server, by name. The built-in Project Gateway and Organization Gateway are not listed.
+                mcp_server_id:
+                    type: string
+                    description: The MCP server's ID.
+                    format: uuid
+                private_address_withheld:
+                    type: boolean
+                    description: True when the runtime serves the server at an address on the organization's private network that the caller may not see, because only an organization admin may read the private network's host. address is then absent.
+            description: The addresses an agent can call one MCP server at, as the runtime resolves them now.
+            required:
+                - mcp_server_id
+                - gateways
+                - private_address_withheld
         AgentServerConnection:
             type: object
             properties:
@@ -111246,6 +111371,40 @@ components:
             required:
                 - id
                 - state
+        AgentServerGatewayAddress:
+            type: object
+            properties:
+                address:
+                    $ref: '#/components/schemas/AgentServerAddress'
+                admission_depends_on_credential:
+                    type: boolean
+                    description: True when whether the gateway lets the agent in depends on the project of the credential it presents, because the agent is bound to no project. admits_machine_callers is then false.
+                admits_machine_callers:
+                    type: boolean
+                    description: 'Whether gateway admission lets this agent''s credentials in. Entering a gateway authorizes no member: the agent''s own rules still decide each server.'
+                depends_on_server_sign_in:
+                    type: boolean
+                    description: True when the gateway runs no caller admission and serves the server, but whether a call through it reaches the server depends on the server's own sign-in upstream, which the gateway does not perform for the agent. admits_machine_callers still reports gateway admission alone, so a route with this set is not usable on admission alone.
+                id:
+                    type: string
+                    description: The gateway's ID.
+                    format: uuid
+                name:
+                    type: string
+                    description: The gateway's name.
+                project_id:
+                    type: string
+                    description: The project the gateway belongs to.
+                    format: uuid
+            description: A gateway that serves an MCP server as a member, at an address the runtime serves.
+            required:
+                - id
+                - project_id
+                - name
+                - address
+                - admits_machine_callers
+                - admission_depends_on_credential
+                - depends_on_server_sign_in
         AgentServerRef:
             type: object
             properties:
@@ -127355,6 +127514,34 @@ components:
                     description: The scopes an agent policy may hold, in catalogue order.
             required:
                 - scopes
+        ListAgentServerAddressesForm:
+            type: object
+            properties:
+                agent_id:
+                    type: string
+                    description: The agent whose servers are addressed.
+                    format: uuid
+                mcp_server_ids:
+                    type: array
+                    items:
+                        type: string
+                        format: uuid
+                    description: The MCP servers assigned to the agent. A server the caller may not read, or that is not in the caller's organization, is left out of the result. A repeated ID is answered once.
+                    minItems: 1
+                    maxItems: 100
+            required:
+                - agent_id
+                - mcp_server_ids
+        ListAgentServerAddressesResult:
+            type: object
+            properties:
+                servers:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AgentServerAddresses'
+                    description: One entry per distinct requested server the caller may read, in the order each ID first occurs in the request. A server ID sent more than once is answered once.
+            required:
+                - servers
         ListAgentsResult:
             type: object
             properties:

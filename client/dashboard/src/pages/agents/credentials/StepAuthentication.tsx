@@ -2,6 +2,7 @@ import { useRoutes } from "@/routes";
 import { mcpServerRouteParam } from "@/lib/sources";
 import { ServerAddresses } from "./ServerAddresses";
 import { ServerInfoPopover } from "./ServerInfoPopover";
+import { useServerAddresses } from "./useServerAddresses";
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type { RemoteSession } from "@gram/client/models/components/remotesession.js";
 import {
@@ -54,6 +55,8 @@ function IdentityRepairLink({ server }: { server: InventoryServer }) {
   );
 }
 
+const NO_SERVERS: string[] = [];
+
 /** A sign-in opened from a row, and the connection it is meant to replace. */
 interface SignInAttempt {
   server: string;
@@ -72,8 +75,7 @@ export function StepAuthentication({
   listAction,
   credentialChoice,
   showHeader = true,
-  showAddresses = false,
-  currentServers,
+  addressesForAgent,
 }: {
   servers: InventoryServer[];
   connections: OwnerConnections;
@@ -115,26 +117,20 @@ export function StepAuthentication({
   /** False where the page around it already titles the step. */
   showHeader?: boolean;
   /**
-   * Shows, under each server, the addresses the agent can call it at. For an
-   * agent that exists: during setup the install step gives the address.
+   * The agent whose addresses are shown under each server: where it can call
+   * the server, as the runtime answers. Set for an agent that exists; during
+   * setup the install step gives the address.
    */
-  showAddresses?: boolean;
-  /**
-   * The servers as last read, absent while that read is out or has failed.
-   * `servers` can be a selection made earlier; the addresses follow the
-   * current reading of a server, so a change to the network it answers on
-   * shows without reopening the tab, and a server the read no longer lists
-   * (disabled or removed since) shows no address.
-   */
-  currentServers?: InventoryServer[];
+  addressesForAgent?: string;
 }): JSX.Element {
-  // The server as the address line should read it. Nothing once a read that
-  // answered leaves it out: an address built from the earlier selection would
-  // be one the runtime now refuses.
-  const addressed = (server: InventoryServer): InventoryServer | undefined =>
-    currentServers
-      ? currentServers.find((current) => current.id === server.id)
-      : server;
+  // One read for the whole list. A server it leaves out, or any server while
+  // it is out or has failed, shows no address. Every row is asked about, a
+  // toolset the server list has no record for too: the toolset's own server
+  // may serve it even though the list has not caught up.
+  const addresses = useServerAddresses(
+    addressesForAgent,
+    addressesForAgent ? servers.map((server) => server.id) : NO_SERVERS,
+  );
   const { user } = useSession();
   // The server whose sign-in popup is open, and then the one whose connection
   // is being read back after it closed. `replaces` is the other member's
@@ -237,6 +233,21 @@ export function StepAuthentication({
           </Text>
           {listAction}
         </div>
+      )}
+      {addressesForAgent && addresses.status === "failed" && (
+        <div className="flex items-center gap-2">
+          <Text role="alert" warning small>
+            Couldn't load the addresses these servers answer on.
+          </Text>
+          <Button variant="tertiary" size="xs" onClick={addresses.retry}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {addressesForAgent && addresses.status === "refused" && (
+        <Text small muted>
+          You don't have permission to see the addresses this agent can call.
+        </Text>
       )}
       {/* Every row starts closed: its badge already says how Speakeasy signs
           in, and a row opens only to manage that connection. */}
@@ -380,10 +391,13 @@ export function StepAuthentication({
                   <X className="size-4" />
                 </Button>
               </div>
-              {showAddresses && addressed(server) && (
+              {addressesForAgent && (
                 // Outside the trigger: it holds a link and copy buttons.
                 <div className="-mt-2 pb-3">
-                  <ServerAddresses server={addressed(server)!} />
+                  <ServerAddresses
+                    server={server}
+                    addresses={addresses.byServer.get(server.id)}
+                  />
                 </div>
               )}
               <AccordionContent>

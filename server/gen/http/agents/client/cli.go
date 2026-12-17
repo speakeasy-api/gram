@@ -576,6 +576,55 @@ func BuildCheckServerAccessPayload(agentsCheckServerAccessBody string, agentsChe
 	return v, nil
 }
 
+// BuildListServerAddressesPayload builds the payload for the agents
+// listServerAddresses endpoint from CLI flags.
+func BuildListServerAddressesPayload(agentsListServerAddressesBody string, agentsListServerAddressesSessionToken string) (*agents.ListServerAddressesPayload, error) {
+	var err error
+	var body ListServerAddressesRequestBody
+	{
+		err = json.Unmarshal([]byte(agentsListServerAddressesBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"agent_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"mcp_server_ids\": [\n         \"550e8400-e29b-41d4-a716-446655440000\",\n         \"550e8400-e29b-41d4-a716-446655440000\"\n      ]\n   }'")
+		}
+		if body.McpServerIds == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_ids", "body"))
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", body.AgentID, goa.FormatUUID))
+		if len(body.McpServerIds) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.mcp_server_ids", body.McpServerIds, len(body.McpServerIds), 1, true))
+		}
+		if len(body.McpServerIds) > 100 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.mcp_server_ids", body.McpServerIds, len(body.McpServerIds), 100, false))
+		}
+		for _, e := range body.McpServerIds {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.mcp_server_ids[*]", e, goa.FormatUUID))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if agentsListServerAddressesSessionToken != "" {
+			sessionToken = &agentsListServerAddressesSessionToken
+		}
+	}
+	v := &agents.ListServerAddressesPayload{
+		AgentID: body.AgentID,
+	}
+	if body.McpServerIds != nil {
+		v.McpServerIds = make([]string, len(body.McpServerIds))
+		for i, val := range body.McpServerIds {
+			v.McpServerIds[i] = val
+		}
+	} else {
+		v.McpServerIds = []string{}
+	}
+	v.SessionToken = sessionToken
+
+	return v, nil
+}
+
 // BuildCreatePolicyGrantPayload builds the payload for the agents
 // createPolicyGrant endpoint from CLI flags.
 func BuildCreatePolicyGrantPayload(agentsCreatePolicyGrantBody string, agentsCreatePolicyGrantSessionToken string) (*agents.CreatePolicyGrantPayload, error) {

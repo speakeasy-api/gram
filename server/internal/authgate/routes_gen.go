@@ -631,6 +631,7 @@ var routes = map[string]route{
 	"POST /rpc/agents.createPolicyGrant":                                       {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.delete":                                                  {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.deletePolicyGrant":                                       {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
+	"POST /rpc/agents.listServerAddresses":                                     {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.reassign":                                                {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.removeConnectionBlock":                                   {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},
 	"POST /rpc/agents.rename":                                                  {headers: []string{"Gram-Session"}, cookies: []string{"gram_session"}},

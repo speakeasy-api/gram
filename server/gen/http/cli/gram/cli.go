@@ -124,7 +124,7 @@ func UsageCommands() []string {
 		"killswitches (list-capabilities|list-mcp-servers|list|get|create|edit|lift|preview-overlaps|batch-user-badges)",
 		"about openapi",
 		"agent (get-plugins|get-my-connections|get-claude-observability-plugin|hide-mcp-server|unhide-mcp-server|list-synced-users|get-configuration|update-configuration|list-ai-scan-targets|upsert-ai-scan-target|delete-ai-scan-target|get-session-meta|report-session-moved|report-ai-scan|report-state|report-crash|create-session-handoff|list-pending-access-requests|list-requestable-access|request-access)",
-		"agents (list-sessions|revoke-session|list|create|get|get-runtime-gateway|rename|list-delegable-grants|list-policy-grants|check-policy-grants|check-server-access|create-policy-grant|update-policy-grant|delete-policy-grant|list-connection-blocks|block-agent-on-connection|remove-connection-block|transfer|reassign|suspend|resume|revoke|delete)",
+		"agents (list-sessions|revoke-session|list|create|get|get-runtime-gateway|rename|list-delegable-grants|list-policy-grants|check-policy-grants|check-server-access|list-server-addresses|create-policy-grant|update-policy-grant|delete-policy-grant|list-connection-blocks|block-agent-on-connection|remove-connection-block|transfer|reassign|suspend|resume|revoke|delete)",
 		"ai-integrations (get-anthropic-inference-config|upsert-anthropic-inference-config|delete-anthropic-inference-config|get-config|upsert-config|delete-config|list-org-units|list-schedules|set-schedule-enabled|retry-schedule)",
 		"analytics (signal-definition|signal-findings|query|describe|dimension-values)",
 		"assets (serve-image|upload-image|upload-functions|upload-open-ap-iv3|fetch-image-from-url|fetch-open-ap-iv3-from-url|serve-open-ap-iv3|serve-function|list-assets|upload-chat-attachment|serve-chat-attachment|create-signed-chat-attachment-url|serve-chat-attachment-signed)",
@@ -452,6 +452,10 @@ func ParseEndpoint(
 		agentsCheckServerAccessFlags            = flag.NewFlagSet("check-server-access", flag.ExitOnError)
 		agentsCheckServerAccessBodyFlag         = agentsCheckServerAccessFlags.String("body", "REQUIRED", "")
 		agentsCheckServerAccessSessionTokenFlag = agentsCheckServerAccessFlags.String("session-token", "", "")
+
+		agentsListServerAddressesFlags            = flag.NewFlagSet("list-server-addresses", flag.ExitOnError)
+		agentsListServerAddressesBodyFlag         = agentsListServerAddressesFlags.String("body", "REQUIRED", "")
+		agentsListServerAddressesSessionTokenFlag = agentsListServerAddressesFlags.String("session-token", "", "")
 
 		agentsCreatePolicyGrantFlags            = flag.NewFlagSet("create-policy-grant", flag.ExitOnError)
 		agentsCreatePolicyGrantBodyFlag         = agentsCreatePolicyGrantFlags.String("body", "REQUIRED", "")
@@ -6052,6 +6056,7 @@ func ParseEndpoint(
 	agentsListPolicyGrantsFlags.Usage = agentsListPolicyGrantsUsage
 	agentsCheckPolicyGrantsFlags.Usage = agentsCheckPolicyGrantsUsage
 	agentsCheckServerAccessFlags.Usage = agentsCheckServerAccessUsage
+	agentsListServerAddressesFlags.Usage = agentsListServerAddressesUsage
 	agentsCreatePolicyGrantFlags.Usage = agentsCreatePolicyGrantUsage
 	agentsUpdatePolicyGrantFlags.Usage = agentsUpdatePolicyGrantUsage
 	agentsDeletePolicyGrantFlags.Usage = agentsDeletePolicyGrantUsage
@@ -7637,6 +7642,9 @@ func ParseEndpoint(
 
 			case "check-server-access":
 				epf = agentsCheckServerAccessFlags
+
+			case "list-server-addresses":
+				epf = agentsListServerAddressesFlags
 
 			case "create-policy-grant":
 				epf = agentsCreatePolicyGrantFlags
@@ -11263,6 +11271,9 @@ func ParseEndpoint(
 			case "check-server-access":
 				endpoint = c.CheckServerAccess()
 				data, err = agentsc.BuildCheckServerAccessPayload(*agentsCheckServerAccessBodyFlag, *agentsCheckServerAccessSessionTokenFlag)
+			case "list-server-addresses":
+				endpoint = c.ListServerAddresses()
+				data, err = agentsc.BuildListServerAddressesPayload(*agentsListServerAddressesBodyFlag, *agentsListServerAddressesSessionTokenFlag)
 			case "create-policy-grant":
 				endpoint = c.CreatePolicyGrant()
 				data, err = agentsc.BuildCreatePolicyGrantPayload(*agentsCreatePolicyGrantBodyFlag, *agentsCreatePolicyGrantSessionTokenFlag)
@@ -15511,6 +15522,7 @@ func agentsUsage() {
 	fmt.Fprintln(os.Stderr, `    list-policy-grants: ListPolicyGrants implements listPolicyGrants.`)
 	fmt.Fprintln(os.Stderr, `    check-policy-grants: Check whether policy grants could be written without writing them: to agent_id, or to a new agent the caller would create for owner_user_id (the caller by default). Uses the authorization and containment rule of agents.create and agents.createPolicyGrant, which still check every write.`)
 	fmt.Fprintln(os.Stderr, `    check-server-access: Check whether the agent's runs may connect to each server now, from the agent's own rules and its owner's live access, loaded as a run loads them. Writes nothing. Open to people who can change the agent's policy.`)
+	fmt.Fprintln(os.Stderr, `    list-server-addresses: List the addresses the agent can call each of its MCP servers at: the server's own address and the gateways that serve it. Resolved by the runtime's endpoint resolution, custom-domain lockdown and gateway admission. Open to people who can read the agent; each server and gateway also needs mcp:read, and private-network addresses need org:admin; anyone else is told only that a private address is withheld.`)
 	fmt.Fprintln(os.Stderr, `    create-policy-grant: CreatePolicyGrant implements createPolicyGrant.`)
 	fmt.Fprintln(os.Stderr, `    update-policy-grant: UpdatePolicyGrant implements updatePolicyGrant.`)
 	fmt.Fprintln(os.Stderr, `    delete-policy-grant: DeletePolicyGrant implements deletePolicyGrant.`)
@@ -15771,6 +15783,26 @@ func agentsCheckServerAccessUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "agents check-server-access --body '{\n      \"agent_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"servers\": [\n         {\n            \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"resource_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         },\n         {\n            \"project_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n            \"resource_id\": \"550e8400-e29b-41d4-a716-446655440000\"\n         }\n      ]\n   }' --session-token \"abc123\"")
+}
+
+func agentsListServerAddressesUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] agents list-server-addresses", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `List the addresses the agent can call each of its MCP servers at: the server's own address and the gateways that serve it. Resolved by the runtime's endpoint resolution, custom-domain lockdown and gateway admission. Open to people who can read the agent; each server and gateway also needs mcp:read, and private-network addresses need org:admin; anyone else is told only that a private address is withheld.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "agents list-server-addresses --body '{\n      \"agent_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"mcp_server_ids\": [\n         \"550e8400-e29b-41d4-a716-446655440000\",\n         \"550e8400-e29b-41d4-a716-446655440000\"\n      ]\n   }' --session-token \"abc123\"")
 }
 
 func agentsCreatePolicyGrantUsage() {

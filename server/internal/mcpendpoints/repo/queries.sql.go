@@ -456,6 +456,168 @@ func (q *Queries) ListAddressableMCPEndpointsByMCPServerIDs(ctx context.Context,
 	return items, nil
 }
 
+const listAgentAddressGatewayEndpointsByMemberMCPServerIDs = `-- name: ListAgentAddressGatewayEndpointsByMemberMCPServerIDs :many
+SELECT
+    e.id, e.project_id, e.custom_domain_id, e.mcp_server_id, e.meta_mcp_server_id, e.slug, e.is_domain_root, e.created_at, e.updated_at, e.deleted_at, e.deleted,
+    cd.domain AS custom_domain,
+    COALESCE(cd.verified AND cd.activated, FALSE)::boolean AS custom_domain_serving,
+    mm.mcp_server_id AS member_mcp_server_id,
+    g.name AS gateway_name
+FROM meta_mcp_server_members mm
+JOIN mcp_servers s
+  ON s.id = mm.mcp_server_id
+  AND s.project_id = mm.project_id
+  AND s.deleted IS FALSE
+  AND s.visibility <> 'disabled'
+  AND s.slug IS NOT NULL
+JOIN meta_mcp_servers g
+  ON g.id = mm.meta_mcp_server_id
+  AND g.project_id = mm.project_id
+  AND g.organization_id = $1
+  AND g.deleted IS FALSE
+JOIN mcp_endpoints e
+  ON e.meta_mcp_server_id = g.id
+  AND e.project_id = g.project_id
+  AND e.deleted IS FALSE
+LEFT JOIN custom_domains cd
+  ON cd.id = e.custom_domain_id
+  AND cd.organization_id = $1
+  AND cd.deleted IS FALSE
+WHERE mm.project_id = $2
+  AND mm.mcp_server_id = ANY($3::uuid[])
+  AND mm.deleted IS FALSE
+  AND (e.custom_domain_id IS NULL OR cd.id IS NOT NULL)
+ORDER BY g.created_at, g.id
+`
+
+type ListAgentAddressGatewayEndpointsByMemberMCPServerIDsParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	McpServerIds   []uuid.UUID
+}
+
+type ListAgentAddressGatewayEndpointsByMemberMCPServerIDsRow struct {
+	McpEndpoint         McpEndpoint
+	CustomDomain        pgtype.Text
+	CustomDomainServing bool
+	MemberMcpServerID   uuid.UUID
+	GatewayName         string
+}
+
+// The live endpoints of every live stored gateway that serves one of the
+// given servers as a member, for an agent address. Members are filtered
+// exactly as ListServableMetaMCPMembers: the server is live, enabled and has
+// a slug. Domains are handled as in
+// ListAgentAddressMCPEndpointsByMCPServerIDs.
+func (q *Queries) ListAgentAddressGatewayEndpointsByMemberMCPServerIDs(ctx context.Context, arg ListAgentAddressGatewayEndpointsByMemberMCPServerIDsParams) ([]ListAgentAddressGatewayEndpointsByMemberMCPServerIDsRow, error) {
+	rows, err := q.db.Query(ctx, listAgentAddressGatewayEndpointsByMemberMCPServerIDs, arg.OrganizationID, arg.ProjectID, arg.McpServerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAgentAddressGatewayEndpointsByMemberMCPServerIDsRow
+	for rows.Next() {
+		var i ListAgentAddressGatewayEndpointsByMemberMCPServerIDsRow
+		if err := rows.Scan(
+			&i.McpEndpoint.ID,
+			&i.McpEndpoint.ProjectID,
+			&i.McpEndpoint.CustomDomainID,
+			&i.McpEndpoint.McpServerID,
+			&i.McpEndpoint.MetaMcpServerID,
+			&i.McpEndpoint.Slug,
+			&i.McpEndpoint.IsDomainRoot,
+			&i.McpEndpoint.CreatedAt,
+			&i.McpEndpoint.UpdatedAt,
+			&i.McpEndpoint.DeletedAt,
+			&i.McpEndpoint.Deleted,
+			&i.CustomDomain,
+			&i.CustomDomainServing,
+			&i.MemberMcpServerID,
+			&i.GatewayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAgentAddressMCPEndpointsByMCPServerIDs = `-- name: ListAgentAddressMCPEndpointsByMCPServerIDs :many
+SELECT
+    e.id, e.project_id, e.custom_domain_id, e.mcp_server_id, e.meta_mcp_server_id, e.slug, e.is_domain_root, e.created_at, e.updated_at, e.deleted_at, e.deleted,
+    cd.domain AS custom_domain,
+    COALESCE(cd.verified AND cd.activated, FALSE)::boolean AS custom_domain_serving
+FROM mcp_endpoints e
+JOIN projects p
+  ON p.id = e.project_id
+  AND p.organization_id = $1
+LEFT JOIN custom_domains cd
+  ON cd.id = e.custom_domain_id
+  AND cd.organization_id = $1
+  AND cd.deleted IS FALSE
+WHERE e.project_id = $2
+  AND e.mcp_server_id = ANY($3::uuid[])
+  AND e.deleted IS FALSE
+  AND (e.custom_domain_id IS NULL OR cd.id IS NOT NULL)
+`
+
+type ListAgentAddressMCPEndpointsByMCPServerIDsParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+	McpServerIds   []uuid.UUID
+}
+
+type ListAgentAddressMCPEndpointsByMCPServerIDsRow struct {
+	McpEndpoint         McpEndpoint
+	CustomDomain        pgtype.Text
+	CustomDomainServing bool
+}
+
+// The live endpoints of the given servers that an agent address can be
+// chosen from, on the public or the private network. Unlike
+// ListAddressableMCPEndpointsByMCPServerIDs it keeps endpoints on a domain
+// that is not serving yet: the private listener resolves slugs in the
+// custom-domain namespace its ingress is pinned to without consulting the
+// domain's public activation. custom_domain_serving says whether the
+// custom-domain middleware serves the domain publicly (verified and
+// activated); it is false for a platform endpoint.
+func (q *Queries) ListAgentAddressMCPEndpointsByMCPServerIDs(ctx context.Context, arg ListAgentAddressMCPEndpointsByMCPServerIDsParams) ([]ListAgentAddressMCPEndpointsByMCPServerIDsRow, error) {
+	rows, err := q.db.Query(ctx, listAgentAddressMCPEndpointsByMCPServerIDs, arg.OrganizationID, arg.ProjectID, arg.McpServerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAgentAddressMCPEndpointsByMCPServerIDsRow
+	for rows.Next() {
+		var i ListAgentAddressMCPEndpointsByMCPServerIDsRow
+		if err := rows.Scan(
+			&i.McpEndpoint.ID,
+			&i.McpEndpoint.ProjectID,
+			&i.McpEndpoint.CustomDomainID,
+			&i.McpEndpoint.McpServerID,
+			&i.McpEndpoint.MetaMcpServerID,
+			&i.McpEndpoint.Slug,
+			&i.McpEndpoint.IsDomainRoot,
+			&i.McpEndpoint.CreatedAt,
+			&i.McpEndpoint.UpdatedAt,
+			&i.McpEndpoint.DeletedAt,
+			&i.McpEndpoint.Deleted,
+			&i.CustomDomain,
+			&i.CustomDomainServing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCustomDomainIDsByMCPServerID = `-- name: ListCustomDomainIDsByMCPServerID :many
 SELECT DISTINCT custom_domain_id::uuid
 FROM mcp_endpoints

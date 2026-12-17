@@ -62,6 +62,11 @@ func CheckServerAccessAgentsPath() string {
 	return "/rpc/agents.checkServerAccess"
 }
 
+// ListServerAddressesAgentsPath returns the URL path to the agents service listServerAddresses HTTP endpoint.
+func ListServerAddressesAgentsPath() string {
+	return "/rpc/agents.listServerAddresses"
+}
+
 // CreatePolicyGrantAgentsPath returns the URL path to the agents service createPolicyGrant HTTP endpoint.
 func CreatePolicyGrantAgentsPath() string {
 	return "/rpc/agents.createPolicyGrant"

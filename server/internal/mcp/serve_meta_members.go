@@ -213,30 +213,35 @@ func (s *Service) resolveMetaMemberSnapshot(
 
 	candidates := make([]metaMemberCandidate, 0, len(rows))
 	for _, row := range rows {
-		candidates = append(candidates, metaMemberCandidate{
-			serverID: row.McpServerID,
-			// A stored gateway's members are all in its own project, which the
-			// membership query already constrains. Its slugs are unique within
-			// that project, so they need no qualifying prefix.
-			projectID:                  projectID,
-			projectSlug:                "",
-			slug:                       conv.PtrValOr(conv.FromPGText[string](row.McpServerSlug), ""),
-			name:                       conv.PtrValOr(conv.FromPGText[string](row.McpServerName), ""),
-			sortOrder:                  row.SortOrder,
-			visibility:                 row.McpServerVisibility,
-			toolsetID:                  row.McpServerToolsetID,
-			remoteServerID:             row.McpServerRemoteMcpServerID,
-			tunneledServerID:           row.McpServerTunneledMcpServerID,
-			platformToolsetSlug:        "",
-			environmentID:              row.McpServerEnvironmentID,
-			toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
-			upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
-			tunneledResourceIdentifier: row.TunneledResourceIdentifier,
-			feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
-		})
+		candidates = append(candidates, storedMemberCandidate(row, projectID))
 	}
 
 	return s.admitMetaMembers(ctx, logger, surface, organizationID, candidates)
+}
+
+// storedMemberCandidate is a stored gateway's membership row as a candidate.
+func storedMemberCandidate(row metamcprepo.ListServableMetaMCPMembersRow, projectID uuid.UUID) metaMemberCandidate {
+	return metaMemberCandidate{
+		serverID: row.McpServerID,
+		// A stored gateway's members are all in its own project, which the
+		// membership query already constrains. Its slugs are unique within
+		// that project, so they need no qualifying prefix.
+		projectID:                  projectID,
+		projectSlug:                "",
+		slug:                       conv.PtrValOr(conv.FromPGText[string](row.McpServerSlug), ""),
+		name:                       conv.PtrValOr(conv.FromPGText[string](row.McpServerName), ""),
+		sortOrder:                  row.SortOrder,
+		visibility:                 row.McpServerVisibility,
+		toolsetID:                  row.McpServerToolsetID,
+		remoteServerID:             row.McpServerRemoteMcpServerID,
+		tunneledServerID:           row.McpServerTunneledMcpServerID,
+		platformToolsetSlug:        "",
+		environmentID:              row.McpServerEnvironmentID,
+		toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
+		upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
+		tunneledResourceIdentifier: row.TunneledResourceIdentifier,
+		feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
+	}
 }
 
 // resolveGatewayMembers resolves a gateway's members for any gateway kind: a

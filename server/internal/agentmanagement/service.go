@@ -54,6 +54,13 @@ import (
 //     add a Platform MCP tool. This is the same reasoning as the plugin
 //     observability rotation omission (internal/plugins/rotate_observability.go).
 //
+//   - The server-address lookup (listServerAddresses) adds no tool either. It
+//     answers where an agent's workload should point its MCP client, which is
+//     the last step of the same credential handoff, and its answer is only
+//     useful next to the key the dashboard shows once. get_agent_mcp_access
+//     already answers which servers an agent may call, and nothing in it is
+//     stale: it returns no addresses.
+//
 //   - Register, rename, suspend, resume, revoke and delete are deferred while
 //     the capability sits behind the agent-management rollout and its product
 //     contract is still moving: lifecycle vocabulary, the delegable-grant
@@ -104,10 +111,12 @@ type Service struct {
 	db                  *pgxpool.Pool
 	auth                sessionAuthorizer
 	authorizer          *Authorizer
+	authz               *authz.Engine
 	audit               *audit.Logger
 	sessionTokens       sessionTokenRevoker
 	sessionRevoker      agentSessionRevoker
 	runtimeGatewayHosts *orghost.Resolver
+	serverAddresses     ServerAddressResolver
 }
 
 var _ gen.Service = (*Service)(nil)
@@ -130,10 +139,12 @@ func NewService(
 		db:                  db,
 		auth:                auth.New(logger, db, sessionManager, authzEngine),
 		authorizer:          NewAuthorizer(authzEngine),
+		authz:               authzEngine,
 		audit:               auditLogger,
 		sessionTokens:       sessionTokens,
 		sessionRevoker:      sessionRevoker,
 		runtimeGatewayHosts: nil,
+		serverAddresses:     nil,
 	}
 }
 

@@ -67,6 +67,17 @@ type CheckServerAccessRequestBody struct {
 	Servers []*AgentServerRefRequestBodyRequestBody `form:"servers" json:"servers" xml:"servers"`
 }
 
+// ListServerAddressesRequestBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP request body.
+type ListServerAddressesRequestBody struct {
+	// The agent whose servers are addressed.
+	AgentID string `form:"agent_id" json:"agent_id" xml:"agent_id"`
+	// The MCP servers assigned to the agent. A server the caller may not read, or
+	// that is not in the caller's organization, is left out of the result. A
+	// repeated ID is answered once.
+	McpServerIds []string `form:"mcp_server_ids" json:"mcp_server_ids" xml:"mcp_server_ids"`
+}
+
 // CreatePolicyGrantRequestBody is the type of the "agents" service
 // "createPolicyGrant" endpoint HTTP request body.
 type CreatePolicyGrantRequestBody struct {
@@ -281,6 +292,15 @@ type CheckPolicyGrantsResponseBody struct {
 type CheckServerAccessResponseBody struct {
 	// One answer per requested server, in request order.
 	Results []*AgentServerAccessResponseBody `form:"results,omitempty" json:"results,omitempty" xml:"results,omitempty"`
+}
+
+// ListServerAddressesResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body.
+type ListServerAddressesResponseBody struct {
+	// One entry per distinct requested server the caller may read, in the order
+	// each ID first occurs in the request. A server ID sent more than once is
+	// answered once.
+	Servers []*AgentServerAddressesResponseBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 }
 
 // CreatePolicyGrantResponseBody is the type of the "agents" service
@@ -2438,6 +2458,192 @@ type CheckServerAccessUnexpectedResponseBody struct {
 // service "checkServerAccess" endpoint HTTP response body for the
 // "gateway_error" error.
 type CheckServerAccessGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesUnauthorizedResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "unauthorized" error.
+type ListServerAddressesUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesForbiddenResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "forbidden" error.
+type ListServerAddressesForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesBadRequestResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "bad_request" error.
+type ListServerAddressesBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesNotFoundResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "not_found" error.
+type ListServerAddressesNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesConflictResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "conflict" error.
+type ListServerAddressesConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesUnsupportedMediaResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "unsupported_media" error.
+type ListServerAddressesUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesInvalidResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "invalid" error.
+type ListServerAddressesInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesInvariantViolationResponseBody is the type of the
+// "agents" service "listServerAddresses" endpoint HTTP response body for the
+// "invariant_violation" error.
+type ListServerAddressesInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesUnexpectedResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "unexpected" error.
+type ListServerAddressesUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListServerAddressesGatewayErrorResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "gateway_error" error.
+type ListServerAddressesGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -4828,6 +5034,59 @@ type AgentServerAccessResponseBody struct {
 	Owner *string `form:"owner,omitempty" json:"owner,omitempty" xml:"owner,omitempty"`
 }
 
+// AgentServerAddressesResponseBody is used to define fields on response body
+// types.
+type AgentServerAddressesResponseBody struct {
+	// The MCP server's ID.
+	McpServerID *string `form:"mcp_server_id,omitempty" json:"mcp_server_id,omitempty" xml:"mcp_server_id,omitempty"`
+	// The server's own address: its primary endpoint when the runtime serves it,
+	// otherwise another of its endpoints. Absent when the runtime serves none,
+	// such as for a disabled server, and when private_address_withheld is true.
+	Address *AgentServerAddressResponseBody `form:"address,omitempty" json:"address,omitempty" xml:"address,omitempty"`
+	// True when the runtime serves the server at an address on the organization's
+	// private network that the caller may not see, because only an organization
+	// admin may read the private network's host. address is then absent.
+	PrivateAddressWithheld *bool `form:"private_address_withheld,omitempty" json:"private_address_withheld,omitempty" xml:"private_address_withheld,omitempty"`
+	// The gateways the caller may read that serve this server, by name. The
+	// built-in Project Gateway and Organization Gateway are not listed.
+	Gateways []*AgentServerGatewayAddressResponseBody `form:"gateways,omitempty" json:"gateways,omitempty" xml:"gateways,omitempty"`
+}
+
+// AgentServerAddressResponseBody is used to define fields on response body
+// types.
+type AgentServerAddressResponseBody struct {
+	// The absolute MCP URL.
+	URL *string `form:"url,omitempty" json:"url,omitempty" xml:"url,omitempty"`
+	// The network the address is served on.
+	Network *string `form:"network,omitempty" json:"network,omitempty" xml:"network,omitempty"`
+}
+
+// AgentServerGatewayAddressResponseBody is used to define fields on response
+// body types.
+type AgentServerGatewayAddressResponseBody struct {
+	// The gateway's ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The project the gateway belongs to.
+	ProjectID *string `form:"project_id,omitempty" json:"project_id,omitempty" xml:"project_id,omitempty"`
+	// The gateway's name.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// The gateway's address.
+	Address *AgentServerAddressResponseBody `form:"address,omitempty" json:"address,omitempty" xml:"address,omitempty"`
+	// Whether gateway admission lets this agent's credentials in. Entering a
+	// gateway authorizes no member: the agent's own rules still decide each server.
+	AdmitsMachineCallers *bool `form:"admits_machine_callers,omitempty" json:"admits_machine_callers,omitempty" xml:"admits_machine_callers,omitempty"`
+	// True when whether the gateway lets the agent in depends on the project of
+	// the credential it presents, because the agent is bound to no project.
+	// admits_machine_callers is then false.
+	AdmissionDependsOnCredential *bool `form:"admission_depends_on_credential,omitempty" json:"admission_depends_on_credential,omitempty" xml:"admission_depends_on_credential,omitempty"`
+	// True when the gateway runs no caller admission and serves the server, but
+	// whether a call through it reaches the server depends on the server's own
+	// sign-in upstream, which the gateway does not perform for the agent.
+	// admits_machine_callers still reports gateway admission alone, so a route
+	// with this set is not usable on admission alone.
+	DependsOnServerSignIn *bool `form:"depends_on_server_sign_in,omitempty" json:"depends_on_server_sign_in,omitempty" xml:"depends_on_server_sign_in,omitempty"`
+}
+
 // AgentPolicySelector is used to define fields on request body types.
 type AgentPolicySelector struct {
 	// The kind of resource this selector targets.
@@ -4985,6 +5244,23 @@ func NewCheckServerAccessRequestBody(p *agents.CheckServerAccessPayload) *CheckS
 		}
 	} else {
 		body.Servers = []*AgentServerRefRequestBodyRequestBody{}
+	}
+	return body
+}
+
+// NewListServerAddressesRequestBody builds the HTTP request body from the
+// payload of the "listServerAddresses" endpoint of the "agents" service.
+func NewListServerAddressesRequestBody(p *agents.ListServerAddressesPayload) *ListServerAddressesRequestBody {
+	body := &ListServerAddressesRequestBody{
+		AgentID: p.AgentID,
+	}
+	if p.McpServerIds != nil {
+		body.McpServerIds = make([]string, len(p.McpServerIds))
+		for i, val := range p.McpServerIds {
+			body.McpServerIds[i] = val
+		}
+	} else {
+		body.McpServerIds = []string{}
 	}
 	return body
 }
@@ -6898,6 +7174,172 @@ func NewCheckServerAccessUnexpected(body *CheckServerAccessUnexpectedResponseBod
 // NewCheckServerAccessGatewayError builds a agents service checkServerAccess
 // endpoint gateway_error error.
 func NewCheckServerAccessGatewayError(body *CheckServerAccessGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesListAgentServerAddressesResultOK builds a "agents"
+// service "listServerAddresses" endpoint result from a HTTP "OK" response.
+func NewListServerAddressesListAgentServerAddressesResultOK(body *ListServerAddressesResponseBody) *agents.ListAgentServerAddressesResult {
+	v := &agents.ListAgentServerAddressesResult{}
+	v.Servers = make([]*agents.AgentServerAddresses, len(body.Servers))
+	for i, val := range body.Servers {
+		if val == nil {
+			v.Servers[i] = nil
+			continue
+		}
+		v.Servers[i] = unmarshalAgentServerAddressesResponseBodyToAgentsAgentServerAddresses(val)
+	}
+
+	return v
+}
+
+// NewListServerAddressesUnauthorized builds a agents service
+// listServerAddresses endpoint unauthorized error.
+func NewListServerAddressesUnauthorized(body *ListServerAddressesUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesForbidden builds a agents service listServerAddresses
+// endpoint forbidden error.
+func NewListServerAddressesForbidden(body *ListServerAddressesForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesBadRequest builds a agents service listServerAddresses
+// endpoint bad_request error.
+func NewListServerAddressesBadRequest(body *ListServerAddressesBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesNotFound builds a agents service listServerAddresses
+// endpoint not_found error.
+func NewListServerAddressesNotFound(body *ListServerAddressesNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesConflict builds a agents service listServerAddresses
+// endpoint conflict error.
+func NewListServerAddressesConflict(body *ListServerAddressesConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesUnsupportedMedia builds a agents service
+// listServerAddresses endpoint unsupported_media error.
+func NewListServerAddressesUnsupportedMedia(body *ListServerAddressesUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesInvalid builds a agents service listServerAddresses
+// endpoint invalid error.
+func NewListServerAddressesInvalid(body *ListServerAddressesInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesInvariantViolation builds a agents service
+// listServerAddresses endpoint invariant_violation error.
+func NewListServerAddressesInvariantViolation(body *ListServerAddressesInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesUnexpected builds a agents service listServerAddresses
+// endpoint unexpected error.
+func NewListServerAddressesUnexpected(body *ListServerAddressesUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListServerAddressesGatewayError builds a agents service
+// listServerAddresses endpoint gateway_error error.
+func NewListServerAddressesGatewayError(body *ListServerAddressesGatewayErrorResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -9101,6 +9543,22 @@ func ValidateCheckServerAccessResponseBody(body *CheckServerAccessResponseBody) 
 	for _, e := range body.Results {
 		if e != nil {
 			if err2 := ValidateAgentServerAccessResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateListServerAddressesResponseBody runs the validations defined on
+// ListServerAddressesResponseBody
+func ValidateListServerAddressesResponseBody(body *ListServerAddressesResponseBody) (err error) {
+	if body.Servers == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("servers", "body"))
+	}
+	for _, e := range body.Servers {
+		if e != nil {
+			if err2 := ValidateAgentServerAddressesResponseBody(e); err2 != nil {
 				err = goa.MergeErrors(err, err2)
 			}
 		}
@@ -12142,6 +12600,246 @@ func ValidateCheckServerAccessUnexpectedResponseBody(body *CheckServerAccessUnex
 // ValidateCheckServerAccessGatewayErrorResponseBody runs the validations
 // defined on checkServerAccess_gateway_error_response_body
 func ValidateCheckServerAccessGatewayErrorResponseBody(body *CheckServerAccessGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesUnauthorizedResponseBody runs the validations
+// defined on listServerAddresses_unauthorized_response_body
+func ValidateListServerAddressesUnauthorizedResponseBody(body *ListServerAddressesUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesForbiddenResponseBody runs the validations
+// defined on listServerAddresses_forbidden_response_body
+func ValidateListServerAddressesForbiddenResponseBody(body *ListServerAddressesForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesBadRequestResponseBody runs the validations
+// defined on listServerAddresses_bad_request_response_body
+func ValidateListServerAddressesBadRequestResponseBody(body *ListServerAddressesBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesNotFoundResponseBody runs the validations defined
+// on listServerAddresses_not_found_response_body
+func ValidateListServerAddressesNotFoundResponseBody(body *ListServerAddressesNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesConflictResponseBody runs the validations defined
+// on listServerAddresses_conflict_response_body
+func ValidateListServerAddressesConflictResponseBody(body *ListServerAddressesConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesUnsupportedMediaResponseBody runs the validations
+// defined on listServerAddresses_unsupported_media_response_body
+func ValidateListServerAddressesUnsupportedMediaResponseBody(body *ListServerAddressesUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesInvalidResponseBody runs the validations defined
+// on listServerAddresses_invalid_response_body
+func ValidateListServerAddressesInvalidResponseBody(body *ListServerAddressesInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesInvariantViolationResponseBody runs the
+// validations defined on listServerAddresses_invariant_violation_response_body
+func ValidateListServerAddressesInvariantViolationResponseBody(body *ListServerAddressesInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesUnexpectedResponseBody runs the validations
+// defined on listServerAddresses_unexpected_response_body
+func ValidateListServerAddressesUnexpectedResponseBody(body *ListServerAddressesUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListServerAddressesGatewayErrorResponseBody runs the validations
+// defined on listServerAddresses_gateway_error_response_body
+func ValidateListServerAddressesGatewayErrorResponseBody(body *ListServerAddressesGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -15361,6 +16059,91 @@ func ValidateAgentServerAccessResponseBody(body *AgentServerAccessResponseBody) 
 	if body.Owner != nil {
 		if !(*body.Owner == "allowed" || *body.Owner == "missing" || *body.Owner == "blocked") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.owner", *body.Owner, []any{"allowed", "missing", "blocked"}))
+		}
+	}
+	return
+}
+
+// ValidateAgentServerAddressesResponseBody runs the validations defined on
+// AgentServerAddressesResponseBody
+func ValidateAgentServerAddressesResponseBody(body *AgentServerAddressesResponseBody) (err error) {
+	if body.McpServerID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_id", "body"))
+	}
+	if body.Gateways == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("gateways", "body"))
+	}
+	if body.PrivateAddressWithheld == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("private_address_withheld", "body"))
+	}
+	if body.McpServerID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.mcp_server_id", *body.McpServerID, goa.FormatUUID))
+	}
+	if body.Address != nil {
+		if err2 := ValidateAgentServerAddressResponseBody(body.Address); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	for _, e := range body.Gateways {
+		if e != nil {
+			if err2 := ValidateAgentServerGatewayAddressResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateAgentServerAddressResponseBody runs the validations defined on
+// AgentServerAddressResponseBody
+func ValidateAgentServerAddressResponseBody(body *AgentServerAddressResponseBody) (err error) {
+	if body.URL == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("url", "body"))
+	}
+	if body.Network == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("network", "body"))
+	}
+	if body.Network != nil {
+		if !(*body.Network == "public" || *body.Network == "private") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.network", *body.Network, []any{"public", "private"}))
+		}
+	}
+	return
+}
+
+// ValidateAgentServerGatewayAddressResponseBody runs the validations defined
+// on AgentServerGatewayAddressResponseBody
+func ValidateAgentServerGatewayAddressResponseBody(body *AgentServerGatewayAddressResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ProjectID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.Address == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("address", "body"))
+	}
+	if body.AdmitsMachineCallers == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("admits_machine_callers", "body"))
+	}
+	if body.AdmissionDependsOnCredential == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("admission_depends_on_credential", "body"))
+	}
+	if body.DependsOnServerSignIn == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("depends_on_server_sign_in", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.ProjectID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_id", *body.ProjectID, goa.FormatUUID))
+	}
+	if body.Address != nil {
+		if err2 := ValidateAgentServerAddressResponseBody(body.Address); err2 != nil {
+			err = goa.MergeErrors(err, err2)
 		}
 	}
 	return

@@ -94,61 +94,166 @@ const expired = {
   accessExpiresAt: new Date(0),
 } as RemoteSession;
 
-// The address line reads elsewhere; here it only has to show which reading
-// of the server it was given.
+// The address line and the read behind it have their own tests; here the
+// line only has to show what the step handed it.
+const addresses = vi.hoisted(() => ({
+  status: "ready" as "waiting" | "ready" | "refused" | "failed",
+  byServer: new Map<string, { mcpServerId: string }>(),
+  retry: vi.fn<() => void>(),
+  asked: [] as Array<{ agentId: string | undefined; serverIds: string[] }>,
+}));
+vi.mock("./useServerAddresses", () => ({
+  useServerAddresses: (agentId: string | undefined, serverIds: string[]) => {
+    addresses.asked.push({ agentId, serverIds });
+    return {
+      status: addresses.status,
+      byServer: addresses.status === "ready" ? addresses.byServer : new Map(),
+      retry: addresses.retry,
+    };
+  },
+}));
 vi.mock("./ServerAddresses", () => ({
-  ServerAddresses: ({ server }: { server: InventoryServer }) => (
+  ServerAddresses: ({
+    server,
+    addresses: answer,
+  }: {
+    server: InventoryServer;
+    addresses?: { mcpServerId: string };
+  }) => (
     <div>
-      Addresses for {server.name} on {server.networkAccessMode}
+      Addresses for {server.name}: {answer ? answer.mcpServerId : "none"}
     </div>
   ),
 }));
 
-it("gives the address line the current reading of a server, not the one selected earlier", () => {
-  const selected = { ...server, networkAccessMode: "public_only" };
+describe("the addresses under each server", () => {
   const props = {
-    servers: [selected],
+    servers: [server],
     allServers: false,
-    showAddresses: true,
     onRemove: vi.fn<(id: string) => void>(),
     connections: {
       byServer: new Map(),
       refetch: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     },
   };
-  const { rerender } = render(
-    <StepAuthentication {...props} currentServers={[selected]} />,
-    { wrapper: MemoryRouter },
-  );
-  expect(
-    screen.getByText("Addresses for Example server on public_only"),
-  ).toBeTruthy();
+  afterEach(() => {
+    addresses.status = "ready";
+    addresses.byServer = new Map();
+    addresses.retry.mockClear();
+    addresses.asked = [];
+  });
 
-  // A later read says the server now answers only privately; the selection
-  // is the same object as before.
-  rerender(
-    <StepAuthentication
-      {...props}
-      currentServers={[{ ...selected, networkAccessMode: "private_only" }]}
-    />,
-  );
-  expect(
-    screen.getByText("Addresses for Example server on private_only"),
-  ).toBeTruthy();
+  it("asks once for the whole list and hands each row its own answer", () => {
+    addresses.byServer = new Map([[server.id, { mcpServerId: server.id }]]);
 
-  // A read that answered without the server (disabled or removed since)
-  // leaves no address to copy; the row itself stays.
-  rerender(<StepAuthentication {...props} currentServers={[]} />);
-  expect(screen.queryByText(/Addresses for Example server/)).toBeNull();
-  expect(
-    screen.getByRole("button", { name: "Remove Example server" }),
-  ).toBeTruthy();
+    render(<StepAuthentication {...props} addressesForAgent="agent" />, {
+      wrapper: MemoryRouter,
+    });
 
-  // While the read is out or has failed, the selected reading stands.
-  rerender(<StepAuthentication {...props} currentServers={undefined} />);
-  expect(
-    screen.getByText("Addresses for Example server on public_only"),
-  ).toBeTruthy();
+    expect(addresses.asked.at(-1)).toEqual({
+      agentId: "agent",
+      serverIds: [server.id],
+    });
+    expect(
+      screen.getByText(`Addresses for Example server: ${server.id}`),
+    ).toBeTruthy();
+  });
+
+  it("shows no address line and asks nothing during setup", () => {
+    render(<StepAuthentication {...props} />, { wrapper: MemoryRouter });
+
+    expect(screen.queryByText(/Addresses for/)).toBeNull();
+    expect(addresses.asked.at(-1)).toEqual({
+      agentId: undefined,
+      serverIds: [],
+    });
+  });
+
+  it("hands a row nothing for a server the answer leaves out, and keeps the row", () => {
+    render(<StepAuthentication {...props} addressesForAgent="agent" />, {
+      wrapper: MemoryRouter,
+    });
+
+    expect(screen.getByText("Addresses for Example server: none")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Remove Example server" }),
+    ).toBeTruthy();
+  });
+
+  it("says the read failed, offers to try again, and shows no address", () => {
+    addresses.status = "failed";
+    // An answer from before the failure, which must not come back.
+    addresses.byServer = new Map([[server.id, { mcpServerId: server.id }]]);
+
+    render(<StepAuthentication {...props} addressesForAgent="agent" />, {
+      wrapper: MemoryRouter,
+    });
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Couldn't load the addresses these servers answer on.",
+    );
+    expect(screen.getByText("Addresses for Example server: none")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(addresses.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when the reader may not see the agent's addresses", () => {
+    addresses.status = "refused";
+
+    render(<StepAuthentication {...props} addressesForAgent="agent" />, {
+      wrapper: MemoryRouter,
+    });
+
+    expect(
+      screen.getByText(
+        "You don't have permission to see the addresses this agent can call.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("Addresses for Example server: none")).toBeTruthy();
+  });
+
+  it("asks about a toolset with no server record, and leaves its address to the answer", () => {
+    const toolset = {
+      ...server,
+      id: "toolset_one",
+      resourceId: "toolset_one",
+      name: "Example toolset",
+      kind: "Toolset",
+    } as InventoryServer;
+    addresses.status = "waiting";
+
+    render(
+      <StepAuthentication
+        {...props}
+        servers={[server, toolset]}
+        addressesForAgent="agent"
+      />,
+      { wrapper: MemoryRouter },
+    );
+
+    expect(addresses.asked.at(-1)).toEqual({
+      agentId: "agent",
+      serverIds: [server.id, toolset.id],
+    });
+    // The server list can lag behind the toolset's own server: until the
+    // runtime answers, nothing is claimed about its address.
+    expect(
+      screen.getByText("Addresses for Example toolset: none"),
+    ).toBeTruthy();
+    expect(screen.getByText("Addresses for Example server: none")).toBeTruthy();
+  });
+
+  it("says nothing while the read is out", () => {
+    addresses.status = "waiting";
+
+    render(<StepAuthentication {...props} addressesForAgent="agent" />, {
+      wrapper: MemoryRouter,
+    });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Addresses for Example server: none")).toBeTruthy();
+  });
 });
 
 it("links incomplete typed setup to the owning server's Sign-in settings", () => {

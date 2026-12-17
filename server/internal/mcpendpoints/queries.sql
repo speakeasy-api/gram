@@ -388,3 +388,67 @@ WHERE mm.project_id = @project_id
   AND mm.deleted IS FALSE
   AND (e.custom_domain_id IS NULL OR cd.id IS NOT NULL)
 ORDER BY g.created_at, g.id;
+
+-- name: ListAgentAddressMCPEndpointsByMCPServerIDs :many
+-- The live endpoints of the given servers that an agent address can be
+-- chosen from, on the public or the private network. Unlike
+-- ListAddressableMCPEndpointsByMCPServerIDs it keeps endpoints on a domain
+-- that is not serving yet: the private listener resolves slugs in the
+-- custom-domain namespace its ingress is pinned to without consulting the
+-- domain's public activation. custom_domain_serving says whether the
+-- custom-domain middleware serves the domain publicly (verified and
+-- activated); it is false for a platform endpoint.
+SELECT
+    sqlc.embed(e),
+    cd.domain AS custom_domain,
+    COALESCE(cd.verified AND cd.activated, FALSE)::boolean AS custom_domain_serving
+FROM mcp_endpoints e
+JOIN projects p
+  ON p.id = e.project_id
+  AND p.organization_id = @organization_id
+LEFT JOIN custom_domains cd
+  ON cd.id = e.custom_domain_id
+  AND cd.organization_id = @organization_id
+  AND cd.deleted IS FALSE
+WHERE e.project_id = @project_id
+  AND e.mcp_server_id = ANY(@mcp_server_ids::uuid[])
+  AND e.deleted IS FALSE
+  AND (e.custom_domain_id IS NULL OR cd.id IS NOT NULL);
+
+-- name: ListAgentAddressGatewayEndpointsByMemberMCPServerIDs :many
+-- The live endpoints of every live stored gateway that serves one of the
+-- given servers as a member, for an agent address. Members are filtered
+-- exactly as ListServableMetaMCPMembers: the server is live, enabled and has
+-- a slug. Domains are handled as in
+-- ListAgentAddressMCPEndpointsByMCPServerIDs.
+SELECT
+    sqlc.embed(e),
+    cd.domain AS custom_domain,
+    COALESCE(cd.verified AND cd.activated, FALSE)::boolean AS custom_domain_serving,
+    mm.mcp_server_id AS member_mcp_server_id,
+    g.name AS gateway_name
+FROM meta_mcp_server_members mm
+JOIN mcp_servers s
+  ON s.id = mm.mcp_server_id
+  AND s.project_id = mm.project_id
+  AND s.deleted IS FALSE
+  AND s.visibility <> 'disabled'
+  AND s.slug IS NOT NULL
+JOIN meta_mcp_servers g
+  ON g.id = mm.meta_mcp_server_id
+  AND g.project_id = mm.project_id
+  AND g.organization_id = @organization_id
+  AND g.deleted IS FALSE
+JOIN mcp_endpoints e
+  ON e.meta_mcp_server_id = g.id
+  AND e.project_id = g.project_id
+  AND e.deleted IS FALSE
+LEFT JOIN custom_domains cd
+  ON cd.id = e.custom_domain_id
+  AND cd.organization_id = @organization_id
+  AND cd.deleted IS FALSE
+WHERE mm.project_id = @project_id
+  AND mm.mcp_server_id = ANY(@mcp_server_ids::uuid[])
+  AND mm.deleted IS FALSE
+  AND (e.custom_domain_id IS NULL OR cd.id IS NOT NULL)
+ORDER BY g.created_at, g.id;

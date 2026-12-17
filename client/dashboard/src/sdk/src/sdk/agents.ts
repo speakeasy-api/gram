@@ -15,6 +15,7 @@ import { agentsList } from "../funcs/agentsList.js";
 import { agentsListConnectionBlocks } from "../funcs/agentsListConnectionBlocks.js";
 import { agentsListDelegableGrants } from "../funcs/agentsListDelegableGrants.js";
 import { agentsListPolicyGrants } from "../funcs/agentsListPolicyGrants.js";
+import { agentsListServerAddresses } from "../funcs/agentsListServerAddresses.js";
 import { agentsListSessions } from "../funcs/agentsListSessions.js";
 import { agentsReassign } from "../funcs/agentsReassign.js";
 import { agentsRemoveConnectionBlock } from "../funcs/agentsRemoveConnectionBlock.js";
@@ -32,6 +33,7 @@ import { AgentPolicyGrantForm } from "../models/components/agentpolicygrantform.
 import { AgentRuntimeGateway } from "../models/components/agentruntimegateway.js";
 import { CheckAgentPolicyGrantsResult } from "../models/components/checkagentpolicygrantsresult.js";
 import { CheckAgentServerAccessResult } from "../models/components/checkagentserveraccessresult.js";
+import { ListAgentServerAddressesResult } from "../models/components/listagentserveraddressesresult.js";
 import { ManagedAgent } from "../models/components/managedagent.js";
 import {
   BlockAgentOnConnectionRequest,
@@ -87,6 +89,10 @@ import {
   ListAgentsResponse,
   ListAgentsSecurity,
 } from "../models/operations/listagents.js";
+import {
+  ListAgentServerAddressesRequest,
+  ListAgentServerAddressesSecurity,
+} from "../models/operations/listagentserveraddresses.js";
 import {
   ListAgentSessionsRequest,
   ListAgentSessionsResponse,
@@ -353,6 +359,25 @@ export class Agents extends ClientSDK {
     options?: RequestOptions,
   ): Promise<Array<AgentPolicyGrant>> {
     return unwrapAsync(agentsListPolicyGrants(
+      this,
+      request,
+      security,
+      options,
+    ));
+  }
+
+  /**
+   * listServerAddresses agents
+   *
+   * @remarks
+   * List the addresses the agent can call each of its MCP servers at: the server's own address and the gateways that serve it. Resolved by the runtime's endpoint resolution, custom-domain lockdown and gateway admission. Open to people who can read the agent; each server and gateway also needs mcp:read, and private-network addresses need org:admin; anyone else is told only that a private address is withheld.
+   */
+  async listServerAddresses(
+    request: ListAgentServerAddressesRequest,
+    security?: ListAgentServerAddressesSecurity | undefined,
+    options?: RequestOptions,
+  ): Promise<ListAgentServerAddressesResult> {
+    return unwrapAsync(agentsListServerAddresses(
       this,
       request,
       security,

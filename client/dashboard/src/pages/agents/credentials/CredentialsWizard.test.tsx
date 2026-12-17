@@ -537,16 +537,13 @@ vi.mock("../agent-policy-grants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agent-policy-grants")>()),
   invalidateAgentPolicy: vi.fn(),
 }));
-// The gateways that serve each server are read per row on the MCP sign-in
-// tab and have their own tests; here no gateway serves any of them.
-vi.mock("./useServerGateways", () => ({
-  useServerGateways: () => new Map(),
-}));
-vi.mock("./useGatewayAddresses", () => ({
-  useReachableAddresses: (server: { mcpUrl?: string }) => ({
-    server: server.mcpUrl,
-    gateways: [],
-    settled: true,
+// The addresses under each server on the MCP sign-in tab are one read with
+// its own tests; here it has not answered.
+vi.mock("./useServerAddresses", () => ({
+  useServerAddresses: () => ({
+    status: "waiting",
+    byServer: new Map(),
+    retry: () => {},
   }),
 }));
 // Highlighting is asynchronous and splits code into token elements; the

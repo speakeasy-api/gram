@@ -147,6 +147,50 @@ var CheckServerAccessResult = Type("CheckAgentServerAccessResult", func() {
 	Attribute("results", ArrayOf(ServerAccess), "One answer per requested server, in request order.")
 })
 
+var ListServerAddressesForm = Type("ListAgentServerAddressesForm", func() {
+	Attribute("agent_id", String, "The agent whose servers are addressed.", func() { Format(FormatUUID) })
+	Attribute("mcp_server_ids", ArrayOf(String, func() { Format(FormatUUID) }), "The MCP servers assigned to the agent. A server the caller may not read, or that is not in the caller's organization, is left out of the result. A repeated ID is answered once.", func() {
+		MinLength(1)
+		MaxLength(100)
+	})
+	Required("agent_id", "mcp_server_ids")
+})
+
+var ServerAddress = Type("AgentServerAddress", func() {
+	Description("One address the runtime serves, and the network it is served on.")
+	Required("url", "network")
+	Attribute("url", String, "The absolute MCP URL.")
+	Attribute("network", String, "The network the address is served on.", func() {
+		Enum("public", "private")
+	})
+})
+
+var ServerGatewayAddress = Type("AgentServerGatewayAddress", func() {
+	Description("A gateway that serves an MCP server as a member, at an address the runtime serves.")
+	Required("id", "project_id", "name", "address", "admits_machine_callers", "admission_depends_on_credential", "depends_on_server_sign_in")
+	Attribute("id", String, "The gateway's ID.", func() { Format(FormatUUID) })
+	Attribute("project_id", String, "The project the gateway belongs to.", func() { Format(FormatUUID) })
+	Attribute("name", String, "The gateway's name.")
+	Attribute("address", ServerAddress, "The gateway's address.")
+	Attribute("admits_machine_callers", Boolean, "Whether gateway admission lets this agent's credentials in. Entering a gateway authorizes no member: the agent's own rules still decide each server.")
+	Attribute("admission_depends_on_credential", Boolean, "True when whether the gateway lets the agent in depends on the project of the credential it presents, because the agent is bound to no project. admits_machine_callers is then false.")
+	Attribute("depends_on_server_sign_in", Boolean, "True when the gateway runs no caller admission and serves the server, but whether a call through it reaches the server depends on the server's own sign-in upstream, which the gateway does not perform for the agent. admits_machine_callers still reports gateway admission alone, so a route with this set is not usable on admission alone.")
+})
+
+var ServerAddresses = Type("AgentServerAddresses", func() {
+	Description("The addresses an agent can call one MCP server at, as the runtime resolves them now.")
+	Required("mcp_server_id", "gateways", "private_address_withheld")
+	Attribute("mcp_server_id", String, "The MCP server's ID.", func() { Format(FormatUUID) })
+	Attribute("address", ServerAddress, "The server's own address: its primary endpoint when the runtime serves it, otherwise another of its endpoints. Absent when the runtime serves none, such as for a disabled server, and when private_address_withheld is true.")
+	Attribute("private_address_withheld", Boolean, "True when the runtime serves the server at an address on the organization's private network that the caller may not see, because only an organization admin may read the private network's host. address is then absent.")
+	Attribute("gateways", ArrayOf(ServerGatewayAddress), "The gateways the caller may read that serve this server, by name. The built-in Project Gateway and Organization Gateway are not listed.")
+})
+
+var ListServerAddressesResult = Type("ListAgentServerAddressesResult", func() {
+	Required("servers")
+	Attribute("servers", ArrayOf(ServerAddresses), "One entry per distinct requested server the caller may read, in the order each ID first occurs in the request. A server ID sent more than once is answered once.")
+})
+
 var PolicyGrantIDForm = Type("AgentPolicyGrantIDForm", func() {
 	Extend(AgentIDForm)
 	Attribute("grant_id", String, "Direct policy grant identifier", func() { Format(FormatUUID) })
@@ -432,6 +476,27 @@ var _ = Service("agents", func() {
 			POST("/rpc/agents.checkServerAccess")
 			security.SessionHeader()
 			Body(CheckServerAccessForm)
+			Response(StatusOK)
+		})
+	})
+
+	Method("listServerAddresses", func() {
+		Description("List the addresses the agent can call each of its MCP servers at: the server's own address and the gateways that serve it. Resolved by the runtime's endpoint resolution, custom-domain lockdown and gateway admission. Open to people who can read the agent; each server and gateway also needs mcp:read, and private-network addresses need org:admin; anyone else is told only that a private address is withheld.")
+		Meta("openapi:operationId", "listAgentServerAddresses")
+		Meta("openapi:extension:x-speakeasy-name-override", "listServerAddresses")
+		// No generated hook: a generated query hook keys on the parameters,
+		// not on this POST's body, so two agents or two server lists would
+		// share one cached answer. The dashboard keys its own query on both.
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"disabled": true}`)
+		Payload(func() {
+			security.SessionPayload()
+			Extend(ListServerAddressesForm)
+		})
+		Result(ListServerAddressesResult)
+		HTTP(func() {
+			POST("/rpc/agents.listServerAddresses")
+			security.SessionHeader()
+			Body(ListServerAddressesForm)
 			Response(StatusOK)
 		})
 	})

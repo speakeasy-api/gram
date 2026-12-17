@@ -48,6 +48,13 @@ type Service interface {
 	// agent's own rules and its owner's live access, loaded as a run loads them.
 	// Writes nothing. Open to people who can change the agent's policy.
 	CheckServerAccess(context.Context, *CheckServerAccessPayload) (res *CheckAgentServerAccessResult, err error)
+	// List the addresses the agent can call each of its MCP servers at: the
+	// server's own address and the gateways that serve it. Resolved by the
+	// runtime's endpoint resolution, custom-domain lockdown and gateway admission.
+	// Open to people who can read the agent; each server and gateway also needs
+	// mcp:read, and private-network addresses need org:admin; anyone else is told
+	// only that a private address is withheld.
+	ListServerAddresses(context.Context, *ListServerAddressesPayload) (res *ListAgentServerAddressesResult, err error)
 	// CreatePolicyGrant implements createPolicyGrant.
 	CreatePolicyGrant(context.Context, *CreatePolicyGrantPayload) (res *AgentPolicyGrant, err error)
 	// UpdatePolicyGrant implements updatePolicyGrant.
@@ -99,7 +106,7 @@ const ServiceName = "agents"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [23]string{"listSessions", "revokeSession", "list", "create", "get", "getRuntimeGateway", "rename", "listDelegableGrants", "listPolicyGrants", "checkPolicyGrants", "checkServerAccess", "createPolicyGrant", "updatePolicyGrant", "deletePolicyGrant", "listConnectionBlocks", "blockAgentOnConnection", "removeConnectionBlock", "transfer", "reassign", "suspend", "resume", "revoke", "delete"}
+var MethodNames = [24]string{"listSessions", "revokeSession", "list", "create", "get", "getRuntimeGateway", "rename", "listDelegableGrants", "listPolicyGrants", "checkPolicyGrants", "checkServerAccess", "listServerAddresses", "createPolicyGrant", "updatePolicyGrant", "deletePolicyGrant", "listConnectionBlocks", "blockAgentOnConnection", "removeConnectionBlock", "transfer", "reassign", "suspend", "resume", "revoke", "delete"}
 
 // AgentConnectionBlock is the result type of the agents service
 // blockAgentOnConnection method.
@@ -212,6 +219,58 @@ type AgentServerAccess struct {
 	// The owner's Connect on the server. An agent can only do what its owner can,
 	// so a run is refused unless this is allowed.
 	Owner string
+}
+
+// One address the runtime serves, and the network it is served on.
+type AgentServerAddress struct {
+	// The absolute MCP URL.
+	URL string
+	// The network the address is served on.
+	Network string
+}
+
+// The addresses an agent can call one MCP server at, as the runtime resolves
+// them now.
+type AgentServerAddresses struct {
+	// The MCP server's ID.
+	McpServerID string
+	// The server's own address: its primary endpoint when the runtime serves it,
+	// otherwise another of its endpoints. Absent when the runtime serves none,
+	// such as for a disabled server, and when private_address_withheld is true.
+	Address *AgentServerAddress
+	// True when the runtime serves the server at an address on the organization's
+	// private network that the caller may not see, because only an organization
+	// admin may read the private network's host. address is then absent.
+	PrivateAddressWithheld bool
+	// The gateways the caller may read that serve this server, by name. The
+	// built-in Project Gateway and Organization Gateway are not listed.
+	Gateways []*AgentServerGatewayAddress
+}
+
+// A gateway that serves an MCP server as a member, at an address the runtime
+// serves.
+type AgentServerGatewayAddress struct {
+	// The gateway's ID.
+	ID string
+	// The project the gateway belongs to.
+	ProjectID string
+	// The gateway's name.
+	Name string
+	// The gateway's address.
+	Address *AgentServerAddress
+	// Whether gateway admission lets this agent's credentials in. Entering a
+	// gateway authorizes no member: the agent's own rules still decide each server.
+	AdmitsMachineCallers bool
+	// True when whether the gateway lets the agent in depends on the project of
+	// the credential it presents, because the agent is bound to no project.
+	// admits_machine_callers is then false.
+	AdmissionDependsOnCredential bool
+	// True when the gateway runs no caller admission and serves the server, but
+	// whether a call through it reaches the server depends on the server's own
+	// sign-in upstream, which the gateway does not perform for the agent.
+	// admits_machine_callers still reports gateway admission alone, so a route
+	// with this set is not usable on admission alone.
+	DependsOnServerSignIn bool
 }
 
 // An MCP server as connect grants name it: the toolset id for a hosted server,
@@ -362,6 +421,15 @@ type ListAgentConnectionBlocksResult struct {
 	NextCursor *string
 }
 
+// ListAgentServerAddressesResult is the result type of the agents service
+// listServerAddresses method.
+type ListAgentServerAddressesResult struct {
+	// One entry per distinct requested server the caller may read, in the order
+	// each ID first occurs in the request. A server ID sent more than once is
+	// answered once.
+	Servers []*AgentServerAddresses
+}
+
 // ListAgentsResult is the result type of the agents service list method.
 type ListAgentsResult struct {
 	// The agents in this page.
@@ -430,6 +498,18 @@ type ListPolicyGrantsPayload struct {
 	SessionToken *string
 	// First-class agent identifier
 	AgentID string
+}
+
+// ListServerAddressesPayload is the payload type of the agents service
+// listServerAddresses method.
+type ListServerAddressesPayload struct {
+	SessionToken *string
+	// The agent whose servers are addressed.
+	AgentID string
+	// The MCP servers assigned to the agent. A server the caller may not read, or
+	// that is not in the caller's organization, is left out of the result. A
+	// repeated ID is answered once.
+	McpServerIds []string
 }
 
 // ListSessionsPayload is the payload type of the agents service listSessions

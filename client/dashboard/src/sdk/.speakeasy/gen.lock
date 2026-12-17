@@ -142,6 +142,7 @@ trackedFiles:
   src/funcs/agentsListConnectionBlocks.ts: {}
   src/funcs/agentsListDelegableGrants.ts: {}
   src/funcs/agentsListPolicyGrants.ts: {}
+  src/funcs/agentsListServerAddresses.ts: {}
   src/funcs/agentsListSessions.ts: {}
   src/funcs/agentsReassign.ts: {}
   src/funcs/agentsRemoveConnectionBlock.ts: {}
@@ -999,7 +1000,10 @@ trackedFiles:
   src/models/components/agentrequestaccessresult.ts: {}
   src/models/components/agentruntimegateway.ts: {}
   src/models/components/agentserveraccess.ts: {}
+  src/models/components/agentserveraddress.ts: {}
+  src/models/components/agentserveraddresses.ts: {}
   src/models/components/agentserverconnection.ts: {}
+  src/models/components/agentservergatewayaddress.ts: {}
   src/models/components/agentserverref.ts: {}
   src/models/components/agentsession.ts: {}
   src/models/components/agentsessionmeta.ts: {}
@@ -1552,6 +1556,8 @@ trackedFiles:
   src/models/components/listactorattributesresult.ts: {}
   src/models/components/listagentconnectionblocksresult.ts: {}
   src/models/components/listagentpolicyscopesresult.ts: {}
+  src/models/components/listagentserveraddressesform.ts: {}
+  src/models/components/listagentserveraddressesresult.ts: {}
   src/models/components/listagentsresult.ts: {}
   src/models/components/listaidetectionsresult.ts: {}
   src/models/components/listaidetectionusersresult.ts: {}
@@ -2861,6 +2867,7 @@ trackedFiles:
   src/models/operations/listagentpolicyscopes.ts: {}
   src/models/operations/listagentrequestableaccess.ts: {}
   src/models/operations/listagents.ts: {}
+  src/models/operations/listagentserveraddresses.ts: {}
   src/models/operations/listagentsessions.ts: {}
   src/models/operations/listaidetections.ts: {}
   src/models/operations/listaidetectionusers.ts: {}
@@ -10291,6 +10298,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  listAgentServerAddresses:
+    speakeasy-default-list-agent-server-addresses:
+      requestBody:
+        application/json: {"agent_id": "e024825e-14fe-4818-8ab8-fccfb9481276", "mcp_server_ids": []}
+      responses:
+        "200":
+          application/json: {"servers": []}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   listAgentSessions:
     speakeasy-default-list-agent-sessions:
       parameters:

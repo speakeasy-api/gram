@@ -67,6 +67,17 @@ type CheckServerAccessRequestBody struct {
 	Servers []*AgentServerRefRequestBodyRequestBody `form:"servers,omitempty" json:"servers,omitempty" xml:"servers,omitempty"`
 }
 
+// ListServerAddressesRequestBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP request body.
+type ListServerAddressesRequestBody struct {
+	// The agent whose servers are addressed.
+	AgentID *string `form:"agent_id,omitempty" json:"agent_id,omitempty" xml:"agent_id,omitempty"`
+	// The MCP servers assigned to the agent. A server the caller may not read, or
+	// that is not in the caller's organization, is left out of the result. A
+	// repeated ID is answered once.
+	McpServerIds []string `form:"mcp_server_ids,omitempty" json:"mcp_server_ids,omitempty" xml:"mcp_server_ids,omitempty"`
+}
+
 // CreatePolicyGrantRequestBody is the type of the "agents" service
 // "createPolicyGrant" endpoint HTTP request body.
 type CreatePolicyGrantRequestBody struct {
@@ -289,6 +300,15 @@ type CheckPolicyGrantsResponseBody struct {
 type CheckServerAccessResponseBody struct {
 	// One answer per requested server, in request order.
 	Results []*AgentServerAccessResponseBody `form:"results" json:"results" xml:"results"`
+}
+
+// ListServerAddressesResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body.
+type ListServerAddressesResponseBody struct {
+	// One entry per distinct requested server the caller may read, in the order
+	// each ID first occurs in the request. A server ID sent more than once is
+	// answered once.
+	Servers []*AgentServerAddressesResponseBody `form:"servers" json:"servers" xml:"servers"`
 }
 
 // CreatePolicyGrantResponseBody is the type of the "agents" service
@@ -2446,6 +2466,192 @@ type CheckServerAccessUnexpectedResponseBody struct {
 // service "checkServerAccess" endpoint HTTP response body for the
 // "gateway_error" error.
 type CheckServerAccessGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesUnauthorizedResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "unauthorized" error.
+type ListServerAddressesUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesForbiddenResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "forbidden" error.
+type ListServerAddressesForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesBadRequestResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "bad_request" error.
+type ListServerAddressesBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesNotFoundResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "not_found" error.
+type ListServerAddressesNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesConflictResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "conflict" error.
+type ListServerAddressesConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesUnsupportedMediaResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "unsupported_media" error.
+type ListServerAddressesUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesInvalidResponseBody is the type of the "agents" service
+// "listServerAddresses" endpoint HTTP response body for the "invalid" error.
+type ListServerAddressesInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesInvariantViolationResponseBody is the type of the
+// "agents" service "listServerAddresses" endpoint HTTP response body for the
+// "invariant_violation" error.
+type ListServerAddressesInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesUnexpectedResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "unexpected" error.
+type ListServerAddressesUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListServerAddressesGatewayErrorResponseBody is the type of the "agents"
+// service "listServerAddresses" endpoint HTTP response body for the
+// "gateway_error" error.
+type ListServerAddressesGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -4788,6 +4994,59 @@ type AgentServerAccessResponseBody struct {
 	Owner string `form:"owner" json:"owner" xml:"owner"`
 }
 
+// AgentServerAddressesResponseBody is used to define fields on response body
+// types.
+type AgentServerAddressesResponseBody struct {
+	// The MCP server's ID.
+	McpServerID string `form:"mcp_server_id" json:"mcp_server_id" xml:"mcp_server_id"`
+	// The server's own address: its primary endpoint when the runtime serves it,
+	// otherwise another of its endpoints. Absent when the runtime serves none,
+	// such as for a disabled server, and when private_address_withheld is true.
+	Address *AgentServerAddressResponseBody `form:"address,omitempty" json:"address,omitempty" xml:"address,omitempty"`
+	// True when the runtime serves the server at an address on the organization's
+	// private network that the caller may not see, because only an organization
+	// admin may read the private network's host. address is then absent.
+	PrivateAddressWithheld bool `form:"private_address_withheld" json:"private_address_withheld" xml:"private_address_withheld"`
+	// The gateways the caller may read that serve this server, by name. The
+	// built-in Project Gateway and Organization Gateway are not listed.
+	Gateways []*AgentServerGatewayAddressResponseBody `form:"gateways" json:"gateways" xml:"gateways"`
+}
+
+// AgentServerAddressResponseBody is used to define fields on response body
+// types.
+type AgentServerAddressResponseBody struct {
+	// The absolute MCP URL.
+	URL string `form:"url" json:"url" xml:"url"`
+	// The network the address is served on.
+	Network string `form:"network" json:"network" xml:"network"`
+}
+
+// AgentServerGatewayAddressResponseBody is used to define fields on response
+// body types.
+type AgentServerGatewayAddressResponseBody struct {
+	// The gateway's ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The project the gateway belongs to.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// The gateway's name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// The gateway's address.
+	Address *AgentServerAddressResponseBody `form:"address" json:"address" xml:"address"`
+	// Whether gateway admission lets this agent's credentials in. Entering a
+	// gateway authorizes no member: the agent's own rules still decide each server.
+	AdmitsMachineCallers bool `form:"admits_machine_callers" json:"admits_machine_callers" xml:"admits_machine_callers"`
+	// True when whether the gateway lets the agent in depends on the project of
+	// the credential it presents, because the agent is bound to no project.
+	// admits_machine_callers is then false.
+	AdmissionDependsOnCredential bool `form:"admission_depends_on_credential" json:"admission_depends_on_credential" xml:"admission_depends_on_credential"`
+	// True when the gateway runs no caller admission and serves the server, but
+	// whether a call through it reaches the server depends on the server's own
+	// sign-in upstream, which the gateway does not perform for the agent.
+	// admits_machine_callers still reports gateway admission alone, so a route
+	// with this set is not usable on admission alone.
+	DependsOnServerSignIn bool `form:"depends_on_server_sign_in" json:"depends_on_server_sign_in" xml:"depends_on_server_sign_in"`
+}
+
 // AgentPolicySelectorResponseBody is used to define fields on response body
 // types.
 type AgentPolicySelectorResponseBody struct {
@@ -5100,6 +5359,25 @@ func NewCheckServerAccessResponseBody(res *agents.CheckAgentServerAccessResult) 
 		}
 	} else {
 		body.Results = []*AgentServerAccessResponseBody{}
+	}
+	return body
+}
+
+// NewListServerAddressesResponseBody builds the HTTP response body from the
+// result of the "listServerAddresses" endpoint of the "agents" service.
+func NewListServerAddressesResponseBody(res *agents.ListAgentServerAddressesResult) *ListServerAddressesResponseBody {
+	body := &ListServerAddressesResponseBody{}
+	if res.Servers != nil {
+		body.Servers = make([]*AgentServerAddressesResponseBody, len(res.Servers))
+		for i, val := range res.Servers {
+			if val == nil {
+				body.Servers[i] = nil
+				continue
+			}
+			body.Servers[i] = marshalAgentsAgentServerAddressesToAgentServerAddressesResponseBody(val)
+		}
+	} else {
+		body.Servers = []*AgentServerAddressesResponseBody{}
 	}
 	return body
 }
@@ -6836,6 +7114,155 @@ func NewCheckServerAccessUnexpectedResponseBody(res *goa.ServiceError) *CheckSer
 // from the result of the "checkServerAccess" endpoint of the "agents" service.
 func NewCheckServerAccessGatewayErrorResponseBody(res *goa.ServiceError) *CheckServerAccessGatewayErrorResponseBody {
 	body := &CheckServerAccessGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesUnauthorizedResponseBody(res *goa.ServiceError) *ListServerAddressesUnauthorizedResponseBody {
+	body := &ListServerAddressesUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesForbiddenResponseBody builds the HTTP response body
+// from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesForbiddenResponseBody(res *goa.ServiceError) *ListServerAddressesForbiddenResponseBody {
+	body := &ListServerAddressesForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesBadRequestResponseBody builds the HTTP response body
+// from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesBadRequestResponseBody(res *goa.ServiceError) *ListServerAddressesBadRequestResponseBody {
+	body := &ListServerAddressesBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesNotFoundResponseBody builds the HTTP response body
+// from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesNotFoundResponseBody(res *goa.ServiceError) *ListServerAddressesNotFoundResponseBody {
+	body := &ListServerAddressesNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesConflictResponseBody builds the HTTP response body
+// from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesConflictResponseBody(res *goa.ServiceError) *ListServerAddressesConflictResponseBody {
+	body := &ListServerAddressesConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesUnsupportedMediaResponseBody(res *goa.ServiceError) *ListServerAddressesUnsupportedMediaResponseBody {
+	body := &ListServerAddressesUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesInvalidResponseBody builds the HTTP response body from
+// the result of the "listServerAddresses" endpoint of the "agents" service.
+func NewListServerAddressesInvalidResponseBody(res *goa.ServiceError) *ListServerAddressesInvalidResponseBody {
+	body := &ListServerAddressesInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "listServerAddresses" endpoint of the
+// "agents" service.
+func NewListServerAddressesInvariantViolationResponseBody(res *goa.ServiceError) *ListServerAddressesInvariantViolationResponseBody {
+	body := &ListServerAddressesInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesUnexpectedResponseBody builds the HTTP response body
+// from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesUnexpectedResponseBody(res *goa.ServiceError) *ListServerAddressesUnexpectedResponseBody {
+	body := &ListServerAddressesUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListServerAddressesGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "listServerAddresses" endpoint of the "agents"
+// service.
+func NewListServerAddressesGatewayErrorResponseBody(res *goa.ServiceError) *ListServerAddressesGatewayErrorResponseBody {
+	body := &ListServerAddressesGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -8716,6 +9143,21 @@ func NewCheckServerAccessPayload(body *CheckServerAccessRequestBody, sessionToke
 	return v
 }
 
+// NewListServerAddressesPayload builds a agents service listServerAddresses
+// endpoint payload.
+func NewListServerAddressesPayload(body *ListServerAddressesRequestBody, sessionToken *string) *agents.ListServerAddressesPayload {
+	v := &agents.ListServerAddressesPayload{
+		AgentID: *body.AgentID,
+	}
+	v.McpServerIds = make([]string, len(body.McpServerIds))
+	for i, val := range body.McpServerIds {
+		v.McpServerIds[i] = val
+	}
+	v.SessionToken = sessionToken
+
+	return v
+}
+
 // NewCreatePolicyGrantPayload builds a agents service createPolicyGrant
 // endpoint payload.
 func NewCreatePolicyGrantPayload(body *CreatePolicyGrantRequestBody, sessionToken *string) *agents.CreatePolicyGrantPayload {
@@ -8972,6 +9414,30 @@ func ValidateCheckServerAccessRequestBody(body *CheckServerAccessRequestBody) (e
 				err = goa.MergeErrors(err, err2)
 			}
 		}
+	}
+	return
+}
+
+// ValidateListServerAddressesRequestBody runs the validations defined on
+// ListServerAddressesRequestBody
+func ValidateListServerAddressesRequestBody(body *ListServerAddressesRequestBody) (err error) {
+	if body.AgentID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("agent_id", "body"))
+	}
+	if body.McpServerIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("mcp_server_ids", "body"))
+	}
+	if body.AgentID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.agent_id", *body.AgentID, goa.FormatUUID))
+	}
+	if len(body.McpServerIds) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.mcp_server_ids", body.McpServerIds, len(body.McpServerIds), 1, true))
+	}
+	if len(body.McpServerIds) > 100 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.mcp_server_ids", body.McpServerIds, len(body.McpServerIds), 100, false))
+	}
+	for _, e := range body.McpServerIds {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.mcp_server_ids[*]", e, goa.FormatUUID))
 	}
 	return
 }

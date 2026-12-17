@@ -57,6 +57,10 @@ type Client struct {
 	// checkServerAccess endpoint.
 	CheckServerAccessDoer goahttp.Doer
 
+	// ListServerAddresses Doer is the HTTP client used to make requests to the
+	// listServerAddresses endpoint.
+	ListServerAddressesDoer goahttp.Doer
+
 	// CreatePolicyGrant Doer is the HTTP client used to make requests to the
 	// createPolicyGrant endpoint.
 	CreatePolicyGrantDoer goahttp.Doer
@@ -133,6 +137,7 @@ func NewClient(
 		ListPolicyGrantsDoer:       doer,
 		CheckPolicyGrantsDoer:      doer,
 		CheckServerAccessDoer:      doer,
+		ListServerAddressesDoer:    doer,
 		CreatePolicyGrantDoer:      doer,
 		UpdatePolicyGrantDoer:      doer,
 		DeletePolicyGrantDoer:      doer,
@@ -412,6 +417,30 @@ func (c *Client) CheckServerAccess() goa.Endpoint {
 		resp, err := c.CheckServerAccessDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("agents", "checkServerAccess", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListServerAddresses returns an endpoint that makes HTTP requests to the
+// agents service listServerAddresses server.
+func (c *Client) ListServerAddresses() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListServerAddressesRequest(c.encoder)
+		decodeResponse = DecodeListServerAddressesResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListServerAddressesRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListServerAddressesDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("agents", "listServerAddresses", err)
 		}
 		return decodeResponse(resp)
 	}

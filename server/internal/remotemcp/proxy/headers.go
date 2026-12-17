@@ -437,12 +437,7 @@ func (p *Proxy) applyTunneledConfiguredHeaders(ctx context.Context, userReq *htt
 // value.
 func (p *Proxy) applyRemoteConfiguredHeaders(ctx context.Context, userReq *http.Request, remoteReq *http.Request) error {
 	for _, h := range p.Headers {
-		if isUnownedHeader(h.Name) {
-			continue
-		}
-		// A resolved outbound token owns Authorization. The configured row it
-		// shadows is not sent, so it cannot impose a requirement of its own.
-		if p.AuthorizationOverride != "" && headerKey(h.Name) == "authorization" {
+		if !remoteHeaderApplies(h, p.AuthorizationOverride) {
 			continue
 		}
 
@@ -484,6 +479,34 @@ func clearRemoteDestination(header http.Header, stored string) {
 			delete(header, present)
 		}
 	}
+}
+
+// remoteHeaderApplies reports whether applyRemoteConfiguredHeaders applies a
+// configured row at all. An unowned header is never set by configuration, and
+// a resolved outbound token owns Authorization: the configured row it shadows
+// is not sent, so neither can impose a requirement of its own.
+func remoteHeaderApplies(h ConfiguredHeader, authorizationOverride string) bool {
+	if isUnownedHeader(h.Name) {
+		return false
+	}
+	return authorizationOverride == "" || headerKey(h.Name) != "authorization"
+}
+
+// RequiredRemoteHeadersResolve reports whether every required configured
+// header resolves on userReq by the rules applyRemoteConfiguredHeaders applies
+// when no outbound token is resolved, so a proxy built from headers would not
+// refuse the request for one. It reads no value it would not send and returns
+// none.
+func RequiredRemoteHeadersResolve(headers []ConfiguredHeader, userReq *http.Request) bool {
+	for _, h := range headers {
+		if !h.IsRequired || !remoteHeaderApplies(h, "") {
+			continue
+		}
+		if _, err := resolveRemoteHeader(h, userReq); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // isUnownedHeader reports whether name belongs to the caller assertion or the
