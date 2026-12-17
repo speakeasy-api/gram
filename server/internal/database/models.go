@@ -7760,6 +7760,77 @@ type Skill struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type SkillChangeRequest struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	ProjectID uuid.UUID
+	// @access: confidential
+	SkillID uuid.UUID
+	// The version the change is written against: the skill's current version when it was proposed, or the version an edit last marked it as written against. A merge is refused once the skill has moved past it.
+	// @access: confidential
+	BaseVersionID uuid.UUID
+	// Starts at 1 and goes up with every edit. Edits and merges name the revision their author saw and are refused when it is not the latest, so nobody merges or overwrites a newer draft unseen.
+	// @access: confidential
+	Revision int64
+	// Short summary written by the author.
+	// @access: opaque-restricted
+	Title string
+	// Why the change is proposed, written by the author. Handlers limit it to 4,000 characters.
+	// @access: opaque-restricted
+	Description pgtype.Text
+	// The complete proposed SKILL.md.
+	// @access: opaque-restricted
+	Content string
+	// Digest of the proposed SKILL.md and supporting files, computed as for a skill version. Tells a device capture that this content was already proposed.
+	// @access: confidential
+	CanonicalSha256 string
+	// Lowercase hex SHA-256 of the exact proposed SKILL.md bytes. Lets hook ingest see that a device's content is already proposed, so it does not ask for it again.
+	// @access: confidential
+	RawSha256 string
+	// open, merged or closed.
+	// @access: confidential
+	Status string
+	// @access: confidential
+	CreatedByUserID string
+	// User who merged or closed the change request.
+	// @access: confidential
+	ResolvedByUserID pgtype.Text
+	// @access: confidential
+	ResolvedAt pgtype.Timestamptz
+	// The skill version a merge recorded. NULL until merged.
+	// @access: confidential
+	MergedVersionID uuid.NullUUID
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
+type SkillChangeRequestFile struct {
+	// @access: confidential
+	ChangeRequestID uuid.UUID
+	// @access: confidential
+	ProjectID uuid.UUID
+	// Slash-separated path relative to the skill root, for example references/REFERENCE.md.
+	// @access: opaque-confidential
+	Path string
+	// Exact file bytes. May be executable code or binary data.
+	// @access: opaque-restricted
+	Content []byte
+	// Lowercase hex SHA-256 of content.
+	// @access: confidential
+	Sha256 string
+	// @access: confidential
+	SizeBytes int64
+	// @access: confidential
+	ContentType string
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
 type SkillDistribution struct {
 	// @access: confidential
 	ID uuid.UUID
