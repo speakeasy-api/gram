@@ -89,3 +89,11 @@ SELECT (source_hash IS NOT NULL)::boolean AS hashed FROM chat_message_transcript
 
 -- name: SetChatOwner :execrows
 UPDATE chats SET user_id=$1 WHERE id=$2;
+-- name: RenameProject :execrows
+UPDATE projects SET name=$1 WHERE id=$2;
+
+-- name: MoveProject :execrows
+UPDATE projects SET organization_id=$1 WHERE id=$2;
+
+-- name: MoveChat :execrows
+UPDATE chats SET project_id=$1 WHERE id=$2;

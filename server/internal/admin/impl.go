@@ -162,6 +162,10 @@ type Service struct {
 	// startMemoryEvalRun unavailable.
 	memoryEvalStarter MemoryEvalRunStarter
 
+	// chatTranscriptBackfills starts, reads and controls the chat transcript
+	// backfill. Nil leaves those endpoints unavailable.
+	chatTranscriptBackfills ChatTranscriptBackfills
+
 	// projectRedeployer redeploys projects. Nil when this server has no
 	// Temporal connection.
 	projectRedeployer ProjectRedeployer
@@ -364,15 +368,16 @@ func NewService(
 		supportHandoffIssuer: supporthandoff.NewIssuer(
 			supporthandoff.NewStore(adminCache),
 		),
-		workos:               workosClient,
-		openRouter:           openRouter,
-		openRouterSpendCap:   openRouterSpendCap,
-		openRouterUsage:      openRouter,
-		productFeatures:      productFeatures,
-		chatAnalysisSignaler: chatAnalysisSignaler,
-		memoryEvalStarter:    nil,
-		audit:                audit.NewLogger(),
-		scopes:               remotemcp.NewStaffScopes(logger, db, audit.NewLogger()),
+		workos:                  workosClient,
+		openRouter:              openRouter,
+		openRouterSpendCap:      openRouterSpendCap,
+		openRouterUsage:         openRouter,
+		productFeatures:         productFeatures,
+		chatAnalysisSignaler:    chatAnalysisSignaler,
+		memoryEvalStarter:       nil,
+		chatTranscriptBackfills: nil,
+		audit:                   audit.NewLogger(),
+		scopes:                  remotemcp.NewStaffScopes(logger, db, audit.NewLogger()),
 		loginStates: cache.NewTypedObjectCache[LoginState](
 			logger.With(attr.SlogCacheNamespace("admin_login_state")),
 			adminCache,
@@ -705,6 +710,11 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.ListOrganizationAssistants = service.preauthorizeAdmin(server.ListOrganizationAssistants)
 	server.MigrateOrganizationAssistantIdentities = service.strictAdminJSON(server.MigrateOrganizationAssistantIdentities, func() any { return new(adminserver.MigrateOrganizationAssistantIdentitiesRequestBody) })
 	server.MigrateOrganizationAssistantsToKit = service.strictAdminJSON(server.MigrateOrganizationAssistantsToKit, func() any { return new(adminserver.MigrateOrganizationAssistantsToKitRequestBody) })
+	server.GetChatTranscriptBackfill = service.preauthorizeAdmin(server.GetChatTranscriptBackfill)
+	server.ListChatTranscriptOrganizations = service.preauthorizeAdmin(server.ListChatTranscriptOrganizations)
+	server.ListChatTranscriptCompletion = service.preauthorizeAdmin(server.ListChatTranscriptCompletion)
+	server.StartChatTranscriptBackfill = service.strictAdminJSON(server.StartChatTranscriptBackfill, func() any { return new(adminserver.StartChatTranscriptBackfillRequestBody) })
+	server.ControlChatTranscriptBackfill = service.strictAdminJSON(server.ControlChatTranscriptBackfill, func() any { return new(adminserver.ControlChatTranscriptBackfillRequestBody) })
 	server.GetOrganizationEncryption = service.preauthorizeAdmin(server.GetOrganizationEncryption)
 	server.ListOrganizationEncryptionTransitions = service.preauthorizeAdmin(server.ListOrganizationEncryptionTransitions)
 	server.EnrollOrganizationEncryption = service.strictAdminJSON(server.EnrollOrganizationEncryption, func() any { return new(adminserver.EnrollOrganizationEncryptionRequestBody) })

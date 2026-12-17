@@ -136,6 +136,11 @@ type Endpoints struct {
 	ListCustomerUsage                          goa.Endpoint
 	BackfillMcpAuthGrants                      goa.Endpoint
 	BackfillMcpConnectGrants                   goa.Endpoint
+	GetChatTranscriptBackfill                  goa.Endpoint
+	ListChatTranscriptOrganizations            goa.Endpoint
+	ListChatTranscriptCompletion               goa.Endpoint
+	StartChatTranscriptBackfill                goa.Endpoint
+	ControlChatTranscriptBackfill              goa.Endpoint
 	GetProjectRedeployPreview                  goa.Endpoint
 	RedeployProject                            goa.Endpoint
 	SearchAPIKeyRevocationTargets              goa.Endpoint
@@ -324,6 +329,11 @@ func NewEndpoints(s Service) *Endpoints {
 		ListCustomerUsage:                          NewListCustomerUsageEndpoint(s, a.APIKeyAuth),
 		BackfillMcpAuthGrants:                      NewBackfillMcpAuthGrantsEndpoint(s, a.APIKeyAuth),
 		BackfillMcpConnectGrants:                   NewBackfillMcpConnectGrantsEndpoint(s, a.APIKeyAuth),
+		GetChatTranscriptBackfill:                  NewGetChatTranscriptBackfillEndpoint(s, a.APIKeyAuth),
+		ListChatTranscriptOrganizations:            NewListChatTranscriptOrganizationsEndpoint(s, a.APIKeyAuth),
+		ListChatTranscriptCompletion:               NewListChatTranscriptCompletionEndpoint(s, a.APIKeyAuth),
+		StartChatTranscriptBackfill:                NewStartChatTranscriptBackfillEndpoint(s, a.APIKeyAuth),
+		ControlChatTranscriptBackfill:              NewControlChatTranscriptBackfillEndpoint(s, a.APIKeyAuth),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
 		RedeployProject:                            NewRedeployProjectEndpoint(s, a.APIKeyAuth),
 		SearchAPIKeyRevocationTargets:              NewSearchAPIKeyRevocationTargetsEndpoint(s, a.APIKeyAuth),
@@ -492,6 +502,11 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.ListCustomerUsage = m(e.ListCustomerUsage)
 	e.BackfillMcpAuthGrants = m(e.BackfillMcpAuthGrants)
 	e.BackfillMcpConnectGrants = m(e.BackfillMcpConnectGrants)
+	e.GetChatTranscriptBackfill = m(e.GetChatTranscriptBackfill)
+	e.ListChatTranscriptOrganizations = m(e.ListChatTranscriptOrganizations)
+	e.ListChatTranscriptCompletion = m(e.ListChatTranscriptCompletion)
+	e.StartChatTranscriptBackfill = m(e.StartChatTranscriptBackfill)
+	e.ControlChatTranscriptBackfill = m(e.ControlChatTranscriptBackfill)
 	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
 	e.RedeployProject = m(e.RedeployProject)
 	e.SearchAPIKeyRevocationTargets = m(e.SearchAPIKeyRevocationTargets)
@@ -3234,6 +3249,121 @@ func NewBackfillMcpConnectGrantsEndpoint(s Service, authAPIKeyFn security.AuthAP
 			return nil, err
 		}
 		return s.BackfillMcpConnectGrants(ctx, p)
+	}
+}
+
+// NewGetChatTranscriptBackfillEndpoint returns an endpoint function that calls
+// the method "getChatTranscriptBackfill" of service "admin".
+func NewGetChatTranscriptBackfillEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*GetChatTranscriptBackfillPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetChatTranscriptBackfill(ctx, p)
+	}
+}
+
+// NewListChatTranscriptOrganizationsEndpoint returns an endpoint function that
+// calls the method "listChatTranscriptOrganizations" of service "admin".
+func NewListChatTranscriptOrganizationsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListChatTranscriptOrganizationsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListChatTranscriptOrganizations(ctx, p)
+	}
+}
+
+// NewListChatTranscriptCompletionEndpoint returns an endpoint function that
+// calls the method "listChatTranscriptCompletion" of service "admin".
+func NewListChatTranscriptCompletionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListChatTranscriptCompletionPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListChatTranscriptCompletion(ctx, p)
+	}
+}
+
+// NewStartChatTranscriptBackfillEndpoint returns an endpoint function that
+// calls the method "startChatTranscriptBackfill" of service "admin".
+func NewStartChatTranscriptBackfillEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*StartChatTranscriptBackfillPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.StartChatTranscriptBackfill(ctx, p)
+	}
+}
+
+// NewControlChatTranscriptBackfillEndpoint returns an endpoint function that
+// calls the method "controlChatTranscriptBackfill" of service "admin".
+func NewControlChatTranscriptBackfillEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ControlChatTranscriptBackfillPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ControlChatTranscriptBackfill(ctx, p)
 	}
 }
 

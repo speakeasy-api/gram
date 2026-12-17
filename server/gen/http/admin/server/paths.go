@@ -602,6 +602,31 @@ func BackfillMcpConnectGrantsAdminPath() string {
 	return "/admin/mcpConnectGrants.backfill"
 }
 
+// GetChatTranscriptBackfillAdminPath returns the URL path to the admin service getChatTranscriptBackfill HTTP endpoint.
+func GetChatTranscriptBackfillAdminPath() string {
+	return "/admin/chatTranscriptBackfill.get"
+}
+
+// ListChatTranscriptOrganizationsAdminPath returns the URL path to the admin service listChatTranscriptOrganizations HTTP endpoint.
+func ListChatTranscriptOrganizationsAdminPath() string {
+	return "/admin/chatTranscriptBackfill.organizations"
+}
+
+// ListChatTranscriptCompletionAdminPath returns the URL path to the admin service listChatTranscriptCompletion HTTP endpoint.
+func ListChatTranscriptCompletionAdminPath() string {
+	return "/admin/chatTranscriptBackfill.completion"
+}
+
+// StartChatTranscriptBackfillAdminPath returns the URL path to the admin service startChatTranscriptBackfill HTTP endpoint.
+func StartChatTranscriptBackfillAdminPath() string {
+	return "/admin/chatTranscriptBackfill.start"
+}
+
+// ControlChatTranscriptBackfillAdminPath returns the URL path to the admin service controlChatTranscriptBackfill HTTP endpoint.
+func ControlChatTranscriptBackfillAdminPath() string {
+	return "/admin/chatTranscriptBackfill.control"
+}
+
 // GetProjectRedeployPreviewAdminPath returns the URL path to the admin service getProjectRedeployPreview HTTP endpoint.
 func GetProjectRedeployPreviewAdminPath() string {
 	return "/admin/project.redeployPreview"

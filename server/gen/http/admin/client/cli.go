@@ -4343,6 +4343,132 @@ func BuildBackfillMcpConnectGrantsPayload(adminBackfillMcpConnectGrantsBody stri
 	return v, nil
 }
 
+// BuildGetChatTranscriptBackfillPayload builds the payload for the admin
+// getChatTranscriptBackfill endpoint from CLI flags.
+func BuildGetChatTranscriptBackfillPayload(adminGetChatTranscriptBackfillAdminSessionToken string) (*admin.GetChatTranscriptBackfillPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminGetChatTranscriptBackfillAdminSessionToken != "" {
+			adminSessionToken = &adminGetChatTranscriptBackfillAdminSessionToken
+		}
+	}
+	v := &admin.GetChatTranscriptBackfillPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildListChatTranscriptOrganizationsPayload builds the payload for the admin
+// listChatTranscriptOrganizations endpoint from CLI flags.
+func BuildListChatTranscriptOrganizationsPayload(adminListChatTranscriptOrganizationsAdminSessionToken string) (*admin.ListChatTranscriptOrganizationsPayload, error) {
+	var adminSessionToken *string
+	{
+		if adminListChatTranscriptOrganizationsAdminSessionToken != "" {
+			adminSessionToken = &adminListChatTranscriptOrganizationsAdminSessionToken
+		}
+	}
+	v := &admin.ListChatTranscriptOrganizationsPayload{}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildListChatTranscriptCompletionPayload builds the payload for the admin
+// listChatTranscriptCompletion endpoint from CLI flags.
+func BuildListChatTranscriptCompletionPayload(adminListChatTranscriptCompletionCursor string, adminListChatTranscriptCompletionAdminSessionToken string) (*admin.ListChatTranscriptCompletionPayload, error) {
+	var cursor *string
+	{
+		if adminListChatTranscriptCompletionCursor != "" {
+			cursor = &adminListChatTranscriptCompletionCursor
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminListChatTranscriptCompletionAdminSessionToken != "" {
+			adminSessionToken = &adminListChatTranscriptCompletionAdminSessionToken
+		}
+	}
+	v := &admin.ListChatTranscriptCompletionPayload{}
+	v.Cursor = cursor
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildStartChatTranscriptBackfillPayload builds the payload for the admin
+// startChatTranscriptBackfill endpoint from CLI flags.
+func BuildStartChatTranscriptBackfillPayload(adminStartChatTranscriptBackfillBody string, adminStartChatTranscriptBackfillAdminSessionToken string) (*admin.StartChatTranscriptBackfillPayload, error) {
+	var err error
+	var body StartChatTranscriptBackfillRequestBody
+	{
+		err = json.Unmarshal([]byte(adminStartChatTranscriptBackfillBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_ids\": [\n         \"abc123\",\n         \"abc123\"\n      ]\n   }'")
+		}
+		if body.OrganizationIds == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("organization_ids", "body"))
+		}
+		if len(body.OrganizationIds) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.organization_ids", body.OrganizationIds, len(body.OrganizationIds), 1, true))
+		}
+		if len(body.OrganizationIds) > 10000 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.organization_ids", body.OrganizationIds, len(body.OrganizationIds), 10000, false))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminStartChatTranscriptBackfillAdminSessionToken != "" {
+			adminSessionToken = &adminStartChatTranscriptBackfillAdminSessionToken
+		}
+	}
+	v := &admin.StartChatTranscriptBackfillPayload{}
+	if body.OrganizationIds != nil {
+		v.OrganizationIds = make([]string, len(body.OrganizationIds))
+		for i, val := range body.OrganizationIds {
+			v.OrganizationIds[i] = val
+		}
+	} else {
+		v.OrganizationIds = []string{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildControlChatTranscriptBackfillPayload builds the payload for the admin
+// controlChatTranscriptBackfill endpoint from CLI flags.
+func BuildControlChatTranscriptBackfillPayload(adminControlChatTranscriptBackfillBody string, adminControlChatTranscriptBackfillAdminSessionToken string) (*admin.ControlChatTranscriptBackfillPayload, error) {
+	var err error
+	var body ControlChatTranscriptBackfillRequestBody
+	{
+		err = json.Unmarshal([]byte(adminControlChatTranscriptBackfillBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"action\": \"resume\"\n   }'")
+		}
+		if !(body.Action == "pause" || body.Action == "resume" || body.Action == "stop") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.action", body.Action, []any{"pause", "resume", "stop"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminControlChatTranscriptBackfillAdminSessionToken != "" {
+			adminSessionToken = &adminControlChatTranscriptBackfillAdminSessionToken
+		}
+	}
+	v := &admin.ControlChatTranscriptBackfillPayload{
+		Action: body.Action,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildGetProjectRedeployPreviewPayload builds the payload for the admin
 // getProjectRedeployPreview endpoint from CLI flags.
 func BuildGetProjectRedeployPreviewPayload(adminGetProjectRedeployPreviewOrganizationID string, adminGetProjectRedeployPreviewProjectID string, adminGetProjectRedeployPreviewAdminSessionToken string) (*admin.GetProjectRedeployPreviewPayload, error) {

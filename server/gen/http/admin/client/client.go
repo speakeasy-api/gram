@@ -492,6 +492,26 @@ type Client struct {
 	// the backfillMcpConnectGrants endpoint.
 	BackfillMcpConnectGrantsDoer goahttp.Doer
 
+	// GetChatTranscriptBackfill Doer is the HTTP client used to make requests to
+	// the getChatTranscriptBackfill endpoint.
+	GetChatTranscriptBackfillDoer goahttp.Doer
+
+	// ListChatTranscriptOrganizations Doer is the HTTP client used to make
+	// requests to the listChatTranscriptOrganizations endpoint.
+	ListChatTranscriptOrganizationsDoer goahttp.Doer
+
+	// ListChatTranscriptCompletion Doer is the HTTP client used to make requests
+	// to the listChatTranscriptCompletion endpoint.
+	ListChatTranscriptCompletionDoer goahttp.Doer
+
+	// StartChatTranscriptBackfill Doer is the HTTP client used to make requests to
+	// the startChatTranscriptBackfill endpoint.
+	StartChatTranscriptBackfillDoer goahttp.Doer
+
+	// ControlChatTranscriptBackfill Doer is the HTTP client used to make requests
+	// to the controlChatTranscriptBackfill endpoint.
+	ControlChatTranscriptBackfillDoer goahttp.Doer
+
 	// GetProjectRedeployPreview Doer is the HTTP client used to make requests to
 	// the getProjectRedeployPreview endpoint.
 	GetProjectRedeployPreviewDoer goahttp.Doer
@@ -807,6 +827,11 @@ func NewClient(
 		ListCustomerUsageDoer:                          doer,
 		BackfillMcpAuthGrantsDoer:                      doer,
 		BackfillMcpConnectGrantsDoer:                   doer,
+		GetChatTranscriptBackfillDoer:                  doer,
+		ListChatTranscriptOrganizationsDoer:            doer,
+		ListChatTranscriptCompletionDoer:               doer,
+		StartChatTranscriptBackfillDoer:                doer,
+		ControlChatTranscriptBackfillDoer:              doer,
 		GetProjectRedeployPreviewDoer:                  doer,
 		RedeployProjectDoer:                            doer,
 		SearchAPIKeyRevocationTargetsDoer:              doer,
@@ -3715,6 +3740,126 @@ func (c *Client) BackfillMcpConnectGrants() goa.Endpoint {
 		resp, err := c.BackfillMcpConnectGrantsDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "backfillMcpConnectGrants", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetChatTranscriptBackfill returns an endpoint that makes HTTP requests to
+// the admin service getChatTranscriptBackfill server.
+func (c *Client) GetChatTranscriptBackfill() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetChatTranscriptBackfillRequest(c.encoder)
+		decodeResponse = DecodeGetChatTranscriptBackfillResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetChatTranscriptBackfillRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetChatTranscriptBackfillDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "getChatTranscriptBackfill", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListChatTranscriptOrganizations returns an endpoint that makes HTTP requests
+// to the admin service listChatTranscriptOrganizations server.
+func (c *Client) ListChatTranscriptOrganizations() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListChatTranscriptOrganizationsRequest(c.encoder)
+		decodeResponse = DecodeListChatTranscriptOrganizationsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListChatTranscriptOrganizationsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListChatTranscriptOrganizationsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listChatTranscriptOrganizations", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListChatTranscriptCompletion returns an endpoint that makes HTTP requests to
+// the admin service listChatTranscriptCompletion server.
+func (c *Client) ListChatTranscriptCompletion() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListChatTranscriptCompletionRequest(c.encoder)
+		decodeResponse = DecodeListChatTranscriptCompletionResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListChatTranscriptCompletionRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListChatTranscriptCompletionDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listChatTranscriptCompletion", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// StartChatTranscriptBackfill returns an endpoint that makes HTTP requests to
+// the admin service startChatTranscriptBackfill server.
+func (c *Client) StartChatTranscriptBackfill() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeStartChatTranscriptBackfillRequest(c.encoder)
+		decodeResponse = DecodeStartChatTranscriptBackfillResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildStartChatTranscriptBackfillRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.StartChatTranscriptBackfillDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "startChatTranscriptBackfill", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ControlChatTranscriptBackfill returns an endpoint that makes HTTP requests
+// to the admin service controlChatTranscriptBackfill server.
+func (c *Client) ControlChatTranscriptBackfill() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeControlChatTranscriptBackfillRequest(c.encoder)
+		decodeResponse = DecodeControlChatTranscriptBackfillResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildControlChatTranscriptBackfillRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ControlChatTranscriptBackfillDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "controlChatTranscriptBackfill", err)
 		}
 		return decodeResponse(resp)
 	}

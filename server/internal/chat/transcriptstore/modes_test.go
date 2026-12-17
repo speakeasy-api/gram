@@ -204,3 +204,114 @@ func TestWaitForModeFlagsKeepsTheWaitOutOfRequests(t *testing.T) {
 	cancel()
 	require.Equal(t, ModeShadow, transcripts.Mode(expired, f.project))
 }
+
+// ConfirmedMode does not read a flag it cannot evaluate as off, so a caller
+// that keeps the answer, like a backfill plan, never keeps a guess.
+func TestConfirmedModeFailsWhileTheFlagsAreUndecided(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	flags := &coldFlags{InMemory: &feature.InMemory{}}
+	flags.SetFlag(feature.FlagChatTranscriptShadow, f.project.String(), true)
+	transcripts := NewTranscripts(f.store)
+	transcripts.flags = flags
+	transcripts.logger = testenv.NewLogger(t)
+	transcripts.flagsLoaded = make(chan struct{})
+	transcripts.awaitFlagDefinitions(2 * flagsLoadPoll)
+
+	_, err := transcripts.ConfirmedMode(t.Context(), f.project)
+	require.ErrorIs(t, err, ErrModeUndecided)
+
+	flags.load()
+	mode, err := transcripts.ConfirmedMode(t.Context(), f.project)
+	require.NoError(t, err)
+	require.Equal(t, ModeShadow, mode)
+}
+
+// A project already in shadow mode can be backfilled while the encrypted flag
+// cannot be evaluated, as when PostHog has no such flag.
+func TestConfirmedModeAcceptsAShadowProjectWithUndecidedFlags(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	transcripts := NewTranscripts(f.store, f.project)
+	transcripts.flags = &coldFlags{InMemory: &feature.InMemory{}}
+
+	mode, err := transcripts.ConfirmedMode(t.Context(), f.project)
+	require.NoError(t, err)
+	require.Equal(t, ModeShadow, mode)
+}
+
+// Transcripts.Backfill makes the key of an organization that never sealed
+// anything, refuses a plaintext project, and leaves an encrypted one alone.
+func TestBackfillFollowsTheProjectMode(t *testing.T) {
+	t.Parallel()
+	f := setup(t, false)
+	id := uuid.New()
+	f.add(t, id)
+
+	_, err := NewTranscripts(f.store).Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 10)
+	require.ErrorIs(t, err, ErrNotShadow)
+
+	shadow := NewTranscripts(f.store, f.project)
+	shadow.provision = func(ctx context.Context, organizationID string) error {
+		return f.keys.Provisioner.EnsureUseCase(ctx, organizationID, orgencryption.UseCaseChatTranscripts, orgencryption.SystemActor())
+	}
+	page, err := shadow.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 10)
+	require.NoError(t, err)
+	require.Equal(t, BackfillPage{After: id, Passed: 1, Sealed: 1}, page)
+
+	page, err = NewTranscripts(f.store).WithEncryptedProjects(f.project).Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 10)
+	require.NoError(t, err)
+	require.Equal(t, BackfillPage{}, page)
+}
+
+// The slices of a project cover it once: each can be passed on its own, and the
+// last one has no end, so it also covers a later message.
+func TestBackfillSlicesCoverTheProjectOnce(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	for range 5 {
+		id, err := uuid.NewV7()
+		require.NoError(t, err)
+		f.add(t, id)
+	}
+	shadow := NewTranscripts(f.store, f.project)
+
+	cut, err := shadow.BackfillSlices(t.Context(), f.org, f.project, 2)
+	require.NoError(t, err)
+	require.Len(t, cut, 3)
+	require.Equal(t, []int64{2, 2, 1}, []int64{cut[0].Messages, cut[1].Messages, cut[2].Messages})
+	require.Equal(t, uuid.Nil, cut[0].After)
+	require.Equal(t, cut[0].Until, cut[1].After)
+	require.Equal(t, uuid.Nil, cut[2].Until)
+
+	late, err := uuid.NewV7()
+	require.NoError(t, err)
+	f.add(t, late)
+	for i, want := range []int{2, 2, 2} {
+		page, err := shadow.Backfill(t.Context(), f.org, f.project, cut[i].After, cut[i].Until, 10)
+		require.NoError(t, err)
+		require.Equal(t, want, page.Sealed)
+		require.False(t, page.More)
+	}
+	unsealed, err := f.store.HasUnsealedMessages(t.Context(), f.project)
+	require.NoError(t, err)
+	require.False(t, unsealed)
+
+	whole, err := shadow.BackfillSlices(t.Context(), f.org, f.project, 6)
+	require.NoError(t, err)
+	require.Len(t, whole, 1, "an exact fit leaves no empty slice")
+}
+
+func TestOrganizationCompletionCountsTranscripts(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	for range 3 {
+		f.add(t, uuid.New())
+	}
+	_, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 2)
+	require.NoError(t, err)
+
+	completion, err := OrganizationCompletion(t.Context(), f.store.db, []string{f.org, "org_missing"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]Completion{f.org: {Messages: 3, Transcripts: 2}}, completion)
+}

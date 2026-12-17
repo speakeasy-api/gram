@@ -3271,6 +3271,39 @@ func (q *Queries) AdminListOrganizationEncryptionTransitions(ctx context.Context
 	return items, nil
 }
 
+const adminListOrganizationIDsPage = `-- name: AdminListOrganizationIDsPage :many
+SELECT id
+FROM organization_metadata
+WHERE id > $1
+ORDER BY id
+LIMIT $2
+`
+
+type AdminListOrganizationIDsPageParams struct {
+	AfterID   string
+	PageLimit int32
+}
+
+func (q *Queries) AdminListOrganizationIDsPage(ctx context.Context, arg AdminListOrganizationIDsPageParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, adminListOrganizationIDsPage, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListOrganizationMembers = `-- name: AdminListOrganizationMembers :many
 SELECT
     u.id,
@@ -3375,6 +3408,40 @@ func (q *Queries) AdminListOrganizationMembersPage(ctx context.Context, arg Admi
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListOrganizationNames = `-- name: AdminListOrganizationNames :many
+SELECT id, name, slug
+FROM organization_metadata
+ORDER BY lower(name), id
+`
+
+type AdminListOrganizationNamesRow struct {
+	ID   string
+	Name string
+	Slug string
+}
+
+// Every organization by name, disabled ones included: their data is still
+// stored. One row is three short strings, so the whole list is one response.
+func (q *Queries) AdminListOrganizationNames(ctx context.Context) ([]AdminListOrganizationNamesRow, error) {
+	rows, err := q.db.Query(ctx, adminListOrganizationNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListOrganizationNamesRow
+	for rows.Next() {
+		var i AdminListOrganizationNamesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

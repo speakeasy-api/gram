@@ -12,7 +12,6 @@ import (
 	"math/big"
 	"reflect"
 	"slices"
-	"sort"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -26,7 +25,6 @@ import (
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptcrypto"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/repo"
-	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 )
 
@@ -67,10 +65,14 @@ func New(db *pgxpool.Pool, service *orgencryption.Service, logger *slog.Logger, 
 	}, nil
 }
 
-// operationError deliberately hides database/provider details while preserving errors.Is.
+// operationError names the cause of a failed operation as transcriptcrypto.Cause
+// does, and hides the database's and provider's own text, which can quote a
+// message. errors.Is still finds the wrapped error.
 type operationError struct{ cause error }
 
-func (e *operationError) Error() string { return "transcript store operation failed" }
+func (e *operationError) Error() string {
+	return "transcript store operation failed: " + transcriptcrypto.Cause(e.cause)
+}
 func (e *operationError) Unwrap() error { return e.cause }
 func safe(err error) error {
 	if err == nil {
@@ -115,21 +117,37 @@ func (s *Store) Prepare(ctx context.Context, organizationID string) error {
 
 // ResealChatMessages reseals each message's transcript from its plaintext row, as shadow
 // mode does: an existing transcript is replaced, and the metadata is
-// measured again. It is the same lock, prepare and finish
-// steps as an update, with the metadata as the only column written, since the
-// row already holds its fields. It uses the caller's transaction and never
+// measured again. It is the same lock, prepare and seal
+// steps as an update, in one statement each for the whole batch, with the
+// metadata as the only column written, since the row already holds its
+// fields. It uses the caller's transaction and never
 // calls KMS: run Prepare before opening it. The caller must roll back on
 // error; a batch is not an independently committed unit. IDs are
-// deduplicated and locked in sorted order. A message whose body is only in
+// deduplicated and locked in sorted order, and a missing one is ErrNotFound.
+// A message whose body is only in
 // its transcript, as encrypted mode writes it, is left as it is: its columns
 // are empty, so resealing from them would replace the only copy of the body.
 func (s *Store) ResealChatMessages(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, messageIDs []uuid.UUID) error {
-	_, err := s.reseal(ctx, db, organizationID, projectID, messageIDs)
+	ids := slices.Clone(messageIDs)
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids = slices.Compact(ids)
+	_, err := s.reseal(ctx, db, organizationID, projectID, ids, failOnMissing)
 	return err
 }
 
-// reseal is ResealChatMessages, and reports how many messages it resealed.
-func (s *Store) reseal(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, messageIDs []uuid.UUID) (resealed int, err error) {
+// missingMessages is what a reseal does about a message that does not exist
+// in the project.
+type missingMessages bool
+
+const (
+	failOnMissing missingMessages = false
+	skipMissing   missingMessages = true
+)
+
+// reseal is ResealChatMessages for messageIDs without duplicates. It reports
+// how many messages it resealed; the others keep their body only in their
+// transcript, or are missing.
+func (s *Store) reseal(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, messageIDs []uuid.UUID, missing missingMessages) (resealed int, err error) {
 	if len(messageIDs) == 0 {
 		return 0, nil
 	}
@@ -141,76 +159,95 @@ func (s *Store) reseal(ctx context.Context, db repo.DBTX, organizationID string,
 	}
 	ctx, span := p.observe(ctx, "transcriptstore.ResealChatMessages", sealMetrics, len(messageIDs))
 	defer span.end(ctx, &err)
-	locked, err := p.lockAll(ctx, messageIDs)
+	found, err := p.q.LockChatMessages(ctx, repo.LockChatMessagesParams{MessageIds: messageIDs, ProjectID: project(projectID), OrganizationID: organizationID})
 	if err != nil {
-		return 0, err
+		return 0, safe(err)
 	}
-	rows := slices.DeleteFunc(locked, transcriptOnly)
-	fields := make([]transcriptcrypto.ProtectedFields, len(rows))
-	for i, row := range rows {
-		fields[i] = protectedFieldsOf(row)
+	if missing == failOnMissing && len(found) != len(messageIDs) {
+		return 0, ErrNotFound
+	}
+	rows := make([]repo.ChatMessage, 0, len(found))
+	fields := make([]transcriptcrypto.ProtectedFields, 0, len(found))
+	for _, row := range found {
+		if transcriptOnly(row.ChatMessage, row.HasTranscript) {
+			continue
+		}
+		rows = append(rows, row.ChatMessage)
+		fields = append(fields, protectedFieldsOf(row.ChatMessage))
+	}
+	if len(rows) == 0 {
+		return 0, nil
 	}
 	writes, err := p.prepare(ctx, fields)
 	if err != nil {
 		return 0, err
 	}
-	for i, row := range rows {
-		if err := p.writeMetadata(ctx, row.ID, writes[i].meta); err != nil {
-			return 0, err
-		}
-		if err := p.finish(ctx, row.ChatID, row.ID, writes[i]); err != nil {
-			return 0, err
-		}
+	if err := p.resealLocked(ctx, rows, writes); err != nil {
+		return 0, err
 	}
 	span.wrote(len(rows))
 	return len(rows), nil
 }
 
-// transcriptOnly reports whether a locked row keeps its body only in its
-// transcript, as encrypted mode writes it: every protected column is empty
-// while the metadata, measured from the full body, counts bytes. A row with
-// only some columns emptied, as a write that bypassed the application can
-// leave it, is resealed from what it holds.
-func transcriptOnly(m repo.ChatMessage) bool {
-	measured := m.ContentBytes.Int32 > 0 || m.ToolCallsBytes.Int32 > 0 || m.ContentRawBytes.Int32 > 0
-	return measured && isEmptyBody(protectedFieldsOf(m))
-}
-
-// lockAll locks each message once, in sorted ID order, so two batches over
-// the same messages cannot deadlock.
-func (p *protector) lockAll(ctx context.Context, messageIDs []uuid.UUID) ([]repo.ChatMessage, error) {
-	ids := append([]uuid.UUID(nil), messageIDs...)
-	sort.Slice(ids, func(i, j int) bool { return bytes.Compare(ids[i][:], ids[j][:]) < 0 })
-	ids = slices.Compact(ids)
-	rows := make([]repo.ChatMessage, len(ids))
-	for i, id := range ids {
-		row, err := lockChatMessage(ctx, p.q, p.organizationID, p.projectID, id)
-		if err != nil {
-			return nil, err
-		}
-		rows[i] = row
-	}
-	return rows, nil
-}
-
-// writeMetadata stores a locked row's metadata when its protected fields are
-// already in place; inserts and updates write it with the row instead.
-func (p *protector) writeMetadata(ctx context.Context, messageID uuid.UUID, meta metadata) error {
-	n, err := p.q.UpdateMessageMetadata(ctx, repo.UpdateMessageMetadataParams{
-		MessageID:       messageID,
+// resealLocked writes the metadata and transcripts of locked rows whose
+// protected fields are already in place.
+func (p *protector) resealLocked(ctx context.Context, rows []repo.ChatMessage, writes []write) error {
+	meta := repo.UpdateMessagesMetadataParams{
+		MessageIds:      make([]uuid.UUID, len(rows)),
+		ToolCallCounts:  make([]int32, len(rows)),
+		ContentBytes:    make([]int32, len(rows)),
+		ContentRawBytes: make([]int32, len(rows)),
+		ToolCallsBytes:  make([]int32, len(rows)),
 		ProjectID:       p.projectID,
-		ToolCallCount:   meta.toolCallCount,
-		ContentBytes:    meta.contentBytes,
-		ContentRawBytes: meta.contentRawBytes,
-		ToolCallsBytes:  meta.toolCallsBytes,
+		OrganizationID:  p.organizationID,
+	}
+	ciphertexts := make([]string, len(rows))
+	for i, row := range rows {
+		ciphertext, err := p.codec.Encrypt(ctx, transcriptcrypto.Identity{ProjectID: p.projectID, ChatID: row.ChatID, MessageID: row.ID}, writes[i].sealed)
+		if err != nil {
+			return safe(err)
+		}
+		ciphertexts[i] = ciphertext
+		meta.MessageIds[i] = row.ID
+		meta.ToolCallCounts[i] = writes[i].meta.toolCallCount
+		meta.ContentBytes[i] = writes[i].meta.contentBytes
+		meta.ContentRawBytes[i] = writes[i].meta.contentRawBytes
+		meta.ToolCallsBytes[i] = writes[i].meta.toolCallsBytes
+	}
+	if err := p.q.UpdateMessagesMetadata(ctx, meta); err != nil {
+		return safe(err)
+	}
+	sealed, err := p.q.SealTranscripts(ctx, repo.SealTranscriptsParams{
+		ProjectID:      p.projectID,
+		OrganizationID: p.organizationID,
+		MessageIds:     meta.MessageIds,
+		Ciphertexts:    ciphertexts,
 	})
 	if err != nil {
 		return safe(err)
 	}
-	if n != 1 {
+	if sealed != int64(len(rows)) {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// transcriptOnly reports whether a locked row keeps its body only in its
+// transcript, as encrypted mode writes it: every protected column is empty
+// while the metadata, measured from the full body, counts bytes. The metadata
+// does not measure the notes, the summaries or the storage error, so a measured
+// empty row with a current transcript counts too: the transcript can hold the
+// only copy of those, and resealing it from an empty row could only lose them.
+// A row with only some columns emptied, as a write that bypassed the
+// application can leave it, is resealed from what it holds.
+func transcriptOnly(m repo.ChatMessage, hasTranscript bool) bool {
+	if !isEmptyBody(protectedFieldsOf(m)) {
+		return false
+	}
+	if m.ContentBytes.Int32 > 0 || m.ToolCallsBytes.Int32 > 0 || m.ContentRawBytes.Int32 > 0 {
+		return true
+	}
+	return hasTranscript && m.ContentBytes.Valid
 }
 
 // UpdateChatMessage is the shadow-mode message update with a trace span and
@@ -698,51 +735,6 @@ func (s *Store) agrees(ctx context.Context, path string, projectID, messageID uu
 		attr.SlogProjectID(projectID.String()), attr.SlogMessageID(messageID.String()),
 		attr.SlogTranscriptShadowMismatch(mismatch), attr.SlogReason(path))
 	return false
-}
-
-// BackfillPage is the result of one Backfill call: the cursor to resume
-// after, how many messages it resealed, and whether more remain.
-type BackfillPage struct {
-	After uuid.UUID
-	Count int
-	More  bool
-}
-
-// Backfill is for shadow-mode projects. It commits a whole bounded page or
-// returns no progress. Every message is resealed from its plaintext row, even one with a current transcript: that clears a legacy
-// source_hash and repairs a transcript left stale by a write that bypassed the
-// application, such as one from a pod that predates resealing. Reset the cursor
-// to zero on the next sweep to catch messages inserted below the preceding sweep's cursor.
-func (s *Store) Backfill(ctx context.Context, organizationID string, projectID, after uuid.UUID, limit int32) (BackfillPage, error) {
-	if organizationID == "" || projectID == uuid.Nil || limit < 1 || limit > 500 {
-		return BackfillPage{}, ErrInvalid
-	}
-	if err := s.Prepare(ctx, organizationID); err != nil {
-		return BackfillPage{}, err
-	}
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return BackfillPage{}, safe(err)
-	}
-	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
-	ids, err := repo.New(tx).Backfill(ctx, repo.BackfillParams{ProjectID: project(projectID), OrganizationID: organizationID, AfterID: after, PageLimit: limit + 1})
-	if err != nil {
-		return BackfillPage{}, safe(err)
-	}
-	page := BackfillPage{After: after, Count: 0, More: len(ids) > int(limit)}
-	ids = ids[:min(len(ids), int(limit))]
-	resealed, err := s.reseal(ctx, tx, organizationID, projectID, ids)
-	if err != nil {
-		return BackfillPage{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return BackfillPage{}, safe(err)
-	}
-	page.Count = resealed
-	if len(ids) > 0 {
-		page.After = ids[len(ids)-1]
-	}
-	return page, nil
 }
 
 // Progress counts messages with a transcript sealed since protected fields updates began

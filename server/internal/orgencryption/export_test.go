@@ -51,3 +51,14 @@ func (s *Service) RefreshDue(ctx context.Context, now time.Time, useCases ...Use
 	}
 	return s.refreshDue(ctx, warm, now)
 }
+
+// MisfileDataKey makes a cached DEK claim another owner, as a bug that mixed up
+// two organizations' keys would.
+func (s *Service) MisfileDataKey(id uuid.UUID, organizationID string) {
+	cached, ok := s.dataKeys.Peek(id)
+	if !ok {
+		return
+	}
+	cached.organizationID = organizationID
+	s.dataKeys.Add(id, cached)
+}

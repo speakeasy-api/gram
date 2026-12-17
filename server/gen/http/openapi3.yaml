@@ -105838,6 +105838,180 @@ components:
                     format: int64
             required:
                 - projects_signaled
+        AdminChatTranscriptBackfill:
+            type: object
+            properties:
+                backfill_status:
+                    type: string
+                    description: Where the run is. pausing and stopping wait for the chunks in progress; a paused run can be resumed. stopped ended before it completed, and unreachable means no worker answered for the run's progress.
+                    enum:
+                        - running
+                        - pausing
+                        - paused
+                        - stopping
+                        - completed
+                        - stopped
+                        - unreachable
+                chunk_size:
+                    type: integer
+                    description: Messages per chunk. Each chunk is one transaction.
+                    format: int64
+                chunks_completed:
+                    type: integer
+                    description: Chunks the run has passed.
+                    format: int64
+                chunks_left:
+                    type: integer
+                    description: Chunks the run still needs.
+                    format: int64
+                concurrency:
+                    type: integer
+                    description: Chunks the run seals at once.
+                    format: int64
+                eta_seconds:
+                    type: integer
+                    description: Estimated seconds left, from the chunks left and the pace so far. Absent before the first chunk and once the run ended.
+                    format: int64
+                finished_at:
+                    type: string
+                    description: When the run completed or was stopped.
+                    format: date-time
+                last_error:
+                    type: string
+                    description: Why the last failing step failed, until the run is resumed.
+                messages_per_second:
+                    type: number
+                    description: Rate over the time spent sealing. Absent before the first chunk.
+                    format: double
+                organizations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/AdminChatTranscriptBackfillOrganization'
+                    description: The organizations the run has counted.
+                paused_at:
+                    type: string
+                    description: When the run paused. Absent while it is not paused.
+                    format: date-time
+                paused_by:
+                    type: string
+                    description: Email of the staff member who paused the run. Absent when failing steps paused it.
+                processed_messages:
+                    type: integer
+                    description: Messages the run has passed.
+                    format: int64
+                requested_by:
+                    type: string
+                    description: Email of the staff member who started the run. Empty when the run is unreachable.
+                sealed_messages:
+                    type: integer
+                    description: Messages the run sealed.
+                    format: int64
+                started_at:
+                    type: string
+                    description: When the run started.
+                    format: date-time
+                total_messages:
+                    type: integer
+                    description: Messages the run covers. Grows while unplanned_organizations is not zero.
+                    format: int64
+                unplanned_organizations:
+                    type: integer
+                    description: Organizations the run has not counted yet. It seals nothing before it has counted them all.
+                    format: int64
+                unsealable_messages:
+                    type: integer
+                    description: Messages the run could not seal, because their chat belongs to another project. They need an ownership repair first.
+                    format: int64
+            description: 'The latest chat transcript backfill: a background run that seals the existing chat messages of its organizations into encrypted transcripts, a fixed number of chunks at once, in the projects in shadow mode.'
+            required:
+                - backfill_status
+                - chunk_size
+                - concurrency
+                - total_messages
+                - processed_messages
+                - sealed_messages
+                - unsealable_messages
+                - chunks_completed
+                - chunks_left
+                - unplanned_organizations
+                - organizations
+                - requested_by
+                - started_at
+        AdminChatTranscriptBackfillOrganization:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: The organization.
+                organization_status:
+                    type: string
+                    description: Where the run is with it. skipped means none of its projects is in shadow mode.
+                    enum:
+                        - waiting
+                        - sealing
+                        - failed
+                        - done
+                        - skipped
+                processed_messages:
+                    type: integer
+                    description: Messages the run has passed in it.
+                    format: int64
+                skipped_projects:
+                    type: integer
+                    description: Projects left out because they are not in shadow mode.
+                    format: int64
+                total_messages:
+                    type: integer
+                    description: Messages the run covers in it.
+                    format: int64
+                unsealable_messages:
+                    type: integer
+                    description: Messages the run could not seal in it.
+                    format: int64
+            description: One organization of a chat transcript backfill.
+            required:
+                - organization_id
+                - organization_status
+                - total_messages
+                - processed_messages
+                - unsealable_messages
+                - skipped_projects
+        AdminChatTranscriptCompletion:
+            type: object
+            properties:
+                organization_id:
+                    type: string
+                    description: The organization.
+                sealed_messages:
+                    type: integer
+                    description: Messages that have a transcript.
+                    format: int64
+                total_messages:
+                    type: integer
+                    description: Chat messages in its projects.
+                    format: int64
+            description: How much of an organization's chat history has an encrypted transcript.
+            required:
+                - organization_id
+                - total_messages
+                - sealed_messages
+        AdminChatTranscriptOrganization:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: The organization.
+                name:
+                    type: string
+                    description: Its name.
+                slug:
+                    type: string
+                    description: Its slug.
+            description: An organization a chat transcript backfill can cover.
+            required:
+                - id
+                - name
+                - slug
         AdminConnectionProblemServer:
             type: object
             properties:

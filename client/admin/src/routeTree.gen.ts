@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiClientsRouteImport } from './routes/ai-clients'
 import { Route as ApiKeysRouteImport } from './routes/api-keys'
 import { Route as AssistantsRouteImport } from './routes/assistants'
+import { Route as ChatTranscriptBackfillsRouteImport } from './routes/chat-transcript-backfills'
 import { Route as ConnectionProblemsRouteImport } from './routes/connection-problems'
 import { Route as CustomDomainsRouteImport } from './routes/custom-domains'
 import { Route as CustomerUsageRouteImport } from './routes/customer-usage'
@@ -95,6 +96,11 @@ const ApiKeysRoute = ApiKeysRouteImport.update({
 const AssistantsRoute = AssistantsRouteImport.update({
   id: '/assistants',
   path: '/assistants',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatTranscriptBackfillsRoute = ChatTranscriptBackfillsRouteImport.update({
+  id: '/chat-transcript-backfills',
+  path: '/chat-transcript-backfills',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConnectionProblemsRoute = ConnectionProblemsRouteImport.update({
@@ -447,6 +453,7 @@ export interface FileRoutesByFullPath {
   '/ai-clients': typeof AiClientsRouteWithChildren
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/chat-transcript-backfills': typeof ChatTranscriptBackfillsRoute
   '/connection-problems': typeof ConnectionProblemsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -515,6 +522,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/chat-transcript-backfills': typeof ChatTranscriptBackfillsRoute
   '/connection-problems': typeof ConnectionProblemsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -573,6 +581,7 @@ export interface FileRoutesById {
   '/ai-clients': typeof AiClientsRouteWithChildren
   '/api-keys': typeof ApiKeysRoute
   '/assistants': typeof AssistantsRoute
+  '/chat-transcript-backfills': typeof ChatTranscriptBackfillsRoute
   '/connection-problems': typeof ConnectionProblemsRoute
   '/custom-domains': typeof CustomDomainsRoute
   '/customer-usage': typeof CustomerUsageRoute
@@ -644,6 +653,7 @@ export interface FileRouteTypes {
     | '/ai-clients'
     | '/api-keys'
     | '/assistants'
+    | '/chat-transcript-backfills'
     | '/connection-problems'
     | '/custom-domains'
     | '/customer-usage'
@@ -712,6 +722,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api-keys'
     | '/assistants'
+    | '/chat-transcript-backfills'
     | '/connection-problems'
     | '/custom-domains'
     | '/customer-usage'
@@ -769,6 +780,7 @@ export interface FileRouteTypes {
     | '/ai-clients'
     | '/api-keys'
     | '/assistants'
+    | '/chat-transcript-backfills'
     | '/connection-problems'
     | '/custom-domains'
     | '/customer-usage'
@@ -839,6 +851,7 @@ export interface RootRouteChildren {
   AiClientsRoute: typeof AiClientsRouteWithChildren
   ApiKeysRoute: typeof ApiKeysRoute
   AssistantsRoute: typeof AssistantsRoute
+  ChatTranscriptBackfillsRoute: typeof ChatTranscriptBackfillsRoute
   ConnectionProblemsRoute: typeof ConnectionProblemsRoute
   CustomDomainsRoute: typeof CustomDomainsRoute
   CustomerUsageRoute: typeof CustomerUsageRoute
@@ -891,6 +904,13 @@ declare module '@tanstack/react-router' {
       path: '/assistants'
       fullPath: '/assistants'
       preLoaderRoute: typeof AssistantsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat-transcript-backfills': {
+      id: '/chat-transcript-backfills'
+      path: '/chat-transcript-backfills'
+      fullPath: '/chat-transcript-backfills'
+      preLoaderRoute: typeof ChatTranscriptBackfillsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/connection-problems': {
@@ -1569,6 +1589,7 @@ const rootRouteChildren: RootRouteChildren = {
   AiClientsRoute: AiClientsRouteWithChildren,
   ApiKeysRoute: ApiKeysRoute,
   AssistantsRoute: AssistantsRoute,
+  ChatTranscriptBackfillsRoute: ChatTranscriptBackfillsRoute,
   ConnectionProblemsRoute: ConnectionProblemsRoute,
   CustomDomainsRoute: CustomDomainsRoute,
   CustomerUsageRoute: CustomerUsageRoute,

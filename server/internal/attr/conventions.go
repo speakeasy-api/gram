@@ -1417,6 +1417,40 @@ const (
 	// InferenceMessageCountKey is the number of conversation messages in an
 	// Anthropic inference frame.
 	InferenceMessageCountKey = attribute.Key("gram.inference.message_count")
+	// TranscriptBackfillAfterMessageIDKey is the last message before a range of messages that the chat transcript
+	// backfill seals.
+	TranscriptBackfillAfterMessageIDKey = attribute.Key("gram.transcript_backfill.after_message_id")
+	// TranscriptBackfillUntilMessageIDKey is the last message of that range, or the zero ID when the range ends with
+	// the project.
+	TranscriptBackfillUntilMessageIDKey = attribute.Key("gram.transcript_backfill.until_message_id")
+	// TranscriptBackfillChunkLimitKey is the most messages one chunk of a backfill may pass.
+	TranscriptBackfillChunkLimitKey = attribute.Key("gram.transcript_backfill.chunk_limit")
+	// TranscriptBackfillTotalMessagesKey is how many messages a backfill, or one organization of it, covers.
+	TranscriptBackfillTotalMessagesKey = attribute.Key("gram.transcript_backfill.total_messages")
+	// TranscriptBackfillPassedMessagesKey is how many messages a backfill or one chunk of it has passed.
+	TranscriptBackfillPassedMessagesKey = attribute.Key("gram.transcript_backfill.passed_messages")
+	// TranscriptBackfillSealedMessagesKey is how many of the passed messages it sealed.
+	TranscriptBackfillSealedMessagesKey = attribute.Key("gram.transcript_backfill.sealed_messages")
+	// TranscriptBackfillUnsealableMessagesKey is how many of the passed messages it could not seal, because their chat
+	// is in another project.
+	TranscriptBackfillUnsealableMessagesKey = attribute.Key("gram.transcript_backfill.unsealable_messages")
+	// TranscriptBackfillPassedChunksKey is how many chunks a backfill has passed.
+	TranscriptBackfillPassedChunksKey = attribute.Key("gram.transcript_backfill.passed_chunks")
+	// TranscriptBackfillRemainingChunksKey is how many chunks a backfill still needs.
+	TranscriptBackfillRemainingChunksKey = attribute.Key("gram.transcript_backfill.remaining_chunks")
+	// TranscriptBackfillMessagesPerSecondKey is how fast a backfill passes messages, pauses left out.
+	TranscriptBackfillMessagesPerSecondKey = attribute.Key("gram.transcript_backfill.messages_per_second")
+	// TranscriptBackfillSkippedProjectsKey is how many projects a backfill leaves out because they are not in shadow
+	// mode.
+	TranscriptBackfillSkippedProjectsKey = attribute.Key("gram.transcript_backfill.skipped_projects")
+	// TranscriptBackfillSlicesKey is how many slices a backfill cut the messages it covers into.
+	TranscriptBackfillSlicesKey = attribute.Key("gram.transcript_backfill.slices")
+	// TranscriptBackfillAttemptKey is which try of a backfill step failed, from 1.
+	TranscriptBackfillAttemptKey = attribute.Key("gram.transcript_backfill.attempt")
+	// TranscriptBackfillDurationKey is how long one chunk took.
+	TranscriptBackfillDurationKey = attribute.Key("gram.transcript_backfill.duration")
+	// TranscriptBackfillStatusKey is where a backfill is, such as running or paused.
+	TranscriptBackfillStatusKey = attribute.Key("gram.transcript_backfill.status")
 	// TranscriptShadowMessageCountKey is the number of chat messages in one
 	// encrypted transcript capture batch.
 	TranscriptShadowMessageCountKey = attribute.Key("gram.transcript_shadow.message_count")
@@ -5310,6 +5344,73 @@ func SlogInferenceHasSessionID(v bool) slog.Attr {
 
 func SlogInferenceMessageCount(v int) slog.Attr {
 	return slog.Int(string(InferenceMessageCountKey), v)
+}
+
+func TranscriptBackfillAfterMessageID(v string) attribute.KeyValue {
+	return TranscriptBackfillAfterMessageIDKey.String(v)
+}
+func SlogTranscriptBackfillAfterMessageID(v string) slog.Attr {
+	return slog.String(string(TranscriptBackfillAfterMessageIDKey), v)
+}
+
+func TranscriptBackfillUntilMessageID(v string) attribute.KeyValue {
+	return TranscriptBackfillUntilMessageIDKey.String(v)
+}
+func SlogTranscriptBackfillUntilMessageID(v string) slog.Attr {
+	return slog.String(string(TranscriptBackfillUntilMessageIDKey), v)
+}
+
+func TranscriptBackfillChunkLimit(v int32) attribute.KeyValue {
+	return TranscriptBackfillChunkLimitKey.Int64(int64(v))
+}
+func SlogTranscriptBackfillChunkLimit(v int32) slog.Attr {
+	return slog.Int64(string(TranscriptBackfillChunkLimitKey), int64(v))
+}
+
+func TranscriptBackfillTotalMessages(v int64) attribute.KeyValue {
+	return TranscriptBackfillTotalMessagesKey.Int64(v)
+}
+func SlogTranscriptBackfillTotalMessages(v int64) slog.Attr {
+	return slog.Int64(string(TranscriptBackfillTotalMessagesKey), v)
+}
+
+func TranscriptBackfillPassedMessages(v int64) attribute.KeyValue {
+	return TranscriptBackfillPassedMessagesKey.Int64(v)
+}
+func SlogTranscriptBackfillPassedMessages(v int64) slog.Attr {
+	return slog.Int64(string(TranscriptBackfillPassedMessagesKey), v)
+}
+
+func TranscriptBackfillSealedMessages(v int64) attribute.KeyValue {
+	return TranscriptBackfillSealedMessagesKey.Int64(v)
+}
+func SlogTranscriptBackfillSealedMessages(v int64) slog.Attr {
+	return slog.Int64(string(TranscriptBackfillSealedMessagesKey), v)
+}
+
+func TranscriptBackfillUnsealableMessages(v int64) attribute.KeyValue {
+	return TranscriptBackfillUnsealableMessagesKey.Int64(v)
+}
+func SlogTranscriptBackfillUnsealableMessages(v int64) slog.Attr {
+	return slog.Int64(string(TranscriptBackfillUnsealableMessagesKey), v)
+}
+
+func TranscriptBackfillSkippedProjects(v int) attribute.KeyValue {
+	return TranscriptBackfillSkippedProjectsKey.Int(v)
+}
+func SlogTranscriptBackfillSkippedProjects(v int) slog.Attr {
+	return slog.Int(string(TranscriptBackfillSkippedProjectsKey), v)
+}
+
+func TranscriptBackfillSlices(v int) attribute.KeyValue {
+	return TranscriptBackfillSlicesKey.Int(v)
+}
+func SlogTranscriptBackfillSlices(v int) slog.Attr {
+	return slog.Int(string(TranscriptBackfillSlicesKey), v)
+}
+
+func SlogTranscriptBackfillDuration(v time.Duration) slog.Attr {
+	return slog.Duration(string(TranscriptBackfillDurationKey), v)
 }
 
 func TranscriptShadowMessageCount(v int) attribute.KeyValue {

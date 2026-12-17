@@ -145,11 +145,12 @@ func decrypt(ctx context.Context, e cryptor, identity Identity, ciphertext strin
 	return *p.Message, nil
 }
 
-// operationError preserves classification without displaying provider details.
+// operationError names the operation that failed and its Cause, and hides the
+// provider's own text. errors.Is still finds the wrapped error.
 type operationError struct {
 	operation string
 	cause     error
 }
 
-func (e *operationError) Error() string { return e.operation }
+func (e *operationError) Error() string { return e.operation + ": " + Cause(e.cause) }
 func (e *operationError) Unwrap() error { return e.cause }

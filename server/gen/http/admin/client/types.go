@@ -767,6 +767,20 @@ type BackfillMcpConnectGrantsRequestBody struct {
 	CreatedBefore *string `form:"created_before,omitempty" json:"created_before,omitempty" xml:"created_before,omitempty"`
 }
 
+// StartChatTranscriptBackfillRequestBody is the type of the "admin" service
+// "startChatTranscriptBackfill" endpoint HTTP request body.
+type StartChatTranscriptBackfillRequestBody struct {
+	// Organizations to cover.
+	OrganizationIds []string `form:"organization_ids" json:"organization_ids" xml:"organization_ids"`
+}
+
+// ControlChatTranscriptBackfillRequestBody is the type of the "admin" service
+// "controlChatTranscriptBackfill" endpoint HTTP request body.
+type ControlChatTranscriptBackfillRequestBody struct {
+	// What to do with the run.
+	Action string `form:"action" json:"action" xml:"action"`
+}
+
 // RedeployProjectRequestBody is the type of the "admin" service
 // "redeployProject" endpoint HTTP request body.
 type RedeployProjectRequestBody struct {
@@ -3874,6 +3888,126 @@ type BackfillMcpConnectGrantsResponseBody struct {
 	// How many mcp:connect grants provisioned by the default auth permission
 	// backfill became explicit grants.
 	TakenOver *int64 `form:"taken_over,omitempty" json:"taken_over,omitempty" xml:"taken_over,omitempty"`
+}
+
+// GetChatTranscriptBackfillResponseBody is the type of the "admin" service
+// "getChatTranscriptBackfill" endpoint HTTP response body.
+type GetChatTranscriptBackfillResponseBody struct {
+	Run *AdminChatTranscriptBackfillResponseBody `form:"run,omitempty" json:"run,omitempty" xml:"run,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsResponseBody is the type of the "admin"
+// service "listChatTranscriptOrganizations" endpoint HTTP response body.
+type ListChatTranscriptOrganizationsResponseBody struct {
+	Organizations []*AdminChatTranscriptOrganizationResponseBody `form:"organizations,omitempty" json:"organizations,omitempty" xml:"organizations,omitempty"`
+}
+
+// ListChatTranscriptCompletionResponseBody is the type of the "admin" service
+// "listChatTranscriptCompletion" endpoint HTTP response body.
+type ListChatTranscriptCompletionResponseBody struct {
+	Organizations []*AdminChatTranscriptCompletionResponseBody `form:"organizations,omitempty" json:"organizations,omitempty" xml:"organizations,omitempty"`
+	// Cursor of the next page. Absent on the last.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// StartChatTranscriptBackfillResponseBody is the type of the "admin" service
+// "startChatTranscriptBackfill" endpoint HTTP response body.
+type StartChatTranscriptBackfillResponseBody struct {
+	// Where the run is. pausing and stopping wait for the chunks in progress; a
+	// paused run can be resumed. stopped ended before it completed, and
+	// unreachable means no worker answered for the run's progress.
+	BackfillStatus *string `form:"backfill_status,omitempty" json:"backfill_status,omitempty" xml:"backfill_status,omitempty"`
+	// Messages per chunk. Each chunk is one transaction.
+	ChunkSize *int `form:"chunk_size,omitempty" json:"chunk_size,omitempty" xml:"chunk_size,omitempty"`
+	// Chunks the run seals at once.
+	Concurrency *int `form:"concurrency,omitempty" json:"concurrency,omitempty" xml:"concurrency,omitempty"`
+	// Messages the run covers. Grows while unplanned_organizations is not zero.
+	TotalMessages *int64 `form:"total_messages,omitempty" json:"total_messages,omitempty" xml:"total_messages,omitempty"`
+	// Messages the run has passed.
+	ProcessedMessages *int64 `form:"processed_messages,omitempty" json:"processed_messages,omitempty" xml:"processed_messages,omitempty"`
+	// Messages the run sealed.
+	SealedMessages *int64 `form:"sealed_messages,omitempty" json:"sealed_messages,omitempty" xml:"sealed_messages,omitempty"`
+	// Messages the run could not seal, because their chat belongs to another
+	// project. They need an ownership repair first.
+	UnsealableMessages *int64 `form:"unsealable_messages,omitempty" json:"unsealable_messages,omitempty" xml:"unsealable_messages,omitempty"`
+	// Chunks the run has passed.
+	ChunksCompleted *int64 `form:"chunks_completed,omitempty" json:"chunks_completed,omitempty" xml:"chunks_completed,omitempty"`
+	// Chunks the run still needs.
+	ChunksLeft *int64 `form:"chunks_left,omitempty" json:"chunks_left,omitempty" xml:"chunks_left,omitempty"`
+	// Organizations the run has not counted yet. It seals nothing before it has
+	// counted them all.
+	UnplannedOrganizations *int `form:"unplanned_organizations,omitempty" json:"unplanned_organizations,omitempty" xml:"unplanned_organizations,omitempty"`
+	// The organizations the run has counted.
+	Organizations []*AdminChatTranscriptBackfillOrganizationResponseBody `form:"organizations,omitempty" json:"organizations,omitempty" xml:"organizations,omitempty"`
+	// Rate over the time spent sealing. Absent before the first chunk.
+	MessagesPerSecond *float64 `form:"messages_per_second,omitempty" json:"messages_per_second,omitempty" xml:"messages_per_second,omitempty"`
+	// Estimated seconds left, from the chunks left and the pace so far. Absent
+	// before the first chunk and once the run ended.
+	EtaSeconds *int64 `form:"eta_seconds,omitempty" json:"eta_seconds,omitempty" xml:"eta_seconds,omitempty"`
+	// Why the last failing step failed, until the run is resumed.
+	LastError *string `form:"last_error,omitempty" json:"last_error,omitempty" xml:"last_error,omitempty"`
+	// Email of the staff member who started the run. Empty when the run is
+	// unreachable.
+	RequestedBy *string `form:"requested_by,omitempty" json:"requested_by,omitempty" xml:"requested_by,omitempty"`
+	// When the run started.
+	StartedAt *string `form:"started_at,omitempty" json:"started_at,omitempty" xml:"started_at,omitempty"`
+	// When the run paused. Absent while it is not paused.
+	PausedAt *string `form:"paused_at,omitempty" json:"paused_at,omitempty" xml:"paused_at,omitempty"`
+	// Email of the staff member who paused the run. Absent when failing steps
+	// paused it.
+	PausedBy *string `form:"paused_by,omitempty" json:"paused_by,omitempty" xml:"paused_by,omitempty"`
+	// When the run completed or was stopped.
+	FinishedAt *string `form:"finished_at,omitempty" json:"finished_at,omitempty" xml:"finished_at,omitempty"`
+}
+
+// ControlChatTranscriptBackfillResponseBody is the type of the "admin" service
+// "controlChatTranscriptBackfill" endpoint HTTP response body.
+type ControlChatTranscriptBackfillResponseBody struct {
+	// Where the run is. pausing and stopping wait for the chunks in progress; a
+	// paused run can be resumed. stopped ended before it completed, and
+	// unreachable means no worker answered for the run's progress.
+	BackfillStatus *string `form:"backfill_status,omitempty" json:"backfill_status,omitempty" xml:"backfill_status,omitempty"`
+	// Messages per chunk. Each chunk is one transaction.
+	ChunkSize *int `form:"chunk_size,omitempty" json:"chunk_size,omitempty" xml:"chunk_size,omitempty"`
+	// Chunks the run seals at once.
+	Concurrency *int `form:"concurrency,omitempty" json:"concurrency,omitempty" xml:"concurrency,omitempty"`
+	// Messages the run covers. Grows while unplanned_organizations is not zero.
+	TotalMessages *int64 `form:"total_messages,omitempty" json:"total_messages,omitempty" xml:"total_messages,omitempty"`
+	// Messages the run has passed.
+	ProcessedMessages *int64 `form:"processed_messages,omitempty" json:"processed_messages,omitempty" xml:"processed_messages,omitempty"`
+	// Messages the run sealed.
+	SealedMessages *int64 `form:"sealed_messages,omitempty" json:"sealed_messages,omitempty" xml:"sealed_messages,omitempty"`
+	// Messages the run could not seal, because their chat belongs to another
+	// project. They need an ownership repair first.
+	UnsealableMessages *int64 `form:"unsealable_messages,omitempty" json:"unsealable_messages,omitempty" xml:"unsealable_messages,omitempty"`
+	// Chunks the run has passed.
+	ChunksCompleted *int64 `form:"chunks_completed,omitempty" json:"chunks_completed,omitempty" xml:"chunks_completed,omitempty"`
+	// Chunks the run still needs.
+	ChunksLeft *int64 `form:"chunks_left,omitempty" json:"chunks_left,omitempty" xml:"chunks_left,omitempty"`
+	// Organizations the run has not counted yet. It seals nothing before it has
+	// counted them all.
+	UnplannedOrganizations *int `form:"unplanned_organizations,omitempty" json:"unplanned_organizations,omitempty" xml:"unplanned_organizations,omitempty"`
+	// The organizations the run has counted.
+	Organizations []*AdminChatTranscriptBackfillOrganizationResponseBody `form:"organizations,omitempty" json:"organizations,omitempty" xml:"organizations,omitempty"`
+	// Rate over the time spent sealing. Absent before the first chunk.
+	MessagesPerSecond *float64 `form:"messages_per_second,omitempty" json:"messages_per_second,omitempty" xml:"messages_per_second,omitempty"`
+	// Estimated seconds left, from the chunks left and the pace so far. Absent
+	// before the first chunk and once the run ended.
+	EtaSeconds *int64 `form:"eta_seconds,omitempty" json:"eta_seconds,omitempty" xml:"eta_seconds,omitempty"`
+	// Why the last failing step failed, until the run is resumed.
+	LastError *string `form:"last_error,omitempty" json:"last_error,omitempty" xml:"last_error,omitempty"`
+	// Email of the staff member who started the run. Empty when the run is
+	// unreachable.
+	RequestedBy *string `form:"requested_by,omitempty" json:"requested_by,omitempty" xml:"requested_by,omitempty"`
+	// When the run started.
+	StartedAt *string `form:"started_at,omitempty" json:"started_at,omitempty" xml:"started_at,omitempty"`
+	// When the run paused. Absent while it is not paused.
+	PausedAt *string `form:"paused_at,omitempty" json:"paused_at,omitempty" xml:"paused_at,omitempty"`
+	// Email of the staff member who paused the run. Absent when failing steps
+	// paused it.
+	PausedBy *string `form:"paused_by,omitempty" json:"paused_by,omitempty" xml:"paused_by,omitempty"`
+	// When the run completed or was stopped.
+	FinishedAt *string `form:"finished_at,omitempty" json:"finished_at,omitempty" xml:"finished_at,omitempty"`
 }
 
 // GetProjectRedeployPreviewResponseBody is the type of the "admin" service
@@ -27286,6 +27420,956 @@ type BackfillMcpConnectGrantsGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// GetChatTranscriptBackfillUnauthorizedResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "unauthorized" error.
+type GetChatTranscriptBackfillUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillForbiddenResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "forbidden" error.
+type GetChatTranscriptBackfillForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillBadRequestResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "bad_request" error.
+type GetChatTranscriptBackfillBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillNotFoundResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "not_found" error.
+type GetChatTranscriptBackfillNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillConflictResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "conflict" error.
+type GetChatTranscriptBackfillConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillUnsupportedMediaResponseBody is the type of the
+// "admin" service "getChatTranscriptBackfill" endpoint HTTP response body for
+// the "unsupported_media" error.
+type GetChatTranscriptBackfillUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillInvalidResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "invalid" error.
+type GetChatTranscriptBackfillInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillInvariantViolationResponseBody is the type of the
+// "admin" service "getChatTranscriptBackfill" endpoint HTTP response body for
+// the "invariant_violation" error.
+type GetChatTranscriptBackfillInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillUnexpectedResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "unexpected" error.
+type GetChatTranscriptBackfillUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// GetChatTranscriptBackfillGatewayErrorResponseBody is the type of the "admin"
+// service "getChatTranscriptBackfill" endpoint HTTP response body for the
+// "gateway_error" error.
+type GetChatTranscriptBackfillGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsUnauthorizedResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "unauthorized" error.
+type ListChatTranscriptOrganizationsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsForbiddenResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "forbidden" error.
+type ListChatTranscriptOrganizationsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsBadRequestResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "bad_request" error.
+type ListChatTranscriptOrganizationsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsNotFoundResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "not_found" error.
+type ListChatTranscriptOrganizationsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsConflictResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "conflict" error.
+type ListChatTranscriptOrganizationsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsUnsupportedMediaResponseBody is the type of
+// the "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "unsupported_media" error.
+type ListChatTranscriptOrganizationsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsInvalidResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "invalid" error.
+type ListChatTranscriptOrganizationsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsInvariantViolationResponseBody is the type of
+// the "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "invariant_violation" error.
+type ListChatTranscriptOrganizationsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsUnexpectedResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "unexpected" error.
+type ListChatTranscriptOrganizationsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptOrganizationsGatewayErrorResponseBody is the type of the
+// "admin" service "listChatTranscriptOrganizations" endpoint HTTP response
+// body for the "gateway_error" error.
+type ListChatTranscriptOrganizationsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionUnauthorizedResponseBody is the type of the
+// "admin" service "listChatTranscriptCompletion" endpoint HTTP response body
+// for the "unauthorized" error.
+type ListChatTranscriptCompletionUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionForbiddenResponseBody is the type of the "admin"
+// service "listChatTranscriptCompletion" endpoint HTTP response body for the
+// "forbidden" error.
+type ListChatTranscriptCompletionForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionBadRequestResponseBody is the type of the
+// "admin" service "listChatTranscriptCompletion" endpoint HTTP response body
+// for the "bad_request" error.
+type ListChatTranscriptCompletionBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionNotFoundResponseBody is the type of the "admin"
+// service "listChatTranscriptCompletion" endpoint HTTP response body for the
+// "not_found" error.
+type ListChatTranscriptCompletionNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionConflictResponseBody is the type of the "admin"
+// service "listChatTranscriptCompletion" endpoint HTTP response body for the
+// "conflict" error.
+type ListChatTranscriptCompletionConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionUnsupportedMediaResponseBody is the type of the
+// "admin" service "listChatTranscriptCompletion" endpoint HTTP response body
+// for the "unsupported_media" error.
+type ListChatTranscriptCompletionUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionInvalidResponseBody is the type of the "admin"
+// service "listChatTranscriptCompletion" endpoint HTTP response body for the
+// "invalid" error.
+type ListChatTranscriptCompletionInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionInvariantViolationResponseBody is the type of
+// the "admin" service "listChatTranscriptCompletion" endpoint HTTP response
+// body for the "invariant_violation" error.
+type ListChatTranscriptCompletionInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionUnexpectedResponseBody is the type of the
+// "admin" service "listChatTranscriptCompletion" endpoint HTTP response body
+// for the "unexpected" error.
+type ListChatTranscriptCompletionUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ListChatTranscriptCompletionGatewayErrorResponseBody is the type of the
+// "admin" service "listChatTranscriptCompletion" endpoint HTTP response body
+// for the "gateway_error" error.
+type ListChatTranscriptCompletionGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillUnauthorizedResponseBody is the type of the
+// "admin" service "startChatTranscriptBackfill" endpoint HTTP response body
+// for the "unauthorized" error.
+type StartChatTranscriptBackfillUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillForbiddenResponseBody is the type of the "admin"
+// service "startChatTranscriptBackfill" endpoint HTTP response body for the
+// "forbidden" error.
+type StartChatTranscriptBackfillForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillBadRequestResponseBody is the type of the "admin"
+// service "startChatTranscriptBackfill" endpoint HTTP response body for the
+// "bad_request" error.
+type StartChatTranscriptBackfillBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillNotFoundResponseBody is the type of the "admin"
+// service "startChatTranscriptBackfill" endpoint HTTP response body for the
+// "not_found" error.
+type StartChatTranscriptBackfillNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillConflictResponseBody is the type of the "admin"
+// service "startChatTranscriptBackfill" endpoint HTTP response body for the
+// "conflict" error.
+type StartChatTranscriptBackfillConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillUnsupportedMediaResponseBody is the type of the
+// "admin" service "startChatTranscriptBackfill" endpoint HTTP response body
+// for the "unsupported_media" error.
+type StartChatTranscriptBackfillUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillInvalidResponseBody is the type of the "admin"
+// service "startChatTranscriptBackfill" endpoint HTTP response body for the
+// "invalid" error.
+type StartChatTranscriptBackfillInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillInvariantViolationResponseBody is the type of the
+// "admin" service "startChatTranscriptBackfill" endpoint HTTP response body
+// for the "invariant_violation" error.
+type StartChatTranscriptBackfillInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillUnexpectedResponseBody is the type of the "admin"
+// service "startChatTranscriptBackfill" endpoint HTTP response body for the
+// "unexpected" error.
+type StartChatTranscriptBackfillUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// StartChatTranscriptBackfillGatewayErrorResponseBody is the type of the
+// "admin" service "startChatTranscriptBackfill" endpoint HTTP response body
+// for the "gateway_error" error.
+type StartChatTranscriptBackfillGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillUnauthorizedResponseBody is the type of the
+// "admin" service "controlChatTranscriptBackfill" endpoint HTTP response body
+// for the "unauthorized" error.
+type ControlChatTranscriptBackfillUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillForbiddenResponseBody is the type of the
+// "admin" service "controlChatTranscriptBackfill" endpoint HTTP response body
+// for the "forbidden" error.
+type ControlChatTranscriptBackfillForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillBadRequestResponseBody is the type of the
+// "admin" service "controlChatTranscriptBackfill" endpoint HTTP response body
+// for the "bad_request" error.
+type ControlChatTranscriptBackfillBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillNotFoundResponseBody is the type of the "admin"
+// service "controlChatTranscriptBackfill" endpoint HTTP response body for the
+// "not_found" error.
+type ControlChatTranscriptBackfillNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillConflictResponseBody is the type of the "admin"
+// service "controlChatTranscriptBackfill" endpoint HTTP response body for the
+// "conflict" error.
+type ControlChatTranscriptBackfillConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillUnsupportedMediaResponseBody is the type of the
+// "admin" service "controlChatTranscriptBackfill" endpoint HTTP response body
+// for the "unsupported_media" error.
+type ControlChatTranscriptBackfillUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillInvalidResponseBody is the type of the "admin"
+// service "controlChatTranscriptBackfill" endpoint HTTP response body for the
+// "invalid" error.
+type ControlChatTranscriptBackfillInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillInvariantViolationResponseBody is the type of
+// the "admin" service "controlChatTranscriptBackfill" endpoint HTTP response
+// body for the "invariant_violation" error.
+type ControlChatTranscriptBackfillInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillUnexpectedResponseBody is the type of the
+// "admin" service "controlChatTranscriptBackfill" endpoint HTTP response body
+// for the "unexpected" error.
+type ControlChatTranscriptBackfillUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// ControlChatTranscriptBackfillGatewayErrorResponseBody is the type of the
+// "admin" service "controlChatTranscriptBackfill" endpoint HTTP response body
+// for the "gateway_error" error.
+type ControlChatTranscriptBackfillGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // GetProjectRedeployPreviewUnauthorizedResponseBody is the type of the "admin"
 // service "getProjectRedeployPreview" endpoint HTTP response body for the
 // "unauthorized" error.
@@ -37583,6 +38667,96 @@ type AdminCustomerUsageProductCostResponseBody struct {
 	CostUsd *string `form:"cost_usd,omitempty" json:"cost_usd,omitempty" xml:"cost_usd,omitempty"`
 }
 
+// AdminChatTranscriptBackfillResponseBody is used to define fields on response
+// body types.
+type AdminChatTranscriptBackfillResponseBody struct {
+	// Where the run is. pausing and stopping wait for the chunks in progress; a
+	// paused run can be resumed. stopped ended before it completed, and
+	// unreachable means no worker answered for the run's progress.
+	BackfillStatus *string `form:"backfill_status,omitempty" json:"backfill_status,omitempty" xml:"backfill_status,omitempty"`
+	// Messages per chunk. Each chunk is one transaction.
+	ChunkSize *int `form:"chunk_size,omitempty" json:"chunk_size,omitempty" xml:"chunk_size,omitempty"`
+	// Chunks the run seals at once.
+	Concurrency *int `form:"concurrency,omitempty" json:"concurrency,omitempty" xml:"concurrency,omitempty"`
+	// Messages the run covers. Grows while unplanned_organizations is not zero.
+	TotalMessages *int64 `form:"total_messages,omitempty" json:"total_messages,omitempty" xml:"total_messages,omitempty"`
+	// Messages the run has passed.
+	ProcessedMessages *int64 `form:"processed_messages,omitempty" json:"processed_messages,omitempty" xml:"processed_messages,omitempty"`
+	// Messages the run sealed.
+	SealedMessages *int64 `form:"sealed_messages,omitempty" json:"sealed_messages,omitempty" xml:"sealed_messages,omitempty"`
+	// Messages the run could not seal, because their chat belongs to another
+	// project. They need an ownership repair first.
+	UnsealableMessages *int64 `form:"unsealable_messages,omitempty" json:"unsealable_messages,omitempty" xml:"unsealable_messages,omitempty"`
+	// Chunks the run has passed.
+	ChunksCompleted *int64 `form:"chunks_completed,omitempty" json:"chunks_completed,omitempty" xml:"chunks_completed,omitempty"`
+	// Chunks the run still needs.
+	ChunksLeft *int64 `form:"chunks_left,omitempty" json:"chunks_left,omitempty" xml:"chunks_left,omitempty"`
+	// Organizations the run has not counted yet. It seals nothing before it has
+	// counted them all.
+	UnplannedOrganizations *int `form:"unplanned_organizations,omitempty" json:"unplanned_organizations,omitempty" xml:"unplanned_organizations,omitempty"`
+	// The organizations the run has counted.
+	Organizations []*AdminChatTranscriptBackfillOrganizationResponseBody `form:"organizations,omitempty" json:"organizations,omitempty" xml:"organizations,omitempty"`
+	// Rate over the time spent sealing. Absent before the first chunk.
+	MessagesPerSecond *float64 `form:"messages_per_second,omitempty" json:"messages_per_second,omitempty" xml:"messages_per_second,omitempty"`
+	// Estimated seconds left, from the chunks left and the pace so far. Absent
+	// before the first chunk and once the run ended.
+	EtaSeconds *int64 `form:"eta_seconds,omitempty" json:"eta_seconds,omitempty" xml:"eta_seconds,omitempty"`
+	// Why the last failing step failed, until the run is resumed.
+	LastError *string `form:"last_error,omitempty" json:"last_error,omitempty" xml:"last_error,omitempty"`
+	// Email of the staff member who started the run. Empty when the run is
+	// unreachable.
+	RequestedBy *string `form:"requested_by,omitempty" json:"requested_by,omitempty" xml:"requested_by,omitempty"`
+	// When the run started.
+	StartedAt *string `form:"started_at,omitempty" json:"started_at,omitempty" xml:"started_at,omitempty"`
+	// When the run paused. Absent while it is not paused.
+	PausedAt *string `form:"paused_at,omitempty" json:"paused_at,omitempty" xml:"paused_at,omitempty"`
+	// Email of the staff member who paused the run. Absent when failing steps
+	// paused it.
+	PausedBy *string `form:"paused_by,omitempty" json:"paused_by,omitempty" xml:"paused_by,omitempty"`
+	// When the run completed or was stopped.
+	FinishedAt *string `form:"finished_at,omitempty" json:"finished_at,omitempty" xml:"finished_at,omitempty"`
+}
+
+// AdminChatTranscriptBackfillOrganizationResponseBody is used to define fields
+// on response body types.
+type AdminChatTranscriptBackfillOrganizationResponseBody struct {
+	// The organization.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Where the run is with it. skipped means none of its projects is in shadow
+	// mode.
+	OrganizationStatus *string `form:"organization_status,omitempty" json:"organization_status,omitempty" xml:"organization_status,omitempty"`
+	// Messages the run covers in it.
+	TotalMessages *int64 `form:"total_messages,omitempty" json:"total_messages,omitempty" xml:"total_messages,omitempty"`
+	// Messages the run has passed in it.
+	ProcessedMessages *int64 `form:"processed_messages,omitempty" json:"processed_messages,omitempty" xml:"processed_messages,omitempty"`
+	// Messages the run could not seal in it.
+	UnsealableMessages *int64 `form:"unsealable_messages,omitempty" json:"unsealable_messages,omitempty" xml:"unsealable_messages,omitempty"`
+	// Projects left out because they are not in shadow mode.
+	SkippedProjects *int `form:"skipped_projects,omitempty" json:"skipped_projects,omitempty" xml:"skipped_projects,omitempty"`
+}
+
+// AdminChatTranscriptOrganizationResponseBody is used to define fields on
+// response body types.
+type AdminChatTranscriptOrganizationResponseBody struct {
+	// The organization.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Its name.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// Its slug.
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+}
+
+// AdminChatTranscriptCompletionResponseBody is used to define fields on
+// response body types.
+type AdminChatTranscriptCompletionResponseBody struct {
+	// The organization.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Chat messages in its projects.
+	TotalMessages *int64 `form:"total_messages,omitempty" json:"total_messages,omitempty" xml:"total_messages,omitempty"`
+	// Messages that have a transcript.
+	SealedMessages *int64 `form:"sealed_messages,omitempty" json:"sealed_messages,omitempty" xml:"sealed_messages,omitempty"`
+}
+
 // AdminAPIKeyRevocationTargetResponseBody is used to define fields on response
 // body types.
 type AdminAPIKeyRevocationTargetResponseBody struct {
@@ -39276,6 +40450,32 @@ func NewSetStripeSubscriptionRequestBody(p *admin.SetStripeSubscriptionPayload) 
 func NewBackfillMcpConnectGrantsRequestBody(p *admin.BackfillMcpConnectGrantsPayload) *BackfillMcpConnectGrantsRequestBody {
 	body := &BackfillMcpConnectGrantsRequestBody{
 		CreatedBefore: p.CreatedBefore,
+	}
+	return body
+}
+
+// NewStartChatTranscriptBackfillRequestBody builds the HTTP request body from
+// the payload of the "startChatTranscriptBackfill" endpoint of the "admin"
+// service.
+func NewStartChatTranscriptBackfillRequestBody(p *admin.StartChatTranscriptBackfillPayload) *StartChatTranscriptBackfillRequestBody {
+	body := &StartChatTranscriptBackfillRequestBody{}
+	if p.OrganizationIds != nil {
+		body.OrganizationIds = make([]string, len(p.OrganizationIds))
+		for i, val := range p.OrganizationIds {
+			body.OrganizationIds[i] = val
+		}
+	} else {
+		body.OrganizationIds = []string{}
+	}
+	return body
+}
+
+// NewControlChatTranscriptBackfillRequestBody builds the HTTP request body
+// from the payload of the "controlChatTranscriptBackfill" endpoint of the
+// "admin" service.
+func NewControlChatTranscriptBackfillRequestBody(p *admin.ControlChatTranscriptBackfillPayload) *ControlChatTranscriptBackfillRequestBody {
+	body := &ControlChatTranscriptBackfillRequestBody{
+		Action: p.Action,
 	}
 	return body
 }
@@ -61148,6 +62348,873 @@ func NewBackfillMcpConnectGrantsGatewayError(body *BackfillMcpConnectGrantsGatew
 	return v
 }
 
+// NewGetChatTranscriptBackfillResultOK builds a "admin" service
+// "getChatTranscriptBackfill" endpoint result from a HTTP "OK" response.
+func NewGetChatTranscriptBackfillResultOK(body *GetChatTranscriptBackfillResponseBody) *admin.GetChatTranscriptBackfillResult {
+	v := &admin.GetChatTranscriptBackfillResult{}
+	if body.Run != nil {
+		v.Run = unmarshalAdminChatTranscriptBackfillResponseBodyToAdminAdminChatTranscriptBackfill(body.Run)
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillUnauthorized builds a admin service
+// getChatTranscriptBackfill endpoint unauthorized error.
+func NewGetChatTranscriptBackfillUnauthorized(body *GetChatTranscriptBackfillUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillForbidden builds a admin service
+// getChatTranscriptBackfill endpoint forbidden error.
+func NewGetChatTranscriptBackfillForbidden(body *GetChatTranscriptBackfillForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillBadRequest builds a admin service
+// getChatTranscriptBackfill endpoint bad_request error.
+func NewGetChatTranscriptBackfillBadRequest(body *GetChatTranscriptBackfillBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillNotFound builds a admin service
+// getChatTranscriptBackfill endpoint not_found error.
+func NewGetChatTranscriptBackfillNotFound(body *GetChatTranscriptBackfillNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillConflict builds a admin service
+// getChatTranscriptBackfill endpoint conflict error.
+func NewGetChatTranscriptBackfillConflict(body *GetChatTranscriptBackfillConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillUnsupportedMedia builds a admin service
+// getChatTranscriptBackfill endpoint unsupported_media error.
+func NewGetChatTranscriptBackfillUnsupportedMedia(body *GetChatTranscriptBackfillUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillInvalid builds a admin service
+// getChatTranscriptBackfill endpoint invalid error.
+func NewGetChatTranscriptBackfillInvalid(body *GetChatTranscriptBackfillInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillInvariantViolation builds a admin service
+// getChatTranscriptBackfill endpoint invariant_violation error.
+func NewGetChatTranscriptBackfillInvariantViolation(body *GetChatTranscriptBackfillInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillUnexpected builds a admin service
+// getChatTranscriptBackfill endpoint unexpected error.
+func NewGetChatTranscriptBackfillUnexpected(body *GetChatTranscriptBackfillUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewGetChatTranscriptBackfillGatewayError builds a admin service
+// getChatTranscriptBackfill endpoint gateway_error error.
+func NewGetChatTranscriptBackfillGatewayError(body *GetChatTranscriptBackfillGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsResultOK builds a "admin" service
+// "listChatTranscriptOrganizations" endpoint result from a HTTP "OK" response.
+func NewListChatTranscriptOrganizationsResultOK(body *ListChatTranscriptOrganizationsResponseBody) *admin.ListChatTranscriptOrganizationsResult {
+	v := &admin.ListChatTranscriptOrganizationsResult{}
+	v.Organizations = make([]*admin.AdminChatTranscriptOrganization, len(body.Organizations))
+	for i, val := range body.Organizations {
+		if val == nil {
+			v.Organizations[i] = nil
+			continue
+		}
+		v.Organizations[i] = unmarshalAdminChatTranscriptOrganizationResponseBodyToAdminAdminChatTranscriptOrganization(val)
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsUnauthorized builds a admin service
+// listChatTranscriptOrganizations endpoint unauthorized error.
+func NewListChatTranscriptOrganizationsUnauthorized(body *ListChatTranscriptOrganizationsUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsForbidden builds a admin service
+// listChatTranscriptOrganizations endpoint forbidden error.
+func NewListChatTranscriptOrganizationsForbidden(body *ListChatTranscriptOrganizationsForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsBadRequest builds a admin service
+// listChatTranscriptOrganizations endpoint bad_request error.
+func NewListChatTranscriptOrganizationsBadRequest(body *ListChatTranscriptOrganizationsBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsNotFound builds a admin service
+// listChatTranscriptOrganizations endpoint not_found error.
+func NewListChatTranscriptOrganizationsNotFound(body *ListChatTranscriptOrganizationsNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsConflict builds a admin service
+// listChatTranscriptOrganizations endpoint conflict error.
+func NewListChatTranscriptOrganizationsConflict(body *ListChatTranscriptOrganizationsConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsUnsupportedMedia builds a admin service
+// listChatTranscriptOrganizations endpoint unsupported_media error.
+func NewListChatTranscriptOrganizationsUnsupportedMedia(body *ListChatTranscriptOrganizationsUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsInvalid builds a admin service
+// listChatTranscriptOrganizations endpoint invalid error.
+func NewListChatTranscriptOrganizationsInvalid(body *ListChatTranscriptOrganizationsInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsInvariantViolation builds a admin service
+// listChatTranscriptOrganizations endpoint invariant_violation error.
+func NewListChatTranscriptOrganizationsInvariantViolation(body *ListChatTranscriptOrganizationsInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsUnexpected builds a admin service
+// listChatTranscriptOrganizations endpoint unexpected error.
+func NewListChatTranscriptOrganizationsUnexpected(body *ListChatTranscriptOrganizationsUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptOrganizationsGatewayError builds a admin service
+// listChatTranscriptOrganizations endpoint gateway_error error.
+func NewListChatTranscriptOrganizationsGatewayError(body *ListChatTranscriptOrganizationsGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionResultOK builds a "admin" service
+// "listChatTranscriptCompletion" endpoint result from a HTTP "OK" response.
+func NewListChatTranscriptCompletionResultOK(body *ListChatTranscriptCompletionResponseBody) *admin.ListChatTranscriptCompletionResult {
+	v := &admin.ListChatTranscriptCompletionResult{
+		NextCursor: body.NextCursor,
+	}
+	v.Organizations = make([]*admin.AdminChatTranscriptCompletion, len(body.Organizations))
+	for i, val := range body.Organizations {
+		if val == nil {
+			v.Organizations[i] = nil
+			continue
+		}
+		v.Organizations[i] = unmarshalAdminChatTranscriptCompletionResponseBodyToAdminAdminChatTranscriptCompletion(val)
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionUnauthorized builds a admin service
+// listChatTranscriptCompletion endpoint unauthorized error.
+func NewListChatTranscriptCompletionUnauthorized(body *ListChatTranscriptCompletionUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionForbidden builds a admin service
+// listChatTranscriptCompletion endpoint forbidden error.
+func NewListChatTranscriptCompletionForbidden(body *ListChatTranscriptCompletionForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionBadRequest builds a admin service
+// listChatTranscriptCompletion endpoint bad_request error.
+func NewListChatTranscriptCompletionBadRequest(body *ListChatTranscriptCompletionBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionNotFound builds a admin service
+// listChatTranscriptCompletion endpoint not_found error.
+func NewListChatTranscriptCompletionNotFound(body *ListChatTranscriptCompletionNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionConflict builds a admin service
+// listChatTranscriptCompletion endpoint conflict error.
+func NewListChatTranscriptCompletionConflict(body *ListChatTranscriptCompletionConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionUnsupportedMedia builds a admin service
+// listChatTranscriptCompletion endpoint unsupported_media error.
+func NewListChatTranscriptCompletionUnsupportedMedia(body *ListChatTranscriptCompletionUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionInvalid builds a admin service
+// listChatTranscriptCompletion endpoint invalid error.
+func NewListChatTranscriptCompletionInvalid(body *ListChatTranscriptCompletionInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionInvariantViolation builds a admin service
+// listChatTranscriptCompletion endpoint invariant_violation error.
+func NewListChatTranscriptCompletionInvariantViolation(body *ListChatTranscriptCompletionInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionUnexpected builds a admin service
+// listChatTranscriptCompletion endpoint unexpected error.
+func NewListChatTranscriptCompletionUnexpected(body *ListChatTranscriptCompletionUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewListChatTranscriptCompletionGatewayError builds a admin service
+// listChatTranscriptCompletion endpoint gateway_error error.
+func NewListChatTranscriptCompletionGatewayError(body *ListChatTranscriptCompletionGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillAdminChatTranscriptBackfillOK builds a "admin"
+// service "startChatTranscriptBackfill" endpoint result from a HTTP "OK"
+// response.
+func NewStartChatTranscriptBackfillAdminChatTranscriptBackfillOK(body *StartChatTranscriptBackfillResponseBody) *admin.AdminChatTranscriptBackfill {
+	v := &admin.AdminChatTranscriptBackfill{
+		BackfillStatus:         *body.BackfillStatus,
+		ChunkSize:              *body.ChunkSize,
+		Concurrency:            *body.Concurrency,
+		TotalMessages:          *body.TotalMessages,
+		ProcessedMessages:      *body.ProcessedMessages,
+		SealedMessages:         *body.SealedMessages,
+		UnsealableMessages:     *body.UnsealableMessages,
+		ChunksCompleted:        *body.ChunksCompleted,
+		ChunksLeft:             *body.ChunksLeft,
+		UnplannedOrganizations: *body.UnplannedOrganizations,
+		MessagesPerSecond:      body.MessagesPerSecond,
+		EtaSeconds:             body.EtaSeconds,
+		LastError:              body.LastError,
+		RequestedBy:            *body.RequestedBy,
+		StartedAt:              *body.StartedAt,
+		PausedAt:               body.PausedAt,
+		PausedBy:               body.PausedBy,
+		FinishedAt:             body.FinishedAt,
+	}
+	v.Organizations = make([]*admin.AdminChatTranscriptBackfillOrganization, len(body.Organizations))
+	for i, val := range body.Organizations {
+		if val == nil {
+			v.Organizations[i] = nil
+			continue
+		}
+		v.Organizations[i] = unmarshalAdminChatTranscriptBackfillOrganizationResponseBodyToAdminAdminChatTranscriptBackfillOrganization(val)
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillUnauthorized builds a admin service
+// startChatTranscriptBackfill endpoint unauthorized error.
+func NewStartChatTranscriptBackfillUnauthorized(body *StartChatTranscriptBackfillUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillForbidden builds a admin service
+// startChatTranscriptBackfill endpoint forbidden error.
+func NewStartChatTranscriptBackfillForbidden(body *StartChatTranscriptBackfillForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillBadRequest builds a admin service
+// startChatTranscriptBackfill endpoint bad_request error.
+func NewStartChatTranscriptBackfillBadRequest(body *StartChatTranscriptBackfillBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillNotFound builds a admin service
+// startChatTranscriptBackfill endpoint not_found error.
+func NewStartChatTranscriptBackfillNotFound(body *StartChatTranscriptBackfillNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillConflict builds a admin service
+// startChatTranscriptBackfill endpoint conflict error.
+func NewStartChatTranscriptBackfillConflict(body *StartChatTranscriptBackfillConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillUnsupportedMedia builds a admin service
+// startChatTranscriptBackfill endpoint unsupported_media error.
+func NewStartChatTranscriptBackfillUnsupportedMedia(body *StartChatTranscriptBackfillUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillInvalid builds a admin service
+// startChatTranscriptBackfill endpoint invalid error.
+func NewStartChatTranscriptBackfillInvalid(body *StartChatTranscriptBackfillInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillInvariantViolation builds a admin service
+// startChatTranscriptBackfill endpoint invariant_violation error.
+func NewStartChatTranscriptBackfillInvariantViolation(body *StartChatTranscriptBackfillInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillUnexpected builds a admin service
+// startChatTranscriptBackfill endpoint unexpected error.
+func NewStartChatTranscriptBackfillUnexpected(body *StartChatTranscriptBackfillUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewStartChatTranscriptBackfillGatewayError builds a admin service
+// startChatTranscriptBackfill endpoint gateway_error error.
+func NewStartChatTranscriptBackfillGatewayError(body *StartChatTranscriptBackfillGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillAdminChatTranscriptBackfillOK builds a
+// "admin" service "controlChatTranscriptBackfill" endpoint result from a HTTP
+// "OK" response.
+func NewControlChatTranscriptBackfillAdminChatTranscriptBackfillOK(body *ControlChatTranscriptBackfillResponseBody) *admin.AdminChatTranscriptBackfill {
+	v := &admin.AdminChatTranscriptBackfill{
+		BackfillStatus:         *body.BackfillStatus,
+		ChunkSize:              *body.ChunkSize,
+		Concurrency:            *body.Concurrency,
+		TotalMessages:          *body.TotalMessages,
+		ProcessedMessages:      *body.ProcessedMessages,
+		SealedMessages:         *body.SealedMessages,
+		UnsealableMessages:     *body.UnsealableMessages,
+		ChunksCompleted:        *body.ChunksCompleted,
+		ChunksLeft:             *body.ChunksLeft,
+		UnplannedOrganizations: *body.UnplannedOrganizations,
+		MessagesPerSecond:      body.MessagesPerSecond,
+		EtaSeconds:             body.EtaSeconds,
+		LastError:              body.LastError,
+		RequestedBy:            *body.RequestedBy,
+		StartedAt:              *body.StartedAt,
+		PausedAt:               body.PausedAt,
+		PausedBy:               body.PausedBy,
+		FinishedAt:             body.FinishedAt,
+	}
+	v.Organizations = make([]*admin.AdminChatTranscriptBackfillOrganization, len(body.Organizations))
+	for i, val := range body.Organizations {
+		if val == nil {
+			v.Organizations[i] = nil
+			continue
+		}
+		v.Organizations[i] = unmarshalAdminChatTranscriptBackfillOrganizationResponseBodyToAdminAdminChatTranscriptBackfillOrganization(val)
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillUnauthorized builds a admin service
+// controlChatTranscriptBackfill endpoint unauthorized error.
+func NewControlChatTranscriptBackfillUnauthorized(body *ControlChatTranscriptBackfillUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillForbidden builds a admin service
+// controlChatTranscriptBackfill endpoint forbidden error.
+func NewControlChatTranscriptBackfillForbidden(body *ControlChatTranscriptBackfillForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillBadRequest builds a admin service
+// controlChatTranscriptBackfill endpoint bad_request error.
+func NewControlChatTranscriptBackfillBadRequest(body *ControlChatTranscriptBackfillBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillNotFound builds a admin service
+// controlChatTranscriptBackfill endpoint not_found error.
+func NewControlChatTranscriptBackfillNotFound(body *ControlChatTranscriptBackfillNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillConflict builds a admin service
+// controlChatTranscriptBackfill endpoint conflict error.
+func NewControlChatTranscriptBackfillConflict(body *ControlChatTranscriptBackfillConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillUnsupportedMedia builds a admin service
+// controlChatTranscriptBackfill endpoint unsupported_media error.
+func NewControlChatTranscriptBackfillUnsupportedMedia(body *ControlChatTranscriptBackfillUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillInvalid builds a admin service
+// controlChatTranscriptBackfill endpoint invalid error.
+func NewControlChatTranscriptBackfillInvalid(body *ControlChatTranscriptBackfillInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillInvariantViolation builds a admin service
+// controlChatTranscriptBackfill endpoint invariant_violation error.
+func NewControlChatTranscriptBackfillInvariantViolation(body *ControlChatTranscriptBackfillInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillUnexpected builds a admin service
+// controlChatTranscriptBackfill endpoint unexpected error.
+func NewControlChatTranscriptBackfillUnexpected(body *ControlChatTranscriptBackfillUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewControlChatTranscriptBackfillGatewayError builds a admin service
+// controlChatTranscriptBackfill endpoint gateway_error error.
+func NewControlChatTranscriptBackfillGatewayError(body *ControlChatTranscriptBackfillGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewGetProjectRedeployPreviewAdminProjectRedeployPreviewOK builds a "admin"
 // service "getProjectRedeployPreview" endpoint result from a HTTP "OK"
 // response.
@@ -73073,6 +75140,181 @@ func ValidateBackfillMcpConnectGrantsResponseBody(body *BackfillMcpConnectGrants
 	}
 	if body.TakenOver == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("taken_over", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillResponseBody runs the validations defined
+// on GetChatTranscriptBackfillResponseBody
+func ValidateGetChatTranscriptBackfillResponseBody(body *GetChatTranscriptBackfillResponseBody) (err error) {
+	if body.Run != nil {
+		if err2 := ValidateAdminChatTranscriptBackfillResponseBody(body.Run); err2 != nil {
+			err = goa.MergeErrors(err, err2)
+		}
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsResponseBody runs the validations
+// defined on ListChatTranscriptOrganizationsResponseBody
+func ValidateListChatTranscriptOrganizationsResponseBody(body *ListChatTranscriptOrganizationsResponseBody) (err error) {
+	if body.Organizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organizations", "body"))
+	}
+	for _, e := range body.Organizations {
+		if e != nil {
+			if err2 := ValidateAdminChatTranscriptOrganizationResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionResponseBody runs the validations
+// defined on ListChatTranscriptCompletionResponseBody
+func ValidateListChatTranscriptCompletionResponseBody(body *ListChatTranscriptCompletionResponseBody) (err error) {
+	if body.Organizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organizations", "body"))
+	}
+	for _, e := range body.Organizations {
+		if e != nil {
+			if err2 := ValidateAdminChatTranscriptCompletionResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillResponseBody runs the validations defined
+// on StartChatTranscriptBackfillResponseBody
+func ValidateStartChatTranscriptBackfillResponseBody(body *StartChatTranscriptBackfillResponseBody) (err error) {
+	if body.BackfillStatus == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("backfill_status", "body"))
+	}
+	if body.ChunkSize == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunk_size", "body"))
+	}
+	if body.Concurrency == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("concurrency", "body"))
+	}
+	if body.TotalMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("total_messages", "body"))
+	}
+	if body.ProcessedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("processed_messages", "body"))
+	}
+	if body.SealedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("sealed_messages", "body"))
+	}
+	if body.UnsealableMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unsealable_messages", "body"))
+	}
+	if body.ChunksCompleted == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunks_completed", "body"))
+	}
+	if body.ChunksLeft == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunks_left", "body"))
+	}
+	if body.UnplannedOrganizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unplanned_organizations", "body"))
+	}
+	if body.Organizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organizations", "body"))
+	}
+	if body.RequestedBy == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("requested_by", "body"))
+	}
+	if body.StartedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("started_at", "body"))
+	}
+	if body.BackfillStatus != nil {
+		if !(*body.BackfillStatus == "running" || *body.BackfillStatus == "pausing" || *body.BackfillStatus == "paused" || *body.BackfillStatus == "stopping" || *body.BackfillStatus == "completed" || *body.BackfillStatus == "stopped" || *body.BackfillStatus == "unreachable") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.backfill_status", *body.BackfillStatus, []any{"running", "pausing", "paused", "stopping", "completed", "stopped", "unreachable"}))
+		}
+	}
+	for _, e := range body.Organizations {
+		if e != nil {
+			if err2 := ValidateAdminChatTranscriptBackfillOrganizationResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.StartedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.started_at", *body.StartedAt, goa.FormatDateTime))
+	}
+	if body.PausedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.paused_at", *body.PausedAt, goa.FormatDateTime))
+	}
+	if body.FinishedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.finished_at", *body.FinishedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillResponseBody runs the validations
+// defined on ControlChatTranscriptBackfillResponseBody
+func ValidateControlChatTranscriptBackfillResponseBody(body *ControlChatTranscriptBackfillResponseBody) (err error) {
+	if body.BackfillStatus == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("backfill_status", "body"))
+	}
+	if body.ChunkSize == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunk_size", "body"))
+	}
+	if body.Concurrency == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("concurrency", "body"))
+	}
+	if body.TotalMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("total_messages", "body"))
+	}
+	if body.ProcessedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("processed_messages", "body"))
+	}
+	if body.SealedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("sealed_messages", "body"))
+	}
+	if body.UnsealableMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unsealable_messages", "body"))
+	}
+	if body.ChunksCompleted == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunks_completed", "body"))
+	}
+	if body.ChunksLeft == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunks_left", "body"))
+	}
+	if body.UnplannedOrganizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unplanned_organizations", "body"))
+	}
+	if body.Organizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organizations", "body"))
+	}
+	if body.RequestedBy == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("requested_by", "body"))
+	}
+	if body.StartedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("started_at", "body"))
+	}
+	if body.BackfillStatus != nil {
+		if !(*body.BackfillStatus == "running" || *body.BackfillStatus == "pausing" || *body.BackfillStatus == "paused" || *body.BackfillStatus == "stopping" || *body.BackfillStatus == "completed" || *body.BackfillStatus == "stopped" || *body.BackfillStatus == "unreachable") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.backfill_status", *body.BackfillStatus, []any{"running", "pausing", "paused", "stopping", "completed", "stopped", "unreachable"}))
+		}
+	}
+	for _, e := range body.Organizations {
+		if e != nil {
+			if err2 := ValidateAdminChatTranscriptBackfillOrganizationResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.StartedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.started_at", *body.StartedAt, goa.FormatDateTime))
+	}
+	if body.PausedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.paused_at", *body.PausedAt, goa.FormatDateTime))
+	}
+	if body.FinishedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.finished_at", *body.FinishedAt, goa.FormatDateTime))
 	}
 	return
 }
@@ -103680,6 +105922,1228 @@ func ValidateBackfillMcpConnectGrantsGatewayErrorResponseBody(body *BackfillMcpC
 	return
 }
 
+// ValidateGetChatTranscriptBackfillUnauthorizedResponseBody runs the
+// validations defined on getChatTranscriptBackfill_unauthorized_response_body
+func ValidateGetChatTranscriptBackfillUnauthorizedResponseBody(body *GetChatTranscriptBackfillUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillForbiddenResponseBody runs the validations
+// defined on getChatTranscriptBackfill_forbidden_response_body
+func ValidateGetChatTranscriptBackfillForbiddenResponseBody(body *GetChatTranscriptBackfillForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillBadRequestResponseBody runs the validations
+// defined on getChatTranscriptBackfill_bad_request_response_body
+func ValidateGetChatTranscriptBackfillBadRequestResponseBody(body *GetChatTranscriptBackfillBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillNotFoundResponseBody runs the validations
+// defined on getChatTranscriptBackfill_not_found_response_body
+func ValidateGetChatTranscriptBackfillNotFoundResponseBody(body *GetChatTranscriptBackfillNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillConflictResponseBody runs the validations
+// defined on getChatTranscriptBackfill_conflict_response_body
+func ValidateGetChatTranscriptBackfillConflictResponseBody(body *GetChatTranscriptBackfillConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillUnsupportedMediaResponseBody runs the
+// validations defined on
+// getChatTranscriptBackfill_unsupported_media_response_body
+func ValidateGetChatTranscriptBackfillUnsupportedMediaResponseBody(body *GetChatTranscriptBackfillUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillInvalidResponseBody runs the validations
+// defined on getChatTranscriptBackfill_invalid_response_body
+func ValidateGetChatTranscriptBackfillInvalidResponseBody(body *GetChatTranscriptBackfillInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillInvariantViolationResponseBody runs the
+// validations defined on
+// getChatTranscriptBackfill_invariant_violation_response_body
+func ValidateGetChatTranscriptBackfillInvariantViolationResponseBody(body *GetChatTranscriptBackfillInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillUnexpectedResponseBody runs the validations
+// defined on getChatTranscriptBackfill_unexpected_response_body
+func ValidateGetChatTranscriptBackfillUnexpectedResponseBody(body *GetChatTranscriptBackfillUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateGetChatTranscriptBackfillGatewayErrorResponseBody runs the
+// validations defined on getChatTranscriptBackfill_gateway_error_response_body
+func ValidateGetChatTranscriptBackfillGatewayErrorResponseBody(body *GetChatTranscriptBackfillGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsUnauthorizedResponseBody runs the
+// validations defined on
+// listChatTranscriptOrganizations_unauthorized_response_body
+func ValidateListChatTranscriptOrganizationsUnauthorizedResponseBody(body *ListChatTranscriptOrganizationsUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsForbiddenResponseBody runs the
+// validations defined on
+// listChatTranscriptOrganizations_forbidden_response_body
+func ValidateListChatTranscriptOrganizationsForbiddenResponseBody(body *ListChatTranscriptOrganizationsForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsBadRequestResponseBody runs the
+// validations defined on
+// listChatTranscriptOrganizations_bad_request_response_body
+func ValidateListChatTranscriptOrganizationsBadRequestResponseBody(body *ListChatTranscriptOrganizationsBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsNotFoundResponseBody runs the
+// validations defined on
+// listChatTranscriptOrganizations_not_found_response_body
+func ValidateListChatTranscriptOrganizationsNotFoundResponseBody(body *ListChatTranscriptOrganizationsNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsConflictResponseBody runs the
+// validations defined on listChatTranscriptOrganizations_conflict_response_body
+func ValidateListChatTranscriptOrganizationsConflictResponseBody(body *ListChatTranscriptOrganizationsConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsUnsupportedMediaResponseBody runs the
+// validations defined on
+// listChatTranscriptOrganizations_unsupported_media_response_body
+func ValidateListChatTranscriptOrganizationsUnsupportedMediaResponseBody(body *ListChatTranscriptOrganizationsUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsInvalidResponseBody runs the
+// validations defined on listChatTranscriptOrganizations_invalid_response_body
+func ValidateListChatTranscriptOrganizationsInvalidResponseBody(body *ListChatTranscriptOrganizationsInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsInvariantViolationResponseBody runs
+// the validations defined on
+// listChatTranscriptOrganizations_invariant_violation_response_body
+func ValidateListChatTranscriptOrganizationsInvariantViolationResponseBody(body *ListChatTranscriptOrganizationsInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsUnexpectedResponseBody runs the
+// validations defined on
+// listChatTranscriptOrganizations_unexpected_response_body
+func ValidateListChatTranscriptOrganizationsUnexpectedResponseBody(body *ListChatTranscriptOrganizationsUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptOrganizationsGatewayErrorResponseBody runs the
+// validations defined on
+// listChatTranscriptOrganizations_gateway_error_response_body
+func ValidateListChatTranscriptOrganizationsGatewayErrorResponseBody(body *ListChatTranscriptOrganizationsGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionUnauthorizedResponseBody runs the
+// validations defined on
+// listChatTranscriptCompletion_unauthorized_response_body
+func ValidateListChatTranscriptCompletionUnauthorizedResponseBody(body *ListChatTranscriptCompletionUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionForbiddenResponseBody runs the
+// validations defined on listChatTranscriptCompletion_forbidden_response_body
+func ValidateListChatTranscriptCompletionForbiddenResponseBody(body *ListChatTranscriptCompletionForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionBadRequestResponseBody runs the
+// validations defined on listChatTranscriptCompletion_bad_request_response_body
+func ValidateListChatTranscriptCompletionBadRequestResponseBody(body *ListChatTranscriptCompletionBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionNotFoundResponseBody runs the
+// validations defined on listChatTranscriptCompletion_not_found_response_body
+func ValidateListChatTranscriptCompletionNotFoundResponseBody(body *ListChatTranscriptCompletionNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionConflictResponseBody runs the
+// validations defined on listChatTranscriptCompletion_conflict_response_body
+func ValidateListChatTranscriptCompletionConflictResponseBody(body *ListChatTranscriptCompletionConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionUnsupportedMediaResponseBody runs the
+// validations defined on
+// listChatTranscriptCompletion_unsupported_media_response_body
+func ValidateListChatTranscriptCompletionUnsupportedMediaResponseBody(body *ListChatTranscriptCompletionUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionInvalidResponseBody runs the validations
+// defined on listChatTranscriptCompletion_invalid_response_body
+func ValidateListChatTranscriptCompletionInvalidResponseBody(body *ListChatTranscriptCompletionInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionInvariantViolationResponseBody runs the
+// validations defined on
+// listChatTranscriptCompletion_invariant_violation_response_body
+func ValidateListChatTranscriptCompletionInvariantViolationResponseBody(body *ListChatTranscriptCompletionInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionUnexpectedResponseBody runs the
+// validations defined on listChatTranscriptCompletion_unexpected_response_body
+func ValidateListChatTranscriptCompletionUnexpectedResponseBody(body *ListChatTranscriptCompletionUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateListChatTranscriptCompletionGatewayErrorResponseBody runs the
+// validations defined on
+// listChatTranscriptCompletion_gateway_error_response_body
+func ValidateListChatTranscriptCompletionGatewayErrorResponseBody(body *ListChatTranscriptCompletionGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillUnauthorizedResponseBody runs the
+// validations defined on startChatTranscriptBackfill_unauthorized_response_body
+func ValidateStartChatTranscriptBackfillUnauthorizedResponseBody(body *StartChatTranscriptBackfillUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillForbiddenResponseBody runs the
+// validations defined on startChatTranscriptBackfill_forbidden_response_body
+func ValidateStartChatTranscriptBackfillForbiddenResponseBody(body *StartChatTranscriptBackfillForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillBadRequestResponseBody runs the
+// validations defined on startChatTranscriptBackfill_bad_request_response_body
+func ValidateStartChatTranscriptBackfillBadRequestResponseBody(body *StartChatTranscriptBackfillBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillNotFoundResponseBody runs the validations
+// defined on startChatTranscriptBackfill_not_found_response_body
+func ValidateStartChatTranscriptBackfillNotFoundResponseBody(body *StartChatTranscriptBackfillNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillConflictResponseBody runs the validations
+// defined on startChatTranscriptBackfill_conflict_response_body
+func ValidateStartChatTranscriptBackfillConflictResponseBody(body *StartChatTranscriptBackfillConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillUnsupportedMediaResponseBody runs the
+// validations defined on
+// startChatTranscriptBackfill_unsupported_media_response_body
+func ValidateStartChatTranscriptBackfillUnsupportedMediaResponseBody(body *StartChatTranscriptBackfillUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillInvalidResponseBody runs the validations
+// defined on startChatTranscriptBackfill_invalid_response_body
+func ValidateStartChatTranscriptBackfillInvalidResponseBody(body *StartChatTranscriptBackfillInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillInvariantViolationResponseBody runs the
+// validations defined on
+// startChatTranscriptBackfill_invariant_violation_response_body
+func ValidateStartChatTranscriptBackfillInvariantViolationResponseBody(body *StartChatTranscriptBackfillInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillUnexpectedResponseBody runs the
+// validations defined on startChatTranscriptBackfill_unexpected_response_body
+func ValidateStartChatTranscriptBackfillUnexpectedResponseBody(body *StartChatTranscriptBackfillUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateStartChatTranscriptBackfillGatewayErrorResponseBody runs the
+// validations defined on
+// startChatTranscriptBackfill_gateway_error_response_body
+func ValidateStartChatTranscriptBackfillGatewayErrorResponseBody(body *StartChatTranscriptBackfillGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillUnauthorizedResponseBody runs the
+// validations defined on
+// controlChatTranscriptBackfill_unauthorized_response_body
+func ValidateControlChatTranscriptBackfillUnauthorizedResponseBody(body *ControlChatTranscriptBackfillUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillForbiddenResponseBody runs the
+// validations defined on controlChatTranscriptBackfill_forbidden_response_body
+func ValidateControlChatTranscriptBackfillForbiddenResponseBody(body *ControlChatTranscriptBackfillForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillBadRequestResponseBody runs the
+// validations defined on
+// controlChatTranscriptBackfill_bad_request_response_body
+func ValidateControlChatTranscriptBackfillBadRequestResponseBody(body *ControlChatTranscriptBackfillBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillNotFoundResponseBody runs the
+// validations defined on controlChatTranscriptBackfill_not_found_response_body
+func ValidateControlChatTranscriptBackfillNotFoundResponseBody(body *ControlChatTranscriptBackfillNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillConflictResponseBody runs the
+// validations defined on controlChatTranscriptBackfill_conflict_response_body
+func ValidateControlChatTranscriptBackfillConflictResponseBody(body *ControlChatTranscriptBackfillConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillUnsupportedMediaResponseBody runs the
+// validations defined on
+// controlChatTranscriptBackfill_unsupported_media_response_body
+func ValidateControlChatTranscriptBackfillUnsupportedMediaResponseBody(body *ControlChatTranscriptBackfillUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillInvalidResponseBody runs the
+// validations defined on controlChatTranscriptBackfill_invalid_response_body
+func ValidateControlChatTranscriptBackfillInvalidResponseBody(body *ControlChatTranscriptBackfillInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillInvariantViolationResponseBody runs the
+// validations defined on
+// controlChatTranscriptBackfill_invariant_violation_response_body
+func ValidateControlChatTranscriptBackfillInvariantViolationResponseBody(body *ControlChatTranscriptBackfillInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillUnexpectedResponseBody runs the
+// validations defined on controlChatTranscriptBackfill_unexpected_response_body
+func ValidateControlChatTranscriptBackfillUnexpectedResponseBody(body *ControlChatTranscriptBackfillUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateControlChatTranscriptBackfillGatewayErrorResponseBody runs the
+// validations defined on
+// controlChatTranscriptBackfill_gateway_error_response_body
+func ValidateControlChatTranscriptBackfillGatewayErrorResponseBody(body *ControlChatTranscriptBackfillGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
 // ValidateGetProjectRedeployPreviewUnauthorizedResponseBody runs the
 // validations defined on getProjectRedeployPreview_unauthorized_response_body
 func ValidateGetProjectRedeployPreviewUnauthorizedResponseBody(body *GetProjectRedeployPreviewUnauthorizedResponseBody) (err error) {
@@ -117549,6 +121013,131 @@ func ValidateAdminCustomerUsageProductCostResponseBody(body *AdminCustomerUsageP
 		if !(*body.ProductID == "agent_session_storage" || *body.ProductID == "risk_content_scans" || *body.ProductID == "mcp_egress") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.product_id", *body.ProductID, []any{"agent_session_storage", "risk_content_scans", "mcp_egress"}))
 		}
+	}
+	return
+}
+
+// ValidateAdminChatTranscriptBackfillResponseBody runs the validations defined
+// on AdminChatTranscriptBackfillResponseBody
+func ValidateAdminChatTranscriptBackfillResponseBody(body *AdminChatTranscriptBackfillResponseBody) (err error) {
+	if body.BackfillStatus == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("backfill_status", "body"))
+	}
+	if body.ChunkSize == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunk_size", "body"))
+	}
+	if body.Concurrency == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("concurrency", "body"))
+	}
+	if body.TotalMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("total_messages", "body"))
+	}
+	if body.ProcessedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("processed_messages", "body"))
+	}
+	if body.SealedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("sealed_messages", "body"))
+	}
+	if body.UnsealableMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unsealable_messages", "body"))
+	}
+	if body.ChunksCompleted == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunks_completed", "body"))
+	}
+	if body.ChunksLeft == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("chunks_left", "body"))
+	}
+	if body.UnplannedOrganizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unplanned_organizations", "body"))
+	}
+	if body.Organizations == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organizations", "body"))
+	}
+	if body.RequestedBy == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("requested_by", "body"))
+	}
+	if body.StartedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("started_at", "body"))
+	}
+	if body.BackfillStatus != nil {
+		if !(*body.BackfillStatus == "running" || *body.BackfillStatus == "pausing" || *body.BackfillStatus == "paused" || *body.BackfillStatus == "stopping" || *body.BackfillStatus == "completed" || *body.BackfillStatus == "stopped" || *body.BackfillStatus == "unreachable") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.backfill_status", *body.BackfillStatus, []any{"running", "pausing", "paused", "stopping", "completed", "stopped", "unreachable"}))
+		}
+	}
+	for _, e := range body.Organizations {
+		if e != nil {
+			if err2 := ValidateAdminChatTranscriptBackfillOrganizationResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.StartedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.started_at", *body.StartedAt, goa.FormatDateTime))
+	}
+	if body.PausedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.paused_at", *body.PausedAt, goa.FormatDateTime))
+	}
+	if body.FinishedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.finished_at", *body.FinishedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateAdminChatTranscriptBackfillOrganizationResponseBody runs the
+// validations defined on AdminChatTranscriptBackfillOrganizationResponseBody
+func ValidateAdminChatTranscriptBackfillOrganizationResponseBody(body *AdminChatTranscriptBackfillOrganizationResponseBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.OrganizationStatus == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_status", "body"))
+	}
+	if body.TotalMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("total_messages", "body"))
+	}
+	if body.ProcessedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("processed_messages", "body"))
+	}
+	if body.UnsealableMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("unsealable_messages", "body"))
+	}
+	if body.SkippedProjects == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("skipped_projects", "body"))
+	}
+	if body.OrganizationStatus != nil {
+		if !(*body.OrganizationStatus == "waiting" || *body.OrganizationStatus == "sealing" || *body.OrganizationStatus == "failed" || *body.OrganizationStatus == "done" || *body.OrganizationStatus == "skipped") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.organization_status", *body.OrganizationStatus, []any{"waiting", "sealing", "failed", "done", "skipped"}))
+		}
+	}
+	return
+}
+
+// ValidateAdminChatTranscriptOrganizationResponseBody runs the validations
+// defined on AdminChatTranscriptOrganizationResponseBody
+func ValidateAdminChatTranscriptOrganizationResponseBody(body *AdminChatTranscriptOrganizationResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	return
+}
+
+// ValidateAdminChatTranscriptCompletionResponseBody runs the validations
+// defined on AdminChatTranscriptCompletionResponseBody
+func ValidateAdminChatTranscriptCompletionResponseBody(body *AdminChatTranscriptCompletionResponseBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.TotalMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("total_messages", "body"))
+	}
+	if body.SealedMessages == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("sealed_messages", "body"))
 	}
 	return
 }

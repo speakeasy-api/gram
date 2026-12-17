@@ -28469,6 +28469,1176 @@ func DecodeBackfillMcpConnectGrantsResponse(decoder func(*http.Response) goahttp
 	}
 }
 
+// BuildGetChatTranscriptBackfillRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "getChatTranscriptBackfill" endpoint
+func (c *Client) BuildGetChatTranscriptBackfillRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetChatTranscriptBackfillAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "getChatTranscriptBackfill", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetChatTranscriptBackfillRequest returns an encoder for requests sent
+// to the admin getChatTranscriptBackfill server.
+func EncodeGetChatTranscriptBackfillRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.GetChatTranscriptBackfillPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "getChatTranscriptBackfill", "*admin.GetChatTranscriptBackfillPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeGetChatTranscriptBackfillResponse returns a decoder for responses
+// returned by the admin getChatTranscriptBackfill endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeGetChatTranscriptBackfillResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetChatTranscriptBackfillResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetChatTranscriptBackfillResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			res := NewGetChatTranscriptBackfillResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetChatTranscriptBackfillUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetChatTranscriptBackfillForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetChatTranscriptBackfillBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetChatTranscriptBackfillNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetChatTranscriptBackfillConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetChatTranscriptBackfillUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetChatTranscriptBackfillInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetChatTranscriptBackfillInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+				}
+				err = ValidateGetChatTranscriptBackfillInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+				}
+				return nil, NewGetChatTranscriptBackfillInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetChatTranscriptBackfillUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+				}
+				err = ValidateGetChatTranscriptBackfillUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+				}
+				return nil, NewGetChatTranscriptBackfillUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "getChatTranscriptBackfill", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetChatTranscriptBackfillGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "getChatTranscriptBackfill", err)
+			}
+			err = ValidateGetChatTranscriptBackfillGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "getChatTranscriptBackfill", err)
+			}
+			return nil, NewGetChatTranscriptBackfillGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "getChatTranscriptBackfill", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListChatTranscriptOrganizationsRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "listChatTranscriptOrganizations" endpoint
+func (c *Client) BuildListChatTranscriptOrganizationsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListChatTranscriptOrganizationsAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listChatTranscriptOrganizations", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListChatTranscriptOrganizationsRequest returns an encoder for requests
+// sent to the admin listChatTranscriptOrganizations server.
+func EncodeListChatTranscriptOrganizationsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListChatTranscriptOrganizationsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listChatTranscriptOrganizations", "*admin.ListChatTranscriptOrganizationsPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		return nil
+	}
+}
+
+// DecodeListChatTranscriptOrganizationsResponse returns a decoder for
+// responses returned by the admin listChatTranscriptOrganizations endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeListChatTranscriptOrganizationsResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListChatTranscriptOrganizationsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListChatTranscriptOrganizationsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			res := NewListChatTranscriptOrganizationsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListChatTranscriptOrganizationsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListChatTranscriptOrganizationsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListChatTranscriptOrganizationsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListChatTranscriptOrganizationsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListChatTranscriptOrganizationsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListChatTranscriptOrganizationsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListChatTranscriptOrganizationsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListChatTranscriptOrganizationsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+				}
+				err = ValidateListChatTranscriptOrganizationsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+				}
+				return nil, NewListChatTranscriptOrganizationsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListChatTranscriptOrganizationsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+				}
+				err = ValidateListChatTranscriptOrganizationsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+				}
+				return nil, NewListChatTranscriptOrganizationsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listChatTranscriptOrganizations", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListChatTranscriptOrganizationsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptOrganizations", err)
+			}
+			err = ValidateListChatTranscriptOrganizationsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptOrganizations", err)
+			}
+			return nil, NewListChatTranscriptOrganizationsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listChatTranscriptOrganizations", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListChatTranscriptCompletionRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "listChatTranscriptCompletion" endpoint
+func (c *Client) BuildListChatTranscriptCompletionRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListChatTranscriptCompletionAdminPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "listChatTranscriptCompletion", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListChatTranscriptCompletionRequest returns an encoder for requests
+// sent to the admin listChatTranscriptCompletion server.
+func EncodeListChatTranscriptCompletionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ListChatTranscriptCompletionPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "listChatTranscriptCompletion", "*admin.ListChatTranscriptCompletionPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		values := req.URL.Query()
+		if p.Cursor != nil {
+			values.Add("cursor", *p.Cursor)
+		}
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListChatTranscriptCompletionResponse returns a decoder for responses
+// returned by the admin listChatTranscriptCompletion endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeListChatTranscriptCompletionResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListChatTranscriptCompletionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListChatTranscriptCompletionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			res := NewListChatTranscriptCompletionResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListChatTranscriptCompletionUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListChatTranscriptCompletionForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListChatTranscriptCompletionBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListChatTranscriptCompletionNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListChatTranscriptCompletionConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListChatTranscriptCompletionUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListChatTranscriptCompletionInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListChatTranscriptCompletionInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+				}
+				err = ValidateListChatTranscriptCompletionInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+				}
+				return nil, NewListChatTranscriptCompletionInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListChatTranscriptCompletionUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+				}
+				err = ValidateListChatTranscriptCompletionUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+				}
+				return nil, NewListChatTranscriptCompletionUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "listChatTranscriptCompletion", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListChatTranscriptCompletionGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "listChatTranscriptCompletion", err)
+			}
+			err = ValidateListChatTranscriptCompletionGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "listChatTranscriptCompletion", err)
+			}
+			return nil, NewListChatTranscriptCompletionGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "listChatTranscriptCompletion", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildStartChatTranscriptBackfillRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "startChatTranscriptBackfill" endpoint
+func (c *Client) BuildStartChatTranscriptBackfillRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: StartChatTranscriptBackfillAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "startChatTranscriptBackfill", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeStartChatTranscriptBackfillRequest returns an encoder for requests
+// sent to the admin startChatTranscriptBackfill server.
+func EncodeStartChatTranscriptBackfillRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.StartChatTranscriptBackfillPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "startChatTranscriptBackfill", "*admin.StartChatTranscriptBackfillPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewStartChatTranscriptBackfillRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "startChatTranscriptBackfill", err)
+		}
+		return nil
+	}
+}
+
+// DecodeStartChatTranscriptBackfillResponse returns a decoder for responses
+// returned by the admin startChatTranscriptBackfill endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeStartChatTranscriptBackfillResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeStartChatTranscriptBackfillResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body StartChatTranscriptBackfillResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			res := NewStartChatTranscriptBackfillAdminChatTranscriptBackfillOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body StartChatTranscriptBackfillUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body StartChatTranscriptBackfillForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body StartChatTranscriptBackfillBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body StartChatTranscriptBackfillNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body StartChatTranscriptBackfillConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body StartChatTranscriptBackfillUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body StartChatTranscriptBackfillInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body StartChatTranscriptBackfillInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+				}
+				err = ValidateStartChatTranscriptBackfillInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+				}
+				return nil, NewStartChatTranscriptBackfillInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body StartChatTranscriptBackfillUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+				}
+				err = ValidateStartChatTranscriptBackfillUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+				}
+				return nil, NewStartChatTranscriptBackfillUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "startChatTranscriptBackfill", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body StartChatTranscriptBackfillGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "startChatTranscriptBackfill", err)
+			}
+			err = ValidateStartChatTranscriptBackfillGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "startChatTranscriptBackfill", err)
+			}
+			return nil, NewStartChatTranscriptBackfillGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "startChatTranscriptBackfill", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildControlChatTranscriptBackfillRequest instantiates a HTTP request object
+// with method and path set to call the "admin" service
+// "controlChatTranscriptBackfill" endpoint
+func (c *Client) BuildControlChatTranscriptBackfillRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ControlChatTranscriptBackfillAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "controlChatTranscriptBackfill", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeControlChatTranscriptBackfillRequest returns an encoder for requests
+// sent to the admin controlChatTranscriptBackfill server.
+func EncodeControlChatTranscriptBackfillRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.ControlChatTranscriptBackfillPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "controlChatTranscriptBackfill", "*admin.ControlChatTranscriptBackfillPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewControlChatTranscriptBackfillRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "controlChatTranscriptBackfill", err)
+		}
+		return nil
+	}
+}
+
+// DecodeControlChatTranscriptBackfillResponse returns a decoder for responses
+// returned by the admin controlChatTranscriptBackfill endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeControlChatTranscriptBackfillResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeControlChatTranscriptBackfillResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ControlChatTranscriptBackfillResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			res := NewControlChatTranscriptBackfillAdminChatTranscriptBackfillOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ControlChatTranscriptBackfillUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ControlChatTranscriptBackfillForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ControlChatTranscriptBackfillBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ControlChatTranscriptBackfillNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ControlChatTranscriptBackfillConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ControlChatTranscriptBackfillUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ControlChatTranscriptBackfillInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ControlChatTranscriptBackfillInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+				}
+				err = ValidateControlChatTranscriptBackfillInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+				}
+				return nil, NewControlChatTranscriptBackfillInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ControlChatTranscriptBackfillUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+				}
+				err = ValidateControlChatTranscriptBackfillUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+				}
+				return nil, NewControlChatTranscriptBackfillUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "controlChatTranscriptBackfill", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ControlChatTranscriptBackfillGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "controlChatTranscriptBackfill", err)
+			}
+			err = ValidateControlChatTranscriptBackfillGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "controlChatTranscriptBackfill", err)
+			}
+			return nil, NewControlChatTranscriptBackfillGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "controlChatTranscriptBackfill", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetProjectRedeployPreviewRequest instantiates a HTTP request object
 // with method and path set to call the "admin" service
 // "getProjectRedeployPreview" endpoint
@@ -41145,6 +42315,87 @@ func unmarshalAdminCustomerUsageProductCostResponseBodyToAdminAdminCustomerUsage
 	res := &admin.AdminCustomerUsageProductCost{
 		ProductID: *v.ProductID,
 		CostUsd:   *v.CostUsd,
+	}
+
+	return res
+}
+
+// unmarshalAdminChatTranscriptBackfillResponseBodyToAdminAdminChatTranscriptBackfill
+// builds a value of type *admin.AdminChatTranscriptBackfill from a value of
+// type *AdminChatTranscriptBackfillResponseBody.
+func unmarshalAdminChatTranscriptBackfillResponseBodyToAdminAdminChatTranscriptBackfill(v *AdminChatTranscriptBackfillResponseBody) *admin.AdminChatTranscriptBackfill {
+	if v == nil {
+		return nil
+	}
+	res := &admin.AdminChatTranscriptBackfill{
+		BackfillStatus:         *v.BackfillStatus,
+		ChunkSize:              *v.ChunkSize,
+		Concurrency:            *v.Concurrency,
+		TotalMessages:          *v.TotalMessages,
+		ProcessedMessages:      *v.ProcessedMessages,
+		SealedMessages:         *v.SealedMessages,
+		UnsealableMessages:     *v.UnsealableMessages,
+		ChunksCompleted:        *v.ChunksCompleted,
+		ChunksLeft:             *v.ChunksLeft,
+		UnplannedOrganizations: *v.UnplannedOrganizations,
+		MessagesPerSecond:      v.MessagesPerSecond,
+		EtaSeconds:             v.EtaSeconds,
+		LastError:              v.LastError,
+		RequestedBy:            *v.RequestedBy,
+		StartedAt:              *v.StartedAt,
+		PausedAt:               v.PausedAt,
+		PausedBy:               v.PausedBy,
+		FinishedAt:             v.FinishedAt,
+	}
+	res.Organizations = make([]*admin.AdminChatTranscriptBackfillOrganization, len(v.Organizations))
+	for i, val := range v.Organizations {
+		if val == nil {
+			res.Organizations[i] = nil
+			continue
+		}
+		res.Organizations[i] = unmarshalAdminChatTranscriptBackfillOrganizationResponseBodyToAdminAdminChatTranscriptBackfillOrganization(val)
+	}
+
+	return res
+}
+
+// unmarshalAdminChatTranscriptBackfillOrganizationResponseBodyToAdminAdminChatTranscriptBackfillOrganization
+// builds a value of type *admin.AdminChatTranscriptBackfillOrganization from a
+// value of type *AdminChatTranscriptBackfillOrganizationResponseBody.
+func unmarshalAdminChatTranscriptBackfillOrganizationResponseBodyToAdminAdminChatTranscriptBackfillOrganization(v *AdminChatTranscriptBackfillOrganizationResponseBody) *admin.AdminChatTranscriptBackfillOrganization {
+	res := &admin.AdminChatTranscriptBackfillOrganization{
+		OrganizationID:     *v.OrganizationID,
+		OrganizationStatus: *v.OrganizationStatus,
+		TotalMessages:      *v.TotalMessages,
+		ProcessedMessages:  *v.ProcessedMessages,
+		UnsealableMessages: *v.UnsealableMessages,
+		SkippedProjects:    *v.SkippedProjects,
+	}
+
+	return res
+}
+
+// unmarshalAdminChatTranscriptOrganizationResponseBodyToAdminAdminChatTranscriptOrganization
+// builds a value of type *admin.AdminChatTranscriptOrganization from a value
+// of type *AdminChatTranscriptOrganizationResponseBody.
+func unmarshalAdminChatTranscriptOrganizationResponseBodyToAdminAdminChatTranscriptOrganization(v *AdminChatTranscriptOrganizationResponseBody) *admin.AdminChatTranscriptOrganization {
+	res := &admin.AdminChatTranscriptOrganization{
+		ID:   *v.ID,
+		Name: *v.Name,
+		Slug: *v.Slug,
+	}
+
+	return res
+}
+
+// unmarshalAdminChatTranscriptCompletionResponseBodyToAdminAdminChatTranscriptCompletion
+// builds a value of type *admin.AdminChatTranscriptCompletion from a value of
+// type *AdminChatTranscriptCompletionResponseBody.
+func unmarshalAdminChatTranscriptCompletionResponseBodyToAdminAdminChatTranscriptCompletion(v *AdminChatTranscriptCompletionResponseBody) *admin.AdminChatTranscriptCompletion {
+	res := &admin.AdminChatTranscriptCompletion{
+		OrganizationID: *v.OrganizationID,
+		TotalMessages:  *v.TotalMessages,
+		SealedMessages: *v.SealedMessages,
 	}
 
 	return res

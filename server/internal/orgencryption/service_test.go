@@ -73,6 +73,24 @@ func TestEncryptor_RefusesAValueMovedToAnotherOrganization(t *testing.T) {
 	require.ErrorIs(t, err, orgencryption.ErrInvalidCiphertext)
 }
 
+// The active DEK is looked up by organization, so this takes a bug elsewhere.
+// Nothing may be sealed with another organization's key even then.
+func TestEncryptor_RefusesToSealWithAnotherOrganizationsKey(t *testing.T) {
+	t.Parallel()
+
+	ti := newTestInstance(t)
+	ti.provision(t)
+	encryptor := ti.encryptor(t)
+	ciphertext, err := encryptor.Encrypt(t.Context(), column, []byte("secret"))
+	require.NoError(t, err)
+	envelope, err := encryption.ParseEnvelope(ciphertext)
+	require.NoError(t, err)
+
+	ti.fixture.Service.MisfileDataKey(envelope.DataKeyID, "org_other")
+	_, err = encryptor.Encrypt(t.Context(), column, []byte("secret"))
+	require.ErrorIs(t, err, orgencryption.ErrInvalidState)
+}
+
 func TestEncryptor_RefusesApplicationKeyCiphertext(t *testing.T) {
 	t.Parallel()
 

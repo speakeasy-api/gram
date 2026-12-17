@@ -142,9 +142,9 @@ func TestBodyChangeCommittedWithoutItsTranscript(t *testing.T) {
 
 		_, err = f.store.Load(t.Context(), f.org, f.project, id)
 		require.ErrorIs(t, err, ErrStale, "re-enabling the project needs a backfill first")
-		page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 10)
+		page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 10)
 		require.NoError(t, err)
-		require.Equal(t, 1, page.Count)
+		require.Equal(t, 1, page.Sealed)
 		require.JSONEq(t, `{"example":"new summary"}`, f.summaries(t, id))
 	})
 }

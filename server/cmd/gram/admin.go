@@ -623,6 +623,7 @@ func newAdminCommand() *cli.Command {
 				projectRedeployer = deployments.NewStaffRedeployer(logger, tracerProvider, db, temporalEnv, audit.NewLogger())
 				adminService.SetProjectRedeployer(projectRedeployer)
 				adminService.SetMemoryEvalRunStarter(&background.TemporalMemoryEvalRunStarter{TemporalEnv: temporalEnv})
+				adminService.SetChatTranscriptBackfills(&background.ChatTranscriptBackfillClient{TemporalEnv: temporalEnv})
 				customDomainLifecycle = &background.CustomDomainRegistrationClient{TemporalEnv: temporalEnv}
 				adminService.SetCustomDomainLifecycle(customDomainLifecycle)
 			}

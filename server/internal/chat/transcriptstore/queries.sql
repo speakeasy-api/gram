@@ -12,6 +12,29 @@ WHERE m.id = @message_id AND m.project_id = @project_id AND p.organization_id = 
 FOR NO KEY UPDATE OF m
 FOR SHARE OF c, p;
 
+-- name: LockChatMessages :many
+-- LockChatMessage for a batch, locked in ID order so two batches over the same
+-- messages cannot deadlock. A message that is gone, or belongs to another
+-- project or organization, is left out. has_transcript reports whether it has a
+-- transcript in the current format.
+-- The chats and the project are locked FOR KEY SHARE, which stops them from being
+-- deleted or moved to another project or organization, and lets every other
+-- update through. FOR SHARE would stop those too: the batches of a backfill
+-- overlap, so an update of the project would wait until the backfill is done.
+-- The transcript's project is compared with IS NOT DISTINCT FROM, which cannot
+-- use the index on project_id. Until the table is analyzed, that index looks as
+-- cheap as the primary key for a project that has just started to seal, and each
+-- batch would then read every transcript of the project.
+SELECT sqlc.embed(m), (t.message_id IS NOT NULL)::boolean AS has_transcript
+FROM chat_messages m
+JOIN chats c ON c.id = m.chat_id AND c.project_id = m.project_id
+JOIN projects p ON p.id = c.project_id
+LEFT JOIN chat_message_transcripts t ON t.message_id = m.id AND t.project_id IS NOT DISTINCT FROM m.project_id AND t.source_hash IS NULL
+WHERE m.id = ANY(@message_ids::uuid[]) AND m.project_id = @project_id AND p.organization_id = @organization_id
+ORDER BY m.id
+FOR NO KEY UPDATE OF m
+FOR KEY SHARE OF c, p;
+
 -- name: CurrentCiphertext :one
 -- The transcript an update decrypts and changes, locked until the transaction
 -- ends. Take it only after LockChatMessage has locked the message. A legacy transcript
@@ -59,6 +82,18 @@ VALUES (@message_id, @project_id, @organization_id, @ciphertext)
 ON CONFLICT (message_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, source_hash = NULL, updated_at = clock_timestamp()
 WHERE chat_message_transcripts.project_id = @project_id AND chat_message_transcripts.organization_id = @organization_id;
 
+-- name: SealTranscripts :execrows
+-- SealTranscript for a batch of locked messages. The two lists are read in
+-- lockstep.
+INSERT INTO chat_message_transcripts (message_id, project_id, organization_id, ciphertext)
+SELECT sealed.message_id, @project_id::uuid, @organization_id::text, sealed.ciphertext
+FROM (
+  SELECT unnest(@message_ids::uuid[]) AS message_id,
+         unnest(@ciphertexts::text[]) AS ciphertext
+) AS sealed
+ON CONFLICT (message_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, source_hash = NULL, updated_at = clock_timestamp()
+WHERE chat_message_transcripts.project_id = EXCLUDED.project_id AND chat_message_transcripts.organization_id = EXCLUDED.organization_id;
+
 -- name: Load :one
 -- A transcript that still carries the legacy source_hash was sealed before protected fields
 -- updates resealed it, so it may be stale: it reads as missing until backfill
@@ -72,12 +107,60 @@ JOIN chat_message_transcripts t ON t.message_id = m.id AND t.project_id = m.proj
 WHERE m.id = @message_id AND m.project_id = @project_id AND p.organization_id = @organization_id
   AND t.source_hash IS NULL;
 
--- name: Backfill :many
-SELECT m.id FROM chat_messages m
-JOIN chats c ON c.id = m.chat_id AND c.project_id = m.project_id
-JOIN projects p ON p.id = c.project_id
+-- name: OwnsProject :one
+-- Whether the project belongs to the organization. The other queries match
+-- nothing for a wrong pair, which looks the same as a project with nothing left
+-- to seal, so a backfill asks first.
+SELECT EXISTS (
+  SELECT 1 FROM projects p WHERE p.id = @project_id::uuid AND p.organization_id = @organization_id
+)::boolean AS owned;
+
+-- name: ListBackfillPage :many
+-- The next messages of the project in ID order, each with whether its chat is
+-- in the same project, without which it cannot be sealed. A page ends at
+-- until_id when there is one. Reads no body.
+SELECT m.id, (c.id IS NOT NULL)::boolean AS attributed
+FROM chat_messages m
+JOIN projects p ON p.id = m.project_id
+LEFT JOIN chats c ON c.id = m.chat_id AND c.project_id = m.project_id
 WHERE m.project_id = @project_id AND p.organization_id = @organization_id AND m.id > @after_id
+  AND (sqlc.narg('until_id')::uuid IS NULL OR m.id <= sqlc.narg('until_id')::uuid)
 ORDER BY m.id LIMIT @page_limit;
+
+-- name: ListBackfillSlices :many
+-- Cuts the project's messages, in ID order, into slices of slice_size: one row
+-- per slice, with the last message it holds and how many messages the project
+-- has up to there. An index-only scan, so it stays cheap on a project too large
+-- for Progress.
+SELECT numbered.id AS until_id, numbered.position::bigint AS position
+FROM (
+  SELECT m.id,
+         row_number() OVER (ORDER BY m.id) AS position,
+         lead(m.id) OVER (ORDER BY m.id) IS NULL AS is_last
+  FROM chat_messages m
+  WHERE m.project_id = (
+    SELECT p.id FROM projects p WHERE p.id = @project_id::uuid AND p.organization_id = @organization_id
+  )
+) AS numbered
+WHERE numbered.position % @slice_size::bigint = 0 OR numbered.is_last
+ORDER BY numbered.position;
+
+-- name: ListOrganizationCompletion :many
+-- How many messages each organization has in its projects, and how many of them
+-- have a transcript. Both are index-only counts, so a transcript that still
+-- carries the legacy source_hash counts too.
+SELECT p.organization_id,
+       sum(messages.total)::bigint AS messages,
+       sum(transcripts.total)::bigint AS transcripts
+FROM projects p
+CROSS JOIN LATERAL (
+  SELECT count(*) AS total FROM chat_messages m WHERE m.project_id = p.id
+) AS messages
+CROSS JOIN LATERAL (
+  SELECT count(*) AS total FROM chat_message_transcripts t WHERE t.project_id = p.id
+) AS transcripts
+WHERE p.organization_id = ANY(@organization_ids::text[]) AND p.deleted IS FALSE
+GROUP BY p.organization_id;
 
 -- name: Progress :one
 SELECT count(*) FILTER (WHERE m.project_id = c.project_id AND t.message_id IS NOT NULL AND t.source_hash IS NULL)::bigint AS current,
@@ -101,14 +184,26 @@ SELECT EXISTS (
     )
 )::boolean AS unsealed;
 
--- name: UpdateMessageMetadata :execrows
--- Plaintext-free metadata for a row resealed from its own columns (ResealChatMessages and
--- backfill), in the same transaction, while LockChatMessage's lock keeps the
--- protected fields unchanged. Inserts and updates write it with the row.
-UPDATE chat_messages
-SET tool_call_count = @tool_call_count::integer, content_bytes = @content_bytes::integer,
-    content_raw_bytes = @content_raw_bytes::integer, tool_calls_bytes = @tool_calls_bytes::integer
-WHERE id = @message_id AND project_id = @project_id::uuid;
+-- name: UpdateMessagesMetadata :exec
+-- Plaintext-free metadata for rows resealed from their own columns
+-- (ResealChatMessages and Backfill), in the same transaction, while the lock of
+-- LockChatMessages keeps the protected fields unchanged. Inserts and updates
+-- write it with the row. A row that already holds it is not written again: the
+-- table is large and has many indexes. The lists are read in lockstep.
+UPDATE chat_messages AS m
+SET tool_call_count = measured.tool_call_count, content_bytes = measured.content_bytes,
+    content_raw_bytes = measured.content_raw_bytes, tool_calls_bytes = measured.tool_calls_bytes
+FROM (
+  SELECT unnest(@message_ids::uuid[]) AS message_id,
+         unnest(@tool_call_counts::integer[]) AS tool_call_count,
+         unnest(@content_bytes::integer[]) AS content_bytes,
+         unnest(@content_raw_bytes::integer[]) AS content_raw_bytes,
+         unnest(@tool_calls_bytes::integer[]) AS tool_calls_bytes
+) AS measured, projects p
+WHERE m.id = measured.message_id AND m.project_id = @project_id::uuid
+  AND p.id = m.project_id AND p.organization_id = @organization_id
+  AND (m.tool_call_count, m.content_bytes, m.content_raw_bytes, m.tool_calls_bytes)
+      IS DISTINCT FROM (measured.tool_call_count, measured.content_bytes, measured.content_raw_bytes, measured.tool_calls_bytes);
 
 -- name: InsertChatMessages :copyfrom
 -- Stores new messages with their metadata. The caller supplies every id, so

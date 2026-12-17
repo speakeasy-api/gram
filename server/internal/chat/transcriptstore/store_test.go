@@ -195,6 +195,48 @@ func TestResealLocksTheMessageUntilCommit(t *testing.T) {
 	_, err = f.store.Load(t.Context(), f.org, f.project, id)
 	require.NoError(t, err)
 }
+
+// A backfill seals one batch after another in the same project, so a lock that
+// stopped ordinary updates of the project or its chats would stop them until
+// the backfill is done. Only a move to another tenant must wait.
+func TestResealStopsOnlyMovesOfTheChatAndProject(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	other := f.addTenant(t)
+	id := uuid.New()
+	f.add(t, id)
+	tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises lock lifetime; fixture data uses generated queries.
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	require.NoError(t, f.store.ResealChatMessages(t.Context(), tx, f.org, f.project, []uuid.UUID{id}))
+
+	update := func(run func(*fixturerepo.Queries) (int64, error)) error {
+		edit, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary exercises lock lifetime; fixture data uses generated queries.
+		require.NoError(t, err)
+		defer func() { _ = edit.Rollback(t.Context()) }()
+		_, err = edit.Exec(t.Context(), `SET LOCAL lock_timeout='100ms'`) //nolint:glint // notestingrawsql: transaction-local lock timeout is part of the locking protocol under test.
+		require.NoError(t, err)
+		changed, err := run(fixturerepo.New(edit))
+		if err == nil {
+			require.EqualValues(t, 1, changed)
+		}
+		return err
+	}
+
+	require.NoError(t, update(func(q *fixturerepo.Queries) (int64, error) { return q.RenameProject(t.Context(), "renamed", f.project) }))
+	require.NoError(t, update(func(q *fixturerepo.Queries) (int64, error) {
+		return q.SetChatOwner(t.Context(), pgtype.Text{String: "owner", Valid: true}, f.chat)
+	}))
+
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, update(func(q *fixturerepo.Queries) (int64, error) { return q.MoveProject(t.Context(), other.org, f.project) }), &pgErr)
+	require.Equal(t, "55P03", pgErr.Code)
+	require.ErrorAs(t, update(func(q *fixturerepo.Queries) (int64, error) {
+		return q.MoveChat(t.Context(), other.project, f.chat)
+	}), &pgErr)
+	require.Equal(t, "55P03", pgErr.Code)
+}
+
 func TestBoundedResumableBackfillAndProgress(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
@@ -209,25 +251,25 @@ func TestBoundedResumableBackfillAndProgress(t *testing.T) {
 	p, err := f.store.Progress(t.Context(), f.org, f.project)
 	require.NoError(t, err)
 	require.Equal(t, Progress{Waiting: 3, Unattributed: 1}, p)
-	first, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
+	first, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 2)
 	require.NoError(t, err)
-	require.Equal(t, BackfillPage{After: ids[0], Count: 2, More: true}, first)
-	second, err := f.store.Backfill(t.Context(), f.org, f.project, first.After, 2)
+	require.Equal(t, BackfillPage{After: ids[0], Passed: 2, Sealed: 2, More: true}, first)
+	second, err := f.store.Backfill(t.Context(), f.org, f.project, first.After, uuid.Nil, 2)
 	require.NoError(t, err)
-	require.Equal(t, BackfillPage{After: ids[2], Count: 1, More: false}, second)
+	require.Equal(t, BackfillPage{After: ids[2], Passed: 1, Sealed: 1, More: false}, second)
 	p, err = f.store.Progress(t.Context(), f.org, f.project)
 	require.NoError(t, err)
 	require.Equal(t, Progress{Current: 3, Unattributed: 1}, p)
 	lower := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	f.add(t, lower)
-	empty, err := f.store.Backfill(t.Context(), f.org, f.project, second.After, 2)
+	empty, err := f.store.Backfill(t.Context(), f.org, f.project, second.After, uuid.Nil, 2)
 	require.NoError(t, err)
-	require.Zero(t, empty.Count)
-	sweep, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 500)
+	require.Equal(t, BackfillPage{After: second.After}, empty)
+	sweep, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 500)
 	require.NoError(t, err)
-	require.Equal(t, 4, sweep.Count)
-	for _, limit := range []int32{0, -1, 501} {
-		_, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, limit)
+	require.Equal(t, BackfillPage{After: ids[2], Passed: 4, Sealed: 4}, sweep)
+	for _, limit := range []int32{0, -1, MaxBackfillPage + 1} {
+		_, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, limit)
 		require.ErrorIs(t, err, ErrInvalid)
 	}
 	_, err = f.store.Load(t.Context(), f.org, f.project, orphan)
@@ -238,7 +280,7 @@ func TestKeyFailureAndCallerRollback(t *testing.T) {
 	f := setup(t, false)
 	id := uuid.New()
 	f.add(t, id)
-	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
+	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 2)
 	require.Error(t, err)
 	require.Equal(t, BackfillPage{}, page)
 	progress, err := f.store.Progress(t.Context(), f.org, f.project)
@@ -257,7 +299,7 @@ func TestKeyFailureAndCallerRollback(t *testing.T) {
 	_, err = f.store.Load(t.Context(), f.org, f.project, low)
 	require.ErrorIs(t, err, ErrNotFound)
 	require.NoError(t, f.keys.Provisioner.Suspend(t.Context(), f.org, "example", orgencryption.SystemActor()))
-	page, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
+	page, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 2)
 	require.ErrorIs(t, err, orgencryption.ErrSuspended)
 	require.Equal(t, BackfillPage{}, page)
 	require.NotContains(t, err.Error(), f.org)
@@ -282,8 +324,8 @@ func TestSemanticJSON(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalid)
 }
 
-// afterSealExec runs a hook once, right after the SealTranscript upsert and
-// before the metadata update that follows it in the same transaction.
+// afterSealExec runs a hook once, right after the SealTranscripts upsert of a
+// transaction that has not committed yet.
 type afterSealExec struct {
 	repo.DBTX
 	once func()
@@ -291,7 +333,7 @@ type afterSealExec struct {
 
 func (d *afterSealExec) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	tag, err := d.DBTX.Exec(ctx, sql, args...) //nolint:glint // notestingrawsql: transparently intercept generated capture execution to interleave two transactions.
-	if d.once != nil && strings.Contains(sql, "-- name: SealTranscript ") {
+	if d.once != nil && strings.Contains(sql, "-- name: SealTranscripts ") {
 		f := d.once
 		d.once = nil
 		f()
@@ -299,8 +341,8 @@ func (d *afterSealExec) Exec(ctx context.Context, sql string, args ...any) (pgco
 	return tag, safe(err)
 }
 
-// Two captures of one message must not deadlock: each one updates the message
-// after its upsert, so the upsert takes a lock that makes the second wait.
+// Two captures of one message must not deadlock: each one locks the message
+// before it writes, so the second waits until the first commits.
 func TestConcurrentResealsOfOneMessageDoNotDeadlock(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
@@ -318,7 +360,7 @@ func TestConcurrentResealsOfOneMessageDoNotDeadlock(t *testing.T) {
 	hook := &afterSealExec{DBTX: first, once: func() {
 		go func() { secondDone <- f.store.ResealChatMessages(ctx, second, f.org, f.project, []uuid.UUID{id}) }()
 		// Let the second capture take every lock it can get, until it waits
-		// on one, before the first goes on to update the message.
+		// on one, before the first commits.
 		require.Eventually(t, func() bool {
 			var waiting int
 			err := f.db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting) //nolint:glint // notestingrawsql: observes lock waits to order two transactions deterministically.
@@ -358,9 +400,9 @@ func TestLegacySourceHashTranscripts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, Progress{Waiting: 1}, progress)
 
-	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, 500)
+	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, uuid.Nil, 500)
 	require.NoError(t, err)
-	require.Equal(t, 1, page.Count)
+	require.Equal(t, 1, page.Sealed)
 	opened, err := f.store.Load(ctx, f.org, f.project, id)
 	require.NoError(t, err)
 	require.Equal(t, "changed", opened.Content)
@@ -379,7 +421,7 @@ func TestBackfillRollsBackEarlierSuccessfulCopies(t *testing.T) {
 	// Fail the second insertion after the first has succeeded inside the page.
 	_, err := f.db.Exec(t.Context(), `CREATE FUNCTION fail_second_transcript() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.message_id='00000000-0000-0000-0000-000000000002'::uuid THEN RAISE EXCEPTION 'example failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_second BEFORE INSERT ON chat_message_transcripts FOR EACH ROW EXECUTE FUNCTION fail_second_transcript()`) //nolint:glint // notestingrawsql: test-only trigger DDL injects a failure after an earlier page insertion.
 	require.NoError(t, err)
-	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
+	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 2)
 	require.Error(t, err)
 	require.Equal(t, BackfillPage{}, page)
 	require.NotContains(t, err.Error(), "example failure")
@@ -388,9 +430,9 @@ func TestBackfillRollsBackEarlierSuccessfulCopies(t *testing.T) {
 	require.Equal(t, Progress{Waiting: 2}, progress)
 	_, err = f.db.Exec(t.Context(), `DROP TRIGGER fail_second ON chat_message_transcripts`) //nolint:glint // notestingrawsql: test-only trigger DDL injects a failure after an earlier page insertion.
 	require.NoError(t, err)
-	page, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 2)
+	page, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 2)
 	require.NoError(t, err)
-	require.Equal(t, 2, page.Count)
+	require.Equal(t, 2, page.Sealed)
 }
 func TestUnattributedOwnershipFailsClosed(t *testing.T) {
 	t.Parallel()
@@ -410,9 +452,12 @@ func TestUnattributedOwnershipFailsClosed(t *testing.T) {
 	progress, err := f.store.Progress(t.Context(), f.org, f.project)
 	require.NoError(t, err)
 	require.Equal(t, Progress{Unattributed: 1}, progress)
-	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 500)
+	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 500)
 	require.NoError(t, err)
-	require.Zero(t, page.Count)
+	require.Zero(t, page.Passed)
+	page, err = f.store.Backfill(t.Context(), f.org, wrong, uuid.Nil, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.Equal(t, BackfillPage{After: id, Passed: 1, Unsealable: 1}, page, "a message whose chat is in another project is counted, not sealed")
 }
 
 func TestNullnessFingerprintBackfill(t *testing.T) {
@@ -432,9 +477,9 @@ func TestNullnessFingerprintBackfill(t *testing.T) {
 			// place, and the read catches it.
 			_, err = f.store.Load(t.Context(), f.org, f.project, id)
 			require.ErrorIs(t, err, ErrStale)
-			page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 1)
+			page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 1)
 			require.NoError(t, err)
-			require.Equal(t, 1, page.Count)
+			require.Equal(t, 1, page.Sealed)
 			_, err = f.store.Load(t.Context(), f.org, f.project, id)
 			require.NoError(t, err)
 			progress, err := f.store.Progress(t.Context(), f.org, f.project)
@@ -521,9 +566,9 @@ func TestStorageErrorFingerprintBackfill(t *testing.T) {
 		opened, err := f.store.Load(t.Context(), f.org, f.project, id)
 		require.ErrorIs(t, err, ErrStale)
 		require.Equal(t, transcriptcrypto.ProtectedFields{}, opened)
-		page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 1)
+		page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 1)
 		require.NoError(t, err)
-		require.Equal(t, 1, page.Count)
+		require.Equal(t, 1, page.Sealed)
 		progress, err := f.store.Progress(t.Context(), f.org, f.project)
 		require.NoError(t, err)
 		require.Equal(t, Progress{Current: 1}, progress)
@@ -545,9 +590,9 @@ func TestStorageErrorFingerprintBackfill(t *testing.T) {
 	opened, err := f.store.Load(t.Context(), f.org, f.project, id)
 	require.ErrorIs(t, err, ErrStale)
 	require.Equal(t, transcriptcrypto.ProtectedFields{}, opened)
-	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, 1)
+	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 1)
 	require.NoError(t, err)
-	require.Equal(t, 1, page.Count)
+	require.Equal(t, 1, page.Sealed)
 	opened, err = f.store.Load(t.Context(), f.org, f.project, id)
 	require.NoError(t, err)
 	require.NotNil(t, opened.StorageError)
@@ -600,7 +645,7 @@ func TestHasUnsealedMessages(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, unsealed, "a plaintext message has no transcript")
 
-	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, 500)
+	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, uuid.Nil, 500)
 	require.NoError(t, err)
 	require.False(t, page.More)
 	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), uuid.New())
@@ -620,10 +665,10 @@ func TestBackfillKeepsTranscriptOnlyBodies(t *testing.T) {
 	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), sealed)
 	f.insert(t, NewTranscripts(f.store), unsealed)
 
-	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, 500)
+	page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, uuid.Nil, 500)
 	require.NoError(t, err)
 	require.False(t, page.More)
-	require.Equal(t, 1, page.Count, "the transcript-only message is visited but not resealed")
+	require.Equal(t, 1, page.Sealed, "the transcript-only message is visited but not resealed")
 	require.Equal(t, max(sealed.String(), unsealed.String()), page.After.String(), "the cursor still passes the skipped message")
 	ready, err := f.store.HasUnsealedMessages(ctx, f.project)
 	require.NoError(t, err)

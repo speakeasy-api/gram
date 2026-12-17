@@ -142,6 +142,13 @@ export const ADMIN_NAV_GROUPS = [
         icon: MessageSquareIcon,
       },
       {
+        to: "/chat-transcript-backfills",
+        label: "Chat transcript backfills",
+        keywords:
+          "chat messages transcripts encryption seal shadow encrypted backfill chunks pause resume kill switch",
+        icon: LockKeyholeIcon,
+      },
+      {
         to: "/encryption-transitions",
         label: "Encryption transitions",
         keywords:

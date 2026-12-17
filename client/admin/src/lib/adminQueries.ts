@@ -10,6 +10,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import {
+  getChatTranscriptBackfill,
   getHooksReleaseProgress,
   getHooksRollout,
   getOrganization,
@@ -21,6 +22,8 @@ import {
   getStripeSubscription,
   getProject,
   getSession,
+  listChatTranscriptCompletion,
+  listChatTranscriptOrganizations,
   listOrganizationMembers,
   listOrganizationProjects,
   listOrganizationAssistants,
@@ -35,6 +38,7 @@ import {
   type AdminOrganizationChatAnalysisSettings,
   type AdminOrganizationHooksRollout,
   type AdminProjectDetail,
+  type ChatTranscriptCompletion,
   type AdminPaygBillingSummary,
   type AdminStripeSubscription,
   type ListOrganizationMembersResult,
@@ -643,3 +647,45 @@ export function pluginRepositoryMigrationsSearchQuery(
     retry: false,
   };
 }
+
+// The latest chat transcript backfill, or null when there is none.
+export const chatTranscriptBackfillQuery = queryOptions({
+  queryKey: ["gram-admin-chat-transcript-backfill"] as const,
+  queryFn: getChatTranscriptBackfill,
+  retry: false,
+});
+
+// Every organization by name.
+export const chatTranscriptOrganizationsQuery = queryOptions({
+  queryKey: ["gram-admin-chat-transcript-organizations"] as const,
+  queryFn: listChatTranscriptOrganizations,
+});
+
+// How much of each organization is sealed. The server counts every message for
+// it, so it answers a page of organizations at a time, and nothing refetches it
+// on its own. Each page is published as it lands: until the last one, the data
+// covers only some organizations and the query is still fetching.
+const chatTranscriptCompletionKey = [
+  "gram-admin-chat-transcript-completion",
+] as const;
+
+export const chatTranscriptCompletionQuery = queryOptions({
+  queryKey: chatTranscriptCompletionKey,
+  queryFn: async ({ client, signal }) => {
+    const previous = client.getQueryData<
+      ReadonlyMap<string, ChatTranscriptCompletion>
+    >(chatTranscriptCompletionKey);
+    const counted = new Map(previous);
+    let cursor: string | undefined;
+    do {
+      const page = await listChatTranscriptCompletion(cursor, signal);
+      for (const row of page.organizations)
+        counted.set(row.organization_id, row);
+      client.setQueryData(chatTranscriptCompletionKey, new Map(counted));
+      cursor = page.next_cursor;
+    } while (cursor);
+    return counted as ReadonlyMap<string, ChatTranscriptCompletion>;
+  },
+  staleTime: Infinity,
+  retry: false,
+});

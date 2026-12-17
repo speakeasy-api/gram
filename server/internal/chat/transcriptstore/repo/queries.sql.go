@@ -12,46 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const backfill = `-- name: Backfill :many
-SELECT m.id FROM chat_messages m
-JOIN chats c ON c.id = m.chat_id AND c.project_id = m.project_id
-JOIN projects p ON p.id = c.project_id
-WHERE m.project_id = $1 AND p.organization_id = $2 AND m.id > $3
-ORDER BY m.id LIMIT $4
-`
-
-type BackfillParams struct {
-	ProjectID      uuid.NullUUID
-	OrganizationID string
-	AfterID        uuid.UUID
-	PageLimit      int32
-}
-
-func (q *Queries) Backfill(ctx context.Context, arg BackfillParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, backfill,
-		arg.ProjectID,
-		arg.OrganizationID,
-		arg.AfterID,
-		arg.PageLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const canonicalJSON = `-- name: CanonicalJSON :many
 SELECT (f.idx - 1)::integer AS idx,
        (CASE WHEN f.value ? 'content_raw' THEN (f.value -> 'content_raw')::text ELSE '' END)::text AS content_raw,
@@ -320,6 +280,152 @@ func (q *Queries) InsertExternalChatMessage(ctx context.Context, arg InsertExter
 	return id, err
 }
 
+const listBackfillPage = `-- name: ListBackfillPage :many
+SELECT m.id, (c.id IS NOT NULL)::boolean AS attributed
+FROM chat_messages m
+JOIN projects p ON p.id = m.project_id
+LEFT JOIN chats c ON c.id = m.chat_id AND c.project_id = m.project_id
+WHERE m.project_id = $1 AND p.organization_id = $2 AND m.id > $3
+  AND ($4::uuid IS NULL OR m.id <= $4::uuid)
+ORDER BY m.id LIMIT $5
+`
+
+type ListBackfillPageParams struct {
+	ProjectID      uuid.NullUUID
+	OrganizationID string
+	AfterID        uuid.UUID
+	UntilID        uuid.NullUUID
+	PageLimit      int32
+}
+
+type ListBackfillPageRow struct {
+	ID         uuid.UUID
+	Attributed bool
+}
+
+// The next messages of the project in ID order, each with whether its chat is
+// in the same project, without which it cannot be sealed. A page ends at
+// until_id when there is one. Reads no body.
+func (q *Queries) ListBackfillPage(ctx context.Context, arg ListBackfillPageParams) ([]ListBackfillPageRow, error) {
+	rows, err := q.db.Query(ctx, listBackfillPage,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.AfterID,
+		arg.UntilID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBackfillPageRow
+	for rows.Next() {
+		var i ListBackfillPageRow
+		if err := rows.Scan(&i.ID, &i.Attributed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBackfillSlices = `-- name: ListBackfillSlices :many
+SELECT numbered.id AS until_id, numbered.position::bigint AS position
+FROM (
+  SELECT m.id,
+         row_number() OVER (ORDER BY m.id) AS position,
+         lead(m.id) OVER (ORDER BY m.id) IS NULL AS is_last
+  FROM chat_messages m
+  WHERE m.project_id = (
+    SELECT p.id FROM projects p WHERE p.id = $1::uuid AND p.organization_id = $2
+  )
+) AS numbered
+WHERE numbered.position % $3::bigint = 0 OR numbered.is_last
+ORDER BY numbered.position
+`
+
+type ListBackfillSlicesParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+	SliceSize      int64
+}
+
+type ListBackfillSlicesRow struct {
+	UntilID  uuid.UUID
+	Position int64
+}
+
+// Cuts the project's messages, in ID order, into slices of slice_size: one row
+// per slice, with the last message it holds and how many messages the project
+// has up to there. An index-only scan, so it stays cheap on a project too large
+// for Progress.
+func (q *Queries) ListBackfillSlices(ctx context.Context, arg ListBackfillSlicesParams) ([]ListBackfillSlicesRow, error) {
+	rows, err := q.db.Query(ctx, listBackfillSlices, arg.ProjectID, arg.OrganizationID, arg.SliceSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBackfillSlicesRow
+	for rows.Next() {
+		var i ListBackfillSlicesRow
+		if err := rows.Scan(&i.UntilID, &i.Position); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationCompletion = `-- name: ListOrganizationCompletion :many
+SELECT p.organization_id,
+       sum(messages.total)::bigint AS messages,
+       sum(transcripts.total)::bigint AS transcripts
+FROM projects p
+CROSS JOIN LATERAL (
+  SELECT count(*) AS total FROM chat_messages m WHERE m.project_id = p.id
+) AS messages
+CROSS JOIN LATERAL (
+  SELECT count(*) AS total FROM chat_message_transcripts t WHERE t.project_id = p.id
+) AS transcripts
+WHERE p.organization_id = ANY($1::text[]) AND p.deleted IS FALSE
+GROUP BY p.organization_id
+`
+
+type ListOrganizationCompletionRow struct {
+	OrganizationID string
+	Messages       int64
+	Transcripts    int64
+}
+
+// How many messages each organization has in its projects, and how many of them
+// have a transcript. Both are index-only counts, so a transcript that still
+// carries the legacy source_hash counts too.
+func (q *Queries) ListOrganizationCompletion(ctx context.Context, organizationIds []string) ([]ListOrganizationCompletionRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationCompletion, organizationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationCompletionRow
+	for rows.Next() {
+		var i ListOrganizationCompletionRow
+		if err := rows.Scan(&i.OrganizationID, &i.Messages, &i.Transcripts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const load = `-- name: Load :one
 SELECT m.id, m.chat_id, m.content, m.content_raw, m.tool_calls,
        m.tool_outcome_notes, m.tool_call_summaries, m.storage_error, t.ciphertext
@@ -441,6 +547,123 @@ func (q *Queries) LockChatMessage(ctx context.Context, arg LockChatMessageParams
 	return i, err
 }
 
+const lockChatMessages = `-- name: LockChatMessages :many
+SELECT m.id, m.seq, m.chat_id, m.project_id, m.role, m.content, m.content_raw, m.content_asset_url, m.model, m.message_id, m.finish_reason, m.tool_calls, m.prompt_tokens, m.completion_tokens, m.total_tokens, m.storage_error, m.user_id, m.external_user_id, m.external_message_id, m.origin, m.user_agent, m.ip_address, m.source, m.tool_call_id, m.tool_urn, m.tool_outcome, m.tool_outcome_notes, m.tool_call_summaries, m.content_hash, m.generation, m.capture_kind, m.original_message_id, m.replayed, m.created_at, m.risk_analyzed_at, m.tool_call_count, m.content_bytes, m.content_raw_bytes, m.tool_calls_bytes, (t.message_id IS NOT NULL)::boolean AS has_transcript
+FROM chat_messages m
+JOIN chats c ON c.id = m.chat_id AND c.project_id = m.project_id
+JOIN projects p ON p.id = c.project_id
+LEFT JOIN chat_message_transcripts t ON t.message_id = m.id AND t.project_id IS NOT DISTINCT FROM m.project_id AND t.source_hash IS NULL
+WHERE m.id = ANY($1::uuid[]) AND m.project_id = $2 AND p.organization_id = $3
+ORDER BY m.id
+FOR NO KEY UPDATE OF m
+FOR KEY SHARE OF c, p
+`
+
+type LockChatMessagesParams struct {
+	MessageIds     []uuid.UUID
+	ProjectID      uuid.NullUUID
+	OrganizationID string
+}
+
+type LockChatMessagesRow struct {
+	ChatMessage   ChatMessage
+	HasTranscript bool
+}
+
+// LockChatMessage for a batch, locked in ID order so two batches over the same
+// messages cannot deadlock. A message that is gone, or belongs to another
+// project or organization, is left out. has_transcript reports whether it has a
+// transcript in the current format.
+// The chats and the project are locked FOR KEY SHARE, which stops them from being
+// deleted or moved to another project or organization, and lets every other
+// update through. FOR SHARE would stop those too: the batches of a backfill
+// overlap, so an update of the project would wait until the backfill is done.
+// The transcript's project is compared with IS NOT DISTINCT FROM, which cannot
+// use the index on project_id. Until the table is analyzed, that index looks as
+// cheap as the primary key for a project that has just started to seal, and each
+// batch would then read every transcript of the project.
+func (q *Queries) LockChatMessages(ctx context.Context, arg LockChatMessagesParams) ([]LockChatMessagesRow, error) {
+	rows, err := q.db.Query(ctx, lockChatMessages, arg.MessageIds, arg.ProjectID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockChatMessagesRow
+	for rows.Next() {
+		var i LockChatMessagesRow
+		if err := rows.Scan(
+			&i.ChatMessage.ID,
+			&i.ChatMessage.Seq,
+			&i.ChatMessage.ChatID,
+			&i.ChatMessage.ProjectID,
+			&i.ChatMessage.Role,
+			&i.ChatMessage.Content,
+			&i.ChatMessage.ContentRaw,
+			&i.ChatMessage.ContentAssetUrl,
+			&i.ChatMessage.Model,
+			&i.ChatMessage.MessageID,
+			&i.ChatMessage.FinishReason,
+			&i.ChatMessage.ToolCalls,
+			&i.ChatMessage.PromptTokens,
+			&i.ChatMessage.CompletionTokens,
+			&i.ChatMessage.TotalTokens,
+			&i.ChatMessage.StorageError,
+			&i.ChatMessage.UserID,
+			&i.ChatMessage.ExternalUserID,
+			&i.ChatMessage.ExternalMessageID,
+			&i.ChatMessage.Origin,
+			&i.ChatMessage.UserAgent,
+			&i.ChatMessage.IpAddress,
+			&i.ChatMessage.Source,
+			&i.ChatMessage.ToolCallID,
+			&i.ChatMessage.ToolUrn,
+			&i.ChatMessage.ToolOutcome,
+			&i.ChatMessage.ToolOutcomeNotes,
+			&i.ChatMessage.ToolCallSummaries,
+			&i.ChatMessage.ContentHash,
+			&i.ChatMessage.Generation,
+			&i.ChatMessage.CaptureKind,
+			&i.ChatMessage.OriginalMessageID,
+			&i.ChatMessage.Replayed,
+			&i.ChatMessage.CreatedAt,
+			&i.ChatMessage.RiskAnalyzedAt,
+			&i.ChatMessage.ToolCallCount,
+			&i.ChatMessage.ContentBytes,
+			&i.ChatMessage.ContentRawBytes,
+			&i.ChatMessage.ToolCallsBytes,
+			&i.HasTranscript,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ownsProject = `-- name: OwnsProject :one
+SELECT EXISTS (
+  SELECT 1 FROM projects p WHERE p.id = $1::uuid AND p.organization_id = $2
+)::boolean AS owned
+`
+
+type OwnsProjectParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// Whether the project belongs to the organization. The other queries match
+// nothing for a wrong pair, which looks the same as a project with nothing left
+// to seal, so a backfill asks first.
+func (q *Queries) OwnsProject(ctx context.Context, arg OwnsProjectParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ownsProject, arg.ProjectID, arg.OrganizationID)
+	var owned bool
+	err := row.Scan(&owned)
+	return owned, err
+}
+
 const progress = `-- name: Progress :one
 SELECT count(*) FILTER (WHERE m.project_id = c.project_id AND t.message_id IS NOT NULL AND t.source_hash IS NULL)::bigint AS current,
        count(*) FILTER (WHERE m.project_id = c.project_id AND (t.message_id IS NULL OR t.source_hash IS NOT NULL))::bigint AS waiting,
@@ -497,38 +720,82 @@ func (q *Queries) SealTranscript(ctx context.Context, arg SealTranscriptParams) 
 	return result.RowsAffected(), nil
 }
 
-const updateMessageMetadata = `-- name: UpdateMessageMetadata :execrows
-UPDATE chat_messages
-SET tool_call_count = $1::integer, content_bytes = $2::integer,
-    content_raw_bytes = $3::integer, tool_calls_bytes = $4::integer
-WHERE id = $5 AND project_id = $6::uuid
+const sealTranscripts = `-- name: SealTranscripts :execrows
+INSERT INTO chat_message_transcripts (message_id, project_id, organization_id, ciphertext)
+SELECT sealed.message_id, $1::uuid, $2::text, sealed.ciphertext
+FROM (
+  SELECT unnest($3::uuid[]) AS message_id,
+         unnest($4::text[]) AS ciphertext
+) AS sealed
+ON CONFLICT (message_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, source_hash = NULL, updated_at = clock_timestamp()
+WHERE chat_message_transcripts.project_id = EXCLUDED.project_id AND chat_message_transcripts.organization_id = EXCLUDED.organization_id
 `
 
-type UpdateMessageMetadataParams struct {
-	ToolCallCount   int32
-	ContentBytes    int32
-	ContentRawBytes int32
-	ToolCallsBytes  int32
-	MessageID       uuid.UUID
-	ProjectID       uuid.UUID
+type SealTranscriptsParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+	MessageIds     []uuid.UUID
+	Ciphertexts    []string
 }
 
-// Plaintext-free metadata for a row resealed from its own columns (ResealChatMessages and
-// backfill), in the same transaction, while LockChatMessage's lock keeps the
-// protected fields unchanged. Inserts and updates write it with the row.
-func (q *Queries) UpdateMessageMetadata(ctx context.Context, arg UpdateMessageMetadataParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateMessageMetadata,
-		arg.ToolCallCount,
-		arg.ContentBytes,
-		arg.ContentRawBytes,
-		arg.ToolCallsBytes,
-		arg.MessageID,
+// SealTranscript for a batch of locked messages. The two lists are read in
+// lockstep.
+func (q *Queries) SealTranscripts(ctx context.Context, arg SealTranscriptsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sealTranscripts,
 		arg.ProjectID,
+		arg.OrganizationID,
+		arg.MessageIds,
+		arg.Ciphertexts,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateMessagesMetadata = `-- name: UpdateMessagesMetadata :exec
+UPDATE chat_messages AS m
+SET tool_call_count = measured.tool_call_count, content_bytes = measured.content_bytes,
+    content_raw_bytes = measured.content_raw_bytes, tool_calls_bytes = measured.tool_calls_bytes
+FROM (
+  SELECT unnest($3::uuid[]) AS message_id,
+         unnest($4::integer[]) AS tool_call_count,
+         unnest($5::integer[]) AS content_bytes,
+         unnest($6::integer[]) AS content_raw_bytes,
+         unnest($7::integer[]) AS tool_calls_bytes
+) AS measured, projects p
+WHERE m.id = measured.message_id AND m.project_id = $1::uuid
+  AND p.id = m.project_id AND p.organization_id = $2
+  AND (m.tool_call_count, m.content_bytes, m.content_raw_bytes, m.tool_calls_bytes)
+      IS DISTINCT FROM (measured.tool_call_count, measured.content_bytes, measured.content_raw_bytes, measured.tool_calls_bytes)
+`
+
+type UpdateMessagesMetadataParams struct {
+	ProjectID       uuid.UUID
+	OrganizationID  string
+	MessageIds      []uuid.UUID
+	ToolCallCounts  []int32
+	ContentBytes    []int32
+	ContentRawBytes []int32
+	ToolCallsBytes  []int32
+}
+
+// Plaintext-free metadata for rows resealed from their own columns
+// (ResealChatMessages and Backfill), in the same transaction, while the lock of
+// LockChatMessages keeps the protected fields unchanged. Inserts and updates
+// write it with the row. A row that already holds it is not written again: the
+// table is large and has many indexes. The lists are read in lockstep.
+func (q *Queries) UpdateMessagesMetadata(ctx context.Context, arg UpdateMessagesMetadataParams) error {
+	_, err := q.db.Exec(ctx, updateMessagesMetadata,
+		arg.ProjectID,
+		arg.OrganizationID,
+		arg.MessageIds,
+		arg.ToolCallCounts,
+		arg.ContentBytes,
+		arg.ContentRawBytes,
+		arg.ToolCallsBytes,
+	)
+	return err
 }
 
 const upsertCorrelatedChatMessage = `-- name: UpsertCorrelatedChatMessage :one

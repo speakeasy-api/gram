@@ -212,12 +212,36 @@ func (q *Queries) MessageSnapshot(ctx context.Context, iD uuid.UUID, projectID u
 	return column_1, err
 }
 
+const moveChat = `-- name: MoveChat :execrows
+UPDATE chats SET project_id=$1 WHERE id=$2
+`
+
+func (q *Queries) MoveChat(ctx context.Context, projectID uuid.UUID, iD uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, moveChat, projectID, iD)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const moveMessageProject = `-- name: MoveMessageProject :execrows
 UPDATE chat_messages SET project_id=$1 WHERE id=$2 AND project_id=$3
 `
 
 func (q *Queries) MoveMessageProject(ctx context.Context, projectID uuid.NullUUID, iD uuid.UUID, projectID_2 uuid.NullUUID) (int64, error) {
 	result, err := q.db.Exec(ctx, moveMessageProject, projectID, iD, projectID_2)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const moveProject = `-- name: MoveProject :execrows
+UPDATE projects SET organization_id=$1 WHERE id=$2
+`
+
+func (q *Queries) MoveProject(ctx context.Context, organizationID string, iD uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, moveProject, organizationID, iD)
 	if err != nil {
 		return 0, err
 	}
@@ -242,6 +266,18 @@ UPDATE chat_messages SET content_raw='{"different":true}' WHERE id=$1 AND projec
 
 func (q *Queries) RaceRawContent(ctx context.Context, iD uuid.UUID, projectID uuid.NullUUID) (int64, error) {
 	result, err := q.db.Exec(ctx, raceRawContent, iD, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const renameProject = `-- name: RenameProject :execrows
+UPDATE projects SET name=$1 WHERE id=$2
+`
+
+func (q *Queries) RenameProject(ctx context.Context, name string, iD uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, renameProject, name, iD)
 	if err != nil {
 		return 0, err
 	}

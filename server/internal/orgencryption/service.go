@@ -156,6 +156,9 @@ func (e *Encryptor) Encrypt(ctx context.Context, column string, plaintext []byte
 	if err != nil {
 		return "", err
 	}
+	if dataKey.organizationID != e.organizationID || dataKey.useCase != string(e.useCase) {
+		return "", fmt.Errorf("%w: the data encryption key belongs to another organization or use case", ErrInvalidState)
+	}
 
 	envelope, err := encryption.SealEnvelope(dataKey.key, cfg.activeDataKeyID, plaintext, valueAssociatedData(e.organizationID, e.useCase, column))
 	if err != nil {

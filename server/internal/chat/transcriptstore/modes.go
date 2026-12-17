@@ -2,6 +2,7 @@ package transcriptstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -196,9 +197,18 @@ func (t *Transcripts) raise(projectID uuid.UUID, mode Mode) Mode {
 // is off or cannot be decided gives plaintext, which Mode never moves a
 // project back to.
 func (t *Transcripts) flagMode(ctx context.Context, projectID uuid.UUID) Mode {
+	mode, _ := t.evaluateFlagMode(ctx, projectID)
+	return mode
+}
+
+// evaluateFlagMode is flagMode, and reports whether the flags decided it: a
+// flag that could not be evaluated before the one that gave the mode makes
+// the mode a guess.
+func (t *Transcripts) evaluateFlagMode(ctx context.Context, projectID uuid.UUID) (mode Mode, decided bool) {
 	if t.flags == nil {
-		return ModePlaintext
+		return ModePlaintext, true
 	}
+	decided = true
 	id := projectID.String()
 	properties := map[string]string{feature.PersonPropertyProjectID: id}
 	for _, rollout := range []struct {
@@ -213,10 +223,36 @@ func (t *Transcripts) flagMode(ctx context.Context, projectID uuid.UUID) Mode {
 			t.logger.WarnContext(ctx, "evaluate chat transcript rollout flag", attr.SlogError(err), attr.SlogProjectID(id))
 		}
 		if evaluation == feature.EvaluationEnabled {
-			return rollout.mode
+			return rollout.mode, decided
+		}
+		if evaluation == feature.EvaluationIndeterminate {
+			decided = false
 		}
 	}
-	return ModePlaintext
+	return ModePlaintext, decided
+}
+
+// ErrModeUndecided means a rollout flag could not be evaluated, so the
+// project's mode is not known.
+var ErrModeUndecided = errors.New("chat transcript rollout flags could not be evaluated")
+
+// ConfirmedMode is Mode for a caller that keeps the answer, such as a
+// backfill that plans which projects to seal: it fails with
+// ErrModeUndecided instead of reading a flag it cannot evaluate as off. A
+// project already in a transcript mode needs no flag to confirm it. The flags
+// are evaluated before Mode reads them, so definitions that load in between
+// cannot confirm an answer that was a guess.
+func (t *Transcripts) ConfirmedMode(ctx context.Context, projectID uuid.UUID) (Mode, error) {
+	if t == nil || t.store == nil {
+		return ModePlaintext, nil
+	}
+	t.awaitFlags(ctx)
+	_, decided := t.evaluateFlagMode(ctx, projectID)
+	mode := t.Mode(ctx, projectID)
+	if mode == ModePlaintext && !decided {
+		return mode, ErrModeUndecided
+	}
+	return mode, nil
 }
 
 // readyForEncrypted reports whether every message of the project has a

@@ -1621,6 +1621,7 @@ var _ = Service("admin", func() {
 
 	mcpAuthBackfillMethods()
 	mcpConnectBackfillMethods()
+	chatTranscriptBackfillMethods()
 	projectRedeployMethods()
 	apiKeyRevocationMethods()
 	idleAPIKeyRevocationMethods()

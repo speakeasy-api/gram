@@ -140,6 +140,11 @@ type Server struct {
 	ListCustomerUsage                          http.Handler
 	BackfillMcpAuthGrants                      http.Handler
 	BackfillMcpConnectGrants                   http.Handler
+	GetChatTranscriptBackfill                  http.Handler
+	ListChatTranscriptOrganizations            http.Handler
+	ListChatTranscriptCompletion               http.Handler
+	StartChatTranscriptBackfill                http.Handler
+	ControlChatTranscriptBackfill              http.Handler
 	GetProjectRedeployPreview                  http.Handler
 	RedeployProject                            http.Handler
 	SearchAPIKeyRevocationTargets              http.Handler
@@ -332,6 +337,11 @@ func New(
 			{"ListCustomerUsage", "GET", "/admin/organizations.customerUsage"},
 			{"BackfillMcpAuthGrants", "POST", "/admin/mcpAuthGrants.backfill"},
 			{"BackfillMcpConnectGrants", "POST", "/admin/mcpConnectGrants.backfill"},
+			{"GetChatTranscriptBackfill", "GET", "/admin/chatTranscriptBackfill.get"},
+			{"ListChatTranscriptOrganizations", "GET", "/admin/chatTranscriptBackfill.organizations"},
+			{"ListChatTranscriptCompletion", "GET", "/admin/chatTranscriptBackfill.completion"},
+			{"StartChatTranscriptBackfill", "POST", "/admin/chatTranscriptBackfill.start"},
+			{"ControlChatTranscriptBackfill", "POST", "/admin/chatTranscriptBackfill.control"},
 			{"GetProjectRedeployPreview", "GET", "/admin/project.redeployPreview"},
 			{"RedeployProject", "POST", "/admin/project.redeploy"},
 			{"SearchAPIKeyRevocationTargets", "GET", "/admin/apiKeys.revocationTargets"},
@@ -496,6 +506,11 @@ func New(
 		ListCustomerUsage:                          NewListCustomerUsageHandler(e.ListCustomerUsage, mux, decoder, encoder, errhandler, formatter),
 		BackfillMcpAuthGrants:                      NewBackfillMcpAuthGrantsHandler(e.BackfillMcpAuthGrants, mux, decoder, encoder, errhandler, formatter),
 		BackfillMcpConnectGrants:                   NewBackfillMcpConnectGrantsHandler(e.BackfillMcpConnectGrants, mux, decoder, encoder, errhandler, formatter),
+		GetChatTranscriptBackfill:                  NewGetChatTranscriptBackfillHandler(e.GetChatTranscriptBackfill, mux, decoder, encoder, errhandler, formatter),
+		ListChatTranscriptOrganizations:            NewListChatTranscriptOrganizationsHandler(e.ListChatTranscriptOrganizations, mux, decoder, encoder, errhandler, formatter),
+		ListChatTranscriptCompletion:               NewListChatTranscriptCompletionHandler(e.ListChatTranscriptCompletion, mux, decoder, encoder, errhandler, formatter),
+		StartChatTranscriptBackfill:                NewStartChatTranscriptBackfillHandler(e.StartChatTranscriptBackfill, mux, decoder, encoder, errhandler, formatter),
+		ControlChatTranscriptBackfill:              NewControlChatTranscriptBackfillHandler(e.ControlChatTranscriptBackfill, mux, decoder, encoder, errhandler, formatter),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewHandler(e.GetProjectRedeployPreview, mux, decoder, encoder, errhandler, formatter),
 		RedeployProject:                            NewRedeployProjectHandler(e.RedeployProject, mux, decoder, encoder, errhandler, formatter),
 		SearchAPIKeyRevocationTargets:              NewSearchAPIKeyRevocationTargetsHandler(e.SearchAPIKeyRevocationTargets, mux, decoder, encoder, errhandler, formatter),
@@ -667,6 +682,11 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListCustomerUsage = m(s.ListCustomerUsage)
 	s.BackfillMcpAuthGrants = m(s.BackfillMcpAuthGrants)
 	s.BackfillMcpConnectGrants = m(s.BackfillMcpConnectGrants)
+	s.GetChatTranscriptBackfill = m(s.GetChatTranscriptBackfill)
+	s.ListChatTranscriptOrganizations = m(s.ListChatTranscriptOrganizations)
+	s.ListChatTranscriptCompletion = m(s.ListChatTranscriptCompletion)
+	s.StartChatTranscriptBackfill = m(s.StartChatTranscriptBackfill)
+	s.ControlChatTranscriptBackfill = m(s.ControlChatTranscriptBackfill)
 	s.GetProjectRedeployPreview = m(s.GetProjectRedeployPreview)
 	s.RedeployProject = m(s.RedeployProject)
 	s.SearchAPIKeyRevocationTargets = m(s.SearchAPIKeyRevocationTargets)
@@ -837,6 +857,11 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListCustomerUsageHandler(mux, h.ListCustomerUsage)
 	MountBackfillMcpAuthGrantsHandler(mux, h.BackfillMcpAuthGrants)
 	MountBackfillMcpConnectGrantsHandler(mux, h.BackfillMcpConnectGrants)
+	MountGetChatTranscriptBackfillHandler(mux, h.GetChatTranscriptBackfill)
+	MountListChatTranscriptOrganizationsHandler(mux, h.ListChatTranscriptOrganizations)
+	MountListChatTranscriptCompletionHandler(mux, h.ListChatTranscriptCompletion)
+	MountStartChatTranscriptBackfillHandler(mux, h.StartChatTranscriptBackfill)
+	MountControlChatTranscriptBackfillHandler(mux, h.ControlChatTranscriptBackfill)
 	MountGetProjectRedeployPreviewHandler(mux, h.GetProjectRedeployPreview)
 	MountRedeployProjectHandler(mux, h.RedeployProject)
 	MountSearchAPIKeyRevocationTargetsHandler(mux, h.SearchAPIKeyRevocationTargets)
@@ -7262,6 +7287,276 @@ func NewBackfillMcpConnectGrantsHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "backfillMcpConnectGrants")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetChatTranscriptBackfillHandler configures the mux to serve the
+// "admin" service "getChatTranscriptBackfill" endpoint.
+func MountGetChatTranscriptBackfillHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/chatTranscriptBackfill.get", f)
+}
+
+// NewGetChatTranscriptBackfillHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "getChatTranscriptBackfill"
+// endpoint.
+func NewGetChatTranscriptBackfillHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetChatTranscriptBackfillRequest(mux, decoder)
+		encodeResponse = EncodeGetChatTranscriptBackfillResponse(encoder)
+		encodeError    = EncodeGetChatTranscriptBackfillError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getChatTranscriptBackfill")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListChatTranscriptOrganizationsHandler configures the mux to serve the
+// "admin" service "listChatTranscriptOrganizations" endpoint.
+func MountListChatTranscriptOrganizationsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/chatTranscriptBackfill.organizations", f)
+}
+
+// NewListChatTranscriptOrganizationsHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "listChatTranscriptOrganizations" endpoint.
+func NewListChatTranscriptOrganizationsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListChatTranscriptOrganizationsRequest(mux, decoder)
+		encodeResponse = EncodeListChatTranscriptOrganizationsResponse(encoder)
+		encodeError    = EncodeListChatTranscriptOrganizationsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listChatTranscriptOrganizations")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListChatTranscriptCompletionHandler configures the mux to serve the
+// "admin" service "listChatTranscriptCompletion" endpoint.
+func MountListChatTranscriptCompletionHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/admin/chatTranscriptBackfill.completion", f)
+}
+
+// NewListChatTranscriptCompletionHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "listChatTranscriptCompletion" endpoint.
+func NewListChatTranscriptCompletionHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListChatTranscriptCompletionRequest(mux, decoder)
+		encodeResponse = EncodeListChatTranscriptCompletionResponse(encoder)
+		encodeError    = EncodeListChatTranscriptCompletionError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listChatTranscriptCompletion")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountStartChatTranscriptBackfillHandler configures the mux to serve the
+// "admin" service "startChatTranscriptBackfill" endpoint.
+func MountStartChatTranscriptBackfillHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/chatTranscriptBackfill.start", f)
+}
+
+// NewStartChatTranscriptBackfillHandler creates a HTTP handler which loads the
+// HTTP request and calls the "admin" service "startChatTranscriptBackfill"
+// endpoint.
+func NewStartChatTranscriptBackfillHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeStartChatTranscriptBackfillRequest(mux, decoder)
+		encodeResponse = EncodeStartChatTranscriptBackfillResponse(encoder)
+		encodeError    = EncodeStartChatTranscriptBackfillError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "startChatTranscriptBackfill")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountControlChatTranscriptBackfillHandler configures the mux to serve the
+// "admin" service "controlChatTranscriptBackfill" endpoint.
+func MountControlChatTranscriptBackfillHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/chatTranscriptBackfill.control", f)
+}
+
+// NewControlChatTranscriptBackfillHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "controlChatTranscriptBackfill" endpoint.
+func NewControlChatTranscriptBackfillHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeControlChatTranscriptBackfillRequest(mux, decoder)
+		encodeResponse = EncodeControlChatTranscriptBackfillResponse(encoder)
+		encodeError    = EncodeControlChatTranscriptBackfillError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "controlChatTranscriptBackfill")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

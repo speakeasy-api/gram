@@ -241,6 +241,10 @@ describe("AppSidebar", () => {
           { label: "Authorization Servers", href: "/remote-session-issuers" },
           { label: "Assistants", href: "/assistants" },
           {
+            label: "Chat transcript backfills",
+            href: "/chat-transcript-backfills",
+          },
+          {
             label: "Encryption transitions",
             href: "/encryption-transitions",
           },

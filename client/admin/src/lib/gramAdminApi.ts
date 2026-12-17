@@ -1366,3 +1366,123 @@ export function searchAPIKeyRevocationTargets(
     { signal },
   );
 }
+
+// The chat transcript backfill endpoints are not in the generated admin SDK, so
+// their types are written here.
+
+/** One organization of a chat transcript backfill. */
+export type ChatTranscriptBackfillOrganization = {
+  organization_id: string;
+  /** skipped: none of its projects is in shadow mode. */
+  organization_status: "waiting" | "sealing" | "failed" | "done" | "skipped";
+  total_messages: number;
+  processed_messages: number;
+  unsealable_messages: number;
+  skipped_projects: number;
+};
+
+/** The latest chat transcript backfill, over all its organizations. */
+export type ChatTranscriptBackfill = {
+  backfill_status:
+    | "running"
+    | "pausing"
+    | "paused"
+    | "stopping"
+    | "completed"
+    | "stopped"
+    | "unreachable";
+  chunk_size: number;
+  /** Chunks sealed at once, however many organizations the run covers. */
+  concurrency: number;
+  /** Grows while unplanned_organizations is not zero. */
+  total_messages: number;
+  processed_messages: number;
+  sealed_messages: number;
+  unsealable_messages: number;
+  chunks_completed: number;
+  chunks_left: number;
+  /** Organizations the run has not counted yet. */
+  unplanned_organizations: number;
+  organizations: ChatTranscriptBackfillOrganization[];
+  messages_per_second?: number;
+  eta_seconds?: number;
+  last_error?: string;
+  requested_by: string;
+  started_at: string;
+  paused_at?: string;
+  paused_by?: string;
+  finished_at?: string;
+};
+
+export type ChatTranscriptOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+};
+
+/** How many of an organization's chat messages have a transcript. */
+export type ChatTranscriptCompletion = {
+  organization_id: string;
+  total_messages: number;
+  sealed_messages: number;
+};
+
+export type ChatTranscriptCompletionPage = {
+  organizations: ChatTranscriptCompletion[];
+  next_cursor?: string;
+};
+
+export async function getChatTranscriptBackfill(): Promise<ChatTranscriptBackfill | null> {
+  const result = await gramAdminFetch<{ run?: ChatTranscriptBackfill }>(
+    "/admin/chatTranscriptBackfill.get",
+  );
+  return result.run ?? null;
+}
+
+export async function listChatTranscriptOrganizations(): Promise<
+  ChatTranscriptOrganization[]
+> {
+  const result = await gramAdminFetch<{
+    organizations: ChatTranscriptOrganization[];
+  }>("/admin/chatTranscriptBackfill.organizations");
+  return result.organizations;
+}
+
+export function listChatTranscriptCompletion(
+  cursor: string | undefined,
+  signal?: AbortSignal,
+): Promise<ChatTranscriptCompletionPage> {
+  const qs = toSearchParams({ cursor }).toString();
+  return gramAdminFetch<ChatTranscriptCompletionPage>(
+    `/admin/chatTranscriptBackfill.completion${qs ? `?${qs}` : ""}`,
+    { signal },
+  );
+}
+
+export function startChatTranscriptBackfill(
+  organizationIds: string[],
+): Promise<ChatTranscriptBackfill> {
+  return gramAdminMutation<ChatTranscriptBackfill>(
+    "/admin/chatTranscriptBackfill.start",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ organization_ids: organizationIds }),
+    },
+  );
+}
+
+export type ChatTranscriptBackfillAction = "pause" | "resume" | "stop";
+
+export function controlChatTranscriptBackfill(
+  action: ChatTranscriptBackfillAction,
+): Promise<ChatTranscriptBackfill> {
+  return gramAdminMutation<ChatTranscriptBackfill>(
+    "/admin/chatTranscriptBackfill.control",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    },
+  );
+}

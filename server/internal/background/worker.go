@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptbackfill"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/authserver"
 	"log/slog"
@@ -701,6 +702,7 @@ func NewTemporalWorker(
 		opts.RemoteSessionRefreshPolicy,
 	)
 	activities.memoryEvalRunner = opts.MemoryEvals
+	registerChatTranscriptBackfill(temporalWorker, transcriptbackfill.NewSealer(logger, tracerProvider, opts.DB, opts.Transcripts))
 	activities.channelsMessageBodies = opts.ChannelsMessageBodies
 
 	if opts.FleetHealthCache != nil {

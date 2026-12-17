@@ -463,6 +463,20 @@ FROM organization_metadata
 WHERE id = ANY(@ids::text[])
    OR slug = ANY(@slugs::text[]);
 
+-- name: AdminListOrganizationNames :many
+-- Every organization by name, disabled ones included: their data is still
+-- stored. One row is three short strings, so the whole list is one response.
+SELECT id, name, slug
+FROM organization_metadata
+ORDER BY lower(name), id;
+
+-- name: AdminListOrganizationIDsPage :many
+SELECT id
+FROM organization_metadata
+WHERE id > @after_id
+ORDER BY id
+LIMIT @page_limit;
+
 -- name: AdminEnableOrganization :execrows
 -- Undo of AdminDisableOrganization, and likewise blind to workos_last_event_id.
 -- Idempotent — enabling an already-active organization is a no-op beyond

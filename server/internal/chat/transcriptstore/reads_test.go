@@ -756,6 +756,14 @@ func TestStorageErrorOnlyEncryptedWrite(t *testing.T) {
 	require.True(t, rows[0].StorageError.Valid)
 	require.Equal(t, "example upload failure", rows[0].StorageError.String)
 
+	// A worker still in shadow mode keeps the only copy of the error.
+	page, err := shadow.Backfill(ctx, f.org, f.project, uuid.Nil, uuid.Nil, 10)
+	require.NoError(t, err)
+	require.Equal(t, BackfillPage{After: id, Passed: 1}, page)
+	rows, err = shadow.ListLatestGenerationChatMessages(ctx, f.db, f.project, f.chat)
+	require.NoError(t, err)
+	require.Equal(t, "example upload failure", rows[0].StorageError.String)
+
 	rows, err = NewTranscripts(f.store).ListLatestGenerationChatMessages(ctx, f.db, f.project, f.chat)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)

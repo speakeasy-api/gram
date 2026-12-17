@@ -136,6 +136,11 @@ type Client struct {
 	ListCustomerUsageEndpoint                          goa.Endpoint
 	BackfillMcpAuthGrantsEndpoint                      goa.Endpoint
 	BackfillMcpConnectGrantsEndpoint                   goa.Endpoint
+	GetChatTranscriptBackfillEndpoint                  goa.Endpoint
+	ListChatTranscriptOrganizationsEndpoint            goa.Endpoint
+	ListChatTranscriptCompletionEndpoint               goa.Endpoint
+	StartChatTranscriptBackfillEndpoint                goa.Endpoint
+	ControlChatTranscriptBackfillEndpoint              goa.Endpoint
 	GetProjectRedeployPreviewEndpoint                  goa.Endpoint
 	RedeployProjectEndpoint                            goa.Endpoint
 	SearchAPIKeyRevocationTargetsEndpoint              goa.Endpoint
@@ -183,7 +188,7 @@ type Client struct {
 }
 
 // NewClient initializes a "admin" service client given the endpoints.
-func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listEnterpriseConnectionProblems, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, createAIProduct, updateAIProduct, deleteAIProduct, restoreAIProduct, createAIProductDocument, setAIProductDocumentEnabled, deleteAIProductDocument, reverifyAIProductDocument, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, approveCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, backfillMcpAuthGrants, backfillMcpConnectGrants, getProjectRedeployPreview, redeployProject, searchAPIKeyRevocationTargets, previewAPIKeyRevocation, revokeAPIKeys, previewIdleAPIKeyRevocation, runIdleAPIKeyRevocation, listCustomDomains, deleteCustomDomain, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository, getOrganizationDcrUsage, previewDcrAdmissionChange, setDcrAdmissionMode goa.Endpoint) *Client {
+func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listEnterpriseConnectionProblems, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, createAIProduct, updateAIProduct, deleteAIProduct, restoreAIProduct, createAIProductDocument, setAIProductDocumentEnabled, deleteAIProductDocument, reverifyAIProductDocument, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, approveCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, backfillMcpAuthGrants, backfillMcpConnectGrants, getChatTranscriptBackfill, listChatTranscriptOrganizations, listChatTranscriptCompletion, startChatTranscriptBackfill, controlChatTranscriptBackfill, getProjectRedeployPreview, redeployProject, searchAPIKeyRevocationTargets, previewAPIKeyRevocation, revokeAPIKeys, previewIdleAPIKeyRevocation, runIdleAPIKeyRevocation, listCustomDomains, deleteCustomDomain, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository, getOrganizationDcrUsage, previewDcrAdmissionChange, setDcrAdmissionMode goa.Endpoint) *Client {
 	return &Client{
 		LoginEndpoint:                                      login,
 		CallbackEndpoint:                                   callback,
@@ -304,6 +309,11 @@ func NewClient(login, callback, logout, getSession, getOrganizationFeatures, set
 		ListCustomerUsageEndpoint:                          listCustomerUsage,
 		BackfillMcpAuthGrantsEndpoint:                      backfillMcpAuthGrants,
 		BackfillMcpConnectGrantsEndpoint:                   backfillMcpConnectGrants,
+		GetChatTranscriptBackfillEndpoint:                  getChatTranscriptBackfill,
+		ListChatTranscriptOrganizationsEndpoint:            listChatTranscriptOrganizations,
+		ListChatTranscriptCompletionEndpoint:               listChatTranscriptCompletion,
+		StartChatTranscriptBackfillEndpoint:                startChatTranscriptBackfill,
+		ControlChatTranscriptBackfillEndpoint:              controlChatTranscriptBackfill,
 		GetProjectRedeployPreviewEndpoint:                  getProjectRedeployPreview,
 		RedeployProjectEndpoint:                            redeployProject,
 		SearchAPIKeyRevocationTargetsEndpoint:              searchAPIKeyRevocationTargets,
@@ -3084,6 +3094,121 @@ func (c *Client) BackfillMcpConnectGrants(ctx context.Context, p *BackfillMcpCon
 		return
 	}
 	return ires.(*AdminBackfillMCPConnectGrantsResult), nil
+}
+
+// GetChatTranscriptBackfill calls the "getChatTranscriptBackfill" endpoint of
+// the "admin" service.
+// GetChatTranscriptBackfill may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetChatTranscriptBackfill(ctx context.Context, p *GetChatTranscriptBackfillPayload) (res *GetChatTranscriptBackfillResult, err error) {
+	var ires any
+	ires, err = c.GetChatTranscriptBackfillEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*GetChatTranscriptBackfillResult), nil
+}
+
+// ListChatTranscriptOrganizations calls the "listChatTranscriptOrganizations"
+// endpoint of the "admin" service.
+// ListChatTranscriptOrganizations may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ListChatTranscriptOrganizations(ctx context.Context, p *ListChatTranscriptOrganizationsPayload) (res *ListChatTranscriptOrganizationsResult, err error) {
+	var ires any
+	ires, err = c.ListChatTranscriptOrganizationsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*ListChatTranscriptOrganizationsResult), nil
+}
+
+// ListChatTranscriptCompletion calls the "listChatTranscriptCompletion"
+// endpoint of the "admin" service.
+// ListChatTranscriptCompletion may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ListChatTranscriptCompletion(ctx context.Context, p *ListChatTranscriptCompletionPayload) (res *ListChatTranscriptCompletionResult, err error) {
+	var ires any
+	ires, err = c.ListChatTranscriptCompletionEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*ListChatTranscriptCompletionResult), nil
+}
+
+// StartChatTranscriptBackfill calls the "startChatTranscriptBackfill" endpoint
+// of the "admin" service.
+// StartChatTranscriptBackfill may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) StartChatTranscriptBackfill(ctx context.Context, p *StartChatTranscriptBackfillPayload) (res *AdminChatTranscriptBackfill, err error) {
+	var ires any
+	ires, err = c.StartChatTranscriptBackfillEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminChatTranscriptBackfill), nil
+}
+
+// ControlChatTranscriptBackfill calls the "controlChatTranscriptBackfill"
+// endpoint of the "admin" service.
+// ControlChatTranscriptBackfill may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ControlChatTranscriptBackfill(ctx context.Context, p *ControlChatTranscriptBackfillPayload) (res *AdminChatTranscriptBackfill, err error) {
+	var ires any
+	ires, err = c.ControlChatTranscriptBackfillEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*AdminChatTranscriptBackfill), nil
 }
 
 // GetProjectRedeployPreview calls the "getProjectRedeployPreview" endpoint of
