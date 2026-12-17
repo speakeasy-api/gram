@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS organization_metadata (
   -- and dogfooding, so analytics can exclude them. A label only: it grants no
   -- access and changes no limits.
   internal boolean NOT NULL DEFAULT FALSE,
+  non_marketing_email_suppressed_at timestamptz,
+  non_marketing_email_suppression_cutoff_at timestamptz,
 
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -133,6 +135,11 @@ CREATE TABLE IF NOT EXISTS organization_metadata (
   CONSTRAINT organization_metadata_pkey PRIMARY KEY (id),
   CONSTRAINT organization_metadata_adoption_dashboard_url_check CHECK (char_length(adoption_dashboard_url) <= 2048)
 );
+
+COMMENT ON COLUMN organization_metadata.non_marketing_email_suppressed_at IS 'Manual email suppression.
+@access: confidential';
+COMMENT ON COLUMN organization_metadata.non_marketing_email_suppression_cutoff_at IS 'Discard queued noncritical email at or before this durable cutoff.
+@access: confidential';
 
 COMMENT ON COLUMN organization_metadata.id IS '@access: confidential';
 COMMENT ON COLUMN organization_metadata.name IS '@access: confidential';
@@ -189,6 +196,39 @@ CREATE UNIQUE INDEX IF NOT EXISTS organization_promotion_applications_org_promo_
 CREATE UNIQUE INDEX IF NOT EXISTS organization_promotion_applications_pending_org_uidx
   ON organization_promotion_applications (organization_id) WHERE redeemed_at IS NULL;
 
+-- Organization-wide billing/operational events have no owning project. This
+-- ledger intentionally uses organization scope rather than project scope: a
+-- project foreign key would split one logical event across projects, and an
+-- organization may need a reminder before it has any project.
+-- Retain occurrence history when an organization is deleted; detached records
+-- cannot authorize delivery and must not be reassigned to another organization.
+CREATE TABLE IF NOT EXISTS organization_email_occurrences (
+  id UUID NOT NULL DEFAULT gen_random_uuid(),
+  organization_id TEXT,
+  event_key TEXT NOT NULL,
+  suppressed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT organization_email_occurrences_pkey PRIMARY KEY (id),
+  CONSTRAINT organization_email_occurrences_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE SET NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS organization_email_occurrences_org_event_uidx
+  ON organization_email_occurrences (organization_id, event_key);
+
+COMMENT ON COLUMN organization_email_occurrences.id IS '@access: confidential';
+COMMENT ON COLUMN organization_email_occurrences.organization_id IS 'Organization scope; null only after organization deletion.
+@access: confidential';
+COMMENT ON COLUMN organization_email_occurrences.event_key IS 'Application-owned event identity including billing period and threshold/generation.
+@access: confidential';
+COMMENT ON COLUMN organization_email_occurrences.created_at IS 'Original observed time, preserved across retries and cache loss.
+@access: confidential';
+COMMENT ON COLUMN organization_email_occurrences.updated_at IS '@access: confidential';
+
+COMMENT ON COLUMN organization_email_occurrences.suppressed_at IS 'Sticky suppression decision for this occurrence; never cleared on retry.
+@access: confidential';
+
 -- One enterprise-trial lifecycle per organization. Lifecycle operations update
 -- the row in place. Unrelated to organization_metadata.free_trial_*, another
 -- concept.
@@ -201,6 +241,10 @@ CREATE TABLE IF NOT EXISTS trials (
   tier TEXT NOT NULL,
 
   ends_at timestamptz NOT NULL,
+
+  -- Written atomically by the lifecycle trigger, never by reminder resolution.
+  -- NULL identifies legacy windows and conservatively falls back to created_at.
+  reminder_generation_at timestamptz,
 
   -- The sweeper acts on ends_at only while both are null: a conversion stamped
   -- in the promotion transaction cannot be demoted, and demotion happens once
@@ -215,9 +259,96 @@ CREATE TABLE IF NOT EXISTS trials (
   CONSTRAINT trials_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE
 );
 
+-- Date each reminder window without acquiring the organization row lock. Trial
+-- lifecycle writers acquire billing advisory locks after locking the trial row.
+CREATE OR REPLACE FUNCTION date_trial_email_reminder_generation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.reminder_generation_at = clock_timestamp();
+  ELSIF NEW.demoted_at IS NULL AND NEW.converted_at IS NULL
+    AND (NEW.ends_at IS DISTINCT FROM OLD.ends_at
+      OR (OLD.demoted_at IS NOT NULL AND NEW.demoted_at IS NULL)) THEN
+    NEW.reminder_generation_at = GREATEST(
+      clock_timestamp(), OLD.reminder_generation_at + interval '1 microsecond'
+    );
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trials_email_reminder_generation
+BEFORE INSERT OR UPDATE ON trials
+FOR EACH ROW EXECUTE FUNCTION date_trial_email_reminder_generation();
+
+-- Publish the cutoff only after the existing lifecycle transaction has acquired
+-- its billing locks. This preserves lock ordering even for pre-migration images.
+-- AFTER INSERT also avoids side effects when an INSERT ON CONFLICT is a no-op.
+CREATE OR REPLACE FUNCTION retain_trial_email_suppression_cutoff()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  new_window boolean;
+BEGIN
+  IF (TG_OP = 'INSERT' AND NEW.demoted_at IS NOT NULL)
+     OR (TG_OP = 'UPDATE' AND (
+       NEW.demoted_at IS DISTINCT FROM OLD.demoted_at
+       OR (OLD.demoted_at IS NOT NULL AND NEW.converted_at IS DISTINCT FROM OLD.converted_at)
+     )) THEN
+    UPDATE organization_metadata
+    SET non_marketing_email_suppression_cutoff_at = GREATEST(
+      non_marketing_email_suppression_cutoff_at, clock_timestamp()
+    )
+    WHERE id = NEW.organization_id;
+  END IF;
+
+  new_window = TG_OP = 'INSERT' OR (
+    TG_OP = 'UPDATE'
+    AND NEW.demoted_at IS NULL AND NEW.converted_at IS NULL
+    AND (NEW.ends_at IS DISTINCT FROM OLD.ends_at
+      OR (OLD.demoted_at IS NOT NULL AND NEW.demoted_at IS NULL))
+  );
+  IF new_window THEN
+    -- Finalize only this window, not a later window in the same transaction.
+    -- Generation-only updates do not create another window or cutoff.
+    UPDATE trials
+    SET reminder_generation_at = GREATEST(
+      reminder_generation_at,
+      clock_timestamp(),
+      (SELECT non_marketing_email_suppression_cutoff_at + interval '1 microsecond'
+       FROM organization_metadata WHERE id = NEW.organization_id)
+    )
+    WHERE organization_id = NEW.organization_id
+      AND reminder_generation_at = NEW.reminder_generation_at
+      AND demoted_at IS NULL AND converted_at IS NULL;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER trials_email_suppression_cutoff
+AFTER INSERT OR UPDATE ON trials
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION retain_trial_email_suppression_cutoff();
+
+CREATE OR REPLACE FUNCTION retain_manual_email_suppression_cutoff()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.non_marketing_email_suppressed_at IS DISTINCT FROM OLD.non_marketing_email_suppressed_at THEN
+    NEW.non_marketing_email_suppression_cutoff_at = clock_timestamp();
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER organization_manual_email_suppression_cutoff
+BEFORE UPDATE OF non_marketing_email_suppressed_at ON organization_metadata
+FOR EACH ROW EXECUTE FUNCTION retain_manual_email_suppression_cutoff();
+
 COMMENT ON COLUMN trials.organization_id IS '@access: confidential';
 COMMENT ON COLUMN trials.tier IS '@access: confidential';
 COMMENT ON COLUMN trials.ends_at IS '@access: confidential';
+COMMENT ON COLUMN trials.reminder_generation_at IS 'Durable start time of the current reminder window; null for legacy windows.
+@access: confidential';
 COMMENT ON COLUMN trials.converted_at IS '@access: confidential';
 COMMENT ON COLUMN trials.demoted_at IS '@access: confidential';
 COMMENT ON COLUMN trials.created_at IS '@access: confidential';

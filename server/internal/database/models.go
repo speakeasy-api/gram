@@ -5026,6 +5026,25 @@ type OpenrouterUsageLedger struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type OrganizationEmailOccurrence struct {
+	// @access: confidential
+	ID uuid.UUID
+	// Organization scope; null only after organization deletion.
+	// @access: confidential
+	OrganizationID pgtype.Text
+	// Application-owned event identity including billing period and threshold/generation.
+	// @access: confidential
+	EventKey string
+	// Sticky suppression decision for this occurrence; never cleared on retry.
+	// @access: confidential
+	SuppressedAt pgtype.Timestamptz
+	// Original observed time, preserved across retries and cache loss.
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
 type OrganizationEncryptionConfig struct {
 	// @access: confidential
 	ID uuid.UUID

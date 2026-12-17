@@ -1,4 +1,4 @@
-h1:CR1eCB8EphDwJQ67rQQBnP2PqcHxcLC7r4T9FCfiyQ4=
+h1:j6s2GNujZRwlntRRbywnYTm/op7FJYBdkByTaFZBZjs=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -615,3 +615,5 @@ h1:CR1eCB8EphDwJQ67rQQBnP2PqcHxcLC7r4T9FCfiyQ4=
 20261216195707_audit_logs_actor_paging.sql h1:XChB9X5gf2N0I4j/1qvb8jQys0G4yadz3011Tkz9bWc=
 20261217173628_skill-change-requests.sql h1:t9qNAWbGf+aYOjlvDEBDAFAc3pNgJE3Yged4g7X7lrw=
 20261217192549_trigger_suspension_cleanup.sql h1:yC2A+K66XZg2tw5eli7LWYmXUePp48QLB93VpB6CsKg=
+20261217213806_organization_email_suppression.sql h1:hM8gUmAdyxwCLJXHVI3K1d1hDgumfj2n8Od0p+V1Y/M=
+20261217213823_trial_email_suppression.sql h1:DInACZtHNNquh3Y4s5th9ATWPbjiBvGkTW3bJYfMd54=
