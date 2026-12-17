@@ -577,14 +577,12 @@ async function prepareCodexEnv(rootDir) {
     try {
       await fs.cp(src, dst, { recursive: true });
     } catch (err) {
-      if (
-        !(
-          err &&
-          typeof err === "object" &&
-          "code" in err &&
-          err.code === "ENOENT"
-        )
-      ) {
+      if (!(
+        err &&
+        typeof err === "object" &&
+        "code" in err &&
+        err.code === "ENOENT"
+      )) {
         throw err;
       }
     }
