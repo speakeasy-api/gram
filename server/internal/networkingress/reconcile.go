@@ -133,12 +133,6 @@ func (e *Executor) Reconcile(ctx context.Context, organizationID string, id uuid
 	if err != nil || resources.OwnerID != row.ID {
 		return e.record(ctx, conn, row, k8s.NetworkIngressObservation{Status: "", DNSName: "", ErrorCode: "", ConnectedAt: nil}, reconcileFailure("invalid_desired_state"), "")
 	}
-	// Only the tailnet gateway hosts ingresses. A row created for the retired
-	// Kubernetes operator is never applied, since gateway pods only host
-	// gateway rows; deleting it still cleans up below.
-	if row.Runtime.String != RuntimeGateway {
-		return e.record(ctx, conn, row, k8s.NetworkIngressObservation{Status: "", DNSName: "", ErrorCode: "", ConnectedAt: nil}, reconcileFailure("unsupported_provider"), "")
-	}
 	provider, err := e.registry.Provisioner(row.Provider)
 	if err != nil {
 		code := "unsupported_provider"

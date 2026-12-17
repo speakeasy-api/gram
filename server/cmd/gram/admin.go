@@ -51,10 +51,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
 	"github.com/speakeasy-api/gram/server/internal/middleware"
-	"github.com/speakeasy-api/gram/server/internal/networkingress/ingresscredentials"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
-	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
@@ -523,10 +521,9 @@ func newAdminCommand() *cli.Command {
 			}
 			gcpIdentity := newGCPIdentity(ctx, logger, c)
 			// Built whether or not the application key is set: the remote
-			// session service and the Tailscale OAuth client migration need
-			// both, but the organization encryption transition methods need only
-			// organization encryption. Building it here stops admin at
-			// startup when it is misconfigured.
+			// session service needs both, but the organization encryption
+			// transition methods need only organization encryption. Building
+			// it here stops admin at startup when it is misconfigured.
 			orgEncryption, err := newOrgEncryption(ctx, logger, c, db, gcpIdentity, audit.NewLogger(), meterProvider)
 			if err != nil {
 				return err
@@ -657,13 +654,6 @@ func newAdminCommand() *cli.Command {
 			if applicationEncryption != nil {
 				adminService.SetApplicationEncryption(applicationEncryption)
 				adminService.SetRemoteSessionService(remotesessions.NewGlobalService(logger, tracerProvider, meterProvider, db, applicationEncryption, orgEncryption.ClientSecrets(logger, applicationEncryption), guardianPolicy))
-				if orgEncryption.Provisioner != nil {
-					adminService.SetTailscaleOAuthMigration(&admin.TailscaleOAuthMigration{
-						Transitions: orgEncryption.Transitions,
-						Runner:      orgencryption.NewRunner(logger, db, orgEncryption.Cipher(logger, applicationEncryption), meterProvider),
-						Store:       ingresscredentials.NewCopyStore(db),
-					})
-				}
 			} else {
 				logger.WarnContext(ctx, "Admin issuers unavailable; no application encryption key configured")
 			}

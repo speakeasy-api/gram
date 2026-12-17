@@ -22,6 +22,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/ingresscredentials"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/repo"
+	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -80,9 +82,11 @@ func newIngressHistoryTest(t *testing.T, failing bool) (*NetworkIngressClient, u
 	require.NoError(t, err)
 	resources, err := names.Marshal()
 	require.NoError(t, err)
-	enc := testenv.NewEncryptionClient(t)
-	ciphertext, err := enc.Encrypt([]byte(`{"client_id":"history-client","client_secret":"` + ingressHistorySecret + `"}`))
+	_, err = orgrepo.New(db).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{
+		ID: "history-test-org", Name: "History Test Org", Slug: "history-test-org", WorkosID: conv.ToPGText("history-test-org"), Whitelisted: pgtype.Bool{Bool: false, Valid: false},
+	})
 	require.NoError(t, err)
+	credentials := ingresscredentials.New(testenv.NewLogger(t), orgencryptiontest.Cipher(t, db, testenv.NewEncryptionClient(t)))
 	_, err = repo.New(db).CreateNetworkIngress(t.Context(), repo.CreateNetworkIngressParams{
 		ID: id, OrganizationID: "history-test-org", Provider: "tailscale", Hostname: "history",
 		EndpointNamespaceKind: "platform", CustomDomainID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
@@ -91,16 +95,14 @@ func newIngressHistoryTest(t *testing.T, failing bool) (*NetworkIngressClient, u
 		Runtime: conv.ToPGText(networkingress.RuntimeGateway),
 	})
 	require.NoError(t, err)
-	_, err = repo.New(db).SetNetworkIngressCredentialCopiesFixture(t.Context(), repo.SetNetworkIngressCredentialCopiesFixtureParams{
-		PlatformCopy: conv.ToPGText(ciphertext), OrgCopy: pgtype.Text{String: "", Valid: false}, ID: id, OrganizationID: "history-test-org",
-	})
+	_, err = credentials.Set(t.Context(), db, id, "history-test-org", []byte(`{"client_id":"history-client","client_secret":"`+ingressHistorySecret+`"}`))
 	require.NoError(t, err)
 	logs := &ingressHistoryLogs{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	provider := &historyIngressProvider{credentialSeen: make(chan []byte, 10), failure: failing}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, logger, k8s.NewNetworkIngressMetrics(logger, testenv.NewMeterProvider(t)))
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(db, ingresscredentials.WithoutOrganizationEncryption(logger, db, enc), registry, networkingress.ExecutorOptions{Queue: string(env.Queue()), CanApply: func(context.Context) error { return nil }})
+	executor := networkingress.NewExecutor(db, credentials, registry, networkingress.ExecutorOptions{Queue: string(env.Queue()), CanApply: func(context.Context) error { return nil }})
 	a := &networkIngressActivities{executor: executor, db: db, queue: string(env.Queue())}
 	var clientOptions client.Options
 	clientOptions.Namespace = string(env.Namespace())
@@ -120,6 +122,7 @@ func newIngressHistoryTest(t *testing.T, failing bool) (*NetworkIngressClient, u
 	// Read a typed row to ensure this is the production SQL-backed path.
 	row, err := repo.New(db).GetNetworkIngressForReconcile(t.Context(), repo.GetNetworkIngressForReconcileParams{ID: id, OrganizationID: "history-test-org"})
 	require.NoError(t, err)
-	require.Equal(t, pgtype.Text{String: ciphertext, Valid: true}, row.CredentialsEncrypted)
+	require.False(t, row.CredentialsEncrypted.Valid, "nothing is sealed under the platform key")
+	require.True(t, row.CredentialsOrgEncrypted.Valid)
 	return &NetworkIngressClient{Client: capturedClient, Queue: string(env.Queue())}, id, provider, logs
 }

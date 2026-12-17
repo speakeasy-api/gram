@@ -105,7 +105,6 @@ import { adminListRegistryEntries } from "../funcs/adminListRegistryEntries.js";
 import { adminListRegistryOktaUnmapped } from "../funcs/adminListRegistryOktaUnmapped.js";
 import { adminListRegistryPromotionCandidates } from "../funcs/adminListRegistryPromotionCandidates.js";
 import { adminListSignupOffers } from "../funcs/adminListSignupOffers.js";
-import { adminListTailscaleOAuthMigration } from "../funcs/adminListTailscaleOAuthMigration.js";
 import { adminListUserOrganizations } from "../funcs/adminListUserOrganizations.js";
 import { adminListUsers } from "../funcs/adminListUsers.js";
 import { adminLogout } from "../funcs/adminLogout.js";
@@ -133,7 +132,6 @@ import { adminRevokeAPIKeys } from "../funcs/adminRevokeAPIKeys.js";
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
 import { adminRunIdleAPIKeyRevocation } from "../funcs/adminRunIdleAPIKeyRevocation.js";
 import { adminRunOrganizationEncryption } from "../funcs/adminRunOrganizationEncryption.js";
-import { adminRunTailscaleOAuthMigrationStep } from "../funcs/adminRunTailscaleOAuthMigrationStep.js";
 import { adminSaveRegistryEntry } from "../funcs/adminSaveRegistryEntry.js";
 import { adminSearchAPIKeyRevocationTargets } from "../funcs/adminSearchAPIKeyRevocationTargets.js";
 import { adminServeImage } from "../funcs/adminServeImage.js";
@@ -247,8 +245,6 @@ import { AdminSpendBreakdownResponse } from "../models/components/adminspendbrea
 import { AdminStripeCustomer } from "../models/components/adminstripecustomer.js";
 import { AdminStripeSubscription } from "../models/components/adminstripesubscription.js";
 import { AdminStripeSubscriptionCandidate } from "../models/components/adminstripesubscriptioncandidate.js";
-import { AdminTailscaleOAuthMigrationOrganization } from "../models/components/admintailscaleoauthmigrationorganization.js";
-import { AdminTailscaleOAuthMigrationOrganizations } from "../models/components/admintailscaleoauthmigrationorganizations.js";
 import { AdminUploadImageResult } from "../models/components/adminuploadimageresult.js";
 import { ApplyPluginRepositoryMigrationsRequestBody } from "../models/components/applypluginrepositorymigrationsrequestbody.js";
 import { ApproveCIMDClientCandidateRequestBody } from "../models/components/approvecimdclientcandidaterequestbody.js";
@@ -316,7 +312,6 @@ import { RevokeAPIKeysRequestBody } from "../models/components/revokeapikeysrequ
 import { RiskIDRequestBody } from "../models/components/riskidrequestbody.js";
 import { RollbackOrganizationEncryptionRequestBody } from "../models/components/rollbackorganizationencryptionrequestbody.js";
 import { RunOrganizationEncryptionRequestBody } from "../models/components/runorganizationencryptionrequestbody.js";
-import { RunTailscaleOAuthMigrationStepRequestBody } from "../models/components/runtailscaleoauthmigrationsteprequestbody.js";
 import { SaveRegistryEntryRequestBody } from "../models/components/saveregistryentryrequestbody.js";
 import { SetAdoptionDashboardURLRequestBody } from "../models/components/setadoptiondashboardurlrequestbody.js";
 import { SetAIProductDocumentEnabledRequestBody } from "../models/components/setaiproductdocumentenabledrequestbody.js";
@@ -2977,38 +2972,6 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<SupportMatrix> {
     return unwrapAsync(adminUpdateSupportMatrix(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * listTailscaleOAuthMigration admin
-   *
-   * @remarks
-   * Lists every organization with saved Tailscale OAuth credentials and where it stands in moving them to its organization key.
-   */
-  async listTailscaleOAuthMigration(
-    options?: RequestOptions,
-  ): Promise<AdminTailscaleOAuthMigrationOrganizations> {
-    return unwrapAsync(adminListTailscaleOAuthMigration(
-      this,
-      options,
-    ));
-  }
-
-  /**
-   * runTailscaleOAuthMigrationStep admin
-   *
-   * @remarks
-   * Runs one step of moving an organization's saved Tailscale OAuth credentials to its organization key. enroll provisions the organization key and starts dual_write; backfill seals every waiting credential with the organization key and verifies both copies; finalize moves to org_kms once the backfill and verification are clean and the minimum time in dual_write has passed; clear_platform_copies then destroys the platform-key copies; rollback returns a dual_write organization to platform_key. Each step is safe to run again.
-   */
-  async runTailscaleOAuthMigrationStep(
-    request: RunTailscaleOAuthMigrationStepRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminTailscaleOAuthMigrationOrganization> {
-    return unwrapAsync(adminRunTailscaleOAuthMigrationStep(
       this,
       request,
       options,

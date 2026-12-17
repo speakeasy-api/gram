@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures/productfeaturestest"
 	"github.com/speakeasy-api/gram/server/internal/requestorigin"
@@ -137,7 +138,7 @@ func newTestServiceWithRequester(t *testing.T, enabled bool, requester networkin
 
 	features := productfeatures.NewClient(logger, tracerProvider, conn, redisClient)
 	admission := networkingress.NewExpansionAdmission(features, true, enabled)
-	service := networkingress.NewServiceWithPublication(logger, tracerProvider, conn, sessionManager, authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()), newPlatformCredentials(t, conn), audit.NewLogger(), admission, requester, publicationRequester, nil)
+	service := networkingress.NewServiceWithPublication(logger, tracerProvider, conn, sessionManager, authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()), newCredentials(t, conn), audit.NewLogger(), admission, requester, publicationRequester, nil)
 
 	ti := &testInstance{service: service, conn: conn, features: features, orgID: orgID, orgSlug: orgSlug}
 	productfeaturestest.Enable(t, ctx, conn, features, orgID, productfeatures.FeatureNetworkIngress)
@@ -167,11 +168,11 @@ func loadRow(t *testing.T, ctx context.Context, ti *testInstance) repo.NetworkIn
 	return row
 }
 
-// newPlatformCredentials builds the credential seam of a process without
-// organization encryption over the test platform key, so every organization
-// stays in platform_key.
-func newPlatformCredentials(t *testing.T, conn *pgxpool.Pool) *ingresscredentials.Credentials {
+// newCredentials builds the credential seam of a process with organization
+// encryption over conn's shared fixture: an organization's key is created on
+// its first credential write.
+func newCredentials(t *testing.T, conn *pgxpool.Pool) *ingresscredentials.Credentials {
 	t.Helper()
 
-	return ingresscredentials.WithoutOrganizationEncryption(testenv.NewLogger(t), conn, testenv.NewEncryptionClient(t))
+	return ingresscredentials.New(testenv.NewLogger(t), orgencryptiontest.Cipher(t, conn, testenv.NewEncryptionClient(t)))
 }

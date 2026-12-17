@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"tailscale.com/ipn"
@@ -56,19 +55,7 @@ func newProvisionerFixture(t *testing.T, name string) *provisionerFixture {
 		Tag: networkingress.DefaultGatewayTag, Namer: networkingress.ProductionNamer{}, Slots: 3, AuthKeyTTL: 24 * time.Hour, StaleAfter: 2 * time.Minute, Now: time.Now,
 	})
 	require.NoError(t, err)
-	// seedIngress creates a gateway ingress; tests of rows created for the
-	// retired Kubernetes operator clear the runtime with setRuntime.
 	return &provisionerFixture{db: db, api: api, provisioner: provisioner, now: now, ingressID: ingressID, orgID: orgID, resources: resources}
-}
-
-// setRuntime records the fixture ingress's runtime; empty is a row created
-// for the retired Kubernetes operator.
-func (f *provisionerFixture) setRuntime(t *testing.T, runtime string) {
-	t.Helper()
-	_, err := repo.New(f.db).MarkNetworkIngressRuntime(t.Context(), repo.MarkNetworkIngressRuntimeParams{
-		Runtime: pgtype.Text{String: runtime, Valid: runtime != ""}, ID: f.ingressID, OrganizationID: f.orgID,
-	})
-	require.NoError(t, err)
 }
 
 func credentialsJSON(t *testing.T, id, secret string) []byte {
@@ -319,7 +306,6 @@ func TestProvisionerDeleteWaitsForHostsThenRemovesDevices(t *testing.T) {
 func TestProvisionerDeleteWithoutCredentialsIsNoOpBeforeApply(t *testing.T) {
 	t.Parallel()
 	f := newProvisionerFixture(t, "tailnetprovuntouched")
-	f.setRuntime(t, "")
 	require.NoError(t, f.provisioner.Delete(t.Context(), f.resources), "nothing was created on the tailnet yet")
 }
 

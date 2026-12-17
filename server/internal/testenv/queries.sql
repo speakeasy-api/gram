@@ -8,7 +8,8 @@ INSERT INTO network_ingresses (
     enabled,
     attestor_namespace,
     attestor_service_account,
-    dns_name
+    dns_name,
+    runtime
 ) VALUES (
     @id,
     @organization_id,
@@ -19,7 +20,8 @@ INSERT INTO network_ingresses (
     'test-ns',
     -- Unique per row, so a test can seed several active ingresses.
     'test-sa-' || CAST(CAST(@id AS uuid) AS text),
-    @dns_name
+    @dns_name,
+    'gateway'
 );
 
 -- name: SetNetworkIngressEnabledFixture :exec

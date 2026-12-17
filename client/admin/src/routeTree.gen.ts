@@ -34,7 +34,6 @@ import { Route as RemoteSessionIssuersRouteImport } from './routes/remote-sessio
 import { Route as SelfServeRouteImport } from './routes/self-serve'
 import { Route as SignupOffersRouteImport } from './routes/signup-offers'
 import { Route as StokenCalculatorRouteImport } from './routes/stoken-calculator'
-import { Route as TailscaleOauthMigrationRouteImport } from './routes/tailscale-oauth-migration'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as AiClientsIndexRouteImport } from './routes/ai-clients.index'
 import { Route as AiClientsProductsRouteImport } from './routes/ai-clients.products'
@@ -202,11 +201,6 @@ const SignupOffersRoute = SignupOffersRouteImport.update({
 const StokenCalculatorRoute = StokenCalculatorRouteImport.update({
   id: '/stoken-calculator',
   path: '/stoken-calculator',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TailscaleOauthMigrationRoute = TailscaleOauthMigrationRouteImport.update({
-  id: '/tailscale-oauth-migration',
-  path: '/tailscale-oauth-migration',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsersRoute = UsersRouteImport.update({
@@ -474,7 +468,6 @@ export interface FileRoutesByFullPath {
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
-  '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
   '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
   '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
@@ -538,7 +531,6 @@ export interface FileRoutesByTo {
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
-  '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/platform-credentials/$credentialId': typeof PlatformCredentialsCredentialIdRoute
   '/projects/$idOrSlug': typeof ProjectsIdOrSlugRoute
   '/registry/$entryId': typeof RegistryEntryIdRoute
@@ -602,7 +594,6 @@ export interface FileRoutesById {
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
-  '/tailscale-oauth-migration': typeof TailscaleOauthMigrationRoute
   '/users': typeof UsersRouteWithChildren
   '/ai-clients/products': typeof AiClientsProductsRouteWithChildren
   '/ai-clients/review': typeof AiClientsReviewRouteWithChildren
@@ -674,7 +665,6 @@ export interface FileRouteTypes {
     | '/self-serve'
     | '/signup-offers'
     | '/stoken-calculator'
-    | '/tailscale-oauth-migration'
     | '/users'
     | '/ai-clients/products'
     | '/ai-clients/review'
@@ -738,7 +728,6 @@ export interface FileRouteTypes {
     | '/self-serve'
     | '/signup-offers'
     | '/stoken-calculator'
-    | '/tailscale-oauth-migration'
     | '/platform-credentials/$credentialId'
     | '/projects/$idOrSlug'
     | '/registry/$entryId'
@@ -801,7 +790,6 @@ export interface FileRouteTypes {
     | '/self-serve'
     | '/signup-offers'
     | '/stoken-calculator'
-    | '/tailscale-oauth-migration'
     | '/users'
     | '/ai-clients/products'
     | '/ai-clients/review'
@@ -872,7 +860,6 @@ export interface RootRouteChildren {
   SelfServeRoute: typeof SelfServeRoute
   SignupOffersRoute: typeof SignupOffersRoute
   StokenCalculatorRoute: typeof StokenCalculatorRoute
-  TailscaleOauthMigrationRoute: typeof TailscaleOauthMigrationRoute
   UsersRoute: typeof UsersRouteWithChildren
 }
 
@@ -1051,13 +1038,6 @@ declare module '@tanstack/react-router' {
       path: '/stoken-calculator'
       fullPath: '/stoken-calculator'
       preLoaderRoute: typeof StokenCalculatorRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/tailscale-oauth-migration': {
-      id: '/tailscale-oauth-migration'
-      path: '/tailscale-oauth-migration'
-      fullPath: '/tailscale-oauth-migration'
-      preLoaderRoute: typeof TailscaleOauthMigrationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/users': {
@@ -1610,7 +1590,6 @@ const rootRouteChildren: RootRouteChildren = {
   SelfServeRoute: SelfServeRoute,
   SignupOffersRoute: SignupOffersRoute,
   StokenCalculatorRoute: StokenCalculatorRoute,
-  TailscaleOauthMigrationRoute: TailscaleOauthMigrationRoute,
   UsersRoute: UsersRouteWithChildren,
 }
 export const routeTree = rootRouteImport

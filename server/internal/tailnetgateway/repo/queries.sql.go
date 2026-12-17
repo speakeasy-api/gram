@@ -611,30 +611,6 @@ func (q *Queries) ListNetworkIngressNodes(ctx context.Context, arg ListNetworkIn
 	return items, nil
 }
 
-const markNetworkIngressRuntime = `-- name: MarkNetworkIngressRuntime :execrows
-UPDATE network_ingresses
-SET runtime = $1
-WHERE id = $2
-  AND organization_id = $3
-  AND deleted IS FALSE
-  AND runtime IS DISTINCT FROM $1
-`
-
-type MarkNetworkIngressRuntimeParams struct {
-	Runtime        pgtype.Text
-	ID             uuid.UUID
-	OrganizationID string
-}
-
-// updated_at is the desired-state version and is deliberately not touched.
-func (q *Queries) MarkNetworkIngressRuntime(ctx context.Context, arg MarkNetworkIngressRuntimeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markNetworkIngressRuntime, arg.Runtime, arg.ID, arg.OrganizationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const releaseNetworkIngressCertificateIssuance = `-- name: ReleaseNetworkIngressCertificateIssuance :exec
 DELETE FROM network_ingress_certificate_states
 WHERE network_ingress_id = $1

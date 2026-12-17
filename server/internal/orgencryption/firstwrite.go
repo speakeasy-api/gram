@@ -46,7 +46,7 @@ var ErrNotStarted = errors.New("orgencryption: organization key could not be mad
 // cases are always in org_kms, so a value can only ever be sealed under the
 // organization's key.
 func (u UseCase) provisionsOnFirstWrite() bool {
-	return u == UseCaseOAuthClientSecrets || u == UseCaseOAuthSessionTokens
+	return u == UseCaseOAuthClientSecrets || u == UseCaseOAuthSessionTokens || u == UseCaseTailscaleOAuthClients
 }
 
 // firstWriteKey names one organization and use case a FirstWriteProvisioner

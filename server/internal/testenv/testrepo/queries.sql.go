@@ -3816,7 +3816,8 @@ INSERT INTO network_ingresses (
     enabled,
     attestor_namespace,
     attestor_service_account,
-    dns_name
+    dns_name,
+    runtime
 ) VALUES (
     $1,
     $2,
@@ -3827,7 +3828,8 @@ INSERT INTO network_ingresses (
     'test-ns',
     -- Unique per row, so a test can seed several active ingresses.
     'test-sa-' || CAST(CAST($1 AS uuid) AS text),
-    $3
+    $3,
+    'gateway'
 )
 `
 

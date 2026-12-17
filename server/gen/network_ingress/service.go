@@ -105,9 +105,8 @@ type NetworkIngress struct {
 	Provider string
 	// Private DNS label advertised by the provider
 	Hostname string
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime string
 	// Pinned endpoint namespace
 	EndpointNamespaceKind string

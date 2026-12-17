@@ -71,8 +71,10 @@ func TestCreateIngressEncryptsCredentialsAndPinsResources(t *testing.T) {
 	result := ti.create(t, ctx)
 	row := loadRow(t, ctx, ti)
 
-	require.NotContains(t, row.CredentialsEncrypted.String, "client-id")
-	require.NotContains(t, row.CredentialsEncrypted.String, "client-secret")
+	require.False(t, row.CredentialsEncrypted.Valid, "nothing is sealed under the platform key")
+	require.True(t, row.CredentialsOrgEncrypted.Valid)
+	require.NotContains(t, row.CredentialsOrgEncrypted.String, "client-id")
+	require.NotContains(t, row.CredentialsOrgEncrypted.String, "client-secret")
 	require.NotContains(t, strings.Join([]string{result.ID, result.Hostname, result.Provider}, " "), "client-secret")
 	require.Equal(t, "platform", row.EndpointNamespaceKind)
 	require.False(t, row.CustomDomainID.Valid)
@@ -89,7 +91,7 @@ func TestDeleteRetainsCleanupIdentityAndBlocksReplacement(t *testing.T) {
 	deleted, err := repo.New(ti.conn).GetNetworkIngressByID(ctx, repo.GetNetworkIngressByIDParams{ID: uuid.MustParse(created.ID), OrganizationID: ti.orgID})
 	require.NoError(t, err)
 	require.True(t, deleted.Deleted)
-	require.True(t, deleted.CredentialsEncrypted.Valid)
+	require.True(t, deleted.CredentialsOrgEncrypted.Valid)
 	require.NotEqual(t, []byte("{}"), deleted.ProviderResources)
 
 	visible, err := ti.service.GetIngress(ctx, &gen.GetIngressPayload{})

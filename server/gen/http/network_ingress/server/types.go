@@ -59,9 +59,8 @@ type CreateIngressResponseBody struct {
 	Provider string `form:"provider" json:"provider" xml:"provider"`
 	// Private DNS label advertised by the provider
 	Hostname string `form:"hostname" json:"hostname" xml:"hostname"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime string `form:"runtime" json:"runtime" xml:"runtime"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind string `form:"endpoint_namespace_kind" json:"endpoint_namespace_kind" xml:"endpoint_namespace_kind"`
@@ -101,9 +100,8 @@ type UpdateIngressResponseBody struct {
 	Provider string `form:"provider" json:"provider" xml:"provider"`
 	// Private DNS label advertised by the provider
 	Hostname string `form:"hostname" json:"hostname" xml:"hostname"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime string `form:"runtime" json:"runtime" xml:"runtime"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind string `form:"endpoint_namespace_kind" json:"endpoint_namespace_kind" xml:"endpoint_namespace_kind"`
@@ -143,9 +141,8 @@ type RotateCredentialsResponseBody struct {
 	Provider string `form:"provider" json:"provider" xml:"provider"`
 	// Private DNS label advertised by the provider
 	Hostname string `form:"hostname" json:"hostname" xml:"hostname"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime string `form:"runtime" json:"runtime" xml:"runtime"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind string `form:"endpoint_namespace_kind" json:"endpoint_namespace_kind" xml:"endpoint_namespace_kind"`
@@ -194,9 +191,8 @@ type CheckHealthResponseBody struct {
 	Provider string `form:"provider" json:"provider" xml:"provider"`
 	// Private DNS label advertised by the provider
 	Hostname string `form:"hostname" json:"hostname" xml:"hostname"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime string `form:"runtime" json:"runtime" xml:"runtime"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind string `form:"endpoint_namespace_kind" json:"endpoint_namespace_kind" xml:"endpoint_namespace_kind"`
@@ -1567,9 +1563,8 @@ type NetworkIngressResponseBody struct {
 	Provider string `form:"provider" json:"provider" xml:"provider"`
 	// Private DNS label advertised by the provider
 	Hostname string `form:"hostname" json:"hostname" xml:"hostname"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime string `form:"runtime" json:"runtime" xml:"runtime"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind string `form:"endpoint_namespace_kind" json:"endpoint_namespace_kind" xml:"endpoint_namespace_kind"`

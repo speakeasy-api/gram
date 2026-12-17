@@ -154,7 +154,6 @@ admin.listRegistryEntries | admin_auth | none
 admin.listRegistryOktaUnmapped | admin_auth | none
 admin.listRegistryPromotionCandidates | admin_auth | none
 admin.listSignupOffers | admin_auth | none
-admin.listTailscaleOAuthMigration | admin_auth | none
 admin.listUserOrganizations | admin_auth | none
 admin.listUsers | admin_auth | none
 admin.login | public | none
@@ -184,7 +183,6 @@ admin.revokeAPIKeys | admin_auth | none
 admin.rollbackOrganizationEncryption | admin_auth | none
 admin.runIdleAPIKeyRevocation | admin_auth | none
 admin.runOrganizationEncryption | admin_auth | none
-admin.runTailscaleOAuthMigrationStep | admin_auth | none
 admin.saveRegistryEntry | admin_auth | none
 admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none

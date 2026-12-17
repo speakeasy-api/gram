@@ -168,8 +168,6 @@ type Client struct {
 	GetOrganizationHooksRolloutEndpoint                goa.Endpoint
 	SetOrganizationHooksRolloutEndpoint                goa.Endpoint
 	ClearOrganizationHooksRolloutEndpoint              goa.Endpoint
-	ListTailscaleOAuthMigrationEndpoint                goa.Endpoint
-	RunTailscaleOAuthMigrationStepEndpoint             goa.Endpoint
 	GetOrganizationEncryptionEndpoint                  goa.Endpoint
 	ListOrganizationEncryptionTransitionsEndpoint      goa.Endpoint
 	EnrollOrganizationEncryptionEndpoint               goa.Endpoint
@@ -185,7 +183,7 @@ type Client struct {
 }
 
 // NewClient initializes a "admin" service client given the endpoints.
-func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listEnterpriseConnectionProblems, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, createAIProduct, updateAIProduct, deleteAIProduct, restoreAIProduct, createAIProductDocument, setAIProductDocumentEnabled, deleteAIProductDocument, reverifyAIProductDocument, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, approveCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, backfillMcpAuthGrants, backfillMcpConnectGrants, getProjectRedeployPreview, redeployProject, searchAPIKeyRevocationTargets, previewAPIKeyRevocation, revokeAPIKeys, previewIdleAPIKeyRevocation, runIdleAPIKeyRevocation, listCustomDomains, deleteCustomDomain, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, listTailscaleOAuthMigration, runTailscaleOAuthMigrationStep, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository, getOrganizationDcrUsage, previewDcrAdmissionChange, setDcrAdmissionMode goa.Endpoint) *Client {
+func NewClient(login, callback, logout, getSession, getOrganizationFeatures, setOrganizationFeature, getOrganizationChatAnalysisSettings, setOrganizationChatAnalysisSettings, triggerOrganizationChatAnalysis, openOrganizationInDashboard, getProject, updateOrganization, bulkUpdateAccountType, disableOrganization, enableOrganization, resolveOrganizations, bulkDisableOrganizations, getOrganization, listOrganizationMembers, listOrganizationProjects, listProjectMcpServers, listOrganizationActivity, listUsers, listUserOrganizations, listOrganizations, extendTrial, createOrganization, rearmTrial, getOrganizationStats, repairInferenceKey, getInferenceKeys, setInferenceKeyMonthlyLimit, getInferenceSpendHistory, getPaygBillingSummary, getStripeCustomer, setStripeCustomer, setAdoptionDashboardURL, getStripeSubscription, cancelStripeSubscription, resumeStripeSubscription, markEnterpriseTrialConverted, createGlobalIssuer, getGlobalIssuerDuplicatePreflight, listGlobalIssuers, getGlobalIssuer, updateGlobalIssuer, deleteGlobalIssuer, fetchGlobalIssuerMetadata, refreshGlobalIssuerMetadata, listGlobalIssuerConvergenceCandidates, getGlobalIssuerMigratePreflight, migrateToGlobalIssuer, uploadPlatformImage, serveImage, startTrial, changeTrialEndDate, getMeterUsage, getSpendBreakdown, getSupportMatrix, updateSupportMatrix, getSupportCoverage, describeMcpServerHealth, setMcpServerScopePin, getMcpServerToolCalls, getHookClients, getOrganizationHookFleet, listEnterpriseConnectionProblems, listRegistryPromotionCandidates, getRegistryPromotionCandidate, promoteRegistryCandidate, curateRegistryPromotionCandidate, retryRegistryPromotionDocs, getRegistryOktaCandidates, listRegistryOktaUnmapped, listRegistryEntries, getRegistryEntry, createRegistryEntry, saveRegistryEntry, setRegistryEntryPublished, listAIProducts, getAIProduct, createAIProduct, updateAIProduct, deleteAIProduct, restoreAIProduct, createAIProductDocument, setAIProductDocumentEnabled, deleteAIProductDocument, reverifyAIProductDocument, listCIMDClientCandidates, getCIMDClientCandidate, decideCIMDClientCandidate, approveCIMDClientCandidate, listOnboardingSteps, getOnboardingStackOptions, getOrganizationOnboardingStack, setOrganizationOnboardingStack, listOnboardingUseCases, createOnboardingUseCase, updateOnboardingUseCase, deleteOnboardingUseCase, listOnboardingPlaybooks, createOnboardingPlaybook, updateOnboardingPlaybook, deleteOnboardingPlaybook, cloneOnboardingPlaybook, getOrganizationOnboardingPlaybook, assignOrganizationOnboardingPlaybook, listSignupOffers, createSignupOffer, updateSignupOffer, getSelfServeStatus, setSelfServeDisabled, listPlatformMcpFeedback, getStripeSubscriptionCandidate, setStripeSubscription, listCustomerUsage, backfillMcpAuthGrants, backfillMcpConnectGrants, getProjectRedeployPreview, redeployProject, searchAPIKeyRevocationTargets, previewAPIKeyRevocation, revokeAPIKeys, previewIdleAPIKeyRevocation, runIdleAPIKeyRevocation, listCustomDomains, deleteCustomDomain, listPlatformExternalCredentials, getGcpIamPlatformCredential, createGcpIamPlatformCredential, updateGcpIamPlatformCredential, verifyGcpIamPlatformCredential, deleteGcpIamPlatformCredential, getMemoryEvalOptions, listMemoryEvalRuns, getMemoryEvalRun, startMemoryEvalRun, listAssistantOrganizations, repairOrganizationAssistantAgentNames, backfillOrganizationAssistantBuiltinGrants, migrateOrganizationAssistantSlack, listOrganizationAssistants, migrateOrganizationAssistantIdentities, migrateOrganizationAssistantsToKit, getHooksRollout, getHooksReleaseProgress, setHooksRolloutDefault, getOrganizationHooksRollout, setOrganizationHooksRollout, clearOrganizationHooksRollout, getOrganizationEncryption, listOrganizationEncryptionTransitions, enrollOrganizationEncryption, rollbackOrganizationEncryption, runOrganizationEncryption, finalizeOrganizationEncryption, listPluginRepositoryMigrations, applyPluginRepositoryMigrations, reprovisionPluginRepository, getOrganizationDcrUsage, previewDcrAdmissionChange, setDcrAdmissionMode goa.Endpoint) *Client {
 	return &Client{
 		LoginEndpoint:                                      login,
 		CallbackEndpoint:                                   callback,
@@ -338,8 +336,6 @@ func NewClient(login, callback, logout, getSession, getOrganizationFeatures, set
 		GetOrganizationHooksRolloutEndpoint:                getOrganizationHooksRollout,
 		SetOrganizationHooksRolloutEndpoint:                setOrganizationHooksRollout,
 		ClearOrganizationHooksRolloutEndpoint:              clearOrganizationHooksRollout,
-		ListTailscaleOAuthMigrationEndpoint:                listTailscaleOAuthMigration,
-		RunTailscaleOAuthMigrationStepEndpoint:             runTailscaleOAuthMigrationStep,
 		GetOrganizationEncryptionEndpoint:                  getOrganizationEncryption,
 		ListOrganizationEncryptionTransitionsEndpoint:      listOrganizationEncryptionTransitions,
 		EnrollOrganizationEncryptionEndpoint:               enrollOrganizationEncryption,
@@ -3828,54 +3824,6 @@ func (c *Client) ClearOrganizationHooksRollout(ctx context.Context, p *ClearOrga
 		return
 	}
 	return ires.(*AdminOrganizationHooksRollout), nil
-}
-
-// ListTailscaleOAuthMigration calls the "listTailscaleOAuthMigration" endpoint
-// of the "admin" service.
-// ListTailscaleOAuthMigration may return the following errors:
-//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
-//   - "unauthorized" (type *goa.ServiceError): unauthorized access
-//   - "forbidden" (type *goa.ServiceError): permission denied
-//   - "bad_request" (type *goa.ServiceError): request is invalid
-//   - "not_found" (type *goa.ServiceError): resource not found
-//   - "conflict" (type *goa.ServiceError): resource already exists
-//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
-//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
-//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
-//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
-//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
-//   - error: internal error
-func (c *Client) ListTailscaleOAuthMigration(ctx context.Context, p *ListTailscaleOAuthMigrationPayload) (res *AdminTailscaleOAuthMigrationOrganizations, err error) {
-	var ires any
-	ires, err = c.ListTailscaleOAuthMigrationEndpoint(ctx, p)
-	if err != nil {
-		return
-	}
-	return ires.(*AdminTailscaleOAuthMigrationOrganizations), nil
-}
-
-// RunTailscaleOAuthMigrationStep calls the "runTailscaleOAuthMigrationStep"
-// endpoint of the "admin" service.
-// RunTailscaleOAuthMigrationStep may return the following errors:
-//   - "unavailable" (type *goa.ServiceError): service temporarily unavailable
-//   - "unauthorized" (type *goa.ServiceError): unauthorized access
-//   - "forbidden" (type *goa.ServiceError): permission denied
-//   - "bad_request" (type *goa.ServiceError): request is invalid
-//   - "not_found" (type *goa.ServiceError): resource not found
-//   - "conflict" (type *goa.ServiceError): resource already exists
-//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
-//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
-//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
-//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
-//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
-//   - error: internal error
-func (c *Client) RunTailscaleOAuthMigrationStep(ctx context.Context, p *RunTailscaleOAuthMigrationStepPayload) (res *AdminTailscaleOAuthMigrationOrganization, err error) {
-	var ires any
-	ires, err = c.RunTailscaleOAuthMigrationStepEndpoint(ctx, p)
-	if err != nil {
-		return
-	}
-	return ires.(*AdminTailscaleOAuthMigrationOrganization), nil
 }
 
 // GetOrganizationEncryption calls the "getOrganizationEncryption" endpoint of

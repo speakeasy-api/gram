@@ -34,14 +34,13 @@ export const NetworkIngressProvider = {
 export type NetworkIngressProvider = OpenEnum<typeof NetworkIngressProvider>;
 
 /**
- * What hosts the ingress on the customer's tailnet: the Speakeasy tailnet gateway or the Tailscale Kubernetes operator. Fixed when the ingress is created.
+ * What hosts the ingress on the customer's tailnet. Always the Speakeasy tailnet gateway.
  */
 export const Runtime = {
   Gateway: "gateway",
-  Operator: "operator",
 } as const;
 /**
- * What hosts the ingress on the customer's tailnet: the Speakeasy tailnet gateway or the Tailscale Kubernetes operator. Fixed when the ingress is created.
+ * What hosts the ingress on the customer's tailnet. Always the Speakeasy tailnet gateway.
  */
 export type Runtime = OpenEnum<typeof Runtime>;
 
@@ -94,7 +93,7 @@ export type NetworkIngress = {
    */
   provider: NetworkIngressProvider;
   /**
-   * What hosts the ingress on the customer's tailnet: the Speakeasy tailnet gateway or the Tailscale Kubernetes operator. Fixed when the ingress is created.
+   * What hosts the ingress on the customer's tailnet. Always the Speakeasy tailnet gateway.
    */
   runtime: Runtime;
   /**

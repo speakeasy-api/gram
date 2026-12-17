@@ -241,10 +241,6 @@ describe("AppSidebar", () => {
           { label: "Authorization Servers", href: "/remote-session-issuers" },
           { label: "Assistants", href: "/assistants" },
           {
-            label: "Tailscale OAuth migration",
-            href: "/tailscale-oauth-migration",
-          },
-          {
             label: "Encryption transitions",
             href: "/encryption-transitions",
           },

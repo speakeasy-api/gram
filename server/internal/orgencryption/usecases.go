@@ -53,7 +53,8 @@ const (
 	UseCaseFunctionRunnerKeys UseCase = "function-runner-keys"
 
 	// UseCaseTailscaleOAuthClients is the use case for the Tailscale OAuth
-	// clients organizations connect their private network ingress with.
+	// clients organizations connect their private network ingress with. Every
+	// organization is in org_kms for it: see AlwaysOrgKMS.
 	UseCaseTailscaleOAuthClients UseCase = "tailscale-oauth-clients"
 
 	// UseCaseSlackWorkspaceTokens is the use case for the OAuth token bundles
@@ -115,7 +116,7 @@ func (u UseCase) validate() error {
 // unreadable until it is stored again.
 func (u UseCase) AlwaysOrgKMS() bool {
 	switch u {
-	case UseCaseAIIntegrationKeys, UseCaseOAuthClientSecrets, UseCaseOAuthSessionTokens:
+	case UseCaseAIIntegrationKeys, UseCaseOAuthClientSecrets, UseCaseOAuthSessionTokens, UseCaseTailscaleOAuthClients:
 		return true
 	default:
 		return false

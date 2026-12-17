@@ -50,11 +50,6 @@ import { buildAdminPromoteRegistryCandidateMutation } from "@gram/admin-client/r
 import type { AdminListRegistryPromotionCandidatesRequest } from "@gram/admin-client/models/operations/adminlistregistrypromotioncandidates";
 import type { GetRegistryPromotionCandidateRequestBody } from "@gram/admin-client/models/components/getregistrypromotioncandidaterequestbody";
 import type { AdminInferenceKey } from "@gram/admin-client/models/components/admininferencekey";
-import { buildAdminListTailscaleOAuthMigrationQuery } from "@gram/admin-client/react-query/adminListTailscaleOAuthMigration.core";
-import { buildAdminRunTailscaleOAuthMigrationStepMutation } from "@gram/admin-client/react-query/adminRunTailscaleOAuthMigrationStep";
-import type { AdminTailscaleOAuthMigrationOrganization } from "@gram/admin-client/models/components/admintailscaleoauthmigrationorganization";
-import type { AdminTailscaleOAuthMigrationOrganizations } from "@gram/admin-client/models/components/admintailscaleoauthmigrationorganizations";
-import type { Step as TailscaleOAuthMigrationStep } from "@gram/admin-client/models/components/runtailscaleoauthmigrationsteprequestbody";
 import { buildAdminPreviewIdleAPIKeyRevocationQuery } from "@gram/admin-client/react-query/adminPreviewIdleAPIKeyRevocation.core";
 import { buildAdminRunIdleAPIKeyRevocationMutation } from "@gram/admin-client/react-query/adminRunIdleAPIKeyRevocation";
 import type { AdminIdleAPIKeyRevocationPreview } from "@gram/admin-client/models/components/adminidleapikeyrevocationpreview";
@@ -1134,34 +1129,6 @@ export function inferenceKeysQuery(
     queryFn: (context) => redirecting(generated.queryFn(context)),
     retry: false,
   });
-}
-
-export function tailscaleOAuthMigrationQuery(): UseQueryOptions<AdminTailscaleOAuthMigrationOrganizations> {
-  const generated = buildAdminListTailscaleOAuthMigrationQuery(
-    redirectingClient,
-    { retries: { strategy: "none" } },
-  );
-  return queryOptions({
-    ...generated,
-    queryFn: (context) => redirecting(generated.queryFn(context)),
-    retry: false,
-  });
-}
-
-const generatedRunTailscaleOAuthMigrationStepMutation =
-  buildAdminRunTailscaleOAuthMigrationStepMutation(redirectingClient, {
-    retries: { strategy: "none" },
-  });
-
-export function runTailscaleOAuthMigrationStep(
-  organizationID: string,
-  step: TailscaleOAuthMigrationStep,
-): Promise<AdminTailscaleOAuthMigrationOrganization> {
-  return redirecting(
-    generatedRunTailscaleOAuthMigrationStepMutation.mutationFn({
-      request: { organizationId: organizationID, step },
-    }),
-  );
 }
 
 // A dry run of the daily idle API key revocation. It revokes nothing.

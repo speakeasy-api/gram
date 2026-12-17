@@ -42,8 +42,7 @@ const ProviderTailscale = "tailscale"
 
 // RuntimeGateway is the network_ingresses.runtime value for an ingress hosted
 // by the tsnet tailnet gateway, the only runtime. Every ingress is created
-// with it; NULL or "operator" marks a row created for the retired Tailscale
-// Kubernetes operator, which nothing hosts.
+// with it.
 const RuntimeGateway = "gateway"
 
 var hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)

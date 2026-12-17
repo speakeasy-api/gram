@@ -249,8 +249,6 @@ func seedIngress(t *testing.T, db *pgxpool.Pool) (uuid.UUID, string) {
 	require.NoError(t, testrepo.New(db).InsertNetworkIngressFixture(ctx, testrepo.InsertNetworkIngressFixtureParams{
 		ID: id, OrganizationID: orgID, DnsName: pgtype.Text{String: serviceFQDN, Valid: true},
 	}))
-	_, err = repo.New(db).MarkNetworkIngressRuntime(ctx, repo.MarkNetworkIngressRuntimeParams{Runtime: pgtype.Text{String: "gateway", Valid: true}, ID: id, OrganizationID: orgID})
-	require.NoError(t, err)
 	return id, orgID
 }
 

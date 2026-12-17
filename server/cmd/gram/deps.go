@@ -2227,8 +2227,10 @@ func (d orgEncryptionDeps) RunnerKeys(logger *slog.Logger, platform *encryption.
 }
 
 // NetworkIngressCredentials builds the seal and storage seam for network
-// ingress provider credentials over the process's organization encryption and
-// transition state. It is nil without a platform key, which keeps the
+// ingress provider credentials over the process's organization encryption.
+// They are only stored under organization keys: their first write creates the
+// organization's key, and a process without organization encryption fails
+// closed for them. It is nil without a platform key, which keeps the
 // reconciler's missing-key gate and teardown without credentials working.
 func (d orgEncryptionDeps) NetworkIngressCredentials(logger *slog.Logger, platform *encryption.Client) *ingresscredentials.Credentials {
 	if platform == nil {

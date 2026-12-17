@@ -28,9 +28,6 @@ const (
 	NetworkIngressErrorInvalidDesiredState = "invalid_desired_state"
 	NetworkIngressErrorUnsupportedProvider = "unsupported_provider"
 	NetworkIngressErrorInvalidCredentials  = "invalid_credentials" // #nosec G101 -- bounded status code, not credential material.
-	// No provider reports kubernetes_api any more; rows recorded while the
-	// Kubernetes operator hosted ingresses can still carry it.
-	NetworkIngressErrorKubernetes = "kubernetes_api"
 	// Teardown is blocked because the provider refused the saved credentials.
 	NetworkIngressErrorProviderCredentialsRejected = "provider_credentials_rejected" // #nosec G101 -- bounded status code, not credential material.
 	// The provider accepted the credentials but they lack a scope, or may not

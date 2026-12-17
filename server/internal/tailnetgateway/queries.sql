@@ -166,15 +166,6 @@ DELETE FROM network_ingress_node_states
 WHERE network_ingress_id = @network_ingress_id
   AND organization_id = @organization_id;
 
--- name: MarkNetworkIngressRuntime :execrows
--- updated_at is the desired-state version and is deliberately not touched.
-UPDATE network_ingresses
-SET runtime = @runtime
-WHERE id = @id
-  AND organization_id = @organization_id
-  AND deleted IS FALSE
-  AND runtime IS DISTINCT FROM @runtime;
-
 -- name: GetNetworkIngressGatewayOwner :one
 -- Tombstones are included: teardown needs the owner and labels after soft delete.
 SELECT organization_id, hostname, gateway_service_hostname, gateway_service_hostnames

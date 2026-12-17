@@ -3,8 +3,6 @@ package mv
 import (
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	gen "github.com/speakeasy-api/gram/server/gen/network_ingress"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/ingresscredentials"
@@ -20,7 +18,7 @@ func BuildNetworkIngressView(ingress networkingressrepo.NetworkIngress) *gen.Net
 		OrganizationID:        ingress.OrganizationID,
 		Provider:              ingress.Provider,
 		Hostname:              ingress.Hostname,
-		Runtime:               networkIngressRuntime(ingress.Runtime),
+		Runtime:               "gateway",
 		EndpointNamespaceKind: ingress.EndpointNamespaceKind,
 		CustomDomainID:        conv.FromNullableUUID(ingress.CustomDomainID),
 		Enabled:               ingress.Enabled,
@@ -35,15 +33,4 @@ func BuildNetworkIngressView(ingress networkingressrepo.NetworkIngress) *gen.Net
 		CreatedAt:             ingress.CreatedAt.Time.Format(time.RFC3339),
 		UpdatedAt:             ingress.UpdatedAt.Time.Format(time.RFC3339),
 	}
-}
-
-// networkIngressRuntime names an ingress's runtime for clients. New ingresses
-// are created on the tailnet gateway and report "gateway". Any other stored
-// value, including NULL, reports "operator": the row was created for the
-// retired Tailscale Kubernetes operator, and nothing hosts it any more.
-func networkIngressRuntime(runtime pgtype.Text) string {
-	if runtime.Valid && runtime.String == "gateway" {
-		return "gateway"
-	}
-	return "operator"
 }

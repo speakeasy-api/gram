@@ -2,13 +2,20 @@
 // of network ingresses: the Tailscale OAuth client an organization connects
 // its private network with.
 //
-// Credentials have two stored copies: network_ingresses.credentials_encrypted
-// under the platform key and network_ingresses.credentials_org_encrypted under
-// the owning organization's key. Which copies are written and read follows the
-// organization's transition state for the tailscale-oauth-clients use case
-// (package orgencryption). Every reader and writer goes through Credentials,
-// and every statement that writes either copy lives in credential_queries.sql
-// in package networkingress.
+// Credentials are stored only in network_ingresses.credentials_org_encrypted,
+// sealed under the owning organization's key: the tailscale-oauth-clients use
+// case is always in org_kms (orgencryption.UseCase.AlwaysOrgKMS) and never
+// uses the platform key. network_ingresses.credentials_encrypted is no longer
+// written or read. Every reader and writer goes through Credentials, and every
+// statement that writes either column lives in credential_queries.sql in
+// package networkingress.
+//
+// In a process with organization encryption, Set creates the organization's
+// key and data key before its first write (orgencryption.FirstWriteProvisioner)
+// and fails rather than writing under the platform key. That provisioning
+// locks the organization row on its own connection, so a caller must not hold
+// a lock on that row when it calls Set inside a transaction. A process without
+// organization encryption fails closed.
 //
 // Every network ingress row carries its organization, so nothing is ever
 // unattributed.
@@ -22,18 +29,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 )
 
-// UseCase is the organization encryption use case the credentials move to.
+// UseCase is the organization encryption use case the credentials are sealed
+// under.
 const UseCase = orgencryption.UseCaseTailscaleOAuthClients
 
-// Columns names the credentials' two copies. OrgColumn is bound into every
+// Columns names the credentials' columns. OrgColumn is bound into every
 // organization-key ciphertext, so it must never change.
 var Columns = orgencryption.CopyColumns{
 	UseCase:        UseCase,
@@ -42,9 +48,8 @@ var Columns = orgencryption.CopyColumns{
 }
 
 // maxWriteAttempts bounds how often a write decides, seals and writes again
-// after the transition moved under it. Each retry follows a committed
-// transition, and an organization changes state a handful of times in its
-// life, so a third consecutive move means something is wrong.
+// after its decision expired or the transition row moved under it, as when a
+// concurrent first write records the organization's org_kms row.
 const maxWriteAttempts = 3
 
 // ErrIngressNotFound means the ingress to write does not exist, is deleted, or
@@ -75,16 +80,7 @@ func New(logger *slog.Logger, cipher *orgencryption.Cipher) *Credentials {
 	}
 }
 
-// WithoutOrganizationEncryption builds Credentials for a process without
-// organization encryption, over its own transition state: organizations in
-// platform_key work, and any other transition state fails closed.
-func WithoutOrganizationEncryption(logger *slog.Logger, db *pgxpool.Pool, platform *encryption.Client) *Credentials {
-	transitions := orgencryption.NewTransitions(logger, db, nil, nil, orgencryption.TransitionsConfig{ClearSettleDelay: 0})
-
-	return New(logger, orgencryption.NewCipher(logger, platform, nil, transitions))
-}
-
-// Open decrypts the copy the organization's transition state reads. db is
+// Open decrypts the organization-key copy. db is
 // whatever the caller already holds (a connection or a transaction); a cache
 // miss reads transition state through it. A nil db reads through the
 // process's pool.
@@ -121,12 +117,13 @@ func (c *Credentials) decide(ctx context.Context, db repo.DBTX, organizationID s
 // returns the updated row, which is pending reconciliation again. Run it in
 // the same transaction as the write that created or changed the ingress.
 //
-// When the transition moves between the decision and the write, Set decides
+// The organization's key is created first if this is its first write. When
+// the transition row moves between the decision and the write, Set decides
 // again and seals the same plaintext again.
 func (c *Credentials) Set(ctx context.Context, dbtx repo.DBTX, ingressID uuid.UUID, organizationID string, plaintext []byte) (repo.NetworkIngress, error) {
 	q := repo.New(dbtx)
 
-	decision, err := c.cipher.DecideIn(ctx, dbtx, organizationID, UseCase)
+	decision, err := c.cipher.DecideToWriteIn(ctx, dbtx, organizationID, UseCase)
 	if err != nil {
 		return repo.NetworkIngress{}, fmt.Errorf("decide network ingress credential state: %w", err)
 	}

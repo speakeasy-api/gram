@@ -5,19 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	gen "github.com/speakeasy-api/gram/server/gen/network_ingress"
-	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/k8s"
 	"github.com/speakeasy-api/gram/server/internal/networkingress"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/ingresscredentials"
 	"github.com/speakeasy-api/gram/server/internal/networkingress/repo"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
-	gatewayrepo "github.com/speakeasy-api/gram/server/internal/tailnetgateway/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
@@ -69,7 +65,7 @@ func TestNetworkIngressExecutorRejectsWrongOrganization(t *testing.T) {
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{})
 	result, err := executor.Reconcile(ctx, "org_wrong", id)
 	require.NoError(t, err)
 	require.False(t, result.Requeue)
@@ -92,7 +88,7 @@ func TestNetworkIngressExecutorDisabledGatePreservesObserveFailure(t *testing.T)
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return fmt.Errorf("off") }})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return fmt.Errorf("off") }})
 	_, err = executor.Reconcile(ctx, ti.orgID, id)
 	require.ErrorContains(t, err, k8s.NetworkIngressErrorProviderAPIUnavailable)
 	require.Equal(t, k8s.NetworkIngressErrorProviderAPIUnavailable, loadRow(t, ctx, ti).LastError.String)
@@ -122,7 +118,7 @@ func TestNetworkIngressExecutorRetryableObserveFailureKeepsTheRecordedName(t *te
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return fmt.Errorf("off") }})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return fmt.Errorf("off") }})
 	_, err = executor.Reconcile(ctx, ti.orgID, id)
 	require.NoError(t, err)
 	require.Equal(t, "private.example.ts.net", loadRow(t, ctx, ti).DnsName.String)
@@ -159,7 +155,7 @@ func TestNetworkIngressExecutorDisabledGateObservesOnly(t *testing.T) {
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return fmt.Errorf("off") }})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return fmt.Errorf("off") }})
 	result, err := executor.Reconcile(ctx, ti.orgID, id)
 	require.NoError(t, err)
 	require.False(t, result.Requeue)
@@ -184,7 +180,7 @@ func TestNetworkIngressExecutorPublicationInvalidatesDNSTransitions(t *testing.T
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
 		Queue:                "test",
 		CanApply:             func(context.Context) error { return fmt.Errorf("off") },
 		PublicationRequester: publication,
@@ -223,7 +219,7 @@ func TestNetworkIngressExecutorRetainsCleanupUntilAbsent(t *testing.T) {
 	require.ErrorContains(t, err, "deletion_pending")
 	row, err := repo.New(ti.conn).GetNetworkIngressForReconcile(ctx, repo.GetNetworkIngressForReconcileParams{ID: id, OrganizationID: ti.orgID})
 	require.NoError(t, err)
-	require.True(t, row.CredentialsEncrypted.Valid)
+	require.True(t, row.CredentialsOrgEncrypted.Valid)
 	require.NotEqual(t, "{}", string(row.ProviderResources))
 	pending = false
 	_, err = executor.Reconcile(ctx, ti.orgID, id)
@@ -301,7 +297,7 @@ func TestNetworkIngressExecutorGateClosesBeforeApply(t *testing.T) {
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error {
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error {
 		checks++
 		if checks > 1 {
 			return fmt.Errorf("gate now unavailable")
@@ -334,7 +330,7 @@ func TestNetworkIngressExecutorRotationSuppressesStaleObservation(t *testing.T) 
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return nil }})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return nil }})
 	result, err := executor.Reconcile(ctx, ti.orgID, id)
 	require.NoError(t, err)
 	require.True(t, result.Requeue)
@@ -361,7 +357,7 @@ func TestNetworkIngressExecutorDeleteWinsDuringPartialApply(t *testing.T) {
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return nil }})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{Queue: "test", CanApply: func(context.Context) error { return nil }})
 	_, err = executor.Reconcile(ctx, ti.orgID, id)
 	require.NoError(t, err)
 	require.True(t, deleted)
@@ -376,16 +372,8 @@ func TestNetworkIngressExecutorTeardownWaitsForAnUnavailableOrganizationKey(t *t
 	ctx, ti := newTestService(t)
 	id := uuid.MustParse(ti.create(t, ctx).ID)
 
-	// Move the organization to dual_write with an organization-key copy, then
-	// suspend its key so the saved credentials cannot be opened.
-	fixture := orgencryptiontest.New(t, ti.conn)
-	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), ti.conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	cipher := orgencryption.NewCipher(testenv.NewLogger(t), testenv.NewEncryptionClient(t), fixture.Service, transitions)
-	_, err := transitions.Enroll(ctx, ti.orgID, ingresscredentials.UseCase, orgencryption.SystemActor())
-	require.NoError(t, err)
-	_, err = orgencryption.NewRunner(testenv.NewLogger(t), ti.conn, cipher, testenv.NewMeterProvider(t)).Run(ctx, ti.orgID, ingresscredentials.UseCase, []orgencryption.CopyStore{ingresscredentials.NewCopyStore(ti.conn)})
-	require.NoError(t, err)
-	require.NoError(t, fixture.Provisioner.Suspend(ctx, ti.orgID, "customer disabled the key", orgencryption.SystemActor()))
+	// Suspend the organization's key so the saved credentials cannot be opened.
+	require.NoError(t, orgencryptiontest.Shared(t, ti.conn).Provisioner.Suspend(ctx, ti.orgID, "customer disabled the key", orgencryption.SystemActor()))
 	require.NoError(t, ti.service.DeleteIngress(ctx, &gen.DeleteIngressPayload{}))
 
 	called := false
@@ -398,7 +386,7 @@ func TestNetworkIngressExecutorTeardownWaitsForAnUnavailableOrganizationKey(t *t
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, ingresscredentials.New(testenv.NewLogger(t), cipher), registry, networkingress.ExecutorOptions{})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{})
 
 	_, err = executor.Reconcile(ctx, ti.orgID, id)
 	var reconcileErr *networkingress.ReconcileError
@@ -432,7 +420,7 @@ func TestNetworkIngressExecutorHandsCredentialsToProviderTeardown(t *testing.T) 
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{})
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{})
 
 	_, err = executor.Reconcile(ctx, ti.orgID, id)
 	require.NoError(t, err)
@@ -468,7 +456,7 @@ func TestNetworkIngressExecutorPassesTheOwningOrganizationToTheProvider(t *testi
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
 		Queue: "test-network-ingress", CanApply: func(context.Context) error { return nil },
 	})
 	_, err = executor.Reconcile(ctx, ti.orgID, id)
@@ -503,7 +491,7 @@ func TestNetworkIngressExecutorClassifiesProviderAPIFailures(t *testing.T) {
 			}
 			registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 			require.NoError(t, err)
-			executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
+			executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
 				Queue: "test-network-ingress", CanApply: func(context.Context) error { return nil },
 			})
 
@@ -555,7 +543,7 @@ func TestNetworkIngressExecutorRecordsUnapprovedService(t *testing.T) {
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
 		Queue: "test-network-ingress", CanApply: func(context.Context) error { return nil },
 	})
 
@@ -580,7 +568,7 @@ func TestNetworkIngressExecutorRecordsUnusableEncryptionKey(t *testing.T) {
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
 		Queue: "test-network-ingress", CanApply: func(context.Context) error { return nil },
 	})
 
@@ -607,7 +595,7 @@ func TestNetworkIngressExecutorRecordsMissingCertificate(t *testing.T) {
 	}
 	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
 	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
+	executor := networkingress.NewExecutor(ti.conn, newCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
 		Queue: "test-network-ingress", CanApply: func(context.Context) error { return nil },
 	})
 
@@ -617,52 +605,4 @@ func TestNetworkIngressExecutorRecordsMissingCertificate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "error", row.Status)
 	require.Equal(t, k8s.NetworkIngressErrorProviderCertificateUnavailable, row.LastError.String)
-}
-
-// Rows created for the retired Kubernetes operator have no gateway runtime.
-// Nothing hosts them, so the executor never applies one, but deleting one still
-// completes.
-func TestNetworkIngressExecutorNeverAppliesOperatorRows(t *testing.T) {
-	t.Parallel()
-	ctx, ti := newTestService(t)
-	id := uuid.MustParse(ti.create(t, ctx).ID)
-	_, err := gatewayrepo.New(ti.conn).MarkNetworkIngressRuntime(ctx, gatewayrepo.MarkNetworkIngressRuntimeParams{
-		Runtime: pgtype.Text{String: "", Valid: false}, ID: id, OrganizationID: ti.orgID,
-	})
-	require.NoError(t, err)
-
-	applies, deletes := 0, 0
-	provider := lifecycleProvider{
-		apply: func(context.Context, k8s.NetworkIngressDesired) (k8s.NetworkIngressObservation, error) {
-			applies++
-			return k8s.NetworkIngressObservation{Status: "pending", DNSName: "", ErrorCode: "", ConnectedAt: nil}, nil
-		},
-		observe: nil,
-		delete: func(context.Context, k8s.NetworkIngressResourceNames) error {
-			deletes++
-			return nil
-		},
-	}
-	registry, err := k8s.NewNetworkIngressProvisionerRegistry(map[string]k8s.NetworkIngressProvisioner{"tailscale": provider}, testenv.NewLogger(t), nil)
-	require.NoError(t, err)
-	executor := networkingress.NewExecutor(ti.conn, newPlatformCredentials(t, ti.conn), registry, networkingress.ExecutorOptions{
-		Queue: "test-network-ingress", CanApply: func(context.Context) error { return nil },
-	})
-
-	_, err = executor.Reconcile(ctx, ti.orgID, id)
-	var failure *networkingress.ReconcileError
-	require.ErrorAs(t, err, &failure)
-	require.Equal(t, "unsupported_provider", failure.Code)
-	require.Zero(t, applies)
-	row, err := repo.New(ti.conn).GetNetworkIngressForReconcile(ctx, repo.GetNetworkIngressForReconcileParams{ID: id, OrganizationID: ti.orgID})
-	require.NoError(t, err)
-	require.Equal(t, "unsupported_provider", row.LastError.String)
-
-	require.NoError(t, ti.service.DeleteIngress(ctx, &gen.DeleteIngressPayload{}))
-	_, err = executor.Reconcile(ctx, ti.orgID, id)
-	require.NoError(t, err)
-	require.Equal(t, 1, deletes)
-	row, err = repo.New(ti.conn).GetNetworkIngressForReconcile(ctx, repo.GetNetworkIngressForReconcileParams{ID: id, OrganizationID: ti.orgID})
-	require.NoError(t, err)
-	require.Equal(t, "{}", string(row.ProviderResources), "the tombstone's cleanup completes")
 }

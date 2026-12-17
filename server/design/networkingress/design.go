@@ -12,7 +12,7 @@ var NetworkIngress = Type("NetworkIngress", func() {
 	Attribute("organization_id", String, "Owning organization ID")
 	Attribute("provider", String, "Private-network provider", func() { Enum("tailscale") })
 	Attribute("hostname", String, "Private DNS label advertised by the provider")
-	Attribute("runtime", String, "What hosts the ingress on the customer's tailnet: the Speakeasy tailnet gateway or the Tailscale Kubernetes operator. Fixed when the ingress is created.", func() { Enum("gateway", "operator") })
+	Attribute("runtime", String, "What hosts the ingress on the customer's tailnet. Always the Speakeasy tailnet gateway.", func() { Enum("gateway") })
 	Attribute("endpoint_namespace_kind", String, "Pinned endpoint namespace", func() { Enum("platform", "custom_domain") })
 	Attribute("custom_domain_id", String, "Pinned custom-domain ID when endpoint_namespace_kind is custom_domain", func() { Format(FormatUUID) })
 	Attribute("enabled", Boolean, "Whether desired-state reconciliation may keep the ingress online")

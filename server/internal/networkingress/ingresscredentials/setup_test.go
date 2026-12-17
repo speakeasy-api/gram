@@ -62,20 +62,13 @@ func newTestInstance(t *testing.T) *testInstance {
 	conn, err := infra.CloneTestDatabase(t, "testdb")
 	require.NoError(t, err)
 
-	orgID := "org_" + uuid.NewString()
-	_, err = orgrepo.New(conn).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{
-		ID:          orgID,
-		Name:        "Ingress Credentials Test Org",
-		Slug:        "ingress-credentials-" + uuid.NewString(),
-		WorkosID:    conv.ToPGText(orgID),
-		Whitelisted: pgtype.Bool{Bool: false, Valid: false},
-	})
-	require.NoError(t, err)
+	orgID := createOrganization(t, conn)
 
 	fixture := orgencryptiontest.New(t, conn)
 	platform := testenv.NewEncryptionClient(t)
 	transitions := orgencryption.NewTransitions(testenv.NewLogger(t), conn, audit.NewLogger(), fixture.Provisioner, orgencryption.TransitionsConfig{ClearSettleDelay: time.Millisecond})
-	cipher := orgencryption.NewCipher(testenv.NewLogger(t), platform, fixture.Service, transitions)
+	cipher := orgencryption.NewCipher(testenv.NewLogger(t), platform, fixture.Service, transitions).
+		WithFirstWriteProvisioner(orgencryption.NewFirstWriteProvisioner(testenv.NewLogger(t), fixture.Provisioner, transitions, testenv.NewMeterProvider(t)))
 
 	return &testInstance{
 		conn:        conn,
@@ -86,6 +79,30 @@ func newTestInstance(t *testing.T) *testInstance {
 		cipher:      cipher,
 		credentials: ingresscredentials.New(testenv.NewLogger(t), cipher),
 	}
+}
+
+// createOrganization creates an organization and returns its ID.
+func createOrganization(t *testing.T, conn *pgxpool.Pool) string {
+	t.Helper()
+
+	orgID := "org_" + uuid.NewString()
+	_, err := orgrepo.New(conn).UpsertOrganizationMetadata(t.Context(), orgrepo.UpsertOrganizationMetadataParams{
+		ID:          orgID,
+		Name:        "Ingress Credentials Test Org",
+		Slug:        "ingress-credentials-" + uuid.NewString(),
+		WorkosID:    conv.ToPGText(orgID),
+		Whitelisted: pgtype.Bool{Bool: false, Valid: false},
+	})
+	require.NoError(t, err)
+
+	return orgID
+}
+
+// createOrganization creates another organization and returns its ID.
+func (ti *testInstance) createOrganization(t *testing.T) string {
+	t.Helper()
+
+	return createOrganization(t, ti.conn)
 }
 
 // createIngress creates an ingress for the test organization with no
@@ -104,7 +121,7 @@ func (ti *testInstance) createIngress(t *testing.T) repo.NetworkIngress {
 		EndpointNamespaceKind: "platform", CustomDomainID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 		Enabled: true, IdentityRequired: false,
 		AttestorNamespace: names.Namespace, AttestorServiceAccount: names.AttestorServiceAccount, ProviderResources: resources,
-		Runtime: pgtype.Text{String: "", Valid: false},
+		Runtime: pgtype.Text{String: "gateway", Valid: true},
 	})
 	require.NoError(t, err)
 
@@ -121,34 +138,33 @@ func (ti *testInstance) stored(t *testing.T, id uuid.UUID) repo.NetworkIngress {
 	return row
 }
 
-// enroll moves the test organization's credentials to dual_write.
-func (ti *testInstance) enroll(t *testing.T) {
+// withoutFirstWriteProvisioner returns Credentials over a cipher with
+// organization encryption but no FirstWriteProvisioner, so nothing creates
+// the organization's key on its first write.
+func (ti *testInstance) withoutFirstWriteProvisioner(t *testing.T) *ingresscredentials.Credentials {
 	t.Helper()
 
-	_, err := ti.transitions.Enroll(t.Context(), ti.orgID, ingresscredentials.UseCase, orgencryption.SystemActor())
-	require.NoError(t, err)
+	return ingresscredentials.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), ti.platform, ti.fixture.Service, ti.transitions))
 }
 
-// finalize backfills, verifies and finalizes the test organization's
-// credentials, then clears their platform-key copies.
-func (ti *testInstance) finalize(t *testing.T) {
+// withoutOrganizationEncryption returns Credentials of a process without
+// organization encryption.
+func (ti *testInstance) withoutOrganizationEncryption(t *testing.T) *ingresscredentials.Credentials {
 	t.Helper()
 
-	stores := []orgencryption.CopyStore{ingresscredentials.NewCopyStore(ti.conn)}
+	return ingresscredentials.New(testenv.NewLogger(t), orgencryption.NewCipher(testenv.NewLogger(t), ti.platform, nil, ti.transitions))
+}
 
-	_, err := orgencryption.NewRunner(testenv.NewLogger(t), ti.conn, ti.cipher, testenv.NewMeterProvider(t)).Run(t.Context(), ti.orgID, ingresscredentials.UseCase, stores)
-	require.NoError(t, err)
+// requireKeyAndOrgKMS asserts the test organization has a data key for the
+// credentials and an org_kms transition row for them.
+func (ti *testInstance) requireKeyAndOrgKMS(t *testing.T) {
+	t.Helper()
 
-	err = orgencryptionrepo.New(ti.conn).SetEncryptionTransitionStateChangedAt(t.Context(), orgencryptionrepo.SetEncryptionTransitionStateChangedAtParams{
-		StateChangedAt: pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
-		OrganizationID: ti.orgID,
-		UseCase:        string(ingresscredentials.UseCase),
-	})
-	require.NoError(t, err)
+	q := orgencryptionrepo.New(ti.conn)
+	_, err := q.GetActiveDataEncryptionKey(t.Context(), orgencryptionrepo.GetActiveDataEncryptionKeyParams{OrganizationID: ti.orgID, UseCase: string(ingresscredentials.UseCase)})
+	require.NoError(t, err, "the organization's data key exists")
 
-	_, err = ti.transitions.Finalize(t.Context(), ti.orgID, ingresscredentials.UseCase, orgencryption.FinalizeRequest{MinimumDualWrite: time.Minute, Stores: stores}, orgencryption.SystemActor())
+	row, err := q.GetEncryptionTransition(t.Context(), orgencryptionrepo.GetEncryptionTransitionParams{OrganizationID: ti.orgID, UseCase: string(ingresscredentials.UseCase)})
 	require.NoError(t, err)
-
-	_, err = ti.transitions.ClearPlatformCopies(t.Context(), ti.orgID, ingresscredentials.UseCase, stores, orgencryption.SystemActor())
-	require.NoError(t, err)
+	require.Equal(t, string(orgencryption.TransitionStateOrgKMS), row.State)
 }

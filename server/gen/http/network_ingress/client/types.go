@@ -59,9 +59,8 @@ type CreateIngressResponseBody struct {
 	Provider *string `form:"provider,omitempty" json:"provider,omitempty" xml:"provider,omitempty"`
 	// Private DNS label advertised by the provider
 	Hostname *string `form:"hostname,omitempty" json:"hostname,omitempty" xml:"hostname,omitempty"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime *string `form:"runtime,omitempty" json:"runtime,omitempty" xml:"runtime,omitempty"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind *string `form:"endpoint_namespace_kind,omitempty" json:"endpoint_namespace_kind,omitempty" xml:"endpoint_namespace_kind,omitempty"`
@@ -101,9 +100,8 @@ type UpdateIngressResponseBody struct {
 	Provider *string `form:"provider,omitempty" json:"provider,omitempty" xml:"provider,omitempty"`
 	// Private DNS label advertised by the provider
 	Hostname *string `form:"hostname,omitempty" json:"hostname,omitempty" xml:"hostname,omitempty"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime *string `form:"runtime,omitempty" json:"runtime,omitempty" xml:"runtime,omitempty"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind *string `form:"endpoint_namespace_kind,omitempty" json:"endpoint_namespace_kind,omitempty" xml:"endpoint_namespace_kind,omitempty"`
@@ -143,9 +141,8 @@ type RotateCredentialsResponseBody struct {
 	Provider *string `form:"provider,omitempty" json:"provider,omitempty" xml:"provider,omitempty"`
 	// Private DNS label advertised by the provider
 	Hostname *string `form:"hostname,omitempty" json:"hostname,omitempty" xml:"hostname,omitempty"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime *string `form:"runtime,omitempty" json:"runtime,omitempty" xml:"runtime,omitempty"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind *string `form:"endpoint_namespace_kind,omitempty" json:"endpoint_namespace_kind,omitempty" xml:"endpoint_namespace_kind,omitempty"`
@@ -194,9 +191,8 @@ type CheckHealthResponseBody struct {
 	Provider *string `form:"provider,omitempty" json:"provider,omitempty" xml:"provider,omitempty"`
 	// Private DNS label advertised by the provider
 	Hostname *string `form:"hostname,omitempty" json:"hostname,omitempty" xml:"hostname,omitempty"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime *string `form:"runtime,omitempty" json:"runtime,omitempty" xml:"runtime,omitempty"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind *string `form:"endpoint_namespace_kind,omitempty" json:"endpoint_namespace_kind,omitempty" xml:"endpoint_namespace_kind,omitempty"`
@@ -1567,9 +1563,8 @@ type NetworkIngressResponseBody struct {
 	Provider *string `form:"provider,omitempty" json:"provider,omitempty" xml:"provider,omitempty"`
 	// Private DNS label advertised by the provider
 	Hostname *string `form:"hostname,omitempty" json:"hostname,omitempty" xml:"hostname,omitempty"`
-	// What hosts the ingress on the customer's tailnet: the Speakeasy tailnet
-	// gateway or the Tailscale Kubernetes operator. Fixed when the ingress is
-	// created.
+	// What hosts the ingress on the customer's tailnet. Always the Speakeasy
+	// tailnet gateway.
 	Runtime *string `form:"runtime,omitempty" json:"runtime,omitempty" xml:"runtime,omitempty"`
 	// Pinned endpoint namespace
 	EndpointNamespaceKind *string `form:"endpoint_namespace_kind,omitempty" json:"endpoint_namespace_kind,omitempty" xml:"endpoint_namespace_kind,omitempty"`
@@ -2893,8 +2888,8 @@ func ValidateCreateIngressResponseBody(body *CreateIngressResponseBody) (err err
 		}
 	}
 	if body.Runtime != nil {
-		if !(*body.Runtime == "gateway" || *body.Runtime == "operator") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway", "operator"}))
+		if !(*body.Runtime == "gateway") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway"}))
 		}
 	}
 	if body.EndpointNamespaceKind != nil {
@@ -2968,8 +2963,8 @@ func ValidateUpdateIngressResponseBody(body *UpdateIngressResponseBody) (err err
 		}
 	}
 	if body.Runtime != nil {
-		if !(*body.Runtime == "gateway" || *body.Runtime == "operator") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway", "operator"}))
+		if !(*body.Runtime == "gateway") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway"}))
 		}
 	}
 	if body.EndpointNamespaceKind != nil {
@@ -3043,8 +3038,8 @@ func ValidateRotateCredentialsResponseBody(body *RotateCredentialsResponseBody) 
 		}
 	}
 	if body.Runtime != nil {
-		if !(*body.Runtime == "gateway" || *body.Runtime == "operator") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway", "operator"}))
+		if !(*body.Runtime == "gateway") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway"}))
 		}
 	}
 	if body.EndpointNamespaceKind != nil {
@@ -3136,8 +3131,8 @@ func ValidateCheckHealthResponseBody(body *CheckHealthResponseBody) (err error) 
 		}
 	}
 	if body.Runtime != nil {
-		if !(*body.Runtime == "gateway" || *body.Runtime == "operator") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway", "operator"}))
+		if !(*body.Runtime == "gateway") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway"}))
 		}
 	}
 	if body.EndpointNamespaceKind != nil {
@@ -4915,8 +4910,8 @@ func ValidateNetworkIngressResponseBody(body *NetworkIngressResponseBody) (err e
 		}
 	}
 	if body.Runtime != nil {
-		if !(*body.Runtime == "gateway" || *body.Runtime == "operator") {
-			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway", "operator"}))
+		if !(*body.Runtime == "gateway") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.runtime", *body.Runtime, []any{"gateway"}))
 		}
 	}
 	if body.EndpointNamespaceKind != nil {

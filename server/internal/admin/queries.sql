@@ -1543,23 +1543,6 @@ FROM plugin_github_connections c
 JOIN projects p ON p.id = c.project_id AND p.deleted IS FALSE
 JOIN organization_metadata o ON o.id = p.organization_id;
 
--- name: AdminListTailscaleOAuthMigrationOrganizations :many
--- Organizations with saved network ingress credentials in either copy,
--- soft-deleted ingresses included, for the temporary Tailscale OAuth client
--- move to organization keys.
-SELECT DISTINCT o.id, o.name, o.slug
-FROM network_ingresses AS n
-JOIN organization_metadata AS o ON o.id = n.organization_id
-WHERE n.credentials_encrypted IS NOT NULL
-   OR n.credentials_org_encrypted IS NOT NULL
-ORDER BY o.name, o.id;
-
--- name: AdminGetTailscaleOAuthMigrationOrganization :one
--- The organization a Tailscale OAuth client migration step targets.
-SELECT o.id, o.name, o.slug
-FROM organization_metadata AS o
-WHERE o.id = @id;
-
 -- name: AdminListOrganizationEncryptionTransitions :many
 -- Every organization with its transition state for one use case. An
 -- organization without a transition row for the use case is in platform_key,
