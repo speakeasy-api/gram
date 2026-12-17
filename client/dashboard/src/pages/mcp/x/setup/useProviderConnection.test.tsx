@@ -321,8 +321,11 @@ describe("live provider setup", () => {
       });
       const { result } = mount("bigquery", { step: "test" });
       await waitFor(() => expect(result.current.loading).toBe(false));
+      // The saved-client check dispatches configChanged one render after loading settles.
+      await waitFor(() =>
+        expect(result.current.state.configChanged).toBe(true),
+      );
       expect(result.current.state.saved).toBe(false);
-      expect(result.current.state.configChanged).toBe(true);
     },
   );
 
@@ -1799,8 +1802,10 @@ describe("Salesforce target changes", () => {
     });
     mounted.rerender({ mcpServer: server, currentSource: source });
     await waitFor(() => expect(mounted.result.current.loading).toBe(false));
+    await waitFor(() =>
+      expect(mounted.result.current.state.configChanged).toBe(true),
+    );
     expect(mounted.result.current.state.saved).toBe(false);
-    expect(mounted.result.current.state.configChanged).toBe(true);
   });
 });
 
