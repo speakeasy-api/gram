@@ -345,6 +345,8 @@ function TopUsersTable({
             isRowClickable={(user) => Boolean(user.email)}
             onRowClick={onOpenUser}
             rowKey={(row) => row.userKey}
+            // The key is the user's email: keep it out of the DOM.
+            exposeRowKey={false}
           />
         </Table>
       </div>

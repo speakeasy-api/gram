@@ -512,6 +512,9 @@ function MappingTable({
       columns={columns}
       data={rows}
       rowKey={(row) => row.key}
+      // An attribute row's key holds a directory attribute value, which can
+      // be personal: keep it out of the DOM.
+      exposeRowKey={false}
       // Mapped rows get a light fill so the unmapped ones, still waiting for a
       // role, stand out; unmapped rows keep a lighter hover so hovering one
       // never makes it look mapped.

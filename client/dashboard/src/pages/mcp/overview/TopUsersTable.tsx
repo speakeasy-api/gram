@@ -141,6 +141,8 @@ export function TopUsersTable({
         columns={columns}
         data={users}
         rowKey={(row) => row.userKey}
+        // The key is the user's email: keep it out of the DOM.
+        exposeRowKey={false}
         noResultsMessage={<WidgetEmptyState message="No usage yet." />}
       />
     );

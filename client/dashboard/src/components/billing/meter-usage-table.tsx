@@ -113,6 +113,9 @@ export function MeterUsageTable({
         columns={columns}
         data={rows}
         rowKey={(row) => row.identity}
+        // Broken down per user, the key holds the user's identity: keep it out
+        // of the DOM.
+        exposeRowKey={false}
         noResultsMessage="No meter readings recorded."
       />
     </div>

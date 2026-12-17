@@ -526,6 +526,8 @@ export function ShadowMCPInventoryTable({
           noResultsMessage={noResultsMessage}
           onRowClick={openRow}
           rowKey={(row) => row.canonicalServerUrl}
+          // The key is an observed server URL: keep it out of the DOM.
+          exposeRowKey={false}
           renderRow={(row, rowElement) => (
             <TableRowContextMenu
               key={row.canonicalServerUrl}

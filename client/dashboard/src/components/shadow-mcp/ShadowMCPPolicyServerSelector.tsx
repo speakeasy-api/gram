@@ -275,6 +275,8 @@ function AppliedServerTable({ rows }: { rows: PolicyServerChange[] }) {
         columns={APPLIED_SERVER_COLUMNS}
         data={sortedRows}
         rowKey={({ server }) => server.canonicalServerUrl}
+        // The key is an observed server URL: keep it out of the DOM.
+        exposeRowKey={false}
         ref={setFocusableTableBody}
         className="focus-visible:ring-ring max-h-[200px] content-start overflow-y-auto focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
       />
@@ -539,6 +541,8 @@ export function ShadowMCPPolicyServerSelector({
               columns={columns}
               data={sortedServers}
               rowKey={(server) => server.canonicalServerUrl}
+              // The key is an observed server URL: keep it out of the DOM.
+              exposeRowKey={false}
               onRowClick={(server) => toggleURL(server.canonicalServerUrl)}
               noResultsMessage={
                 <Text muted small>

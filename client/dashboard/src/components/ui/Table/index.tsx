@@ -80,10 +80,39 @@ type CellPadding = "normal" | "condensed" | "spacious";
 
 type PropsWithChildrenAndClassName = PropsWithChildren<{ className?: string }>;
 
-export type TableProps<T extends object> = {
+/**
+ * `aria-*` and `data-*` attributes given to `Table` reach the `<table>`
+ * element, e.g. `aria-label` to name the table or `data-testid`. A `null` or
+ * `undefined` value omits the attribute. `data-cell-padding` is the table's
+ * own: the `cellPadding` prop takes precedence over it when both are given.
+ */
+export type TableElementAttributes = React.AriaAttributes & {
+  [attribute: `data-${string}`]: string | number | boolean | null | undefined;
+};
+
+function pickTableElementAttributes(props: object): TableElementAttributes {
+  return Object.fromEntries(
+    Object.entries(props).filter(
+      ([key]) => key.startsWith("aria-") || key.startsWith("data-"),
+    ),
+  );
+}
+
+export type TableProps<T extends object> = TableElementAttributes & {
   columns: Column<T>[];
   data: T[] | Group<T>[];
   rowKey: (row: T) => string | number;
+  /**
+   * Render each data row's `rowKey` as `data-row-key` on its `<tr>`, so a
+   * test can find a row by it. Defaults to true. Set it to false when the key
+   * is personal data or could carry a secret (an email, a device serial, a
+   * URL): DOM attributes reach analytics autocapture and error reports.
+   *
+   * Keys are unique within a group, not across a grouped table: when two
+   * groups can hold the same key, scope the lookup to the group first (for
+   * example by an attribute `renderGroupHeader` puts on its header).
+   */
+  exposeRowKey?: boolean;
   onRowClick?: (row: T) => void;
   /**
    * Wrap each data row. `rowElement` is the row's `<tr>` element, which
@@ -104,7 +133,7 @@ export type TableProps<T extends object> = {
   onSortChange?: (sort: SortDescriptor | null) => void;
 };
 
-export type TableWrapperProps<T extends object> =
+export type TableWrapperProps<T extends object> = TableElementAttributes &
   PropsWithChildrenAndClassName & {
     columns: Column<T>[];
     cellPadding?: CellPadding;
@@ -148,6 +177,7 @@ type TableContainerProps = PropsWithChildrenAndClassName & {
   colWidths: string;
   cellPadding?: CellPadding;
   expandedRowKeys?: Set<string | number>;
+  attributes?: TableElementAttributes;
 };
 
 const TableContainer = forwardRef<HTMLTableElement, TableContainerProps>(
@@ -159,12 +189,14 @@ const TableContainer = forwardRef<HTMLTableElement, TableContainerProps>(
       colWidths,
       cellPadding,
       expandedRowKeys,
+      attributes,
     },
     ref,
   ) => {
     return (
       <TableProvider depth={tableDepth} expandedRowKeys={expandedRowKeys}>
         <table
+          {...attributes}
           style={
             { "--grid-template-columns": colWidths } as React.CSSProperties
           }
@@ -175,7 +207,7 @@ const TableContainer = forwardRef<HTMLTableElement, TableContainerProps>(
             tableDepth > 1 && "border-none",
             className,
           )}
-          data-cell-padding={cellPadding}
+          data-cell-padding={cellPadding ?? attributes?.["data-cell-padding"]}
         >
           {children}
         </table>
@@ -227,6 +259,8 @@ function TableRoot<T extends object>(
     );
   }, [props]);
 
+  const attributes = pickTableElementAttributes(props);
+
   if (propsHasChildren<TableWrapperProps<T>, TableProps<T>>(props)) {
     return (
       <TableContainer
@@ -235,6 +269,7 @@ function TableRoot<T extends object>(
         tableDepth={tableDepth}
         cellPadding={props.cellPadding}
         ref={tableRef}
+        attributes={attributes}
       >
         {props.children}
       </TableContainer>
@@ -244,6 +279,7 @@ function TableRoot<T extends object>(
   const {
     data,
     rowKey,
+    exposeRowKey,
     onRowClick,
     renderRow,
     onLoadMore,
@@ -272,6 +308,7 @@ function TableRoot<T extends object>(
       cellPadding={cellPadding}
       ref={tableRef}
       expandedRowKeys={expandedRowKeys}
+      attributes={attributes}
     >
       {!hideHeader && (
         <TableRoot.Header
@@ -285,6 +322,7 @@ function TableRoot<T extends object>(
         ref={tableBodyRef}
         columns={columns}
         rowKey={rowKey}
+        exposeRowKey={exposeRowKey}
         hasMore={hasMore}
         noResultsMessage={noResultsMessage}
         renderGroupHeader={renderGroupHeader}
@@ -452,6 +490,8 @@ type BodyProps<T extends object> = {
   columns: Column<T>[];
   data: T[] | Group<T>[];
   rowKey: (row: T) => string | number;
+  /** See `TableProps.exposeRowKey`. Defaults to true. */
+  exposeRowKey?: boolean;
   onRowClick?: (row: T) => void;
   isRowClickable?: (row: T) => boolean;
   renderRow?: RenderRow<T>;
@@ -497,6 +537,7 @@ const Body = React.forwardRef(function Body<T extends object>(
     data,
     columns,
     rowKey,
+    exposeRowKey = true,
     hasMore,
     onRowClick,
     isRowClickable,
@@ -516,6 +557,7 @@ const Body = React.forwardRef(function Body<T extends object>(
           group={row}
           columns={columns}
           rowKey={rowKey}
+          exposeRowKey={exposeRowKey}
           renderGroupHeader={renderGroupHeader}
           key={row.key}
           onRowClick={onRowClick}
@@ -529,6 +571,7 @@ const Body = React.forwardRef(function Body<T extends object>(
           row={row}
           columns={columns}
           rowKey={rowKey}
+          exposeRowKey={exposeRowKey}
           renderExpandedContent={renderExpandedContent}
           key={rowKey(row)}
           onClick={isRowClickable?.(row) === false ? undefined : onRowClick}
@@ -536,10 +579,12 @@ const Body = React.forwardRef(function Body<T extends object>(
         />
       );
     } else {
+      const key = rowKey(row);
       return (
         <Row
           row={row}
-          key={rowKey(row)}
+          key={key}
+          rowId={exposeRowKey ? key : undefined}
           columns={columns}
           onClick={isRowClickable?.(row) === false ? undefined : onRowClick}
           renderRow={renderRow}
@@ -572,6 +617,9 @@ const Body = React.forwardRef(function Body<T extends object>(
 
 type RowProps<T extends object> = {
   row: T;
+  /** The row's `rowKey`, rendered as `data-row-key` on the `<tr>`; omitted
+   * when the table opts out with `exposeRowKey={false}`. */
+  rowId?: string | number;
   onClick?: (row: T) => void;
   columns: Column<T>[];
   className?: string;
@@ -667,9 +715,10 @@ function Row<T extends object>(props: RowProps<T> | RowContainerProps) {
     );
   }
 
-  const { row, onClick, columns, className, renderRow } = props;
+  const { row, rowId, onClick, columns, className, renderRow } = props;
   const rowElement = (
     <RowContainer
+      data-row-key={rowId === undefined ? undefined : String(rowId)}
       className={className}
       onClick={onClick ? () => onClick(row) : undefined}
     >
@@ -686,6 +735,7 @@ function RowExpandable<T extends object>({
   onClick,
   columns,
   rowKey,
+  exposeRowKey,
   renderExpandedContent,
   className,
   renderRow,
@@ -693,6 +743,7 @@ function RowExpandable<T extends object>({
   row: T;
   columns: Column<T>[];
   rowKey: (row: T) => string | number;
+  exposeRowKey: boolean;
   renderExpandedContent: (row: T) => ReactNode;
   onClick?: (row: T) => void;
   className?: string;
@@ -700,14 +751,16 @@ function RowExpandable<T extends object>({
 }) {
   const { expandedRowKeys, toggleExpanded } = useTable();
 
-  const isExpanded = expandedRowKeys.has(rowKey(row));
+  // Computed once per render and shared by expansion and the DOM marker.
+  const key = rowKey(row);
+  const isExpanded = expandedRowKeys.has(key);
 
   const expand = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      toggleExpanded(rowKey(row));
+      toggleExpanded(key);
     },
-    [row, rowKey, toggleExpanded],
+    [key, toggleExpanded],
   );
 
   const content = useMemo(
@@ -747,7 +800,7 @@ function RowExpandable<T extends object>({
   // If there's some expanded content to show and onClick is not provided, let the row expand when clicked
   if (!onClick && content) {
     onClickFn = () => {
-      toggleExpanded(rowKey(row));
+      toggleExpanded(key);
     };
   }
 
@@ -755,6 +808,7 @@ function RowExpandable<T extends object>({
     <>
       <Row
         row={row}
+        rowId={exposeRowKey ? key : undefined}
         onClick={onClickFn}
         columns={columns}
         className={className}
@@ -779,6 +833,7 @@ function RowGroup<T extends object>({
   group,
   columns,
   rowKey,
+  exposeRowKey = true,
   renderGroupHeader,
   className,
   onRowClick,
@@ -788,6 +843,7 @@ function RowGroup<T extends object>({
   group: Group<T>;
   columns: Column<T>[];
   rowKey: (row: T) => string | number;
+  exposeRowKey?: boolean;
   renderGroupHeader?: (group: Group<T>) => ReactNode;
   className?: string;
   onRowClick?: (row: T) => void;
@@ -802,15 +858,19 @@ function RowGroup<T extends object>({
       )}
     >
       <div className="[grid-column:1/-1]">{renderGroupHeader?.(group)}</div>
-      {group.items.map((row) => (
-        <Row
-          row={row}
-          key={rowKey(row)}
-          columns={columns}
-          onClick={isRowClickable?.(row) === false ? undefined : onRowClick}
-          renderRow={renderRow}
-        />
-      ))}
+      {group.items.map((row) => {
+        const key = rowKey(row);
+        return (
+          <Row
+            row={row}
+            key={key}
+            rowId={exposeRowKey ? key : undefined}
+            columns={columns}
+            onClick={isRowClickable?.(row) === false ? undefined : onRowClick}
+            renderRow={renderRow}
+          />
+        );
+      })}
     </div>
   );
 }

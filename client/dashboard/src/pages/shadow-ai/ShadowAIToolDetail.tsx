@@ -185,6 +185,8 @@ function ShadowAIToolDetailPage({
             columns={COLUMNS}
             data={users}
             rowKey={(user) => user.userEmail}
+            // The key is the user's email: keep it out of the DOM.
+            exposeRowKey={false}
             className="min-w-[820px]"
           />
         </section>
@@ -203,6 +205,9 @@ function ShadowAIToolDetailPage({
               rowKey={({ user, device }) =>
                 JSON.stringify([user.userEmail, device?.deviceSerial ?? null])
               }
+              // The key holds an email and a device serial: keep it out of
+              // the DOM.
+              exposeRowKey={false}
               className="min-w-[960px]"
             />
           </div>

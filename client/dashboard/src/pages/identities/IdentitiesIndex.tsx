@@ -1498,6 +1498,9 @@ function IdentityGroup({
                 await onLoadMore();
               }}
               rowKey={(row) => row.id}
+              // Usage with no member row is keyed by its external user id,
+              // which can be an email: keep it out of the DOM.
+              exposeRowKey={false}
               onRowClick={onRowClick}
               noResultsMessage={emptyMessage}
             />

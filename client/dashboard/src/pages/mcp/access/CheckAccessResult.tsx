@@ -454,6 +454,9 @@ function LevelWhy({
             columns={columns}
             data={groups}
             rowKey={(group) => group.key}
+            // The key joins a principal URN with free-text rule details:
+            // keep it out of the DOM.
+            exposeRowKey={false}
             // The card already frames the table, and its cells line up with
             // the card's own gutter.
             className="border-0 [--cell-padding-inline:1.5rem]"

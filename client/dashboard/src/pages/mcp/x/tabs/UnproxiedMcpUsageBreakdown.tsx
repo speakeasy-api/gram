@@ -93,6 +93,7 @@ function UsageTable<Row extends object>({
   isError,
   emptyMessage,
   rowKey,
+  exposeRowKey,
 }: {
   columns: Column<Row>[];
   rows: Row[];
@@ -103,6 +104,8 @@ function UsageTable<Row extends object>({
   isError: boolean;
   emptyMessage: string;
   rowKey: (row: Row) => string | number;
+  /** False keeps a personal row key (an email) out of the DOM. */
+  exposeRowKey?: boolean;
 }): JSX.Element {
   if (isInitialLoading) {
     return <SkeletonTable />;
@@ -122,6 +125,7 @@ function UsageTable<Row extends object>({
         columns={columns}
         data={rows}
         rowKey={rowKey}
+        exposeRowKey={exposeRowKey}
         hasMore={hasMore}
         handleLoadMore={onLoadMore}
         isLoading={isLoadingMore}
@@ -288,6 +292,7 @@ function UsersUsageTable({
       isError={query.isError}
       emptyMessage="No user activity observed yet."
       rowKey={(row) => row.userEmail || "unknown"}
+      exposeRowKey={false}
     />
   );
 }

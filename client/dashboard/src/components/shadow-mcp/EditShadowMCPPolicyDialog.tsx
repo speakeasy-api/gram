@@ -811,6 +811,8 @@ function ReviewStep({
         columns={columns}
         data={servers}
         rowKey={(server) => server.canonicalServerUrl}
+        // The key is an observed server URL: keep it out of the DOM.
+        exposeRowKey={false}
         cellPadding="condensed"
         className="max-h-80 overflow-y-auto"
       />

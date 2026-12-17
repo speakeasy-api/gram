@@ -79,6 +79,10 @@ rememberLandingUtm();
 
 let warnedMissingPostHog = false;
 
+// DOM attributes PostHog autocapture must not record. `data-row-key` is the
+// shared Table's row marker (components/ui/Table).
+const AUTOCAPTURE_IGNORED_ATTRIBUTES = ["data-row-key"];
+
 export const TelemetryProvider = (props: {
   children: ReactNode;
 }): JSX.Element => {
@@ -118,6 +122,14 @@ export const TelemetryProvider = (props: {
             // Session recording is otherwise switched on remotely from the
             // PostHog project settings. Keep it off regardless of that setting.
             disable_session_recording: true,
+            // Autocapture records the attributes of the clicked element and
+            // its ancestors. Table row keys can be customer identifiers, so
+            // keep them out. Dead-click capture has its own list and is only
+            // on when the PostHog project enables it, which is why tables
+            // with personal keys also set `exposeRowKey={false}`.
+            autocapture: {
+              element_attribute_ignorelist: AUTOCAPTURE_IGNORED_ATTRIBUTES,
+            },
             feature_flag_request_timeout_ms: 1000,
           },
           "speakeasy",

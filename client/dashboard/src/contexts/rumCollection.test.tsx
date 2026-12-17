@@ -110,6 +110,9 @@ describe("PostHog initialization", () => {
         disable_capture_url_hashes: true,
         disableDeviceModel: true,
         disable_session_recording: true,
+        // Table row keys can be customer identifiers; autocapture must not
+        // record them from a clicked element's ancestors.
+        autocapture: { element_attribute_ignorelist: ["data-row-key"] },
       }),
       "speakeasy",
     );
