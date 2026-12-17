@@ -235,23 +235,26 @@ func TestCodeBridgeObservesEndpointAndGrantRevocation(t *testing.T) {
 				_, err = accessrepo.New(ti.conn).DeletePrincipalGrantsByPrincipal(ctx, accessrepo.DeletePrincipalGrantsByPrincipalParams{OrganizationID: auth.ActiveOrganizationID, PrincipalUrn: urn.NewPrincipal(urn.PrincipalTypeUser, auth.UserID)})
 			}
 			require.NoError(t, err)
-			// Only the detached protected-resource metadata probe can race this
-			// snapshot. Count all other traffic, including initialize/tools/list.
-			requests := func() []recordedRequest {
-				var requests []recordedRequest
-				for _, request := range upstream.journal() {
-					if request.httpMethod != http.MethodGet || request.path != wellknown.OAuthProtectedResourcePath {
-						requests = append(requests, request)
-					}
-				}
-				return requests
-			}
-			before := requests()
+			before := requestsExceptResourceProbe(upstream)
 			_, err = host.Call(ctx, "remote--ping", json.RawMessage(`{}`))
 			require.Error(t, err)
-			require.Equal(t, before, requests())
+			require.Equal(t, before, requestsExceptResourceProbe(upstream))
 		})
 	}
+}
+
+// requestsExceptResourceProbe is the upstream's traffic without the detached
+// protected-resource metadata probe, which runs in the background after a
+// successful call and can land at any moment. Everything else counts,
+// including initialize and tools/list.
+func requestsExceptResourceProbe(upstream *recordingUpstream) []recordedRequest {
+	var requests []recordedRequest
+	for _, request := range upstream.journal() {
+		if request.httpMethod != http.MethodGet || request.path != wellknown.OAuthProtectedResourcePath {
+			requests = append(requests, request)
+		}
+	}
+	return requests
 }
 
 func TestCodeBridgeStopsWhenGatewayIsDisabled(t *testing.T) {
@@ -267,10 +270,10 @@ func TestCodeBridgeStopsWhenGatewayIsDisabled(t *testing.T) {
 	require.NoError(t, err)
 	_, err = metamcprepo.New(ti.conn).UpdateMetaMCPServer(ctx, metamcprepo.UpdateMetaMCPServerParams{ID: gateway.ID, ProjectID: gateway.ProjectID, OrganizationID: gateway.OrganizationID, Name: gateway.Name, UserSessionIssuerID: gateway.UserSessionIssuerID, Visibility: pgtype.Text{String: "disabled", Valid: true}})
 	require.NoError(t, err)
-	before := upstream.requestCount()
+	before := requestsExceptResourceProbe(upstream)
 	_, err = host.Call(ctx, "remote--ping", json.RawMessage(`{}`))
 	require.ErrorIs(t, err, codemode.ErrExecutionRevoked)
-	require.Equal(t, before, upstream.requestCount())
+	require.Equal(t, before, requestsExceptResourceProbe(upstream))
 	_, err = metamcprepo.New(ti.conn).UpdateMetaMCPServer(ctx, metamcprepo.UpdateMetaMCPServerParams{ID: gateway.ID, ProjectID: gateway.ProjectID, OrganizationID: gateway.OrganizationID, Name: gateway.Name, UserSessionIssuerID: gateway.UserSessionIssuerID, Visibility: pgtype.Text{String: "private", Valid: true}})
 	require.NoError(t, err)
 	_, err = host.Call(ctx, "remote--ping", json.RawMessage(`{}`))

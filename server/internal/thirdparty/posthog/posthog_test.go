@@ -4,11 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	posthoggo "github.com/posthog/posthog-go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -304,12 +308,14 @@ func TestPosthogEvaluateFlagPayload(t *testing.T) {
 
 	payload := `{"rollout_at":"2026-12-17T00:00:00Z"}`
 	tests := []struct {
-		name        string
-		result      *posthoggo.FeatureFlagResult
-		err         error
-		want        feature.Evaluation
-		wantPayload []byte
-		isErr       bool
+		name            string
+		result          *posthoggo.FeatureFlagResult
+		err             error
+		localEvaluation bool
+		definitions     []posthoggo.FeatureFlag
+		want            feature.Evaluation
+		wantPayload     []byte
+		isErr           bool
 	}{
 		{name: "enabled with payload", result: &posthoggo.FeatureFlagResult{Enabled: true, RawPayload: &payload}, want: feature.EvaluationEnabled, wantPayload: []byte(payload)},
 		{name: "enabled without payload", result: &posthoggo.FeatureFlagResult{Enabled: true}, want: feature.EvaluationEnabled},
@@ -323,8 +329,9 @@ func TestPosthogEvaluateFlagPayload(t *testing.T) {
 			t.Parallel()
 
 			provider := &Posthog{
-				client: &evaluationClient{result: test.result, err: test.err},
-				logger: slog.New(slog.DiscardHandler), //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
+				client:          &evaluationClient{result: test.result, err: test.err, definitions: test.definitions},
+				localEvaluation: test.localEvaluation,
+				logger:          slog.New(slog.DiscardHandler), //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
 			}
 			got, gotPayload, err := provider.EvaluateFlagPayload(t.Context(), testFeatureFlag, "gram-server", nil)
 			if test.isErr {
@@ -336,4 +343,55 @@ func TestPosthogEvaluateFlagPayload(t *testing.T) {
 			require.Equal(t, test.wantPayload, gotPayload)
 		})
 	}
+}
+
+// Turning a flag off is a rollback only if the SDK keeps the deactivated flag
+// in its local definitions and evaluates it as disabled, rather than dropping
+// it or reporting it not found (which reads as undecided and keeps the last
+// value). This runs the real SDK against a definitions endpoint and refuses
+// remote evaluation, so a fallback cannot mask a change in that behaviour.
+func TestPosthogEvaluateFlagPayloadDeactivatedFlagIsDisabled(t *testing.T) {
+	t.Parallel()
+
+	active := `{"flags":[{"id":1,"key":"test-feature","active":true,"filters":{"groups":[{"properties":[],"rollout_percentage":100}],"payloads":{"true":"{\"rollout_at\":\"2026-12-17T00:00:00Z\"}"}}}]}`
+	inactive := `{"flags":[{"id":1,"key":"test-feature","active":false,"filters":{"groups":[{"properties":[],"rollout_percentage":100}],"payloads":{"true":"{\"rollout_at\":\"2026-12-17T00:00:00Z\"}"}}}]}`
+	body := atomic.Pointer[string]{}
+	body.Store(&active)
+	remoteEvaluations := atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimSuffix(r.URL.Path, "/")
+		switch {
+		case path == "/api/feature_flag/local_evaluation":
+			_, _ = w.Write([]byte(*body.Load()))
+		case strings.HasPrefix(path, "/flags") || strings.HasPrefix(path, "/decide"):
+			remoteEvaluations.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	logger := slog.New(slog.DiscardHandler) //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
+	provider := New(t.Context(), logger, "test-project-key", server.URL, "test-personal-key")
+	require.False(t, provider.disabled)
+	t.Cleanup(func() { _ = provider.client.Close() })
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		evaluation, payload, err := provider.EvaluateFlagPayload(t.Context(), testFeatureFlag, "gram-server", nil)
+		require.NoError(c, err)
+		require.Equal(c, feature.EvaluationEnabled, evaluation)
+		require.JSONEq(c, `{"rollout_at":"2026-12-17T00:00:00Z"}`, string(payload))
+	}, 5*time.Second, 10*time.Millisecond, "an active flag is enabled with its payload")
+
+	body.Store(&inactive)
+	require.NoError(t, provider.client.ReloadFeatureFlags())
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		evaluation, payload, err := provider.EvaluateFlagPayload(t.Context(), testFeatureFlag, "gram-server", nil)
+		require.NoError(c, err)
+		require.Equal(c, feature.EvaluationDisabled, evaluation)
+		require.Nil(c, payload)
+	}, 5*time.Second, 10*time.Millisecond, "once a poll installs the deactivated flag, it evaluates as disabled")
+
+	require.Zero(t, remoteEvaluations.Load(), "every evaluation was decided from local definitions")
 }

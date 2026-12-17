@@ -50,6 +50,25 @@ var errMissingRolloutAt = errors.New("rollout_at is missing or blank")
 // cannot decide the flag (it is unreachable, or the flag is missing from its
 // definitions), the last policy read stays, so an outage neither starts nor
 // stops the rule.
+//
+// Turning the flag off relies on PostHog local evaluation, which the server
+// uses only when POSTHOG_PERSONAL_API_KEY is set (gram-infra sets it for dev
+// and prod). There, a successful definitions poll (every minute) keeps a
+// deactivated flag in the cached definitions, and it evaluates as disabled, so
+// the next pass after that poll turns the rule off. Until a poll succeeds, the
+// evaluation stays undecided and the last policy stays. Without a personal API
+// key, remote evaluation reports a deactivated flag and a failed lookup alike,
+// as undecided.
+//
+// A process logs "member background refresh turned on" and "... turned off"
+// only when its policy changes, and reads the flag only when a pass runs: the
+// worker when it claims refresh work, the gateway on each re-check sweep. To
+// confirm a rollback, check only the processes that logged "turned on": each
+// should log "turned off" once a definitions poll and a pass have run since
+// the flag was deactivated (allow a few minutes for the gateway and up to an
+// hour for the worker's refresh schedule). Restart only a process that logged
+// "turned on" and not "turned off" after that; a process that never logged
+// "turned on" is already off, and a restart starts with the rule off.
 type FlagBackgroundRefreshPolicy struct {
 	logger *slog.Logger
 	flags  feature.Provider
