@@ -38,6 +38,8 @@ export function SigningKeysSection({
   const { data, isPending, isError, refetch } = useQuery({
     ...setsQuery,
     queryKey: [...setsQuery.queryKey, { organizationId }],
+    // A failure renders inline, so the other sections stay usable.
+    throwOnError: false,
   });
   const sets = data?.sets ?? [];
 

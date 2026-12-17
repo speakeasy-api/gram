@@ -8,16 +8,13 @@ import { RequireScope } from "@/components/require-scope";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
-import { Skeleton } from "@/components/ui/Skeleton";
 import { Text } from "@/components/ui/Text";
 import { HumanizeDateTime } from "@/lib/dates";
-import { useOrgRoutes } from "@/routes";
 import type { GcpKmsKey } from "@gram/client/models/components/gcpkmskey.js";
 import type { VerifyKmsKeyResult } from "@gram/client/models/components/verifykmskeyresult.js";
-import { useGetGcpIamCredential } from "@gram/client/react-query/getGcpIamCredential";
 import { useVerifyGcpKmsKeyMutation } from "@gram/client/react-query/verifyGcpKmsKey";
 import { useState } from "react";
-import { Link } from "react-router";
+import { BackingCredential } from "../BackingCredential";
 import { providerLabel } from "../providers";
 
 export function OverviewTab({
@@ -103,7 +100,10 @@ export function OverviewTab({
           by the credential below. That service account needs the
           roles/cloudkms.signerVerifier role on the key.
         </Text>
-        <BackingCredential credentialId={externalKey.externalCredentialId} />
+        <BackingCredential
+          credentialId={externalKey.externalCredentialId}
+          missingMessage="No longer available. This key cannot sign until it points at a live credential."
+        />
       </InfoSection>
 
       <InfoSection title="Verify">
@@ -133,72 +133,6 @@ export function OverviewTab({
         {result && <VerifyResult result={result} />}
       </InfoSection>
     </div>
-  );
-}
-
-// BackingCredential links to the credential that reaches this key. It resolves
-// the name rather than showing the id, and stays useful when the credential has
-// been deleted out from under the key — a state older rows can still be in, and
-// the one thing that most needs explaining when verify starts failing.
-function BackingCredential({
-  credentialId,
-}: {
-  credentialId: string;
-}): JSX.Element {
-  const orgRoutes = useOrgRoutes();
-  const {
-    data: credential,
-    isLoading,
-    isError,
-  } = useGetGcpIamCredential({ id: credentialId }, undefined, {
-    throwOnError: false,
-  });
-
-  if (isLoading) {
-    return (
-      <InfoField label="External credential">
-        <Skeleton label="Loading external credential" className="h-5 w-48" />
-      </InfoField>
-    );
-  }
-
-  // A lookup that failed says nothing about whether the credential exists, so it
-  // must not be reported as deleted: an operator told the credential is gone
-  // goes looking for a cause that is not there.
-  if (isError) {
-    return (
-      <InfoField label="External credential">
-        <InfoText>Could not load this key's credential.</InfoText>
-      </InfoField>
-    );
-  }
-
-  // A credential the key names but that reads back absent is the deleted case,
-  // which verify reports as credential_deleted. Say so here rather than
-  // rendering a link to a page that will bounce.
-  if (!credential) {
-    return (
-      <InfoField label="External credential">
-        <InfoText>
-          No longer available. This key cannot sign until it points at a live
-          credential.
-        </InfoText>
-      </InfoField>
-    );
-  }
-
-  return (
-    <InfoField label="External credential">
-      <Link
-        to={orgRoutes.externalServices.credentialDetail.href(
-          "gcp",
-          credentialId,
-        )}
-        className="underline underline-offset-2"
-      >
-        <InfoText>{credential.name}</InfoText>
-      </Link>
-    </InfoField>
   );
 }
 

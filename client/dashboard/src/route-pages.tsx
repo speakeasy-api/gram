@@ -130,6 +130,10 @@ import {
   ExternalServicesRoot,
 } from "./pages/org/external-services/ExternalServices";
 import ExternalKeyDetail from "./pages/org/encryption-keys/ExternalKeyDetail";
+import DataEncryptionKeyDetail, {
+  DataEncryptionIndex,
+  DataEncryptionRoot,
+} from "./pages/org/encryption-keys/data/DataEncryptionKeyDetail";
 import JsonWebKeySetDetail, {
   SigningKeySetsIndex,
   SigningKeySetsRoot,
@@ -789,6 +793,15 @@ const ORG_ROUTE_PAGES: PageTree<OrgRouteStructure> = {
           signingKeys: {},
           settings: {},
         },
+      },
+    },
+  },
+  dataEncryption: {
+    component: DataEncryptionRoot,
+    indexComponent: DataEncryptionIndex,
+    subPages: {
+      keyDetail: {
+        component: DataEncryptionKeyDetail,
       },
     },
   },

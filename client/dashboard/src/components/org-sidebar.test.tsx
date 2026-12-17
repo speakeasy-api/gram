@@ -244,3 +244,25 @@ it.each([
     }
   },
 );
+
+it("keeps Encryption Keys selected on a data encryption key's page", () => {
+  mocks.features.mockReturnValue({
+    data: { customerManagedEncryptionKeysEnabled: true },
+  });
+  renderSidebar("/example/data-encryption/gcp/key-1");
+
+  const selection = screen.getByTestId("selection");
+  expect(selection.dataset.group).toBe("Settings");
+  expect(selection.dataset.item).toBe("Encryption Keys");
+});
+
+it("keeps Encryption Keys selected on a signing key set's page", () => {
+  mocks.features.mockReturnValue({
+    data: { customerManagedEncryptionKeysEnabled: true },
+  });
+  renderSidebar("/example/signing-keys/set-1/overview");
+
+  const selection = screen.getByTestId("selection");
+  expect(selection.dataset.group).toBe("Settings");
+  expect(selection.dataset.item).toBe("Encryption Keys");
+});

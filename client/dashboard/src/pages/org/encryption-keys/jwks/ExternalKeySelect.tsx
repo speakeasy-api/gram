@@ -122,7 +122,7 @@ export function ExternalKeySelect({
             <Button.LeftIcon>
               <Plus />
             </Button.LeftIcon>
-            <Button.Text>New KMS Key</Button.Text>
+            <Button.Text>New signing KMS key</Button.Text>
           </Button>
         </div>
         {createSheet}

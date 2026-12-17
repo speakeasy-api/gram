@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/Dropdown";
 import { Icon } from "@/components/ui/Icon";
+import { SkeletonTable } from "@/components/ui/SkeletonTable";
 import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
 import { HumanizeDateTime } from "@/lib/dates";
@@ -32,6 +33,7 @@ import { Outlet } from "react-router";
 import { toast } from "sonner";
 import { CreateExternalKeySheet } from "./CreateExternalKeySheet";
 import { CustomerManagedKeysGate } from "@/components/customer-managed-keys-gate";
+import { DataEncryptionKeysSection } from "./data/DataEncryptionKeysSection";
 import { SigningKeysSection } from "./jwks/SigningKeysSection";
 import { ListSection } from "./ListSection";
 import { providerLabel, providerSlug } from "./providers";
@@ -81,6 +83,9 @@ function EncryptionKeysOverview({
   const { data, isLoading, isError, refetch } = useQuery({
     ...externalKeysQuery,
     queryKey: [...externalKeysQuery.queryKey, { organizationId }],
+    // Each section reports its own failure, so a signing API outage leaves
+    // data encryption keys manageable.
+    throwOnError: false,
   });
   const keys = data?.keys ?? [];
 
@@ -88,21 +93,31 @@ function EncryptionKeysOverview({
     <>
       <ResourceListPage
         title="Encryption Keys"
-        description="The keys in your own cloud KMS that Speakeasy signs with. Speakeasy never holds the key material: it reaches each key through an external credential you configure and asks your KMS to sign."
-        isLoading={isLoading}
-        primaryAction={
-          <RequireScope scope="org:admin" level="component">
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
-              <Button.LeftIcon>
-                <Plus />
-              </Button.LeftIcon>
-              <Button.Text>New KMS Key</Button.Text>
-            </Button>
-          </RequireScope>
-        }
+        description="Keys that protect your organization's data and sign the tokens Speakeasy issues. Keys in your own cloud KMS stay there: Speakeasy reaches each one through an external credential you configure and never holds the key material."
       >
         <div className="flex flex-col gap-10">
-          <ListSection eyebrow="KMS Keys">
+          <DataEncryptionKeysSection
+            organizationId={organizationId}
+            isCurrentOrganization={isCurrentOrganization}
+          />
+          <ListSection
+            eyebrow="Signing KMS keys"
+            description="Keys Speakeasy signs tokens with, published through the signing key sets below."
+            action={
+              <RequireScope scope="org:admin" level="component">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setCreateOpen(true)}
+                >
+                  <Button.LeftIcon>
+                    <Plus />
+                  </Button.LeftIcon>
+                  <Button.Text>New signing KMS key</Button.Text>
+                </Button>
+              </RequireScope>
+            }
+          >
             <KeyTable
               keys={keys}
               isLoading={isLoading}
@@ -213,10 +228,13 @@ function KeyTable({
       </Stack>
     );
   }
-  if (!isLoading && keys.length === 0) {
+  if (isLoading) {
+    return <SkeletonTable label="Loading signing keys" />;
+  }
+  if (keys.length === 0) {
     return (
       <Text muted className="py-8 text-center">
-        No encryption keys yet
+        No signing keys yet
       </Text>
     );
   }

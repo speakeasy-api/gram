@@ -302,6 +302,7 @@ describe("organization routes", () => {
 it("lists nested organization pages at every depth, under their parents", () => {
   expect(orgRoutePaths).toContain("signing-keys/:setId");
   expect(orgRoutePaths).toContain("signing-keys/:setId/overview");
+  expect(orgRoutePaths).toContain("data-encryption/:provider/:keyId");
   expect(orgRoutePaths).toContain("access/roles");
   expect(orgRoutePaths).not.toContain(":issuerId");
   expect(orgRoutePaths).not.toContain("");

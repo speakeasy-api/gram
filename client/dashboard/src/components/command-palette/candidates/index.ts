@@ -11,6 +11,7 @@ import { useAgentIdentityCandidates } from "./useAgentIdentityCandidates";
 import { useAssistantCandidates } from "./useAssistantCandidates";
 import { useAssistantsAvailable } from "@/hooks/useAssistantsAvailability";
 import { useCatalogCandidates } from "./useCatalogCandidates";
+import { useDataEncryptionKeyCandidates } from "./useDataEncryptionKeyCandidates";
 import { useDeploymentCandidates } from "./useDeploymentCandidates";
 import { useGatewayConnectionCandidates } from "./useGatewayConnectionCandidates";
 import { useEnvironmentCandidates } from "./useEnvironmentCandidates";
@@ -100,6 +101,8 @@ export function useLauncherCandidates({
   const canReadPeople = hasAnyScope(["org:read", "org:admin"], organization.id);
   // The Device Agent pages' own gate.
   const canReadDevices = canReadPeople;
+  // The Encryption Keys page's own gate.
+  const canReadEncryptionKeys = canReadPeople;
   // The MCP page's own gate (pages/mcp/MCP.tsx), so a member who cannot open
   // the listing never fires its (forbidden) list calls from the palette.
   // Sources are a tab of that section and their detail page gates on
@@ -259,6 +262,11 @@ export function useLauncherCandidates({
   const deviceProfiles = useDeviceProfileCandidates({
     enabled: remoteCandidatesEnabled && isAdmin,
   });
+  // The hook also requires the customer-managed keys entitlement before
+  // listing, as the API and the page do.
+  const dataEncryptionKeys = useDataEncryptionKeyCandidates({
+    enabled: remoteCandidatesEnabled && canReadEncryptionKeys,
+  });
   // Org-scoped, so offered from both shells: at the org level picking a
   // project is the palette's main job, inside a project it is a switcher.
   const projects = useProjectCandidates({ enabled: remoteCandidatesEnabled });
@@ -310,6 +318,7 @@ export function useLauncherCandidates({
       ...(!inProject && canReadPeople ? people : []),
       ...(canReadDevices ? devices : []),
       ...(isAdmin ? deviceProfiles : []),
+      ...(canReadEncryptionKeys ? dataEncryptionKeys : []),
       ...projects,
     ];
   }, [
@@ -319,6 +328,7 @@ export function useLauncherCandidates({
     canReadApprovals,
     canReadPeople,
     canReadDevices,
+    canReadEncryptionKeys,
     canListMcp,
     canListGateways,
     canListPlugins,
@@ -354,6 +364,7 @@ export function useLauncherCandidates({
     people,
     devices,
     deviceProfiles,
+    dataEncryptionKeys,
     projects,
   ]);
 }

@@ -100,6 +100,9 @@ export const orgRoutesToNavActions = (
         (showPlatformAdmin || !route.url.startsWith("platform-")) &&
         // Killswitch routes only redirect to identity access.
         key !== "killswitch" &&
+        // The data encryption index only redirects to Encryption Keys, which
+        // has its own page action; each key is a resource candidate.
+        key !== "dataEncryption" &&
         // Parameterized routes have no destination without an id.
         !route.url.includes(":"),
     ),

@@ -451,6 +451,24 @@ vi.mock("./useDeviceProfileCandidates", () => ({
       : [],
   ),
 }));
+vi.mock("./useDataEncryptionKeyCandidates", () => ({
+  useDataEncryptionKeyCandidates: vi.fn(({ enabled }: { enabled: boolean }) =>
+    enabled
+      ? [
+          {
+            id: "data-encryption-key:test",
+            kind: "page",
+            title: "Production data key",
+            detail: "Data encryption key · Google Cloud KMS",
+            keywords: [],
+            verbs: ["open"],
+            group: "Encryption keys",
+            run: () => {},
+          },
+        ]
+      : [],
+  ),
+}));
 vi.mock("@/contexts/CommandPalette", () => ({
   useCommandPalette: () => ({ actions: mocks.actions }),
 }));
@@ -466,6 +484,7 @@ import { useSkillCandidates } from "./useSkillCandidates";
 import { useAgentIdentityCandidates } from "./useAgentIdentityCandidates";
 import { useManagedDeviceCandidates } from "./useManagedDeviceCandidates";
 import { useDeviceProfileCandidates } from "./useDeviceProfileCandidates";
+import { useDataEncryptionKeyCandidates } from "./useDataEncryptionKeyCandidates";
 import { usePlatformSetupCandidates } from "./usePlatformSetupCandidates";
 import type { LauncherCandidate } from "./types";
 
@@ -2435,6 +2454,26 @@ describe("new resource source wiring", () => {
       admin.result.current.some((c) => c.id === "device-profile:test"),
     ).toBe(true);
     expect(useDeviceProfileCandidates).toHaveBeenLastCalledWith({
+      enabled: true,
+    });
+  });
+
+  it("includes data encryption keys for organization readers only", () => {
+    const outsider = renderCandidates({ inProject: false });
+    expect(
+      outsider.result.current.some((c) => c.id === "data-encryption-key:test"),
+    ).toBe(false);
+    expect(useDataEncryptionKeyCandidates).toHaveBeenLastCalledWith({
+      enabled: false,
+    });
+    outsider.unmount();
+
+    mocks.scopes = ["org:read"];
+    const reader = renderCandidates({ inProject: false });
+    expect(
+      reader.result.current.some((c) => c.id === "data-encryption-key:test"),
+    ).toBe(true);
+    expect(useDataEncryptionKeyCandidates).toHaveBeenLastCalledWith({
       enabled: true,
     });
   });

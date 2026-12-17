@@ -1279,6 +1279,22 @@ const ORG_ROUTE_STRUCTURE = {
       },
     },
   },
+  // Data encryption keys protect the organization's stored data. They are
+  // listed on the Encryption Keys page beside the signing keys, but they come
+  // from a different API, so their detail pages get their own top-level path:
+  // a deep link then says which kind of key it names, and the page never has
+  // to ask both APIs. The index redirects to that list. Not in the sidebar.
+  dataEncryption: {
+    title: "Data Encryption Keys",
+    url: "data-encryption",
+    icon: "key-square",
+    subPages: {
+      keyDetail: {
+        title: "Data Encryption Key",
+        url: ":provider/:keyId",
+      },
+    },
+  },
   // Signing key sets are listed on the Encryption Keys page (a set is the
   // published face of the KMS key that backs it), but their detail pages get
   // their own top-level path so a set id can never be mistaken for the

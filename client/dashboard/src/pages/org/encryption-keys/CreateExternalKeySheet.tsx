@@ -132,7 +132,9 @@ export function CreateExternalKeySheet({
         className="flex w-[560px] flex-col sm:max-w-[560px]"
       >
         <SheetHeader className="px-6 pt-6 pb-0">
-          <SheetTitle className="text-lg font-semibold">New KMS Key</SheetTitle>
+          <SheetTitle className="text-lg font-semibold">
+            New signing KMS key
+          </SheetTitle>
         </SheetHeader>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">

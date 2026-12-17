@@ -55,7 +55,19 @@ function ScopeGatedTopLevelItem({
 export function OrgSidebar({
   ...props
 }: React.ComponentProps<typeof Sidebar>): React.JSX.Element {
-  const orgRoutes = useOrgRoutes();
+  const routes = useOrgRoutes();
+  // Data encryption key and signing key set detail pages live on their own
+  // paths but belong to Encryption Keys, so its item stays highlighted there.
+  const orgRoutes = {
+    ...routes,
+    encryptionKeys: {
+      ...routes.encryptionKeys,
+      active:
+        routes.encryptionKeys.active ||
+        routes.dataEncryption.active ||
+        routes.signingKeySets.active,
+    },
+  };
   const organization = useOrganization();
   const { isLoading: rbacLoading, hasScope } = useRBAC();
   const canReadFeatures = !rbacLoading && hasScope("org:read", organization.id);

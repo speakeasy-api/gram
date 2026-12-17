@@ -11,7 +11,7 @@ import { Stack } from "@/components/ui/Stack";
 import { Text } from "@/components/ui/Text";
 import { useListExternalCredentials } from "@gram/client/react-query/listExternalCredentials";
 import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useId } from "react";
 import { CreateExternalCredentialSheet } from "../external-services/CreateExternalCredentialSheet";
 
 // CredentialSelect picks the external credential Speakeasy authenticates with to
@@ -33,6 +33,7 @@ export function CredentialSelect({
   value: string;
   onChange: (value: string) => void;
 }): JSX.Element {
+  const triggerId = useId();
   const [createOpen, setCreateOpen] = useState(false);
   const { data, isLoading, isError, refetch } = useListExternalCredentials({
     provider: "gcp_iam",
@@ -109,11 +110,11 @@ export function CredentialSelect({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label>External credential</Label>
+      <Label htmlFor={triggerId}>External credential</Label>
       <Stack direction="horizontal" gap={2} align="center">
         <div className="flex-1">
           <Select value={value} onValueChange={onChange} disabled={isLoading}>
-            <SelectTrigger>
+            <SelectTrigger id={triggerId}>
               <SelectValue
                 placeholder={isLoading ? "Loading…" : "Select a credential"}
               />
