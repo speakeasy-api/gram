@@ -12,6 +12,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion/repo"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/setupguides"
 	delivery "github.com/speakeasy-api/gram/server/internal/thirdparty/catalogpromotion"
 )
 
@@ -38,6 +39,8 @@ const (
 	guideReviewStallAfter = 14 * 24 * time.Hour
 	// codeGuideReviewStalled is the persisted delivery error for a stalled guide pull request.
 	codeGuideReviewStalled = "docs_guide_pr_stalled"
+	// settleBudget bounds settling parked requests within one delivery batch.
+	settleBudget = 30 * time.Second
 )
 
 // DiscoveryBatch reports bounded progress; per-source failures have durable receipts.
@@ -122,6 +125,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, BatchTimeout)
 	defer cancel()
+	settleErr := s.settlePublishedGuides(ctx)
 	hold := s.holdForIntake()
 	rows, err := repo.New(s.db).PendingDeliveries(ctx, repo.PendingDeliveriesParams{Now: conv.ToPGTimestamptz(s.now()), HoldForIntake: hold})
 	if err != nil {
@@ -140,9 +144,78 @@ func (s *Service) Dispatch(ctx context.Context) error {
 		return fmt.Errorf("promotion delivery canceled: %w", ctx.Err())
 	}
 	if failed > 0 {
-		return fmt.Errorf("dispatch catalogue promotion: %d requests need retry or attention", failed)
+		return errors.Join(settleErr, fmt.Errorf("dispatch catalogue promotion: %d requests need retry or attention", failed))
 	}
-	return nil
+	return settleErr
+}
+
+// settlePublishedGuides records an existing guide for requests parked at
+// docs_not_configured once the embedded setup guide export ships a guide with
+// the request's approved slug. That is the evidence and outcome delivery uses
+// when it finds a published guide. It reads only the embedded export, so it
+// files, retries and replays nothing. A guide missing from the export proves
+// nothing, and an endpoint match is only a suggestion, so other requests stay
+// parked for staff. The export comes from the default guide repository, so it
+// is no evidence when delivery targets another one.
+func (s *Service) settlePublishedGuides(ctx context.Context) error {
+	target, ok := s.delivery.(guideRepository)
+	if !ok || target.GuideRepository() != delivery.DefaultGitHubRepository {
+		return nil
+	}
+	published := setupguides.List()
+	slugs := make([]string, 0, len(published))
+	for _, guide := range published {
+		slugs = append(slugs, guide.Slug)
+	}
+	// Settlement gets a slice of the batch so ordinary delivery always runs.
+	ctx, cancel := context.WithTimeout(ctx, settleBudget)
+	defer cancel()
+	q := repo.New(s.db)
+	listCtx, listCancel := context.WithTimeout(ctx, receiptTimeout)
+	rows, err := q.UnconfiguredDocs(listCtx, repo.UnconfiguredDocsParams{Now: conv.ToPGTimestamptz(s.now()), Slugs: slugs})
+	listCancel()
+	if err != nil {
+		return fmt.Errorf("select unconfigured documentation requests: %w", err)
+	}
+	var errs []error
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			return errors.Join(append(errs, fmt.Errorf("settle published guides canceled: %w", ctx.Err()))...)
+		}
+		var public publicSnapshot
+		if json.Unmarshal(row.PublicMetadata, &public) != nil {
+			continue
+		}
+		guide, ok := setupguides.Lookup(public.DocsSlug)
+		if !ok {
+			continue
+		}
+		saveCtx, saveCancel := context.WithTimeout(ctx, receiptTimeout)
+		_, err := q.SettleDocsWithPublishedGuide(saveCtx, repo.SettleDocsWithPublishedGuideParams{
+			DocsUrl:      publishedGuideURL(guide.Slug),
+			Now:          conv.ToPGTimestamptz(s.now()),
+			ID:           row.ID,
+			ProjectID:    row.ProjectID,
+			DocsRevision: row.DocsRevision,
+		})
+		saveCancel()
+		if err != nil {
+			errs = append(errs, fmt.Errorf("settle documentation request with published guide: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// guideRepository is implemented by delivery clients that name the repository
+// they deliver guides to.
+type guideRepository interface {
+	GuideRepository() string
+}
+
+// publishedGuideURL links a guide in the embedded export, which always comes
+// from the default setup guide repository, in the form delivery records.
+func publishedGuideURL(slug string) string {
+	return "https://github.com/" + delivery.DefaultGitHubRepository + "/tree/HEAD/guides/" + slug
 }
 
 // holdForIntake reports whether guide requests not yet started wait for

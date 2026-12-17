@@ -1858,6 +1858,40 @@ func (q *Queries) SetCandidateCreatedAtFixture(ctx context.Context, arg SetCandi
 	return err
 }
 
+const settleDocsWithPublishedGuide = `-- name: SettleDocsWithPublishedGuide :execrows
+UPDATE registry_promotion_candidates SET docs_url= $1::text,docs_queued_at= $2::timestamptz,
+ docs_outcome='existing_guide',delivery_error=NULL,docs_needs_attention=false,docs_failures=0,
+ docs_next_attempt_at=NULL,docs_review_since=NULL,docs_revision=generate_uuidv7(),updated_at=clock_timestamp()
+WHERE id= $3 AND project_id IS NOT DISTINCT FROM $4::uuid AND docs_revision= $5::uuid
+ AND promoted_at IS NOT NULL AND docs_needs_attention AND docs_queued_at IS NULL
+ AND delivery_error='docs_not_configured'
+ AND (docs_lease_until IS NULL OR docs_lease_until <= $2::timestamptz)
+`
+
+type SettleDocsWithPublishedGuideParams struct {
+	DocsUrl      string
+	Now          pgtype.Timestamptz
+	ID           uuid.UUID
+	ProjectID    uuid.NullUUID
+	DocsRevision uuid.UUID
+}
+
+// The revision fence leaves a request alone once staff retried it or anything
+// else touched delivery since it was read.
+func (q *Queries) SettleDocsWithPublishedGuide(ctx context.Context, arg SettleDocsWithPublishedGuideParams) (int64, error) {
+	result, err := q.db.Exec(ctx, settleDocsWithPublishedGuide,
+		arg.DocsUrl,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+		arg.DocsRevision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const softDeletePromotionSourceFixture = `-- name: SoftDeletePromotionSourceFixture :exec
 UPDATE mcp_servers SET deleted_at=clock_timestamp()
 WHERE id= $1 AND project_id= $2
@@ -1976,4 +2010,98 @@ func (q *Queries) StoreEvidence(ctx context.Context, arg StoreEvidenceParams) (R
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const unconfiguredDocs = `-- name: UnconfiguredDocs :many
+SELECT id, organization_id, project_id, mcp_server_id, remote_mcp_server_id, source_revision, eligible, reason, observed_successes, observed_failures, observed_days, checked_at, registry_entry_id, public_metadata, endpoint_identity, request_digest, retry_key, promoted_by, promoted_at, docs_url, docs_queued_at, delivery_error, discovery_last_attempt_at, discovery_next_attempt_at, discovery_failures, docs_attempts, docs_failures, docs_last_attempt_at, docs_next_attempt_at, docs_needs_attention, docs_lease_until, docs_lease_token, docs_revision, docs_retry_key, docs_retry_revision, docs_retry_by, curation_status, curation_revision, curation_updated_at, curation_updated_by, curation_retry_key, curation_retry_revision, curation_retry_action, docs_outcome, docs_review_since, intake_issue_id, intake_issue_url, intake_filed_at, intake_failures, intake_next_attempt_at, intake_needs_attention, intake_lease_until, intake_lease_token, intake_error, created_at, updated_at FROM registry_promotion_candidates
+WHERE promoted_at IS NOT NULL AND docs_needs_attention AND docs_queued_at IS NULL
+ AND delivery_error='docs_not_configured'
+ AND (docs_lease_until IS NULL OR docs_lease_until <= $1::timestamptz)
+ AND public_metadata->>'docs_slug' = ANY($2::text[])
+ORDER BY id LIMIT 50
+`
+
+type UnconfiguredDocsParams struct {
+	Now   pgtype.Timestamptz
+	Slugs []string
+}
+
+// Requests parked because guide delivery had no credentials whose approved
+// slug is one of the published slugs given. Filtering here keeps the limit on
+// matches, so unmatched parked requests never hide later ones.
+func (q *Queries) UnconfiguredDocs(ctx context.Context, arg UnconfiguredDocsParams) ([]RegistryPromotionCandidate, error) {
+	rows, err := q.db.Query(ctx, unconfiguredDocs, arg.Now, arg.Slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RegistryPromotionCandidate
+	for rows.Next() {
+		var i RegistryPromotionCandidate
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.McpServerID,
+			&i.RemoteMcpServerID,
+			&i.SourceRevision,
+			&i.Eligible,
+			&i.Reason,
+			&i.ObservedSuccesses,
+			&i.ObservedFailures,
+			&i.ObservedDays,
+			&i.CheckedAt,
+			&i.RegistryEntryID,
+			&i.PublicMetadata,
+			&i.EndpointIdentity,
+			&i.RequestDigest,
+			&i.RetryKey,
+			&i.PromotedBy,
+			&i.PromotedAt,
+			&i.DocsUrl,
+			&i.DocsQueuedAt,
+			&i.DeliveryError,
+			&i.DiscoveryLastAttemptAt,
+			&i.DiscoveryNextAttemptAt,
+			&i.DiscoveryFailures,
+			&i.DocsAttempts,
+			&i.DocsFailures,
+			&i.DocsLastAttemptAt,
+			&i.DocsNextAttemptAt,
+			&i.DocsNeedsAttention,
+			&i.DocsLeaseUntil,
+			&i.DocsLeaseToken,
+			&i.DocsRevision,
+			&i.DocsRetryKey,
+			&i.DocsRetryRevision,
+			&i.DocsRetryBy,
+			&i.CurationStatus,
+			&i.CurationRevision,
+			&i.CurationUpdatedAt,
+			&i.CurationUpdatedBy,
+			&i.CurationRetryKey,
+			&i.CurationRetryRevision,
+			&i.CurationRetryAction,
+			&i.DocsOutcome,
+			&i.DocsReviewSince,
+			&i.IntakeIssueID,
+			&i.IntakeIssueUrl,
+			&i.IntakeFiledAt,
+			&i.IntakeFailures,
+			&i.IntakeNextAttemptAt,
+			&i.IntakeNeedsAttention,
+			&i.IntakeLeaseUntil,
+			&i.IntakeLeaseToken,
+			&i.IntakeError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

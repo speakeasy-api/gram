@@ -101,6 +101,20 @@ Three cases still need GitHub delivery or a manual owner:
 All three stop at `docs_not_configured` and wait for staff. Reconcile them by
 hand rather than retrying them in bulk.
 
+Each delivery run settles a `docs_not_configured` request once the setup guide
+export pinned in the server binary ships a guide with its approved slug, and
+guide delivery targets the default guide repository. The request becomes
+`existing_guide` without any GitHub or Linear call, so nothing is filed or
+retried. An endpoint match alone never settles a request.
+
+A guide merged after the pinned version stays invisible until the module bump
+deploys, and nothing settles while the delivery schedule or the worker's
+delivery pause holds delivery. Before reconciling a still-parked request by
+hand, confirm the bump that ships its guide has deployed and an unpaused
+delivery run has completed since. Then check published guides and open guide
+PRs by both slug and endpoint, because an older approval's slug can differ from
+the guide that shipped for it.
+
 Ship generated database migrations in a separate migration-only PR and apply
 them before merging and deploying the API and worker change. Configure external
 delivery only in the intended shared worker. Local and preview environments

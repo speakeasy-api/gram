@@ -142,11 +142,11 @@ type pullRequestFolders struct {
 // New builds a usable client even without credentials; unconfigured effects
 // return ErrNotConfigured rather than recording a successful delivery.
 func New(policy *guardian.Policy, config Config) Client {
-	if config.GitHubTokens == nil {
-		return disabledClient{}
-	}
 	if config.GitHubRepository == "" {
 		config.GitHubRepository = DefaultGitHubRepository
+	}
+	if config.GitHubTokens == nil {
+		return disabledClient{repository: config.GitHubRepository}
 	}
 	transport := policy.PooledClient(guardian.WithCheckRedirect(func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }))
 	transport.Timeout = requestTimeout
@@ -154,11 +154,20 @@ func New(policy *guardian.Policy, config Config) Client {
 }
 
 // disabledClient parks unconfigured deliveries for operator attention.
-type disabledClient struct{}
+type disabledClient struct {
+	repository string
+}
 
 func (disabledClient) EnsureGuide(context.Context, Guide) (GuideResult, error) {
 	return GuideResult{URL: "", Outcome: ""}, ErrNotConfigured
 }
+
+// GuideRepository names the repository guides are delivered to, even while
+// delivery has no credentials.
+func (c disabledClient) GuideRepository() string { return c.repository }
+
+// GuideRepository names the repository guides are delivered to.
+func (c *client) GuideRepository() string { return c.config.GitHubRepository }
 
 // EnsureGuide reconciles a stable issue marker before anything else, so an
 // earlier request (and the factory pull request it produced) keeps its issue.

@@ -288,6 +288,28 @@ UPDATE registry_promotion_candidates SET docs_url=sqlc.narg(docs_url)::text,
  docs_lease_until=NULL,docs_lease_token=NULL,docs_revision=generate_uuidv7(),updated_at=clock_timestamp()
 WHERE id= @id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid AND docs_lease_token= @lease_token::uuid;
 
+-- name: UnconfiguredDocs :many
+-- Requests parked because guide delivery had no credentials whose approved
+-- slug is one of the published slugs given. Filtering here keeps the limit on
+-- matches, so unmatched parked requests never hide later ones.
+SELECT * FROM registry_promotion_candidates
+WHERE promoted_at IS NOT NULL AND docs_needs_attention AND docs_queued_at IS NULL
+ AND delivery_error='docs_not_configured'
+ AND (docs_lease_until IS NULL OR docs_lease_until <= @now::timestamptz)
+ AND public_metadata->>'docs_slug' = ANY(@slugs::text[])
+ORDER BY id LIMIT 50;
+
+-- name: SettleDocsWithPublishedGuide :execrows
+-- The revision fence leaves a request alone once staff retried it or anything
+-- else touched delivery since it was read.
+UPDATE registry_promotion_candidates SET docs_url= @docs_url::text,docs_queued_at= @now::timestamptz,
+ docs_outcome='existing_guide',delivery_error=NULL,docs_needs_attention=false,docs_failures=0,
+ docs_next_attempt_at=NULL,docs_review_since=NULL,docs_revision=generate_uuidv7(),updated_at=clock_timestamp()
+WHERE id= @id AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid AND docs_revision= @docs_revision::uuid
+ AND promoted_at IS NOT NULL AND docs_needs_attention AND docs_queued_at IS NULL
+ AND delivery_error='docs_not_configured'
+ AND (docs_lease_until IS NULL OR docs_lease_until <= @now::timestamptz);
+
 -- name: ClaimDiscovery :one
 INSERT INTO registry_promotion_candidates(organization_id,project_id,mcp_server_id,remote_mcp_server_id,
  source_revision,eligible,reason,discovery_last_attempt_at,discovery_next_attempt_at)
