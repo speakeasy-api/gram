@@ -12,6 +12,36 @@ import {
   guidedSetupStatus,
 } from "./provider-setup";
 
+describe("Google Compute Engine setup routing", () => {
+  it("recognizes the catalogue identity and exact fixed endpoint", () => {
+    expect(setupProviderForEntry("com.googleapis.compute/mcp")).toBe(
+      "compute-engine",
+    );
+    expect(setupProviderForUrl("https://compute.googleapis.com/mcp")).toBe(
+      "compute-engine",
+    );
+    expect(
+      setupProviderFor({
+        catalogueEntry: "com.googleapis.compute/mcp",
+        url: "https://replacement.example/mcp",
+      }),
+    ).toBe("compute-engine");
+  });
+
+  it.each([
+    "http://compute.googleapis.com/mcp",
+    "https://compute.googleapis.com.evil.test/mcp",
+    "https://compute.googleapis.com/other",
+    "https://compute.googleapis.com/mcp/",
+    "https://compute.googleapis.com/mcp//",
+    "https://compute.googleapis.com/mcp?project=example",
+    "https://user@compute.googleapis.com/mcp",
+    "https://compute.googleapis.com:444/mcp",
+  ])("rejects a non-official endpoint: %s", (url) => {
+    expect(setupProviderForUrl(url)).toBeNull();
+  });
+});
+
 describe("Google BigQuery setup routing", () => {
   it("recognizes the catalogue identity and exact fixed endpoint", () => {
     expect(setupProviderForEntry("com.googleapis.bigquery/mcp")).toBe(

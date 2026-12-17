@@ -7,7 +7,7 @@ const BIGQUERY_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 export const BIGQUERY_SCOPE = "https://www.googleapis.com/auth/bigquery";
 
 export const bigQueryOAuth = {
-  name: "Google BigQuery",
+  name: "Google",
   issuer: BIGQUERY_ISSUER,
   authorizationEndpoint: BIGQUERY_AUTHORIZATION_ENDPOINT,
   tokenEndpoint: BIGQUERY_TOKEN_ENDPOINT,

@@ -617,6 +617,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   bamboohr: "BambooHR",
   netsuite: "NetSuite",
   bigquery: "Google BigQuery",
+  "compute-engine": "Google Compute Engine",
 };
 
 /** Summarize the credentials offered by this proxied server. */

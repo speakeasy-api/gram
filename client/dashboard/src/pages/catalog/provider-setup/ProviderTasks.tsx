@@ -1,4 +1,8 @@
 import { BigQueryTask, BigQueryCredentialInstructions } from "./BigQueryTask";
+import {
+  ComputeEngineTask,
+  ComputeEngineCredentialInstructions,
+} from "./ComputeEngineTask";
 import { AirtableTask } from "./AirtableTask";
 import { HackerRankTask } from "./HackerRankTask";
 import { OmniTask } from "./OmniTask";
@@ -220,6 +224,8 @@ function Credentials() {
         <SnowflakeCredentialInstructions />
       ) : s.provider === "bigquery" ? (
         <BigQueryCredentialInstructions />
+      ) : s.provider === "compute-engine" ? (
+        <ComputeEngineCredentialInstructions />
       ) : (
         <InProvider
           actions={credentialInstructions(
@@ -764,6 +770,7 @@ export function ProviderTask({
   if (s.step === "begin") return <Plan />;
   if (s.step === "credentials") return <Credentials />;
   if (s.provider === "bigquery") return <BigQueryTask />;
+  if (s.provider === "compute-engine") return <ComputeEngineTask />;
   if (s.provider === "airtable") return <AirtableTask />;
   if (s.provider === "hackerrank") return <HackerRankTask />;
   if (s.provider === "omni") return <OmniTask />;

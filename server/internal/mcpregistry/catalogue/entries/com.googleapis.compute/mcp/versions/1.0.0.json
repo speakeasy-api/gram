@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.googleapis.compute/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Google's hosted MCP server for managing Compute Engine virtual machines and infrastructure.",
+    "remotes": [
+      {
+        "url": "https://compute.googleapis.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Google Compute Engine",
+    "version": "1.0.0",
+    "websiteUrl": "https://cloud.google.com/compute"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/google-compute-engine"
+    }
+  }
+}

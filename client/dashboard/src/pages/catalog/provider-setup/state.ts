@@ -31,7 +31,8 @@ export type Provider =
   | "airtable"
   | "hackerrank"
   | "omni"
-  | "bigquery";
+  | "bigquery"
+  | "compute-engine";
 export const names = {
   slack: "Slack",
   github: "GitHub",
@@ -47,6 +48,7 @@ export const names = {
   hackerrank: "HackerRank",
   omni: "Omni",
   bigquery: "Google BigQuery",
+  "compute-engine": "Google Compute Engine",
 };
 const defaultValues = {
   org: "",
@@ -117,7 +119,7 @@ export function initialState(provider: Provider): State {
   };
 }
 export function steps(s: State): { id: string; title: string }[] {
-  if (s.provider === "bigquery")
+  if (s.provider === "bigquery" || s.provider === "compute-engine")
     return [
       { id: "begin", title: "Setup plan" },
       { id: "access", title: "Prepare Google Cloud" },

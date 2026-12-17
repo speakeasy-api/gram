@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  "compute-engine": {
+    introduction:
+      "We’ll prepare Google Cloud access, create an OAuth client, sign in, and test the Compute Engine connection.",
+    requirements:
+      "You’ll need a Google Cloud project with billing enabled, permission to enable APIs and grant IAM roles, and access to configure the Google Auth platform. Each person signs in with their own Google Account and permissions.",
+  },
   bigquery: {
     introduction:
       "We’ll prepare Google Cloud access, create an OAuth client, sign in, and test the BigQuery connection.",
@@ -157,6 +163,7 @@ export function taskTitle(s: State): string {
       "omni",
       "netsuite",
       "bigquery",
+      "compute-engine",
     ].includes(s.provider)
   )
     return (

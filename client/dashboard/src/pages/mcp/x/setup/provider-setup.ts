@@ -42,6 +42,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     hackerrank: ["com.hackerrank/mcp"],
     omni: ["co.omni/mcp"],
     bigquery: ["com.googleapis.bigquery/mcp"],
+    "compute-engine": ["com.googleapis.compute/mcp"],
   };
 
 /** The guided setup that serves a catalogue entry, if any. */
@@ -109,6 +110,11 @@ export function setupProviderForUrl(
       url.pathname === "/mcp"
     )
       return "bigquery";
+    if (
+      url.origin === "https://compute.googleapis.com" &&
+      url.pathname === "/mcp"
+    )
+      return "compute-engine";
     if (url.origin === "https://www.hackerrank.com" && path === "/work/mcp")
       return "hackerrank";
     if (

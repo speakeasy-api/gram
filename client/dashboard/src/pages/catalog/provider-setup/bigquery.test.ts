@@ -15,7 +15,7 @@ describe("Google BigQuery provider contract", () => {
 
   it("uses Google's OAuth endpoints and exact BigQuery scope", () => {
     expect(bigQueryOAuth).toEqual({
-      name: "Google BigQuery",
+      name: "Google",
       issuer: "https://accounts.google.com",
       authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
       tokenEndpoint: "https://oauth2.googleapis.com/token",

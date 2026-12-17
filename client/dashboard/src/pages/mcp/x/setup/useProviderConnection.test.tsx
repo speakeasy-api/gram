@@ -19,6 +19,7 @@ import {
   scopesFor,
 } from "@/pages/catalog/provider-setup/provider-data";
 import { BIGQUERY_SCOPE } from "@/pages/catalog/provider-setup/bigquery";
+import { COMPUTE_ENGINE_SCOPE } from "@/pages/catalog/provider-setup/compute-engine";
 import { useProviderConnection } from "./useProviderConnection";
 
 const mocks = vi.hoisted(() => ({
@@ -290,7 +291,7 @@ describe("live provider setup", () => {
         mcpServerId: server.id,
         targetServerOnly: true,
         createProvider: expect.objectContaining({
-          name: "Google BigQuery",
+          name: "Google",
           issuer: "https://accounts.google.com",
           authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
           tokenEndpoint: "https://oauth2.googleapis.com/token",
@@ -353,6 +354,45 @@ describe("live provider setup", () => {
     expect(result.current.toolCount).toBe(2);
     expect(mocks.probe).toHaveBeenCalled();
   });
+
+  it.each([
+    ["bigquery", BIGQUERY_SCOPE],
+    ["compute-engine", COMPUTE_ENGINE_SCOPE],
+  ] as const)(
+    "reuses the shared Google issuer for %s while saving its own scope",
+    async (provider, scope) => {
+      mocks.provider.mockResolvedValue({
+        id: "google-provider",
+        name: "Google",
+      });
+      const state = initialState(provider);
+      const { result } = mount(provider, {
+        step: "credentials",
+        values: {
+          ...state.values,
+          clientId: `${provider}-client`,
+          clientSecret: `${provider}-secret`,
+        },
+      });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.next());
+      await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+      expect(mocks.provider).toHaveBeenCalledWith({
+        issuer: "https://accounts.google.com",
+      });
+      expect(mocks.commit).toHaveBeenCalledWith({
+        commitServerIdentityConfigurationForm: expect.objectContaining({
+          mcpServerId: server.id,
+          providerId: "google-provider",
+          createProvider: undefined,
+          clientConfiguration: expect.objectContaining({
+            scope: [scope],
+          }),
+        }),
+      });
+    },
+  );
 
   it("isolates an organization issuer and preserves the server references before binding the app", async () => {
     mocks.issuer.mockImplementation(async ({ slug }) => {

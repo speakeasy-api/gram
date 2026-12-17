@@ -30,6 +30,10 @@ import {
   BIGQUERY_SCOPE,
   bigQueryOAuth,
 } from "@/pages/catalog/provider-setup/bigquery";
+import {
+  COMPUTE_ENGINE_SCOPE,
+  computeEngineOAuth,
+} from "@/pages/catalog/provider-setup/compute-engine";
 import { providerSourceFingerprint } from "./provider-setup";
 import { invalidateRemoteMcpSourceViews } from "../tabs/settings/sections/sourceInvalidation";
 import { invalidateAllRemoteMcpServerHeaders } from "@gram/client/react-query/remoteMcpServerHeaders";
@@ -105,7 +109,7 @@ function savedClientIsCompatible(
 ): boolean {
   if (provider === "snowflake")
     return sameScopes(client.scope, requestedScopes);
-  if (provider === "bigquery")
+  if (provider === "bigquery" || provider === "compute-engine")
     return (
       sameScopes(client.scope, requestedScopes) &&
       client.tokenEndpointAuthMethod !== undefined &&
@@ -220,6 +224,7 @@ function selectedProviderConnection(
     case "greenhouse":
     case "lattice":
     case "bigquery":
+    case "compute-engine":
       return null;
   }
 }
@@ -266,6 +271,8 @@ function providerOAuthConfig(
       };
     case "bigquery":
       return bigQueryOAuth;
+    case "compute-engine":
+      return computeEngineOAuth;
     case "airtable":
     case "hackerrank":
     case "omni":
@@ -306,6 +313,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return latticeScopes;
     case "bigquery":
       return [BIGQUERY_SCOPE];
+    case "compute-engine":
+      return [COMPUTE_ENGINE_SCOPE];
   }
 }
 function providerTokenMethods(provider: State["provider"]): string[] {
@@ -331,6 +340,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "slack":
     case "snowflake":
     case "bigquery":
+    case "compute-engine":
       return ["client_secret_post"];
   }
 }
@@ -362,6 +372,7 @@ function sourceValues(
     case "greenhouse":
     case "lattice":
     case "bigquery":
+    case "compute-engine":
       return {};
   }
 }
@@ -615,9 +626,13 @@ export function useProviderConnection(
           : !status.data
             ? { saved: false }
             : {}),
-        ...(["snowflake", "okta", "netsuite", "bigquery"].includes(
-          providerKey,
-        ) &&
+        ...([
+          "snowflake",
+          "okta",
+          "netsuite",
+          "bigquery",
+          "compute-engine",
+        ].includes(providerKey) &&
         status.data &&
         !savedClientIsCompatible(
           providerKey,
@@ -1308,7 +1323,9 @@ export function useProviderConnection(
                   authorizationEndpoint: config.authorizationEndpoint,
                   tokenEndpoint: config.tokenEndpoint,
                   authorizationResponseIssParameterSupported:
-                    providerKey === "github" || providerKey === "bigquery",
+                    providerKey === "github" ||
+                    providerKey === "bigquery" ||
+                    providerKey === "compute-engine",
                   tokenEndpointAuthMethodsSupported:
                     providerTokenMethods(providerKey),
                   responseTypesSupported: ["code"],

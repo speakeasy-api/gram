@@ -35,6 +35,35 @@ it("explains how to verify BigQuery project access after tool discovery", () => 
   ).toBeDefined();
   expect(screen.getByText(/known dataset/)).toBeDefined();
 });
+it("explains the limits of Compute Engine tool discovery", () => {
+  const dispatch = vi.fn<() => void>();
+  render(
+    <SetupContext
+      value={{
+        s: {
+          ...initialState("compute-engine"),
+          step: "test",
+          saved: true,
+          authorized: true,
+          tested: true,
+        },
+        dispatch,
+        live: connectionFixture(dispatch, { toolCount: 1 }),
+      }}
+    >
+      <ConnectionTask />
+    </SetupContext>,
+  );
+  expect(
+    screen.getByText("Connected · 1 tool discovered. No tools were run."),
+  ).toBeDefined();
+  expect(
+    screen.getByText(/does not verify access to your Google Cloud project/),
+  ).toBeDefined();
+  expect(screen.getByText(/MCP Tool User role/)).toBeDefined();
+  expect(screen.getByText(/intended operations/)).toBeDefined();
+});
+
 it("returns Okta connection failures to the selected correction step", async () => {
   const { default: userEvent } = await import("@testing-library/user-event");
   const user = userEvent.setup();

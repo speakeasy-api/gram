@@ -352,18 +352,31 @@ export function ConnectionTask(): JSX.Element {
                   were run.
                 </td>
               </tr>
-              {s.provider === "bigquery" && (
+              {(s.provider === "bigquery" ||
+                s.provider === "compute-engine") && (
                 <tr>
                   <td
                     colSpan={2}
                     className="pt-3 text-sm text-muted-foreground"
                   >
-                    This test discovers tools but does not verify access to your
-                    Google Cloud project. In your connected MCP client, run{" "}
-                    <code>list_dataset_ids</code> with the intended project ID
-                    as <code>projectId</code>. If the call succeeds with an
-                    empty list, no datasets were visible. Check that a known
-                    dataset appears before relying on the IAM grants.
+                    {s.provider === "bigquery" ? (
+                      <>
+                        This test discovers tools but does not verify access to
+                        your Google Cloud project. In your connected MCP client,
+                        run <code>list_dataset_ids</code> with the intended
+                        project ID as <code>projectId</code>. If the call
+                        succeeds with an empty list, no datasets were visible.
+                        Check that a known dataset appears before relying on the
+                        IAM grants.
+                      </>
+                    ) : (
+                      <>
+                        This test discovers tools but does not verify access to
+                        your Google Cloud project. Confirm that the connecting
+                        person has the MCP Tool User role and the Compute Engine
+                        IAM permissions required for their intended operations.
+                      </>
+                    )}
                   </td>
                 </tr>
               )}

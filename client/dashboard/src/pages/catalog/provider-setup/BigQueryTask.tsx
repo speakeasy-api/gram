@@ -60,7 +60,15 @@ function AccessTask(): JSX.Element {
   );
 }
 
-function ConsentTask(): JSX.Element {
+export function GoogleOAuthConsentTask({
+  productName,
+  apiName,
+  scope,
+}: {
+  productName: string;
+  apiName: string;
+  scope: string;
+}): JSX.Element {
   return (
     <>
       <ExternalAction
@@ -113,13 +121,14 @@ function ConsentTask(): JSX.Element {
             <>
               For ongoing External use, open <strong>Audience</strong>, select{" "}
               <strong>Publish app</strong>, and confirm. Complete Google’s
-              verification separately if it is required for the BigQuery scope.
+              verification separately if it is required for the {productName}{" "}
+              scope.
             </>,
           ]}
         />
       </Section>
-      <Section title="Add BigQuery data access">
-        <CopyValue label="OAuth scope" value={BIGQUERY_SCOPE} />
+      <Section title={`Add ${productName} data access`}>
+        <CopyValue label="OAuth scope" value={scope} />
         <InProvider
           actions={[
             <>
@@ -127,7 +136,7 @@ function ConsentTask(): JSX.Element {
               <strong> Add or Remove Scopes</strong>.
             </>,
             <>
-              Search for <strong>BigQuery API</strong>, select the scope shown
+              Search for <strong>{apiName}</strong>, select the scope shown
               above (or add it manually), then select <strong>Update</strong>{" "}
               and <strong>Save</strong>.
             </>,
@@ -143,7 +152,7 @@ function ConsentTask(): JSX.Element {
   );
 }
 
-function AppTask(): JSX.Element {
+export function GoogleOAuthAppTask(): JSX.Element {
   const callback = useNewRemoteSessionClientCallbackUrl(undefined, undefined, {
     throwOnError: false,
   });
@@ -199,7 +208,11 @@ function AppTask(): JSX.Element {
   );
 }
 
-export function BigQueryCredentialInstructions(): JSX.Element {
+export function GoogleOAuthCredentialInstructions({
+  scope,
+}: {
+  scope: string;
+}): JSX.Element {
   return (
     <>
       <InProvider
@@ -214,18 +227,26 @@ export function BigQueryCredentialInstructions(): JSX.Element {
           </>,
         ]}
       />
-      <CopyValue
-        label="OAuth scope used by this connection"
-        value={BIGQUERY_SCOPE}
-      />
+      <CopyValue label="OAuth scope used by this connection" value={scope} />
     </>
   );
+}
+
+export function BigQueryCredentialInstructions(): JSX.Element {
+  return <GoogleOAuthCredentialInstructions scope={BIGQUERY_SCOPE} />;
 }
 
 export function BigQueryTask(): JSX.Element {
   const { s } = useSetup();
   if (s.step === "access") return <AccessTask />;
-  if (s.step === "consent") return <ConsentTask />;
-  if (s.step === "app") return <AppTask />;
+  if (s.step === "consent")
+    return (
+      <GoogleOAuthConsentTask
+        productName="BigQuery"
+        apiName="BigQuery API"
+        scope={BIGQUERY_SCOPE}
+      />
+    );
+  if (s.step === "app") return <GoogleOAuthAppTask />;
   return <></>;
 }
