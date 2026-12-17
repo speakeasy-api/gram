@@ -3,7 +3,11 @@ import { cn } from "@/lib/utils";
 import "./skeleton.css";
 import { Stack } from "../Stack";
 
-export interface SkeletonProps {
+// Extra attributes (`id`, `data-*`, `aria-*`) reach the root <div>.
+export interface SkeletonProps extends Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  "children" | "dangerouslySetInnerHTML" | "className"
+> {
   /**
    * The children to display in the skeleton.
    * The width and content of each child will be used to determine the width of the skeleton.
@@ -43,6 +47,7 @@ export function Skeleton({
   children,
   className,
   label,
+  ...rest
 }: SkeletonProps): React.JSX.Element {
   // Childless usage is the common case in app code — a single bar sized purely
   // by `className`. Rendering it without the flex column wrapper keeps it
@@ -50,6 +55,8 @@ export function Skeleton({
   if (children === undefined) {
     return (
       <div
+        {...rest}
+        data-slot="skeleton"
         {...statusProps(label)}
         className={cn(
           "skeleton block h-5 text-transparent select-none",
@@ -61,6 +68,8 @@ export function Skeleton({
 
   return (
     <div
+      {...rest}
+      data-slot="skeleton"
       {...statusProps(label)}
       className="flex w-full flex-col items-start gap-2.5 select-none"
     >

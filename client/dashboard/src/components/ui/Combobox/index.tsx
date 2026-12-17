@@ -13,6 +13,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/Popover";
+import { omitProps } from "@/lib/omit-props";
 import { cn } from "@/lib/utils";
 import { Stack } from "@/components/ui/Stack";
 import { Check, ChevronsUpDown } from "lucide-react";
@@ -33,6 +34,33 @@ export type DropdownItem = {
   separatorAfter?: boolean;
 };
 
+// Attributes the trigger's combobox and popover wiring owns: Combobox sets
+// `id`, `role` and `aria-expanded` itself and Radix sets the rest, so a caller
+// value is dropped rather than allowed to replace them.
+const PROTECTED_TRIGGER_ATTRIBUTES = [
+  "id",
+  "role",
+  "aria-expanded",
+  "aria-haspopup",
+  "aria-controls",
+  "data-state",
+] as const;
+
+// Extra attributes (`data-*`, other `aria-*`) reach the combobox trigger
+// <button>, the element a user or a test interacts with. `aria-labelledby` is
+// one of them: nothing else names the trigger, so it can point at a visible
+// field label.
+type TriggerAttributes = Omit<
+  React.ButtonHTMLAttributes<HTMLButtonElement>,
+  | "children"
+  | "dangerouslySetInnerHTML"
+  | "className"
+  | "disabled"
+  | "type"
+  | "onClick"
+  | (typeof PROTECTED_TRIGGER_ATTRIBUTES)[number]
+>;
+
 export function Combobox<T extends DropdownItem>({
   items,
   children,
@@ -52,7 +80,8 @@ export function Combobox<T extends DropdownItem>({
   emptyMessage = "No items found.",
   listFooter,
   filter,
-}: {
+  ...extraTriggerAttributes
+}: TriggerAttributes & {
   items: T[];
   selected: T | string | undefined;
   onSelectionChange: (value: T) => void;
@@ -78,6 +107,10 @@ export function Combobox<T extends DropdownItem>({
    * `keywords` holds the label and the item's keywords. */
   filter?: (value: string, search: string, keywords?: string[]) => number;
 }): JSX.Element {
+  const triggerProps = omitProps(
+    extraTriggerAttributes,
+    PROTECTED_TRIGGER_ATTRIBUTES,
+  );
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const remoteSearch = !!onSearchChange;
@@ -103,6 +136,7 @@ export function Combobox<T extends DropdownItem>({
   let trigger = (
     <PopoverTrigger asChild>
       <Button
+        {...triggerProps}
         id={id}
         variant={variant}
         role="combobox"

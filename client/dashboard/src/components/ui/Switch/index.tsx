@@ -2,7 +2,18 @@
 
 import { cn } from "@/lib/utils";
 
-export interface SwitchProps {
+// Extra attributes (`id`, `data-*`, other `aria-*`) reach the <button>; the
+// switch's own role, state and click handling cannot be overridden.
+export interface SwitchProps extends Omit<
+  React.ComponentPropsWithoutRef<"button">,
+  | "onClick"
+  | "onChange"
+  | "type"
+  | "role"
+  | "aria-checked"
+  | "children"
+  | "dangerouslySetInnerHTML"
+> {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -15,17 +26,15 @@ export function Switch({
   checked,
   onCheckedChange,
   disabled = false,
-  "aria-label": ariaLabel,
-  "aria-labelledby": ariaLabelledBy,
   className,
+  ...props
 }: SwitchProps): JSX.Element {
   return (
     <button
+      {...props}
       type="button"
       onClick={() => onCheckedChange(!checked)}
       disabled={disabled}
-      aria-label={ariaLabel}
-      aria-labelledby={ariaLabelledBy}
       role="switch"
       aria-checked={checked}
       className={cn(

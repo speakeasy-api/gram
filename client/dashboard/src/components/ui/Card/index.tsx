@@ -118,14 +118,24 @@ const CardFooter: FC<CardFooterProps> = ({ content, children, className }) => (
 );
 CardFooter.displayName = "CardFooter";
 
-export type CardProps = {
+// Extra attributes (`id`, `data-*`, `aria-*`) reach the root element.
+export type CardProps = Omit<
+  React.HTMLAttributes<HTMLElement>,
+  "children" | "dangerouslySetInnerHTML" | "onClick" | "className"
+> & {
   children: ReactNode | ReactNode[];
   onClick?: () => void;
   href?: string;
   className?: string;
 };
 
-const Card: FC<CardProps> = ({ children, onClick, href, className }) => {
+const Card: FC<CardProps> = ({
+  children,
+  onClick,
+  href,
+  className,
+  ...rest
+}) => {
   const validChildren = Children.toArray(children);
 
   const hasButtonElement = Children.toArray(validChildren).some((child) => {
@@ -157,6 +167,7 @@ const Card: FC<CardProps> = ({ children, onClick, href, className }) => {
 
   return (
     <Wrapper
+      {...rest}
       className={cn(
         "relative flex h-full w-full flex-col border bg-card text-card-foreground",
         isInteractive && "cursor-pointer hover:bg-card/70",
@@ -234,7 +245,13 @@ const CardActions: FC<PropsWithChildren<{ className?: string }>> = ({
 );
 CardActions.displayName = "CardActions";
 
-type CardEntityProps = {
+// Extra attributes (`id`, `data-*`, `aria-*`) reach the root <div>. A clickable
+// card owns `role` and `tabIndex`; a caller's `onKeyDown` runs before the
+// card's own Enter and Space handling.
+type CardEntityProps = Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  "children" | "dangerouslySetInnerHTML" | "onClick" | "className"
+> & {
   children: ReactNode;
   /** Content centered in a bordered box on the icon rail. */
   icon?: ReactNode;
@@ -261,15 +278,23 @@ const CardEntity: FC<CardEntityProps> = ({
   className,
   overlay,
   onClick,
+  onKeyDown,
+  ...rest
 }) => (
   <div
+    {...rest}
     onClick={onClick}
+    onKeyDown={onKeyDown}
     // Clickable cards are plain divs, so give them button semantics for
     // keyboard and assistive-tech users; non-interactive cards stay plain.
     {...(onClick && {
       role: "button",
       tabIndex: 0,
       onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+        // The caller's handler runs first and can call preventDefault() to
+        // keep a key from activating the card.
+        onKeyDown?.(e);
+        if (e.defaultPrevented) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onClick(e as unknown as React.MouseEvent<HTMLDivElement>);

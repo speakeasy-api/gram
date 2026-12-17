@@ -92,6 +92,74 @@ describe("MoreActions", () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
+  it("forwards extra attributes to the trigger", () => {
+    render(
+      <MoreActions
+        actions={[{ label: "Inspect", onClick: () => {} }]}
+        data-testid="row-actions"
+        aria-describedby="row-hint"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Open menu" });
+    expect(trigger.getAttribute("data-testid")).toBe("row-actions");
+    expect(trigger.getAttribute("aria-describedby")).toBe("row-hint");
+  });
+
+  it("keeps the trigger's menu wiring when a caller passes the same attributes", () => {
+    // Hyphenated JSX attributes are not checked against the prop type, so
+    // build them as a plain object, as an untyped caller would.
+    const callerAttributes: Record<string, string> = {
+      id: "caller-id",
+      role: "link",
+      "aria-expanded": "true",
+      "aria-haspopup": "false",
+      "aria-controls": "caller-menu",
+      "data-state": "open",
+    };
+    render(
+      <MoreActions
+        actions={[{ label: "Inspect", onClick: () => {} }]}
+        triggerAriaLabel="Actions for Alex Morgan"
+        {...callerAttributes}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "Actions for Alex Morgan",
+    });
+    expect(trigger.id).not.toBe("caller-id");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("data-state")).toBe("closed");
+
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+
+    const menu = screen.getByRole("menu", { name: "Actions for Alex Morgan" });
+    expect(trigger.getAttribute("aria-controls")).toBe(menu.id);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("takes the trigger's name from a caller's aria-labelledby", () => {
+    render(
+      <>
+        <span id="row-name">Alex Morgan</span>
+        <MoreActions
+          actions={[{ label: "Inspect", onClick: () => {} }]}
+          aria-labelledby="row-name"
+        />
+      </>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Alex Morgan" });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+
+    // The menu is still labelled by its trigger.
+    expect(screen.getByRole("menu").getAttribute("aria-labelledby")).toBe(
+      trigger.id,
+    );
+  });
+
   it("names row triggers and returns keyboard focus after closing", async () => {
     const user = userEvent.setup();
     render(

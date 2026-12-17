@@ -1,3 +1,4 @@
+import { omitProps } from "@/lib/omit-props";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -24,6 +25,32 @@ export type Action = {
   separatorBefore?: boolean;
 };
 
+// Attributes the trigger's menu wiring owns. Radix sets them on the trigger
+// (the menu's aria-labelledby points at the trigger id), so a caller value is
+// dropped rather than allowed to replace them.
+const PROTECTED_TRIGGER_ATTRIBUTES = [
+  "id",
+  "role",
+  "aria-expanded",
+  "aria-haspopup",
+  "aria-controls",
+  "data-state",
+] as const;
+
+// Extra attributes (`data-*`, other `aria-*`) reach the trigger <button>, the
+// only element MoreActions renders in place (the menu is portalled). Radix
+// sets no `aria-labelledby` on the trigger, so a caller's one names it.
+type TriggerAttributes = Omit<
+  React.ButtonHTMLAttributes<HTMLButtonElement>,
+  | "children"
+  | "dangerouslySetInnerHTML"
+  | "className"
+  | "disabled"
+  | "style"
+  | "type"
+  | (typeof PROTECTED_TRIGGER_ATTRIBUTES)[number]
+>;
+
 export function MoreActions({
   actions,
   triggerLabel,
@@ -32,7 +59,8 @@ export function MoreActions({
   triggerDisabled,
   triggerStyle,
   triggerIcon = "ellipsis-vertical",
-}: {
+  ...extraTriggerAttributes
+}: TriggerAttributes & {
   actions: Action[];
   triggerLabel?: string;
   /** Accessible name for an icon-only trigger. */
@@ -54,6 +82,10 @@ export function MoreActions({
   /** The icon-only trigger's glyph. */
   triggerIcon?: IconName;
 }): JSX.Element {
+  const triggerProps = omitProps(
+    extraTriggerAttributes,
+    PROTECTED_TRIGGER_ATTRIBUTES,
+  );
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wasTriggerLoading = useRef(false);
@@ -90,6 +122,7 @@ export function MoreActions({
       <DropdownMenuTrigger asChild>
         {triggerLabel ? (
           <Button
+            {...triggerProps}
             ref={triggerRef}
             variant="tertiary"
             size="sm"
@@ -106,6 +139,7 @@ export function MoreActions({
           </Button>
         ) : (
           <Button
+            {...triggerProps}
             ref={triggerRef}
             variant="tertiary"
             size="sm"

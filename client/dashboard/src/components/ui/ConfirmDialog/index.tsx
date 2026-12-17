@@ -3,6 +3,31 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Text } from "@/components/ui/Text";
 import { Button } from "@/components/ui/Button";
+import { omitProps } from "@/lib/omit-props";
+
+// Attributes the dialog's own wiring owns: Radix sets the role, the id and the
+// links to the title and description, so a caller value is dropped rather than
+// allowed to replace them.
+const PROTECTED_DIALOG_ATTRIBUTES = [
+  "id",
+  "role",
+  "aria-labelledby",
+  "aria-describedby",
+  "data-state",
+] as const;
+
+// Extra attributes (`data-*`, other `aria-*`) reach the dialog element. Its
+// styling stays the component's own.
+type DialogElementAttributes = Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  | "title"
+  | "children"
+  | "dangerouslySetInnerHTML"
+  | "onClick"
+  | "className"
+  | "style"
+  | (typeof PROTECTED_DIALOG_ATTRIBUTES)[number]
+>;
 
 // ConfirmDialog is the shared confirm-before-acting surface. It stays open and
 // uncloseable while the action runs, can show an inline error the user must
@@ -24,7 +49,8 @@ export function ConfirmDialog({
   confirmDisabled = false,
   confirmVariant = "destructive-primary",
   children,
-}: {
+  ...rest
+}: DialogElementAttributes & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -73,7 +99,10 @@ export function ConfirmDialog({
         onOpenChange(nextOpen);
       }}
     >
-      <Dialog.Content closeable={!isPending}>
+      <Dialog.Content
+        {...omitProps(rest, PROTECTED_DIALOG_ATTRIBUTES)}
+        closeable={!isPending}
+      >
         <Dialog.Header>
           <Dialog.Title>{title}</Dialog.Title>
           <Dialog.Description>{description}</Dialog.Description>
