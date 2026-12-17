@@ -1,0 +1,19 @@
+{
+  "server": {
+    "name": "dev.1password/mcp",
+    "title": "1Password",
+    "description": "1Password's hosted MCP server for searching and reading developer documentation.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.1password.dev",
+    "remotes": [
+      { "type": "streamable-http", "url": "https://www.1password.dev/mcp" }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.1password.dev/ai-readable-docs#mcp",
+      "authSetup": "none",
+      "authDiscoveryStatus": "not_required"
+    }
+  }
+}
