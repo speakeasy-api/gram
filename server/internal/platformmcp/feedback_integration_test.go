@@ -166,11 +166,13 @@ func TestFeedbackServiceReplaysRowsStoredWithLegacyInputHash(t *testing.T) {
 	principal, _ := seedRegistrationLifecycle(t, ctx, conn)
 	service := NewFeedbackService(conn, contentmactest.Keyring{})
 
-	// Rows written before keyed hashes carry the unkeyed digest until the
-	// keyed-fingerprints backfill replaces it with "cleared:<id>"; both replay.
+	// A row keyed under an older pepper version, one whose unkeyed digest the
+	// keyed-fingerprints backfill replaced with "cleared:<id>", and one a restore
+	// brought back with its unkeyed digest all still replay.
 	for name, storedHash := range map[string]func(hashes []string) string{
-		"unkeyed digest": func(hashes []string) string { return hashes[len(hashes)-1] },
-		"cleared digest": func([]string) string { return "cleared:" + uuid.NewString() },
+		"older pepper version": func(hashes []string) string { return hashes[len(hashes)-1] },
+		"cleared digest":       func([]string) string { return "cleared:" + uuid.NewString() },
+		"unkeyed digest":       func([]string) string { return strings.Repeat("ab", 32) },
 	} {
 		rating := 4
 		success := true

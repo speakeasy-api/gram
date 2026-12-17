@@ -11,8 +11,6 @@ package approval
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -761,8 +759,7 @@ type scopeDocument struct {
 // the server, the tool and the canonical JSON of the arguments, so two calls
 // match exactly when they target the same tool with the same arguments,
 // whatever the key order or whitespace. Matches add the hash under older pepper
-// versions and the legacy unkeyed digest, which rows held before DNO-1665 carry
-// until they are cleared.
+// versions.
 func (s *Service) callFingerprints(call HoldInput) (string, []string, error) {
 	canonical, err := canonicalJSON(call.Arguments)
 	if err != nil {
@@ -772,19 +769,7 @@ func (s *Service) callFingerprints(call HoldInput) (string, []string, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("key call fingerprint: %w", err)
 	}
-	return matches[0], append(matches, legacyCallFingerprint(call.ServerID, call.ToolName, canonical)), nil
-}
-
-// legacyCallFingerprint is the unkeyed SHA-256 (hex) that held calls stored
-// before DNO-1665. It is only compared, never stored.
-func legacyCallFingerprint(serverID, toolName string, canonical []byte) string {
-	sum := sha256.New()
-	sum.Write([]byte(serverID))
-	sum.Write([]byte{0})
-	sum.Write([]byte(toolName))
-	sum.Write([]byte{0})
-	sum.Write(canonical)
-	return hex.EncodeToString(sum.Sum(nil))
+	return matches[0], matches, nil
 }
 
 // canonicalJSON re-encodes JSON with sorted object keys and no insignificant

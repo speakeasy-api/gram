@@ -6,7 +6,7 @@ This offline application-data backfill clears the unkeyed SHA-256 digests of cal
 - `risk_policy_challenges.call_fingerprint`: the exact text of a warned prompt or call.
 - `platform_mcp_feedback.input_hash`: the fields and note of a feedback submission.
 
-An unkeyed digest lets anyone with the database confirm a guess at the content. New rows store a per-organization HMAC (`<version>:<hex>`), and readers still accept the legacy digest so rows written before the release keep working. Once nothing live depends on a legacy digest, this backfill replaces it with `cleared:<row id>`, which no call matches. After it, the legacy reads can be removed.
+An unkeyed digest lets anyone with the database confirm a guess at the content. New rows store a per-organization HMAC (`<version>:<hex>`). Readers accepted the legacy digest until this backfill replaced it with `cleared:<row id>`, which no call matches; the legacy reads have since been removed, so a legacy digest left by a restore or an old image no longer matches anything. Run the backfill again in that case to clear it.
 
 A legacy value is exactly 64 lowercase hex characters. Keyed, cleared and `unkeyed:` values all carry a prefix, so the run never touches them. A NULL challenge fingerprint stays NULL: it is the acknowledgement of a call that has no fingerprint, and writing NULL into a fingerprinted row would change which calls it matches.
 

@@ -58,10 +58,10 @@ func TestWarnCallFingerprintIsKeyedPerOrganization(t *testing.T) {
 	require.NotContains(t, result.CallFingerprint, legacy, "the stored value is not the unkeyed digest")
 
 	matches := result.CallFingerprintMatches()
-	require.Len(t, matches, 3)
+	require.Len(t, matches, 2)
 	require.Equal(t, result.CallFingerprint, matches[0])
 	require.True(t, strings.HasPrefix(matches[1], "v1:"), "older pepper versions still match")
-	require.Equal(t, legacy, matches[2], "challenges recorded before the switch still match")
+	require.NotContains(t, matches, legacy, "the unkeyed digest no longer matches")
 }
 
 func TestWarnCallFingerprintFailsClosedWithoutKeyring(t *testing.T) {

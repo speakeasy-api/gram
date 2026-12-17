@@ -85,7 +85,7 @@ func TestFeedbackInputHashIncludesEveryAcceptedField(t *testing.T) {
 	require.NotEqual(t, original[0], changed[0])
 }
 
-func TestFeedbackInputHashIsKeyedAndMatchesOlderForms(t *testing.T) {
+func TestFeedbackInputHashIsKeyedAndMatchesOlderPepperVersions(t *testing.T) {
 	t.Parallel()
 
 	service := NewFeedbackService(nil, contentmactest.Keyring{})
@@ -96,10 +96,10 @@ func TestFeedbackInputHashIsKeyedAndMatchesOlderForms(t *testing.T) {
 	require.NoError(t, err)
 
 	digest := sha256.Sum256([]byte(strings.Join([]string{"other", "", "", "", "", "Useful"}, "\x00")))
-	require.Len(t, hashes, 3)
+	require.Len(t, hashes, 2)
 	require.True(t, strings.HasPrefix(hashes[0], "v2:"), "stored under the current pepper version")
 	require.True(t, strings.HasPrefix(hashes[1], "v1:"), "older pepper versions still match")
-	require.Equal(t, hex.EncodeToString(digest[:]), hashes[2], "rows stored before the switch still match")
+	require.NotContains(t, hashes, hex.EncodeToString(digest[:]), "the unkeyed digest no longer matches")
 	require.NotEqual(t, hashes[0], other[0], "keyed per organization")
 
 	_, err = NewFeedbackService(nil, nil).feedbackInputHashes("org", input)

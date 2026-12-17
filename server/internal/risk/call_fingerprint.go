@@ -2,10 +2,7 @@ package risk
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -49,8 +46,7 @@ func (r *ScanResult) FingerprintCall(keys contentmac.Keyring, organizationID, te
 }
 
 // fingerprintCall sets CallFingerprint to the keyed hash of text, and the matches
-// to its hash under every pepper version plus the legacy unkeyed digest, which
-// challenges recorded before DNO-1664 carry until they are cleared.
+// to its hash under every pepper version.
 func (r *ScanResult) fingerprintCall(text string) error {
 	sums, err := r.callMatch.keys.SumAll(r.callMatch.organizationID, text)
 	if err != nil {
@@ -59,7 +55,7 @@ func (r *ScanResult) fingerprintCall(text string) error {
 		return fmt.Errorf("key warn call fingerprint: %w", err)
 	}
 	r.CallFingerprint = sums[0]
-	r.callMatch.matches = slices.Concat(sums, []string{legacyCallFingerprint(text)})
+	r.callMatch.matches = sums
 	return nil
 }
 
@@ -91,11 +87,4 @@ func (r *ScanResult) UseCoworkPromptFingerprint(prompt string) error {
 		return nil
 	}
 	return r.fingerprintCall(coworkSendTime.ReplaceAllString(prompt, "Message sent at <time>."))
-}
-
-// legacyCallFingerprint is the unkeyed SHA-256 (hex) that challenges stored
-// before DNO-1664. It is only compared, never stored.
-func legacyCallFingerprint(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
 }

@@ -8,14 +8,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/contentmac"
 	"github.com/speakeasy-api/gram/server/internal/contentmac/contentmactest"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/risk/approval/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -244,19 +242,15 @@ func TestCallFingerprintIgnoresKeyOrderAndSpacing(t *testing.T) {
 	require.Equal(t, fingerprint("o", "s", "t", ""), fingerprint("o", "s", "t", `{}`), "a call without arguments matches an empty arguments object")
 }
 
-func TestCallFingerprintIsKeyedAndMatchesOlderForms(t *testing.T) {
+func TestCallFingerprintIsKeyedAndMatchesOlderPepperVersions(t *testing.T) {
 	t.Parallel()
 	service := NewService(testenv.NewLogger(t), nil, nil, audit.NewLogger(), contentmactest.Keyring{})
 	fp, matches, err := service.callFingerprints(fingerprintInput("o", "s", "t", `{"a":1}`))
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(fp, "v2:"), "stored under the current pepper version")
-
-	legacy := legacyCallFingerprint("s", "t", []byte(`{"a":1}`))
-	require.NotContains(t, fp, legacy)
-	require.Len(t, matches, 3)
+	require.Len(t, matches, 2)
 	require.Equal(t, fp, matches[0])
 	require.True(t, strings.HasPrefix(matches[1], "v1:"), "older pepper versions still match")
-	require.Equal(t, legacy, matches[2], "unkeyed fingerprints held before the switch still match")
 }
 
 func TestCallFingerprintFailsWithoutKeyring(t *testing.T) {
@@ -266,54 +260,14 @@ func TestCallFingerprintFailsWithoutKeyring(t *testing.T) {
 	require.ErrorIs(t, err, contentmac.ErrUnavailable)
 }
 
-// The digest below was computed with the implementation that stored unkeyed
-// fingerprints, so a change to the legacy encoding fails here.
-func TestLegacyCallFingerprintMatchesPreKeyingDigest(t *testing.T) {
+// The digest below is what the call stored before DNO-1665. It no longer
+// matches: the keyed-fingerprints backfill cleared every stored copy.
+func TestUnkeyedCallFingerprintNoLongerMatches(t *testing.T) {
 	t.Parallel()
 	service := NewService(testenv.NewLogger(t), nil, nil, audit.NewLogger(), contentmactest.Keyring{})
 	_, matches, err := service.callFingerprints(fingerprintInput("o", "00000000-0000-0000-0000-0000000000a1", "create_issue", `{ "title": "bug" }`))
 	require.NoError(t, err)
-	require.Equal(t, "34fcbb08198f8284c40f3cc6e5fab1c0c606a861935137cb7777157b7d66eaea", matches[len(matches)-1])
-}
-
-func TestApprovalHeldUnderLegacyFingerprintIsStillReleased(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	call := f.call(`{"title":"bug"}`)
-	token, err := NewToken()
-	require.NoError(t, err)
-	_, err = repo.New(f.db).UpsertBlockedApproval(t.Context(), repo.UpsertBlockedApprovalParams{
-		OrganizationID:   call.OrganizationID,
-		ProjectID:        call.ProjectID,
-		RiskPolicyID:     call.Policies[0].ID,
-		PolicyVersion:    call.Policies[0].Version,
-		Token:            token,
-		RequesterUrn:     call.RequesterURN,
-		RequesterUserID:  conv.ToPGTextEmpty(call.RequesterUserID),
-		Surface:          call.Surface,
-		SourceAdapter:    pgtype.Text{String: "", Valid: false},
-		SessionID:        pgtype.Text{String: "", Valid: false},
-		ChatID:           conv.StringToNullUUID(call.ChatID),
-		ToolsetID:        conv.StringToNullUUID(call.ToolsetID),
-		McpServerID:      conv.StringToNullUUID(call.ServerID),
-		ServerUrl:        pgtype.Text{String: "", Valid: false},
-		ToolName:         call.ToolName,
-		CallFingerprint:  legacyCallFingerprint(call.ServerID, call.ToolName, []byte(`{"title":"bug"}`)),
-		ArgumentsPreview: argumentsPreview(call.Arguments),
-	})
-	require.NoError(t, err)
-
-	require.Equal(t, StatusPending, f.request(t, token))
-	again, err := f.service.HoldCall(t.Context(), call)
-	require.NoError(t, err)
-	require.Equal(t, token, again.Token, "a retry lands on the request stored under the legacy fingerprint")
-
-	_, err = f.service.Decide(t.Context(), DecideInput{OrganizationID: f.organizationID, ProjectID: f.projectID, ApprovalID: f.approvalID(t, token), Approve: true, DeciderUserID: f.approverID, Via: DecidedViaDashboard, Note: ""})
-	require.NoError(t, err)
-
-	released, err := f.service.HoldCall(t.Context(), call)
-	require.NoError(t, err)
-	require.True(t, released.Allowed)
+	require.NotContains(t, matches, "34fcbb08198f8284c40f3cc6e5fab1c0c606a861935137cb7777157b7d66eaea")
 }
 
 func TestEveryCoveringPolicyMustApprove(t *testing.T) {

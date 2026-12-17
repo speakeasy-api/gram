@@ -3,12 +3,11 @@ package platformmcp
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -360,26 +359,29 @@ func hasSensitiveFeedbackToken(value string) bool {
 }
 
 // feedbackInputHashes returns the keyed hash to store for input first, then every
-// stored value that matches it: the hash under older pepper versions and the
-// legacy unkeyed digest that rows stored before DNO-1666 carry.
+// stored value that matches it: the hash under older pepper versions.
 func (s *FeedbackService) feedbackInputHashes(organizationID string, input FeedbackInput) ([]string, error) {
 	parts := feedbackInputParts(input)
 	hashes, err := s.inputHashes.SumAll(organizationID, parts...)
 	if err != nil {
 		return nil, fmt.Errorf("key feedback input: %w", err)
 	}
-	digest := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
-	return append(hashes, hex.EncodeToString(digest[:])), nil
+	return hashes, nil
 }
 
 // clearedFeedbackHashPrefix marks a row whose unkeyed input hash was cleared by
 // the keyed-fingerprints backfill. Such a row is matched on its stored fields.
 const clearedFeedbackHashPrefix = "cleared:"
 
-// storedFeedbackMatches reports whether a row with a cleared input hash holds
-// exactly input, so a retry of it still replays.
+// legacyFeedbackHash matches the unkeyed SHA-256 (hex) stored before DNO-1666,
+// which a restore from before the backfill can bring back.
+var legacyFeedbackHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// storedFeedbackMatches reports whether a row with a cleared or legacy input
+// hash holds exactly input, so a retry of it still replays. The legacy digest
+// itself is never computed or compared.
 func storedFeedbackMatches(row repo.GetPlatformMCPFeedbackByIdempotencyKeyRow, input FeedbackInput) bool {
-	if !strings.HasPrefix(row.InputHash, clearedFeedbackHashPrefix) {
+	if !strings.HasPrefix(row.InputHash, clearedFeedbackHashPrefix) && !legacyFeedbackHash.MatchString(row.InputHash) {
 		return false
 	}
 	rating := ""

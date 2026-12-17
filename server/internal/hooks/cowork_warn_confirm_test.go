@@ -170,7 +170,7 @@ func TestIngest_CoworkPromptWarnLeadsWithShortLink(t *testing.T) {
 	require.Equal(t, "allow", send(sentAt(37)).Decision, "the retry a minute later matches the approved prompt")
 	require.Equal(t, "deny", send(sentAt(37)+" and 472-81-3365").Decision, "a different prompt is challenged on its own")
 
-	// An acknowledgement stored before fingerprints were keyed still matches.
+	// An acknowledgement stored before fingerprints were keyed no longer matches.
 	legacyPrompt := sentAt(40) + " and 305-44-1298"
 	masked := strings.Replace(legacyPrompt, "Message sent at Thu 2026-11-12 13:40 local time.", "Message sent at <time>.", 1)
 	legacySum := sha256.Sum256([]byte(masked))
@@ -186,7 +186,7 @@ func TestIngest_CoworkPromptWarnLeadsWithShortLink(t *testing.T) {
 		ExpiresAt:       pgtype.Timestamptz{Time: time.Now().Add(time.Minute), Valid: true},
 	})
 	require.NoError(t, err)
-	require.Equal(t, "allow", send(legacyPrompt).Decision, "the legacy acknowledgement still lets the retry through")
+	require.Equal(t, "deny", send(legacyPrompt).Decision, "an unkeyed acknowledgement no longer lets the retry through")
 }
 
 // TestIngest_CoworkToolWarnAsksAndConfirms: in Cowork a warned tool call is
