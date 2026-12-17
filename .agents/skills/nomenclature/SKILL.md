@@ -1,6 +1,6 @@
 ---
 name: nomenclature
-description: "Use when writing or editing anything a customer reads (dashboard copy, toasts, user-facing errors, API descriptions, CLI help, docs, changesets, PR titles), and when naming or renaming anything that travels beyond one file or package: a table, column, package, service, API method or field, event, metric, feature flag, product surface, page, or UI label. Also use when reviewing such a change, or when `mise run lint:brand` fails. Skip it for code-only edits inside one package that reuse existing names."
+description: "Use when writing or editing anything a customer reads (dashboard copy, toasts, user-facing errors, API descriptions, CLI help, docs, changesets, PR titles), and when naming or renaming anything that travels beyond one file or package: a table, column, package, service, API method or field, event, metric, feature flag, product surface, page, or UI label. Also use for Agent Security, agent-native or agent runtime security positioning, guardrails, intent-based policies, intent alignment or drift, enforcement modes, and policy decisions; when reviewing such a change; or when `mise run lint:brand` fails. Skip it for code-only edits inside one package that reuse existing names."
 ---
 
 # Nomenclature

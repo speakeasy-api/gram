@@ -14,9 +14,10 @@ import (
 	"goa.design/goa/v3/security"
 )
 
-// Staff-only retroactive analysis of recorded tool calls against the
-// intent-based guardrail. Read-only apart from storing uploaded transcripts;
-// nothing is enforced.
+// Staff-only retroactive analysis of recorded tool calls against the intent
+// guardrail, evaluating proposed actions against the user's authorized task,
+// session context, and organizational security requirements. Read-only apart
+// from storing uploaded transcripts; nothing is enforced.
 type Service interface {
 	// Get the built-in intent guardrail: grounding statements, label questions,
 	// and contracts. Requires the caller to be in the intent-policies rollout.

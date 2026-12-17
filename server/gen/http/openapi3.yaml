@@ -153887,7 +153887,7 @@ tags:
     - name: identityProviderConnections
       description: 'Manage the organization''s Okta connection: provision the private_key_jwt credential, submit the Okta client ID, verify granted scopes, and revoke.'
     - name: intentPolicies
-      description: Staff-only retroactive analysis of recorded tool calls against the intent-based guardrail. Read-only apart from storing uploaded transcripts; nothing is enforced.
+      description: Staff-only retroactive analysis of recorded tool calls against the intent guardrail, evaluating proposed actions against the user's authorized task, session context, and organizational security requirements. Read-only apart from storing uploaded transcripts; nothing is enforced.
     - name: internalSessionIssuers
       description: 'Manage the organization''s internal session issuer: the permanent issuer URI Speakeasy signs enterprise-managed authorization assertions with, and its signing keys.'
     - name: jsonWebKeySets

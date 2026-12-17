@@ -801,8 +801,9 @@ function PolicyCenterContent() {
         No Risk Policies
       </Text>
       <Text small muted className="mb-4 max-w-md text-center">
-        Risk policies scan your chat messages for secrets and sensitive data.
-        Create your first policy to get started.
+        Policies configure security controls to detect risks such as secrets and
+        sensitive data in agent sessions. Create your first policy to get
+        started.
       </Text>
       <RequireScope
         check={authz.org(organization.id).admin()}
@@ -1175,7 +1176,7 @@ function PolicyCenterContent() {
   return (
     <TabbedPage
       title="Guardrails"
-      description="Configure the policies, detection rules, and exclusion rules that govern risk detection in agent session interactions."
+      description="Configure Agent Security policies, detection rules, and exclusions for risks in agent sessions."
       primaryAction={primaryAction}
       activeTab={activeTab}
       tabs={policyCenterTabs({

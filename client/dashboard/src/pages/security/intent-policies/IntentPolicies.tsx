@@ -77,8 +77,10 @@ export default function IntentPolicies(): JSX.Element {
             Intent-based policies
           </Page.Section.Title>
           <Page.Section.Description>
-            Replay a session against the intent guardrail and see which tool
-            calls it would permit, ask about, or block. Nothing is enforced.
+            Replay recorded tool calls against the intent guardrail to evaluate
+            proposed actions against the user's authorized task, session
+            context, and organizational security requirements. See which calls
+            it would permit, ask about, or block. Nothing is enforced.
           </Page.Section.Description>
           <Page.Section.Body>
             {flag.status === "loading" ? null : flag.status === "enabled" ? (

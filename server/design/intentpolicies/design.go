@@ -7,7 +7,7 @@ import (
 )
 
 var _ = Service("intentPolicies", func() {
-	Description("Staff-only retroactive analysis of recorded tool calls against the intent-based guardrail. Read-only apart from storing uploaded transcripts; nothing is enforced.")
+	Description("Staff-only retroactive analysis of recorded tool calls against the intent guardrail, evaluating proposed actions against the user's authorized task, session context, and organizational security requirements. Read-only apart from storing uploaded transcripts; nothing is enforced.")
 	Meta("openapi:extension:x-speakeasy-group", "intentPolicies")
 
 	Security(security.Session, security.ProjectSlug)

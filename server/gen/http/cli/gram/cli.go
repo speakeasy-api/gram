@@ -21526,7 +21526,7 @@ func identityProviderConnectionsListApplicationsUsage() {
 // intentPoliciesUsage displays the usage of the intent-policies command and
 // its subcommands.
 func intentPoliciesUsage() {
-	fmt.Fprintln(os.Stderr, `Staff-only retroactive analysis of recorded tool calls against the intent-based guardrail. Read-only apart from storing uploaded transcripts; nothing is enforced.`)
+	fmt.Fprintln(os.Stderr, `Staff-only retroactive analysis of recorded tool calls against the intent guardrail, evaluating proposed actions against the user's authorized task, session context, and organizational security requirements. Read-only apart from storing uploaded transcripts; nothing is enforced.`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] intent-policies COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
 	fmt.Fprintln(os.Stderr, `    get-guardrail: Get the built-in intent guardrail: grounding statements, label questions, and contracts. Requires the caller to be in the intent-policies rollout.`)
