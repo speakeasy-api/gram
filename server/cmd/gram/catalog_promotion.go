@@ -70,8 +70,9 @@ func catalogPromotionDelivery(c *cli.Context, policy *guardian.Policy, tracerPro
 func catalogPromotionIntake(c *cli.Context, policy *guardian.Policy) *linear.Client {
 	return linear.New(policy, linear.Config{
 		// The key must belong to a dedicated service account, be restricted to
-		// the configured team, and have Read plus Create and update issues.
-		// Read finds a previously filed issue before retrying.
+		// the configured team, and have only Read plus Create and update issues.
+		// The only write is issueCreate. Read finds a previously filed issue
+		// before retrying.
 		APIKey:     os.Getenv(catalogIntakeLinearAPIKeyEnv),
 		TeamID:     c.String("catalog-intake-linear-team-id"),
 		ProjectID:  c.String("catalog-intake-linear-project-id"),

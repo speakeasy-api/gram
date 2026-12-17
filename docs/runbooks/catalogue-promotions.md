@@ -27,8 +27,12 @@ Credentials are environment-only; there are no command-line credential flags.
 
 **Linear key.** Create the key as a dedicated Linear service account, not an
 employee, so tickets are not attributed to a person and the key survives staff
-changes. Restrict it to the intake team with **Read** and **Create and update
-issues**. Read finds a previously filed issue before retrying. Do not reuse the
+changes. Restrict it to the intake team with **Read** plus **Create and update
+issues** only, Linear's narrowest issue-writing permission. Leave **Write**,
+**Create comments** and full access off. The worker's only write is
+`issueCreate`, which also sets the delegate, so it never updates an issue. Read
+finds a previously filed issue before retrying and checks the team, project and
+delegate. Do not reuse the
 factory delegate's OAuth app: requesting a different scope set replaces that
 app's credentials. Missing credentials leave work pending; rejected credentials
 stop the batch without charging the ticket a retry.
@@ -52,8 +56,8 @@ a worker-only Google service account first.
 
 Set `GRAM_CATALOG_PROMOTION_DELIVERY_PAUSED` to hold both guide delivery and
 intake while keeping discovery and progress metrics active. A Temporal pause
-on `v1:catalog-promotion-docs` stops the shared delivery schedule, including
-intake and its progress metrics.
+on `v1:catalog-promotion-docs:<task queue>` (`:main` on the shared worker)
+stops the shared delivery schedule, including intake and its progress metrics.
 The admin, MCP, and private ingress processes do not consume these delivery
 settings or construct the GitHub delivery client. Provision credentials only to
 the intended shared worker process.
@@ -265,8 +269,11 @@ Linear before releasing any guide. Never start a second draft on a timeout.
       old approvals.
 - [ ] Release owner: confirm access to the shared Temporal namespace and identify
       all workers polling the queue. Use worker-only secret references, never
-      shared environment settings. Stage delivery paused. After a credential
-      rotation, verify secret sync and restart workers to pick up the new values.
+      shared environment settings. Stage delivery paused. Add each key's first
+      Secret Manager version before the opt-in merges: the worker's secret
+      reference is required, so new worker pods cannot start without it. After
+      a credential rotation, verify secret sync and restart workers to pick up
+      the new values.
 
 **Check the Linear key by ID without filing anything.** Read the key into the
 shell from Secret Manager and keep it out of history and logs. Compare each
