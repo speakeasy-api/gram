@@ -70,14 +70,12 @@ func (r *recordedErrors) count() int {
 func newScriptedPolicy(t *testing.T) (*FlagBackgroundRefreshPolicy, *scriptedFlags) {
 	t.Helper()
 	flags := &scriptedFlags{InMemory: feature.InMemory{}, mu: sync.Mutex{}, evaluation: feature.EvaluationIndeterminate, payload: nil, err: nil}
-	return NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), flags, feature.FlagRemoteSessionMemberRefreshProd), flags
+	return NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), flags), flags
 }
 
-func TestFlagBackgroundRefreshPolicyOffWithoutProviderOrFlag(t *testing.T) {
+func TestFlagBackgroundRefreshPolicyOffWithoutProvider(t *testing.T) {
 	t.Parallel()
-	flags := &scriptedFlags{InMemory: feature.InMemory{}, mu: sync.Mutex{}, evaluation: feature.EvaluationEnabled, payload: []byte(testRolloutPayload), err: nil}
-	require.False(t, NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), nil, feature.FlagRemoteSessionMemberRefreshProd).Current(t.Context()).Enabled())
-	require.False(t, NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), flags, "").Current(t.Context()).Enabled())
+	require.False(t, NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), nil).Current(t.Context()).Enabled())
 }
 
 func TestFlagBackgroundRefreshPolicyFollowsTheFlag(t *testing.T) {
@@ -129,7 +127,7 @@ func TestFlagBackgroundRefreshPolicyInvalidPayloadTurnsOffAndLogs(t *testing.T) 
 			t.Parallel()
 			errorsLogged := &recordedErrors{mu: sync.Mutex{}, messages: nil}
 			flags := &scriptedFlags{InMemory: feature.InMemory{}, mu: sync.Mutex{}, evaluation: feature.EvaluationEnabled, payload: []byte(testRolloutPayload), err: nil}
-			source := NewFlagBackgroundRefreshPolicy(slog.New(errorsLogged), flags, feature.FlagRemoteSessionMemberRefreshProd)
+			source := NewFlagBackgroundRefreshPolicy(slog.New(errorsLogged), flags)
 			require.True(t, source.Current(t.Context()).Enabled())
 
 			flags.set(feature.EvaluationEnabled, payload, nil)
@@ -139,28 +137,16 @@ func TestFlagBackgroundRefreshPolicyInvalidPayloadTurnsOffAndLogs(t *testing.T) 
 	}
 }
 
-func TestBackgroundRefreshFlagPerEnvironment(t *testing.T) {
+// Every environment reads the same key from its own PostHog project, and an
+// unset flag (as in local development's in-memory flags) keeps the rule off.
+func TestFlagBackgroundRefreshPolicyReadsTheSingleFlag(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, feature.FlagRemoteSessionMemberRefreshDev, BackgroundRefreshFlag("dev"))
-	require.Equal(t, feature.FlagRemoteSessionMemberRefreshProd, BackgroundRefreshFlag("prod"))
-	for _, environment := range []string{"local", "test", "preview", ""} {
-		require.Empty(t, BackgroundRefreshFlag(environment), environment)
-	}
-}
+	unset := NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), &feature.InMemory{})
+	require.False(t, unset.Current(t.Context()).Enabled())
 
-// Each environment reads only its own flag: the prod flag never turns the
-// rule on in dev, and an environment with no flag stays off.
-func TestFlagBackgroundRefreshPolicyReadsOnlyItsEnvironmentsFlag(t *testing.T) {
-	t.Parallel()
 	flags := &feature.InMemory{}
-	flags.SetFlag(feature.FlagRemoteSessionMemberRefreshProd, backgroundRefreshFlagDistinctID, true)
-	flags.SetFlagPayload(feature.FlagRemoteSessionMemberRefreshProd, backgroundRefreshFlagDistinctID, []byte(testRolloutPayload))
-	flags.SetFlag(feature.FlagRemoteSessionMemberRefreshDev, backgroundRefreshFlagDistinctID, false)
-
-	prod := NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), flags, BackgroundRefreshFlag("prod"))
-	dev := NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), flags, BackgroundRefreshFlag("dev"))
-	local := NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), flags, BackgroundRefreshFlag("local"))
-	require.True(t, prod.Current(t.Context()).Enabled())
-	require.False(t, dev.Current(t.Context()).Enabled())
-	require.False(t, local.Current(t.Context()).Enabled())
+	flags.SetFlag(feature.FlagRemoteSessionMemberRefresh, backgroundRefreshFlagDistinctID, true)
+	flags.SetFlagPayload(feature.FlagRemoteSessionMemberRefresh, backgroundRefreshFlagDistinctID, []byte(testRolloutPayload))
+	on := NewFlagBackgroundRefreshPolicy(testenv.NewLogger(t), flags)
+	require.True(t, on.Current(t.Context()).Enabled())
 }

@@ -978,7 +978,7 @@ func newWorkerCommand() *cli.Command {
 				ExpectedARecords:               customDomainARecords,
 				CustomDomainTargetSuffix:       customDomainTargetSuffix,
 				GitHubEvidenceToken:            c.String("github-evidence-token"),
-				RemoteSessionRefreshPolicy:     remotesessions.NewFlagBackgroundRefreshPolicy(logger, featureFlags, remotesessions.BackgroundRefreshFlag(c.String("environment"))),
+				RemoteSessionRefreshPolicy:     remotesessions.NewFlagBackgroundRefreshPolicy(logger, featureFlags),
 				SiteURL:                        siteURL,
 				ServerURL:                      serverURL,
 				OrgHosts:                       orgHosts,

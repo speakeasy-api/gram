@@ -24,20 +24,3 @@ func TestRemoteSessionRecheckIntervalDefaultsOn(t *testing.T) {
 	require.Equal(t, mcp.DefaultRemoteSessionRecheckInterval, flag.Value)
 	require.Contains(t, flag.Usage, "disables")
 }
-
-// Every command that runs the re-check sweep, and the worker that runs
-// background refresh, reads GRAM_ENVIRONMENT, which picks the member refresh
-// flag. Without it a process would read no flag and keep the rule off.
-func TestEnvironmentRegisteredWhereRefreshPolicyIsRead(t *testing.T) {
-	t.Parallel()
-	for name, flags := range map[string][]cli.Flag{
-		"start":                  newStartCommand().Flags,
-		"mcp":                    newMCPCommand().Flags,
-		"network-ingress-server": newNetworkIngressServerCommand().Flags,
-		"worker":                 newWorkerCommand().Flags,
-	} {
-		flag, ok := requireFlag(t, flags, "environment").(*cli.StringFlag)
-		require.True(t, ok, name)
-		require.Contains(t, flag.EnvVars, "GRAM_ENVIRONMENT", name)
-	}
-}

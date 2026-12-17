@@ -14,24 +14,11 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/feature"
 )
 
-// backgroundRefreshFlagDistinctID keys the member refresh flags; each is
-// targeted by a release condition with no properties.
+// backgroundRefreshFlagDistinctID keys feature.FlagRemoteSessionMemberRefresh,
+// which is targeted by a release condition with no properties.
 const backgroundRefreshFlagDistinctID = "gram-server"
 
-// BackgroundRefreshFlag is the member refresh flag environment reads, or ""
-// when it reads none.
-func BackgroundRefreshFlag(environment string) feature.Flag {
-	switch environment {
-	case "dev":
-		return feature.FlagRemoteSessionMemberRefreshDev
-	case "prod":
-		return feature.FlagRemoteSessionMemberRefreshProd
-	default:
-		return ""
-	}
-}
-
-// backgroundRefreshFlagPayload is the payload of a member refresh flag.
+// backgroundRefreshFlagPayload is the payload of feature.FlagRemoteSessionMemberRefresh.
 type backgroundRefreshFlagPayload struct {
 	// RolloutAt is an RFC 3339 time: the earliest last use counted for a
 	// grant not used since it was authorized.
@@ -40,9 +27,10 @@ type backgroundRefreshFlagPayload struct {
 
 var errMissingRolloutAt = errors.New("rollout_at is missing or blank")
 
-// FlagBackgroundRefreshPolicy reads the background refresh policy from one
-// member refresh flag (see BackgroundRefreshFlag). Background passes read it
-// once and apply that policy to everything the pass claims.
+// FlagBackgroundRefreshPolicy reads the background refresh policy from
+// feature.FlagRemoteSessionMemberRefresh in the environment's PostHog project.
+// Background passes read it once and apply that policy to everything the pass
+// claims.
 //
 // The rule is on only while the flag is enabled with a payload holding a valid
 // rollout_at. A disabled flag turns it off, as does an enabled flag whose
@@ -52,8 +40,9 @@ var errMissingRolloutAt = errors.New("rollout_at is missing or blank")
 // stops the rule.
 //
 // Turning the flag off relies on PostHog local evaluation, which the server
-// uses only when POSTHOG_PERSONAL_API_KEY is set (gram-infra sets it for dev
-// and prod). There, a successful definitions poll (every minute) keeps a
+// uses only when POSTHOG_PERSONAL_API_KEY is set. gram-infra sets it for the
+// server, gateway and worker in dev and prod, but not for the network ingress
+// server, which therefore never decides the flag and keeps the rule off. There, a successful definitions poll (every minute) keeps a
 // deactivated flag in the cached definitions, and it evaluates as disabled, so
 // the next pass after that poll turns the rule off. Until a poll succeeds, the
 // evaluation stays undecided and the last policy stays. Without a personal API
@@ -72,19 +61,17 @@ var errMissingRolloutAt = errors.New("rollout_at is missing or blank")
 type FlagBackgroundRefreshPolicy struct {
 	logger *slog.Logger
 	flags  feature.Provider
-	flag   feature.Flag
 
 	mu     sync.Mutex
 	policy BackgroundRefreshPolicy
 }
 
-// NewFlagBackgroundRefreshPolicy reads the policy from flag. A nil provider or
-// an empty flag keeps the rule off.
-func NewFlagBackgroundRefreshPolicy(logger *slog.Logger, flags feature.Provider, flag feature.Flag) *FlagBackgroundRefreshPolicy {
+// NewFlagBackgroundRefreshPolicy reads the policy from flags. A nil provider
+// keeps the rule off.
+func NewFlagBackgroundRefreshPolicy(logger *slog.Logger, flags feature.Provider) *FlagBackgroundRefreshPolicy {
 	return &FlagBackgroundRefreshPolicy{
 		logger: logger.With(attr.SlogComponent("remote_session_refresh_policy")),
 		flags:  flags,
-		flag:   flag,
 		mu:     sync.Mutex{},
 		policy: BackgroundRefreshPolicy{RolloutAt: time.Time{}},
 	}
@@ -92,7 +79,7 @@ func NewFlagBackgroundRefreshPolicy(logger *slog.Logger, flags feature.Provider,
 
 // Current evaluates the flag and returns the policy in force.
 func (s *FlagBackgroundRefreshPolicy) Current(ctx context.Context) BackgroundRefreshPolicy {
-	if s == nil || s.flags == nil || s.flag == "" {
+	if s == nil || s.flags == nil {
 		return BackgroundRefreshPolicy{RolloutAt: time.Time{}}
 	}
 	s.mu.Lock()
@@ -110,7 +97,7 @@ func (s *FlagBackgroundRefreshPolicy) Current(ctx context.Context) BackgroundRef
 // the policy it has.
 func (s *FlagBackgroundRefreshPolicy) read(ctx context.Context) (BackgroundRefreshPolicy, bool) {
 	off := BackgroundRefreshPolicy{RolloutAt: time.Time{}}
-	evaluation, raw, err := feature.EvaluateFlagPayload(ctx, s.flags, s.flag, backgroundRefreshFlagDistinctID, nil)
+	evaluation, raw, err := feature.EvaluateFlagPayload(ctx, s.flags, feature.FlagRemoteSessionMemberRefresh, backgroundRefreshFlagDistinctID, nil)
 	if err != nil {
 		s.logger.WarnContext(ctx, "read member background refresh flag; keeping the current policy", attr.SlogError(err))
 		return off, false
