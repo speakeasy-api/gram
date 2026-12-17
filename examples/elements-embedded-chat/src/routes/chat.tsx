@@ -58,7 +58,7 @@ function ChatPage() {
               ? "http://localhost:3000"
               : "https://my-app.com",
             user_identifier: "some-user-uuid", // optional
-            expires_after: 60 * 60 * 24, // optional, in seconds
+            expires_after: 60 * 60, // optional, in seconds (at most one hour)
           }),
         });
 
