@@ -114,6 +114,63 @@ it.each([
   },
 );
 
+it("shows Omni organization guidance after a canceled sign-in", () => {
+  const dispatch = vi.fn<() => void>();
+  render(
+    <SetupContext
+      value={{
+        s: {
+          ...initialState("omni"),
+          step: "test",
+          saved: true,
+          authorized: false,
+        },
+        dispatch,
+        live: connectionFixture(dispatch, {
+          error: "Omni sign-in did not finish. Try signing in again.",
+          errorStep: "signin",
+        }),
+      }}
+    >
+      <ConnectionTask />
+    </SetupContext>,
+  );
+
+  const retry = screen.getByRole("button", { name: /Try again/ });
+  expect(retry.hasAttribute("disabled")).toBe(false);
+  expect(screen.getByText(/sign out of Omni/)).toBeTruthy();
+  expect(screen.getByText(/intended organization/)).toBeTruthy();
+  expect(screen.getByText(/new authorization page/)).toBeTruthy();
+});
+
+it("repeats Omni organization selection guidance before signing in again", () => {
+  const dispatch = vi.fn<() => void>();
+  render(
+    <SetupContext
+      value={{
+        s: {
+          ...initialState("omni"),
+          step: "test",
+          saved: true,
+          authorized: true,
+        },
+        dispatch,
+        live: connectionFixture(dispatch, {
+          error: "Sign in is required.",
+          errorStep: "test",
+          recovery: "signin",
+        }),
+      }}
+    >
+      <ConnectionTask />
+    </SetupContext>,
+  );
+
+  expect(screen.getByText(/sign out of Omni/)).toBeTruthy();
+  expect(screen.getByText(/intended organization/)).toBeTruthy();
+  expect(screen.getByText(/authorization page/)).toBeTruthy();
+});
+
 it("offers sign-in again when the backend requires authorization", async () => {
   const { default: userEvent } = await import("@testing-library/user-event");
   const user = userEvent.setup();

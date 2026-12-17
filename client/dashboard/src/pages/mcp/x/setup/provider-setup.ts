@@ -40,6 +40,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     netsuite: ["com.netsuite/mcp"],
     airtable: ["com.airtable/mcp"],
     hackerrank: ["com.hackerrank/mcp"],
+    omni: ["co.omni/mcp"],
   };
 
 /** The guided setup that serves a catalogue entry, if any. */
@@ -104,6 +105,11 @@ export function setupProviderForUrl(
       return "airtable";
     if (url.origin === "https://www.hackerrank.com" && path === "/work/mcp")
       return "hackerrank";
+    if (
+      url.origin === "https://callbacks.omniapp.co" &&
+      path === "/callback/mcp"
+    )
+      return "omni";
     if (url.origin === "https://api.clay.com" && url.pathname === "/v3/mcp")
       return "clay";
     if (url.origin === "https://mcp.greenhouse.io" && url.pathname === "/mcp")

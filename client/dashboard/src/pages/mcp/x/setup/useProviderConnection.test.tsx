@@ -2934,6 +2934,49 @@ describe("Airtable DCR recovery", () => {
   });
 });
 
+describe("Omni automatic registration", () => {
+  it.each([
+    ["DCR", {}],
+    [
+      "CIMD",
+      {
+        clientId: "https://platform.example/cimd/omni",
+        clientIdMetadataUri: "https://platform.example/cimd/omni",
+      },
+    ],
+  ] as const)(
+    "hydrates the discovered %s credential and advances to testing",
+    async (_method, clientOverrides) => {
+      mocks.associations.mockResolvedValue({
+        associations: [
+          {
+            issuerUrl: "https://callbacks.omniapp.co",
+            remoteSessionClientId: "omni-client",
+            serverCount: 1,
+          },
+        ],
+      });
+      mocks.authentication.mockResolvedValue({
+        clients: [{ enabled: true, remoteSessionClientId: "omni-client" }],
+      });
+      mocks.client.mockResolvedValue({
+        id: "omni-client",
+        clientId: "registered-client",
+        tokenEndpointAuthMethod: "none",
+        scope: ["mcp:access"],
+        ...clientOverrides,
+      });
+
+      const { result } = mount("omni", { step: "access" });
+      await waitFor(() => expect(result.current.state.saved).toBe(true));
+      act(() => result.current.next());
+      await waitFor(() => expect(result.current.state.step).toBe("test"));
+
+      expect(mocks.commit).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("HackerRank automatic registration", () => {
   function setCredential() {
     mocks.associations.mockResolvedValue({

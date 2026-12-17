@@ -78,7 +78,8 @@ const usesAutomaticRegistration = (provider: State["provider"]) =>
   provider === "clay" ||
   provider === "greenhouse" ||
   provider === "airtable" ||
-  provider === "hackerrank";
+  provider === "hackerrank" ||
+  provider === "omni";
 
 const sameScopes = (
   left: readonly string[] | undefined,
@@ -125,6 +126,13 @@ function recoveryFor(result: {
 }
 
 const providers = {
+  omni: {
+    name: "Omni",
+    issuer: "https://callbacks.omniapp.co",
+    authorizationEndpoint:
+      "https://callbacks.omniapp.co/callback/mcp/oauth/authorize",
+    tokenEndpoint: "https://callbacks.omniapp.co/callback/mcp/oauth/token",
+  },
   hackerrank: {
     name: "HackerRank",
     issuer: "https://www.hackerrank.com/work/oauth/mcp",
@@ -193,6 +201,7 @@ function selectedProviderConnection(
       return salesforceConnection(values);
     case "airtable":
     case "hackerrank":
+    case "omni":
     case "github":
     case "slack":
     case "clay":
@@ -244,6 +253,7 @@ function providerOAuthConfig(
       };
     case "airtable":
     case "hackerrank":
+    case "omni":
     case "github":
     case "slack":
     case "clay":
@@ -273,6 +283,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return [];
     case "hackerrank":
       return ["mcp:hrw"];
+    case "omni":
+      return ["mcp:access"];
     case "greenhouse":
       return ["greenhouse:mcp_client"];
     case "lattice":
@@ -296,6 +308,8 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "greenhouse":
     case "hackerrank":
       return ["none"];
+    case "omni":
+      return ["none", "client_secret_post"];
     case "github":
     case "slack":
     case "snowflake":
@@ -323,6 +337,7 @@ function sourceValues(
       };
     case "airtable":
     case "hackerrank":
+    case "omni":
     case "github":
     case "slack":
     case "clay":
@@ -1122,7 +1137,9 @@ export function useProviderConnection(
               : "Airtable registration is not ready. In Settings, open Sign-in > Credentials and turn on a matching DCR credential, or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR), then return to Setup."
             : providerKey === "hackerrank"
               ? "HackerRank automatic registration is not ready. Open identity settings and turn on the matching HackerRank credential, or add one with Dynamic Client Registration (DCR), then return to Setup."
-              : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
+              : providerKey === "omni"
+                ? "Omni automatic registration is not ready. Open identity settings and turn on the matching Omni credential, or add one with Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), then return to Setup."
+                : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
       fail("save", message, "settings");
       return;
     }
@@ -1545,7 +1562,8 @@ export function useProviderConnection(
       s.step === "credentials" ||
       ((providerKey === "clay" ||
         providerKey === "airtable" ||
-        providerKey === "hackerrank") &&
+        providerKey === "hackerrank" ||
+        providerKey === "omni") &&
         s.step === "access") ||
       (providerKey === "greenhouse" && s.step === "client")
     )

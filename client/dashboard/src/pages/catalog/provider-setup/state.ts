@@ -29,7 +29,8 @@ export type Provider =
   | "lattice"
   | "bamboohr"
   | "airtable"
-  | "hackerrank";
+  | "hackerrank"
+  | "omni";
 export const names = {
   slack: "Slack",
   github: "GitHub",
@@ -43,6 +44,7 @@ export const names = {
   bamboohr: "BambooHR",
   airtable: "Airtable",
   hackerrank: "HackerRank",
+  omni: "Omni",
 };
 const defaultValues = {
   org: "",
@@ -141,6 +143,12 @@ export function steps(s: State): { id: string; title: string }[] {
     return [
       { id: "begin", title: "Setup plan" },
       { id: "access", title: "Confirm MCP access" },
+      { id: "test", title: "Connect and test" },
+    ];
+  if (s.provider === "omni")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Enable Omni MCP" },
       { id: "test", title: "Connect and test" },
     ];
   if (s.provider === "clay")

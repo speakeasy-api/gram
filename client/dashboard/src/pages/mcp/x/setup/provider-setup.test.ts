@@ -958,6 +958,22 @@ describe("Airtable guided setup routing", () => {
   });
 });
 
+describe("Omni guided setup routing", () => {
+  it("matches the catalogue entry and only the exact official endpoint", () => {
+    expect(setupProviderForEntry("co.omni/mcp")).toBe("omni");
+    expect(
+      setupProviderForUrl("https://callbacks.omniapp.co/callback/mcp"),
+    ).toBe("omni");
+    for (const url of [
+      "https://callbacks.omniapp.co/callback/mcp/other",
+      "https://callbacks.omniapp.co/callback/mcp?x=1",
+      "http://callbacks.omniapp.co/callback/mcp",
+      "https://evil.example/callbacks.omniapp.co/callback/mcp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
+  });
+});
+
 describe("Greenhouse guided setup routing", () => {
   it("matches the catalogue entry and only the exact official endpoint", () => {
     expect(setupProviderForEntry("com.greenhouse/mcp")).toBe("greenhouse");

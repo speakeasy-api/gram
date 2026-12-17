@@ -1,0 +1,25 @@
+{
+  "server": {
+    "name": "co.omni/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Omni's hosted MCP server for querying and analyzing business data.",
+    "remotes": [
+      {
+        "url": "https://callbacks.omniapp.co/callback/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "Omni",
+    "version": "1.0.0",
+    "websiteUrl": "https://omni.co"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "documentationUrl": "https://docs.omni.co/ai/mcp",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}

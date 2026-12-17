@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  omni: {
+    introduction:
+      "We’ll enable Omni’s AI and MCP settings, sign in, and test the connection.",
+    requirements:
+      "You’ll need an Omni Organization Admin to enable AI, the MCP server, and Omni Agent for query and AI tools. Each person signs in with their own Omni account and permissions.",
+  },
   hackerrank: {
     introduction:
       "We’ll confirm that HackerRank has enabled MCP access, sign in, and test the connection.",
@@ -142,6 +148,7 @@ export function taskTitle(s: State): string {
       "bamboohr",
       "airtable",
       "hackerrank",
+      "omni",
       "netsuite",
     ].includes(s.provider)
   )

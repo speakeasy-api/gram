@@ -10,7 +10,8 @@ const usesAutomaticRegistration = (provider: string) =>
   provider === "clay" ||
   provider === "greenhouse" ||
   provider === "airtable" ||
-  provider === "hackerrank";
+  provider === "hackerrank" ||
+  provider === "omni";
 
 function LiveConnectionError() {
   const { s, live } = useSetup();
@@ -56,6 +57,20 @@ function LiveConnectionError() {
               Open organization ↗
             </a>
           </details>
+        </>
+      )}
+      {s.provider === "omni" && (
+        <>
+          <Correction step="access">Review Omni settings</Correction>
+          <p>
+            Ask an Organization Admin to confirm that Enable AI, MCP server, and
+            Omni Agent for query and AI tools are turned on, then{" "}
+            {live.errorStep === "signin"
+              ? "sign out of Omni, sign in to the intended organization, select Try again, and confirm it on Omni’s new authorization page."
+              : live.recovery === "signin"
+                ? "sign out of Omni, sign in to the intended organization, confirm it on Omni’s authorization page, and then sign in again before retrying the connection test."
+                : "retry the connection test."}
+          </p>
         </>
       )}
       {s.provider === "hackerrank" && (
@@ -199,7 +214,9 @@ export function ConnectionTask(): JSX.Element {
       available: !automaticRegistration,
       step: automaticRegistration ? undefined : "credentials",
       hint: automaticRegistration
-        ? "The catalogue install registers the client automatically."
+        ? s.provider === "omni"
+          ? "The catalogue install configures sign-in automatically."
+          : "The catalogue install registers the client automatically."
         : undefined,
       error:
         automaticRegistration && !s.saved ? (

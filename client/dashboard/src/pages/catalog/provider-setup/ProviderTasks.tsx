@@ -1,5 +1,6 @@
 import { AirtableTask } from "./AirtableTask";
 import { HackerRankTask } from "./HackerRankTask";
+import { OmniTask } from "./OmniTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
 import { BambooHRTask } from "./BambooHRTask";
 import { NetSuiteTask, NetSuiteCredentialInstructions } from "./NetSuiteTask";
@@ -97,10 +98,16 @@ function credentialInstructions(
     | "lattice"
     | "bamboohr"
     | "airtable"
-    | "hackerrank",
+    | "hackerrank"
+    | "omni",
   existing: boolean,
 ): ReactNode[] {
-  if (provider === "airtable" || provider === "hackerrank") return [];
+  if (
+    provider === "airtable" ||
+    provider === "hackerrank" ||
+    provider === "omni"
+  )
+    return [];
   if (provider === "bamboohr")
     return [
       <>In the BambooHR developer portal, open your OAuth app.</>,
@@ -161,7 +168,7 @@ function credentialInstructions(
 function Credentials() {
   const { s, dispatch, live } = useSetup();
   const saved = s.saved;
-  if (s.provider === "clay") return null;
+  if (s.provider === "clay" || s.provider === "omni") return null;
   return (
     <>
       {s.provider === "netsuite" && s.errors.netSuiteAccountId && (
@@ -755,6 +762,7 @@ export function ProviderTask({
   if (s.step === "credentials") return <Credentials />;
   if (s.provider === "airtable") return <AirtableTask />;
   if (s.provider === "hackerrank") return <HackerRankTask />;
+  if (s.provider === "omni") return <OmniTask />;
   if (s.provider === "okta") return <OktaTask />;
   if (s.provider === "netsuite") return <NetSuiteTask />;
   if (s.provider === "bamboohr") return <BambooHRTask />;
