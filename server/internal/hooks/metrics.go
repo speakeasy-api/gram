@@ -237,12 +237,12 @@ func boundedBinaryVersion(v string) string {
 	return hookMetricDimensionUnknown
 }
 
-func (m *metrics) RecordHookEventDuration(ctx context.Context, source string, eventName string, outcome string, decision string, orgSlug string, riskScanned bool, duration time.Duration) {
+func (m *metrics) RecordHookEventDuration(ctx context.Context, source string, eventName string, outcome string, decision string, orgSlug string, riskScanned bool, llmJudged bool, duration time.Duration) {
 	if m == nil || m.eventDuration == nil {
 		return
 	}
 
-	m.eventDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(hookEventMetricAttributes(source, eventName, outcome, decision, orgSlug, riskScanned)...))
+	m.eventDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(hookEventMetricAttributes(source, eventName, outcome, decision, orgSlug, riskScanned, llmJudged)...))
 }
 
 // cursorHookDecision passes the response verdict through (allow / deny / ask),
@@ -254,13 +254,14 @@ func cursorHookDecision(res *gen.CursorHookResult) string {
 	return conv.Default(conv.PtrValOr(res.Permission, ""), hookMetricDecisionAllow)
 }
 
-func hookEventMetricAttributes(source string, eventName string, outcome string, decision string, orgSlug string, riskScanned bool) []attribute.KeyValue {
+func hookEventMetricAttributes(source string, eventName string, outcome string, decision string, orgSlug string, riskScanned bool, llmJudged bool) []attribute.KeyValue {
 	attrs := []attribute.KeyValue{
 		attr.HookSource(source),
 		attr.HookEvent(eventName),
 		attr.Outcome(outcome),
 		attr.HookDecision(decision),
 		attr.HookRiskScanned(riskScanned),
+		attr.HookLLMJudged(llmJudged),
 	}
 	if orgSlug != "" {
 		attrs = append(attrs, attr.OrganizationSlug(orgSlug))

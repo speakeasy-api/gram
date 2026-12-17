@@ -615,6 +615,7 @@ func (s *Scanner) scanForEnforcement(
 		if slices.ContainsFunc(applicablePolicies, func(p repo.RiskPolicy) bool {
 			return p.PolicyType != ra.PolicyTypePromptBased && llmanalyzer.EnforcesAnySource(p.Sources)
 		}) {
+			markLLMAwaited(ctx)
 			laneStarted := time.Now()
 			nativeFindings, promptPolicyFindings, llmFindings, laneTruncated = s.dispatchEnforcementLanes(ctx, request, orgSlug, applicablePolicies, incomplete, laneDispatch{
 				legacy:           false,
@@ -987,6 +988,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 			return nil, nil
 		}
 		if promptPolicyFindings == nil {
+			markLLMAwaited(ctx)
 			return s.scanPromptPolicy(ctx, policy, baseProvenance, text, messageType, toolName, incomplete)
 		}
 		findings, ok := promptPolicyFindings[policy.ID.String()]
@@ -1467,6 +1469,9 @@ func (s *Scanner) dispatchEnforcementLanes(ctx context.Context, request Realtime
 		native = make(map[string][]scanners.Finding, len(nativeLanes))
 	}
 	if len(promptConfigs) > 0 {
+		// Prompt-based policies are only planned on the awaited enforcement
+		// path, never on the detached compared lane.
+		markLLMAwaited(ctx)
 		promptPolicies = make(map[string][]scanners.Finding, len(promptConfigs))
 	}
 	lanes := nativeLanes

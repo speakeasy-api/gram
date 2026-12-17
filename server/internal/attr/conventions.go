@@ -1227,6 +1227,11 @@ const (
 	// context or no policies), so gating latency can be separated from the
 	// no-scan baseline.
 	HookRiskScannedKey = attribute.Key("gram.hook.risk_scanned")
+	// HookLLMJudgedKey marks hook duration metrics where the enforcement scan
+	// waited on a model (an LLM judge policy or the LLM analyzer lane). Those
+	// events take seconds by design, so latency alerts judge them apart from
+	// the detector-only path.
+	HookLLMJudgedKey = attribute.Key("gram.hook.llm_judged")
 	// HookReplayedKey is set (true) on telemetry rows for events redelivered
 	// from a device's offline spool after control-plane downtime, so
 	// dashboards can separate downtime backlog from live traffic. The row's
@@ -1994,6 +1999,7 @@ func HookDecision(v string) attribute.KeyValue { return HookDecisionKey.String(v
 func SlogHookDecision(v string) slog.Attr      { return slog.String(string(HookDecisionKey), v) }
 
 func HookRiskScanned(v bool) attribute.KeyValue { return HookRiskScannedKey.Bool(v) }
+func HookLLMJudged(v bool) attribute.KeyValue   { return HookLLMJudgedKey.Bool(v) }
 
 func SlogTelemetryPublishFailedCount(v int) slog.Attr {
 	return slog.Int(string(TelemetryPublishFailedCountKey), v)

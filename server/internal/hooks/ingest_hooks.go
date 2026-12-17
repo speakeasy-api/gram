@@ -39,6 +39,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
+	"github.com/speakeasy-api/gram/server/internal/risk"
 	"github.com/speakeasy-api/gram/server/internal/sessionquarantine"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
@@ -323,7 +324,7 @@ func (s *Service) requireIngestCredential(next http.Handler) http.Handler {
 			if strings.TrimSpace(r.Header.Get("Gram-Key")) == "" && !hasBearerCredential(r.Header.Get("Authorization")) {
 				outcome = hookMetricOutcomeUnauthenticated
 			}
-			s.metrics.RecordHookEventDuration(ctx, "", "", outcome, hookMetricDecisionNone, "", false, time.Since(start))
+			s.metrics.RecordHookEventDuration(ctx, "", "", outcome, hookMetricDecisionNone, "", false, false, time.Since(start))
 			if se, ok := errors.AsType[*oops.ShareableError](err); ok {
 				err = se.AsGoa(ctx)
 			}
@@ -347,6 +348,7 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 	orgSlug := ""
 	outcome := hookMetricOutcomeAccepted
 	ctx, riskScanned := withRiskScanTracker(ctx)
+	ctx, llmJudged := risk.WithLLMAwaitTracker(ctx)
 	ctx, blockEffects := withBlockEffectCollector(ctx)
 	// Read from the request as it arrived, so no authentication step can
 	// replace the context it rides on.
@@ -377,7 +379,7 @@ func (s *Service) ingest(ctx context.Context, payload *gen.IngestPayload) (res *
 				res.Result.Effects[wire.ExpectedOrganizationMatchedEffect] = true
 			}
 		}
-		s.metrics.RecordHookEventDuration(ctx, source, eventType, outcome, decision, orgSlug, riskScanned.Load(), time.Since(start))
+		s.metrics.RecordHookEventDuration(ctx, source, eventType, outcome, decision, orgSlug, riskScanned.Load(), llmJudged.Load(), time.Since(start))
 	}()
 
 	if payload == nil {
