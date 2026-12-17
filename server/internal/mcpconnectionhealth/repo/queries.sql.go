@@ -200,11 +200,14 @@ WITH endpoints AS (
   WHERE project.organization_id = $3::text
 ),
 candidates AS (
-  SELECT session.id, session.project_id, session.organization_id, session.user_session_issuer_id, session.user_session_client_id, session.subject_urn, session.authorizer_user_id, session.delegated_grants, session.delegated_grants_version, session.jti, session.refresh_token_hash, session.refresh_expires_at, session.expires_at, session.session_inactivity_timeout_seconds, session.session_absolute_expires_at, session.tool_selection, session.last_used_at, session.resource, session.sign_in_id, session.credential_id, session.created_at, session.updated_at, session.deleted_at, session.deleted,
-         substring(session.resource from '^https?://([^/?#]+)') AS resource_host,
-         regexp_replace(regexp_replace(session.resource, '^https?://[^/?#]+', ''), '[?#].*$', '') AS resource_path,
+  SELECT session.credential_id, session.id, session.project_id, session.created_at, session.deleted_at, session.deleted,
+         session.refresh_token_hash, session.expires_at, session.refresh_expires_at, session.user_session_client_id, address.resource,
+         substring(address.resource from '^https?://([^/?#]+)') AS resource_host,
+         regexp_replace(regexp_replace(address.resource, '^https?://[^/?#]+', ''), '[?#].*$', '') AS resource_path,
          MIN(session.created_at) OVER (PARTITION BY COALESCE(session.credential_id, session.id)) AS signed_in_at
   FROM user_sessions AS session
+  -- Sessions that name their project already have their scope.
+  CROSS JOIN LATERAL (SELECT CASE WHEN session.project_id IS NULL THEN session.resource END AS resource) AS address
   WHERE session.user_session_issuer_id = $4
     AND (session.project_id = $5 OR (session.project_id IS NULL AND session.organization_id = $3::text))
     AND COALESCE(session.credential_id, session.id) IN (
@@ -214,8 +217,10 @@ candidates AS (
         AND LEAST(COALESCE(recent.deleted_at, 'infinity'::timestamptz), CASE WHEN recent.refresh_token_hash LIKE $6::text THEN recent.expires_at ELSE recent.refresh_expires_at END) >= $7::timestamptz
     )
 ),
-addressed AS (
-  SELECT session.id, session.project_id, session.organization_id, session.user_session_issuer_id, session.user_session_client_id, session.subject_urn, session.authorizer_user_id, session.delegated_grants, session.delegated_grants_version, session.jti, session.refresh_token_hash, session.refresh_expires_at, session.expires_at, session.session_inactivity_timeout_seconds, session.session_absolute_expires_at, session.tool_selection, session.last_used_at, session.resource, session.sign_in_id, session.credential_id, session.created_at, session.updated_at, session.deleted_at, session.deleted, session.resource_host, session.resource_path, session.signed_in_at,
+addressed AS MATERIALIZED (
+  SELECT session.credential_id, session.id, session.project_id, session.created_at, session.deleted_at, session.deleted,
+         session.refresh_token_hash, session.expires_at, session.refresh_expires_at, session.user_session_client_id,
+         session.resource_host, session.resource_path, session.signed_in_at,
          EXISTS (SELECT 1 FROM custom_domains AS domain WHERE domain.organization_id = $3::text AND domain.domain = session.resource_host) AS on_custom_domain,
          substring(session.resource_path from '/mcp/([^/]+)/?$') AS endpoint_slug,
          substring(session.resource_path from '/mcp/gateway/[^/]+/projects/([^/]+)/?$') AS gateway_project_slug,
@@ -291,6 +296,7 @@ type GetSessionActivityRow struct {
 // no refresh, so its access token's. An organization session counts unless its
 // resource or client ties it to another project only. Credentials with a row
 // ending after live_since are read, all of their rows included.
+// Materialize parsed addresses so endpoint matching can reuse them.
 func (q *Queries) GetSessionActivity(ctx context.Context, arg GetSessionActivityParams) ([]GetSessionActivityRow, error) {
 	rows, err := q.db.Query(ctx, getSessionActivity,
 		arg.AverageFrom,
