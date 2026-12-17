@@ -33,11 +33,36 @@ type RemoteSessionRefreshCandidate struct {
 	SessionID      uuid.UUID
 	OrganizationID string
 	ProviderKey    string
+	// MemberRefreshRolloutAt is the member refresh policy the candidate was
+	// claimed under; nil when the member rule was off.
+	MemberRefreshRolloutAt *time.Time
 }
 
 type RefreshRemoteSessionInput struct {
 	SessionID      uuid.UUID
 	OrganizationID string
+	// MemberRefreshRolloutAt carries the claim's member refresh policy, so the
+	// refresh applies the rule the claim did even if the flag changed since.
+	// Nil, including from workflows started before it existed, keeps the
+	// member rule off.
+	MemberRefreshRolloutAt *time.Time
+}
+
+// memberRefreshRolloutAt records policy on a claimed candidate.
+func memberRefreshRolloutAt(policy remotesessions.BackgroundRefreshPolicy) *time.Time {
+	if !policy.Enabled() {
+		return nil
+	}
+	rolloutAt := policy.RolloutAt
+	return &rolloutAt
+}
+
+// claimedPolicy is the member refresh policy a candidate was claimed under.
+func claimedPolicy(rolloutAt *time.Time) remotesessions.BackgroundRefreshPolicy {
+	if rolloutAt == nil {
+		return remotesessions.BackgroundRefreshPolicy{RolloutAt: time.Time{}}
+	}
+	return remotesessions.BackgroundRefreshPolicy{RolloutAt: *rolloutAt}
 }
 
 type RefreshRemoteSessionResult struct {
@@ -48,10 +73,13 @@ type RemoteSessionRefresh struct {
 	logger    *slog.Logger
 	db        *pgxpool.Pool
 	refresher *remotesessions.RefreshService
-	policy    remotesessions.BackgroundRefreshPolicy
+	policy    remotesessions.BackgroundRefreshPolicySource
 }
 
-func NewRemoteSessionRefresh(logger *slog.Logger, db *pgxpool.Pool, refresher *remotesessions.RefreshService, policy remotesessions.BackgroundRefreshPolicy) *RemoteSessionRefresh {
+func NewRemoteSessionRefresh(logger *slog.Logger, db *pgxpool.Pool, refresher *remotesessions.RefreshService, policy remotesessions.BackgroundRefreshPolicySource) *RemoteSessionRefresh {
+	if policy == nil {
+		policy = remotesessions.BackgroundRefreshPolicy{RolloutAt: time.Time{}}
+	}
 	return &RemoteSessionRefresh{
 		logger:    logger.With(attr.SlogComponent("remote-session-refresh")),
 		db:        db,
@@ -65,6 +93,7 @@ func (r *RemoteSessionRefresh) ClaimDueCandidates(
 	input ClaimDueRemoteSessionRefreshCandidatesInput,
 ) ([]RemoteSessionRefreshCandidate, error) {
 	now := time.Now()
+	policy := r.policy.Current(ctx)
 	rows, err := remotesessions_repo.New(r.db).ClaimDueRemoteSessionRefreshCandidates(
 		ctx,
 		remotesessions_repo.ClaimDueRemoteSessionRefreshCandidatesParams{
@@ -72,8 +101,8 @@ func (r *RemoteSessionRefresh) ClaimDueCandidates(
 			KeepaliveCutoff:         conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
 			AttemptCutoff:           conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
 			LimitValue:              input.Limit,
-			MemberRefreshRolloutAt:  r.policy.RolloutAtParam(),
-			MemberRefreshIdleCutoff: r.policy.IdleCutoffParam(now),
+			MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+			MemberRefreshIdleCutoff: policy.IdleCutoffParam(now),
 		},
 	)
 	if err != nil {
@@ -83,9 +112,10 @@ func (r *RemoteSessionRefresh) ClaimDueCandidates(
 	candidates := make([]RemoteSessionRefreshCandidate, 0, len(rows))
 	for _, row := range rows {
 		candidates = append(candidates, RemoteSessionRefreshCandidate{
-			SessionID:      row.ID,
-			OrganizationID: row.OrganizationID,
-			ProviderKey:    remoteSessionRefreshProviderKey(row.TokenEndpoint),
+			SessionID:              row.ID,
+			OrganizationID:         row.OrganizationID,
+			ProviderKey:            remoteSessionRefreshProviderKey(row.TokenEndpoint),
+			MemberRefreshRolloutAt: memberRefreshRolloutAt(policy),
 		})
 	}
 	return candidates, nil
@@ -113,14 +143,18 @@ func (r *RemoteSessionRefresh) Do(ctx context.Context, input RefreshRemoteSessio
 		attr.SlogOrganizationID(input.OrganizationID),
 	)
 	now := time.Now()
+	// The claim's policy, not the flag's current value: a claim stamps the
+	// grant's attempt time, so a refresh that applied a newer, narrower policy
+	// could skip the grant and leave it unclaimable until the next window.
+	policy := claimedPolicy(input.MemberRefreshRolloutAt)
 	q := remotesessions_repo.New(r.db)
 	params := remotesessions_repo.GetDueRemoteSessionRefreshCandidateParams{
 		ID:                      input.SessionID,
 		OrganizationID:          input.OrganizationID,
 		NowTs:                   conv.ToPGTimestamptz(now),
 		KeepaliveCutoff:         conv.ToPGTimestamptz(now.Add(-remoteSessionRefreshKeepalive)),
-		MemberRefreshRolloutAt:  r.policy.RolloutAtParam(),
-		MemberRefreshIdleCutoff: r.policy.IdleCutoffParam(now),
+		MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+		MemberRefreshIdleCutoff: policy.IdleCutoffParam(now),
 	}
 	candidate, err := q.GetDueRemoteSessionRefreshCandidate(ctx, params)
 	switch {
@@ -137,7 +171,7 @@ func (r *RemoteSessionRefresh) Do(ctx context.Context, input RefreshRemoteSessio
 		var none remotesessions.ScheduledEligibility
 		recheckedAt := time.Now()
 		params.NowTs = conv.ToPGTimestamptz(recheckedAt)
-		params.MemberRefreshIdleCutoff = r.policy.IdleCutoffParam(recheckedAt)
+		params.MemberRefreshIdleCutoff = policy.IdleCutoffParam(recheckedAt)
 		current, err := q.GetDueRemoteSessionRefreshCandidate(ctx, params)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {

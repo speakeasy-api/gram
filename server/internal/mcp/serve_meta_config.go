@@ -25,8 +25,8 @@ type MetaRuntimeConfig struct {
 
 	// RemoteSessionRefreshPolicy keeps members' grants due for re-check
 	// without a live MCP sign-in, matching the worker's background refresh.
-	// The zero value keeps requiring a live sign-in or agent attachment.
-	RemoteSessionRefreshPolicy remotesessions.BackgroundRefreshPolicy
+	// Nil keeps requiring a live sign-in or agent attachment.
+	RemoteSessionRefreshPolicy remotesessions.BackgroundRefreshPolicySource
 }
 
 func (c MetaRuntimeConfig) withDefaults() MetaRuntimeConfig {

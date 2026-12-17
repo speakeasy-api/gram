@@ -112,9 +112,9 @@ type WorkerOptions struct {
 	GuardianPolicy *guardian.Policy
 
 	// RemoteSessionRefreshPolicy lets background refresh keep members'
-	// upstream grants alive without a live MCP sign-in. The zero value keeps
-	// requiring a live sign-in or agent attachment.
-	RemoteSessionRefreshPolicy remotesessions.BackgroundRefreshPolicy
+	// upstream grants alive without a live MCP sign-in. Nil keeps requiring a
+	// live sign-in or agent attachment.
+	RemoteSessionRefreshPolicy remotesessions.BackgroundRefreshPolicySource
 
 	// TunnelHTTPClient carries back-channel OAuth calls for remote session
 	// clients bound to an MCP tunnel. Nil means tunnel-bound refreshes fail
@@ -332,7 +332,7 @@ func ForDeploymentProcessing(
 		ExpectedARecords:               nil,
 		CustomDomainTargetSuffix:       "",
 		GitHubEvidenceToken:            "",
-		RemoteSessionRefreshPolicy:     remotesessions.BackgroundRefreshPolicy{RolloutAt: time.Time{}},
+		RemoteSessionRefreshPolicy:     nil,
 		SiteURL:                        nil,
 		ServerURL:                      nil,
 		OrgHosts:                       orghost.New(orghost.Config{ServerURL: nil, SiteURL: nil, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}),
@@ -444,7 +444,7 @@ func NewTemporalWorker(
 		ExpectedARecords:               nil,
 		CustomDomainTargetSuffix:       "",
 		GitHubEvidenceToken:            "",
-		RemoteSessionRefreshPolicy:     remotesessions.BackgroundRefreshPolicy{RolloutAt: time.Time{}},
+		RemoteSessionRefreshPolicy:     nil,
 		SiteURL:                        nil,
 		ServerURL:                      nil,
 		OrgHosts:                       orghost.New(orghost.Config{ServerURL: nil, SiteURL: nil, PlatformHosts: nil, LegacyDefaultHost: nil, NewOrganizationDefaultHost: nil}),

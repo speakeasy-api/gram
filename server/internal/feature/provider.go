@@ -190,6 +190,31 @@ type EvaluationProvider interface {
 	EvaluateFlag(ctx context.Context, flag Flag, distinctID string, groups map[string]string) (Evaluation, error)
 }
 
+// PayloadEvaluationProvider is implemented by providers that return a flag's
+// evaluation and its payload from one lookup, so a failed lookup is never
+// mistaken for a flag with no payload.
+type PayloadEvaluationProvider interface {
+	EvaluateFlagPayload(ctx context.Context, flag Flag, distinctID string, groups map[string]string) (Evaluation, []byte, error)
+}
+
+// EvaluateFlagPayload returns flag's evaluation and, when it is enabled, its
+// payload (nil when it has none). A nil provider, or one that cannot return
+// both from one lookup, is indeterminate.
+func EvaluateFlagPayload(ctx context.Context, provider Provider, flag Flag, distinctID string, groups map[string]string) (Evaluation, []byte, error) {
+	evaluator, ok := provider.(PayloadEvaluationProvider)
+	if provider == nil || !ok {
+		return EvaluationIndeterminate, nil, nil
+	}
+	evaluation, payload, err := evaluator.EvaluateFlagPayload(ctx, flag, distinctID, groups)
+	if err != nil {
+		return EvaluationIndeterminate, nil, fmt.Errorf("evaluate feature flag %q with payload: %w", flag, err)
+	}
+	if evaluation != EvaluationEnabled {
+		return evaluation, nil, nil
+	}
+	return evaluation, payload, nil
+}
+
 // LocalEvaluationProvider is implemented by providers that can tell, from
 // cached definitions alone, an explicit flag result from one they cannot
 // decide. Like IsFlagEnabledLocal it never calls out, so it suits hot paths.
@@ -315,6 +340,17 @@ func (imp *InMemory) EvaluateFlagLocal(_ context.Context, flag Flag, distinctID 
 // FlagDefinitionsConfirmedAt reports the in-memory flags as always current.
 func (imp *InMemory) FlagDefinitionsConfirmedAt() (time.Time, bool) {
 	return time.Now(), true
+}
+
+// EvaluateFlagPayload reads the in-memory flag like EvaluateFlag, with the
+// payload set by SetFlagPayload when the flag is enabled.
+func (imp *InMemory) EvaluateFlagPayload(ctx context.Context, flag Flag, distinctID string, groups map[string]string) (Evaluation, []byte, error) {
+	evaluation, err := imp.EvaluateFlag(ctx, flag, distinctID, groups)
+	if err != nil || evaluation != EvaluationEnabled {
+		return evaluation, nil, err
+	}
+	payload, err := imp.FlagPayload(ctx, flag, distinctID, groups)
+	return evaluation, payload, err
 }
 
 func (imp *InMemory) EvaluateFlag(_ context.Context, flag Flag, distinctID string, _ map[string]string) (Evaluation, error) {

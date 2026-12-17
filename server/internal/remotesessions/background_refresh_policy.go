@@ -1,6 +1,7 @@
 package remotesessions
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -30,6 +31,18 @@ const DefaultBackgroundRefreshIdleWindow = 90 * 24 * time.Hour
 // a re-authorization counts as use.
 type BackgroundRefreshPolicy struct {
 	RolloutAt time.Time
+}
+
+// BackgroundRefreshPolicySource gives the background refresh policy in force
+// now. Background passes ask for it as they run, so a change reaches them
+// without a restart.
+type BackgroundRefreshPolicySource interface {
+	Current(ctx context.Context) BackgroundRefreshPolicy
+}
+
+// Current returns p, so a fixed policy is its own source.
+func (p BackgroundRefreshPolicy) Current(context.Context) BackgroundRefreshPolicy {
+	return p
 }
 
 // ParseBackgroundRefreshRolloutAt parses the optional RFC 3339 rollout time.

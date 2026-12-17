@@ -83,7 +83,7 @@ type remoteSessionRecheck struct {
 	interval time.Duration
 	batch    int32
 	// policy decides whether members' grants stay due without a live MCP sign-in.
-	policy remotesessions.BackgroundRefreshPolicy
+	policy remotesessions.BackgroundRefreshPolicySource
 	// limiter paces probes per issuer host; nil without Redis.
 	limiter      *ratelimit.Limiter
 	limiterStore ratelimit.Store
@@ -95,7 +95,10 @@ type remoteSessionRecheck struct {
 	stop   chan struct{}
 }
 
-func newRemoteSessionRecheck(interval time.Duration, policy remotesessions.BackgroundRefreshPolicy, redisClient *redis.Client, meterProvider metric.MeterProvider) *remoteSessionRecheck {
+func newRemoteSessionRecheck(interval time.Duration, policy remotesessions.BackgroundRefreshPolicySource, redisClient *redis.Client, meterProvider metric.MeterProvider) *remoteSessionRecheck {
+	if policy == nil {
+		policy = remotesessions.BackgroundRefreshPolicy{RolloutAt: time.Time{}}
+	}
 	var limiter *ratelimit.Limiter
 	var store ratelimit.Store
 	if redisClient != nil {
@@ -222,6 +225,10 @@ func (s *Service) SweepRemoteSessionRechecks(ctx context.Context) (int, error) {
 	limited := &limitedIssuerHosts{mu: sync.Mutex{}, hosts: map[string]struct{}{}}
 	for {
 		now := time.Now()
+		// One policy per claimed batch: the probes and the release of unprobed
+		// leases apply the rule the claim did, and no flag read runs inside a
+		// probe or cleanup budget.
+		policy := r.policy.Current(ctx)
 		rows, err := remotesessions_repo.New(s.db).ClaimDueRemoteSessionRecheckCandidates(ctx, remotesessions_repo.ClaimDueRemoteSessionRecheckCandidatesParams{
 			NowTs:         conv.ToPGTimestamptz(now),
 			RecheckCutoff: conv.ToPGTimestamptz(now.Add(-r.interval)),
@@ -229,8 +236,8 @@ func (s *Service) SweepRemoteSessionRechecks(ctx context.Context) (int, error) {
 			AttemptCutoff:           conv.ToPGTimestamptz(now.Add(-remotesessions.RecheckLease(r.interval))),
 			ExcludedHosts:           limited.list(),
 			LimitValue:              r.batch,
-			MemberRefreshRolloutAt:  r.policy.RolloutAtParam(),
-			MemberRefreshIdleCutoff: r.policy.IdleCutoffParam(now),
+			MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+			MemberRefreshIdleCutoff: policy.IdleCutoffParam(now),
 		})
 		if err != nil {
 			return int(probed.Load()), fmt.Errorf("claim due outbound session re-check candidates: %w", err)
@@ -239,18 +246,18 @@ func (s *Service) SweepRemoteSessionRechecks(ctx context.Context) (int, error) {
 		for i, row := range rows {
 			if !r.acquireSlot(ctx) {
 				wg.Wait()
-				s.releaseRemoteSessionRecheckLeases(ctx, logger, rows[i:])
+				s.releaseRemoteSessionRecheckLeases(ctx, logger, rows[i:], policy)
 				return int(probed.Load()), nil
 			}
 			// Claimed beside a row that just exhausted its host: give the lease back rather than burn it on a refusal.
 			if limited.has(issuerHost(row.IssuerUrl)) {
 				<-r.slots
-				s.releaseRemoteSessionRecheckLeases(ctx, logger, rows[i:i+1])
+				s.releaseRemoteSessionRecheckLeases(ctx, logger, rows[i:i+1], policy)
 				continue
 			}
 			wg.Go(func() {
 				defer func() { <-r.slots }()
-				switch s.recheckRemoteSession(ctx, logger, row) {
+				switch s.recheckRemoteSession(ctx, logger, row, policy) {
 				case recheckProbed:
 					probed.Add(1)
 				case recheckRateLimited:
@@ -314,7 +321,7 @@ func (r *remoteSessionRecheck) acquireSlot(ctx context.Context) bool {
 }
 
 // releaseRemoteSessionRecheckLeases clears the claim on rows a cancelled pass never probed, best effort under its own short budget.
-func (s *Service) releaseRemoteSessionRecheckLeases(ctx context.Context, logger *slog.Logger, rows []remotesessions_repo.ClaimDueRemoteSessionRecheckCandidatesRow) {
+func (s *Service) releaseRemoteSessionRecheckLeases(ctx context.Context, logger *slog.Logger, rows []remotesessions_repo.ClaimDueRemoteSessionRecheckCandidatesRow, policy remotesessions.BackgroundRefreshPolicy) {
 	detached, cancel := context.WithTimeout(trace.ContextWithSpanContext(context.Background(), trace.SpanContextFromContext(ctx)), RemoteSessionRecheckLeaseReleaseBudget)
 	defer cancel()
 	for _, row := range rows {
@@ -327,8 +334,8 @@ func (s *Service) releaseRemoteSessionRecheckLeases(ctx context.Context, logger 
 			// Same eligibility as the claim, except that the member rule's
 			// inactivity window may have closed since: an unused lease is
 			// still released.
-			MemberRefreshRolloutAt:  s.remoteSessionRecheck.policy.RolloutAtParam(),
-			MemberRefreshIdleCutoff: s.remoteSessionRecheck.policy.LeaseReleaseIdleCutoffParam(),
+			MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+			MemberRefreshIdleCutoff: policy.LeaseReleaseIdleCutoffParam(),
 		}); err != nil {
 			logger.WarnContext(detached, "release unprobed outbound session re-check lease", attr.SlogRemoteSessionID(row.ID.String()), attr.SlogError(err))
 			return
@@ -339,7 +346,7 @@ func (s *Service) releaseRemoteSessionRecheckLeases(ctx context.Context, logger 
 // recheckRemoteSession re-reads one claimed grant, places it on an endpoint it
 // still serves, and runs the probe. Every refusal is logged and leaves the
 // row for the next attempt window; nothing here writes a rejection.
-func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger, row remotesessions_repo.ClaimDueRemoteSessionRecheckCandidatesRow) (outcome recheckOutcome) {
+func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger, row remotesessions_repo.ClaimDueRemoteSessionRecheckCandidatesRow, policy remotesessions.BackgroundRefreshPolicy) (outcome recheckOutcome) {
 	logger = logger.With(attr.SlogRemoteSessionID(row.ID.String()), attr.SlogOAuthIssuer(row.IssuerUrl))
 	detached := trace.ContextWithSpanContext(context.Background(), trace.SpanContextFromContext(ctx))
 	ctx, cancel := context.WithTimeout(detached, s.remoteSessionRecheck.probeBudget(s.metaRuntime.ValidationTimeout))
@@ -358,8 +365,8 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 		RecheckCutoff:   conv.ToPGTimestamptz(now.Add(-s.remoteSessionRecheck.interval)),
 		OrganizationIds: row.OrganizationIds,
 		// Same eligibility as the claim.
-		MemberRefreshRolloutAt:  s.remoteSessionRecheck.policy.RolloutAtParam(),
-		MemberRefreshIdleCutoff: s.remoteSessionRecheck.policy.IdleCutoffParam(now),
+		MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+		MemberRefreshIdleCutoff: policy.IdleCutoffParam(now),
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -376,8 +383,8 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 	placementParams := remotesessions_repo.GetRemoteSessionRecheckEndpointsParams{
 		ID: sess.ID, UserSessionIssuerID: sess.UserSessionIssuerID, UpdatedAt: sess.UpdatedAt, GrantGeneration: sess.GrantGeneration,
 		OrganizationIds: row.OrganizationIds, NowTs: conv.ToPGTimestamptz(now),
-		MemberRefreshRolloutAt:  s.remoteSessionRecheck.policy.RolloutAtParam(),
-		MemberRefreshIdleCutoff: s.remoteSessionRecheck.policy.IdleCutoffParam(now),
+		MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+		MemberRefreshIdleCutoff: policy.IdleCutoffParam(now),
 	}
 	placements, err := q.GetRemoteSessionRecheckEndpoints(ctx, placementParams)
 	if err != nil {
@@ -420,7 +427,7 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 			AutoConnectDone:          false,
 			FocusServer:              "",
 		}
-		hosted, probeErr := s.recheckHostedRemoteSession(ctx, logger, endpoint, state, sess, row.OrganizationIds)
+		hosted, probeErr := s.recheckHostedRemoteSession(ctx, logger, endpoint, state, sess, row.OrganizationIds, policy)
 		if probeErr != nil && !errors.Is(probeErr, pgx.ErrNoRows) && !errors.Is(probeErr, errRemoteSessionUnroutable) && !errors.Is(probeErr, remotesessions.ErrRemoteSessionMisconfigured) && !errors.Is(probeErr, errRemoteSessionRecheckRateLimited) && !errors.Is(probeErr, errRemoteSessionVerdictNotRecorded) && !errors.Is(probeErr, errHostedValidationPlacementChanged) {
 			logger.ErrorContext(ctx, "check exact hosted placement for outbound session re-check", attr.SlogError(probeErr))
 			continue
@@ -453,7 +460,7 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 			// authorization and immediately before the grant can go to the wire.
 			recheckedAt := time.Now()
 			placementParams.NowTs = conv.ToPGTimestamptz(recheckedAt)
-			placementParams.MemberRefreshIdleCutoff = s.remoteSessionRecheck.policy.IdleCutoffParam(recheckedAt)
+			placementParams.MemberRefreshIdleCutoff = policy.IdleCutoffParam(recheckedAt)
 			current, err := q.GetRemoteSessionRecheckEndpoints(ctx, placementParams)
 			if err != nil {
 				logger.ErrorContext(ctx, "revalidate outbound session re-check placement", attr.SlogError(err))
@@ -474,8 +481,8 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 				ClaimedAt:       row.ClaimedAt,
 				NowTs:           conv.ToPGTimestamptz(releasedAt),
 				// Same eligibility as the claim, except the member rule's inactivity window.
-				MemberRefreshRolloutAt:  s.remoteSessionRecheck.policy.RolloutAtParam(),
-				MemberRefreshIdleCutoff: s.remoteSessionRecheck.policy.LeaseReleaseIdleCutoffParam(),
+				MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+				MemberRefreshIdleCutoff: policy.LeaseReleaseIdleCutoffParam(),
 			}); err != nil {
 				logger.ErrorContext(ctx, "release outbound session re-check lease", attr.SlogError(err))
 			}
@@ -496,7 +503,7 @@ func (s *Service) recheckRemoteSession(ctx context.Context, logger *slog.Logger,
 // recheckHostedRemoteSession uses the pinned, non-refreshable grant the
 // worker claimed, not the browser inventory or the token resolver (which
 // could refresh a newly replaced grant). Enrichment opens that exact row.
-func (s *Service) recheckHostedRemoteSession(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, sess remotesessions_repo.RemoteSession, organizationIDs []string) (bool, error) {
+func (s *Service) recheckHostedRemoteSession(ctx context.Context, logger *slog.Logger, endpoint *ResolvedMcpEndpoint, state AuthnChallengeState, sess remotesessions_repo.RemoteSession, organizationIDs []string, policy remotesessions.BackgroundRefreshPolicy) (bool, error) {
 	placement, err := s.hostedValidationPlacement(ctx, logger, endpoint, state, sess.RemoteSessionClientID, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 	if err != nil {
 		return false, err
@@ -521,8 +528,8 @@ func (s *Service) recheckHostedRemoteSession(ctx context.Context, logger *slog.L
 	q := remotesessions_repo.New(s.db)
 	current, err := q.GetDueRemoteSessionRecheckCandidate(ctx, remotesessions_repo.GetDueRemoteSessionRecheckCandidateParams{
 		ID: sess.ID, NowTs: conv.ToPGTimestamptz(now), RecheckCutoff: conv.ToPGTimestamptz(now.Add(-s.remoteSessionRecheck.interval)), OrganizationIds: organizationIDs,
-		MemberRefreshRolloutAt:  s.remoteSessionRecheck.policy.RolloutAtParam(),
-		MemberRefreshIdleCutoff: s.remoteSessionRecheck.policy.IdleCutoffParam(now),
+		MemberRefreshRolloutAt:  policy.RolloutAtParam(),
+		MemberRefreshIdleCutoff: policy.IdleCutoffParam(now),
 	})
 	if err != nil {
 		return true, fmt.Errorf("revalidate claimed hosted grant: %w", err)

@@ -68,6 +68,24 @@ const (
 	// request listing answers not found. Requests already stored stay
 	// decidable and withdrawable. Removed once access requests are GA.
 	FlagAccessRequests Flag = "access-requests"
+	// FlagRemoteSessionMemberRefreshDev and FlagRemoteSessionMemberRefreshProd
+	// let background refresh keep an organization member's upstream
+	// connection alive after their MCP sign-in lapses, inside the client's
+	// inactivity timeout or 90 days since last use. One flag per environment:
+	// GRAM_ENVIRONMENT dev reads the dev flag, prod the prod flag, and any
+	// other environment reads neither, so the rule is off there. Evaluated
+	// server-side by the worker's scheduled refresh and the server's re-check
+	// sweep, keyed by "gram-server" with no groups, so each is targeted by one
+	// release condition with no properties. The payload is
+	// {"rollout_at": "<RFC 3339>"}, the earliest last use counted for a
+	// connection not used since it was authorized; set it to when the flag is
+	// first turned on and leave it. Off, or on with a missing or invalid
+	// payload, keeps requiring a live sign-in or agent attachment. Each
+	// background pass evaluates the flag once and applies that answer to
+	// everything it claims; an evaluation PostHog cannot decide keeps the last
+	// answer. Removed once prod is at 100%.
+	FlagRemoteSessionMemberRefreshDev  Flag = "remote-session-member-refresh-dev"
+	FlagRemoteSessionMemberRefreshProd Flag = "remote-session-member-refresh-prod"
 	// FlagRiskEnforcementPubsub routes applicable realtime scanner lanes over Pub/Sub.
 	FlagRiskEnforcementPubsub Flag = "risk-enforcement-pubsub"
 	// FlagRiskEnforcementMaxContentBytes overrides the realtime enforcement

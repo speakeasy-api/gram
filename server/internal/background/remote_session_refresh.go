@@ -93,8 +93,9 @@ func RemoteSessionRefreshWorkflow(ctx workflow.Context) error {
 					refreshCtx,
 					a.RefreshRemoteSession,
 					activities.RefreshRemoteSessionInput{
-						SessionID:      candidate.SessionID,
-						OrganizationID: candidate.OrganizationID,
+						SessionID:              candidate.SessionID,
+						OrganizationID:         candidate.OrganizationID,
+						MemberRefreshRolloutAt: candidate.MemberRefreshRolloutAt,
 					},
 				),
 			})

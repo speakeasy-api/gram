@@ -296,3 +296,44 @@ func TestPosthogFlagsSwitchedOff(t *testing.T) {
 	require.False(t, NewWithClient(logger, &evaluationClient{}).FlagsSwitchedOff(), "a configured client")
 	require.False(t, feature.FlagsSwitchedOff(NewWithClient(logger, &evaluationClient{})))
 }
+
+// EvaluateFlagPayload reports the evaluation and payload from one lookup, so a
+// failed lookup is indeterminate rather than a flag with no payload.
+func TestPosthogEvaluateFlagPayload(t *testing.T) {
+	t.Parallel()
+
+	payload := `{"rollout_at":"2026-12-17T00:00:00Z"}`
+	tests := []struct {
+		name        string
+		result      *posthoggo.FeatureFlagResult
+		err         error
+		want        feature.Evaluation
+		wantPayload []byte
+		isErr       bool
+	}{
+		{name: "enabled with payload", result: &posthoggo.FeatureFlagResult{Enabled: true, RawPayload: &payload}, want: feature.EvaluationEnabled, wantPayload: []byte(payload)},
+		{name: "enabled without payload", result: &posthoggo.FeatureFlagResult{Enabled: true}, want: feature.EvaluationEnabled},
+		{name: "disabled hides payload", result: &posthoggo.FeatureFlagResult{Enabled: false, RawPayload: &payload}, want: feature.EvaluationDisabled},
+		{name: "missing", err: fmt.Errorf("lookup: %w", posthoggo.ErrFlagNotFound), want: feature.EvaluationIndeterminate},
+		{name: "provider failure", err: errors.New("unavailable"), want: feature.EvaluationIndeterminate, isErr: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			provider := &Posthog{
+				client: &evaluationClient{result: test.result, err: test.err},
+				logger: slog.New(slog.DiscardHandler), //nolint:forbidigo // importing testenv would create an import cycle through thirdparty/posthog
+			}
+			got, gotPayload, err := provider.EvaluateFlagPayload(t.Context(), testFeatureFlag, "gram-server", nil)
+			if test.isErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, test.want, got)
+			require.Equal(t, test.wantPayload, gotPayload)
+		})
+	}
+}

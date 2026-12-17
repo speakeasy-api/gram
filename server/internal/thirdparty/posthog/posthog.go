@@ -299,8 +299,24 @@ func (p *Posthog) IsFlagEnabled(ctx context.Context, flag feature.Flag, distinct
 // the SDK evaluates against its cached definitions first and only falls back
 // to a remote request for flags it cannot decide locally.
 func (p *Posthog) EvaluateFlag(ctx context.Context, flag feature.Flag, distinctID string, groups map[string]string) (feature.Evaluation, error) {
+	evaluation, _, err := p.evaluateFlagResult(flag, distinctID, groups)
+	return evaluation, err
+}
+
+// EvaluateFlagPayload is EvaluateFlag plus the payload of the matched release,
+// from the same evaluation, so a failed lookup is never mistaken for a flag
+// with no payload. The payload is nil unless the flag is enabled.
+func (p *Posthog) EvaluateFlagPayload(ctx context.Context, flag feature.Flag, distinctID string, groups map[string]string) (feature.Evaluation, []byte, error) {
+	evaluation, result, err := p.evaluateFlagResult(flag, distinctID, groups)
+	if err != nil || evaluation != feature.EvaluationEnabled || result == nil || result.RawPayload == nil {
+		return evaluation, nil, err
+	}
+	return evaluation, []byte(*result.RawPayload), nil
+}
+
+func (p *Posthog) evaluateFlagResult(flag feature.Flag, distinctID string, groups map[string]string) (feature.Evaluation, *posthog.FeatureFlagResult, error) {
 	if p == nil || p.disabled || p.client == nil {
-		return feature.EvaluationIndeterminate, nil
+		return feature.EvaluationIndeterminate, nil, nil
 	}
 
 	if p.localEvaluation {
@@ -316,12 +332,12 @@ func (p *Posthog) EvaluateFlag(ctx context.Context, flag feature.Flag, distinctI
 		// closed rather than trusting the SDK's remote fallback.
 		definitions, err := p.client.GetFeatureFlags()
 		if err != nil {
-			return feature.EvaluationIndeterminate, fmt.Errorf("load feature flag definitions: %w", err)
+			return feature.EvaluationIndeterminate, nil, fmt.Errorf("load feature flag definitions: %w", err)
 		}
 		if !slices.ContainsFunc(definitions, func(definition posthog.FeatureFlag) bool {
 			return definition.Key == string(flag)
 		}) {
-			return feature.EvaluationIndeterminate, nil
+			return feature.EvaluationIndeterminate, nil, nil
 		}
 	}
 
@@ -335,18 +351,18 @@ func (p *Posthog) EvaluateFlag(ctx context.Context, flag feature.Flag, distinctI
 		SendFeatureFlagEvents: &sendFeatureFlagEvents,
 	})
 	if errors.Is(err, posthog.ErrFlagNotFound) {
-		return feature.EvaluationIndeterminate, nil
+		return feature.EvaluationIndeterminate, nil, nil
 	}
 	if err != nil {
-		return feature.EvaluationIndeterminate, fmt.Errorf("evaluate feature flag: %w", err)
+		return feature.EvaluationIndeterminate, nil, fmt.Errorf("evaluate feature flag: %w", err)
 	}
 	if result == nil || result.Variant != nil {
-		return feature.EvaluationIndeterminate, nil
+		return feature.EvaluationIndeterminate, nil, nil
 	}
 	if result.Enabled {
-		return feature.EvaluationEnabled, nil
+		return feature.EvaluationEnabled, result, nil
 	}
-	return feature.EvaluationDisabled, nil
+	return feature.EvaluationDisabled, result, nil
 }
 
 // errNoLocalDefinitions reports a provider that holds no flag definitions to
