@@ -12,8 +12,10 @@
 //     documentationUrl returns 404 or 410, or redirects to another site.
 //   - revalidation: a guide's oldest provider documentation was checked
 //     -stale-days ago or more.
-//   - coverage: a published entry lacks a guide or default icon in Git,
-//     or a guide for a shared endpoint has no entry.
+//   - coverage: a published entry lacks a guide (unless it supports dynamic
+//     client registration and needs no other setup, so installing is just
+//     signing in) or a default icon in Git, or a guide for a shared endpoint
+//     has no entry.
 //
 // A guide and an entry are paired when the guide lists the entry's name in
 // its aliases or they share an endpoint URL. Tickets go to the team's

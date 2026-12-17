@@ -379,6 +379,10 @@ func TestCoverage(t *testing.T) {
 		{Name: "com.paired/mcp", Title: "Paired", Published: true, URLs: []string{"https://mcp.paired.com/mcp"}},
 		{Name: "com.lonely/mcp", Title: "Lonely", Published: true, URLs: []string{"https://mcp.lonely.com/mcp"}},
 		{Name: "com.hidden/mcp", Title: "Hidden", Published: false, URLs: []string{"https://mcp.hidden.com/mcp"}},
+		// Installing is just signing in, so no guide is needed.
+		{Name: "com.signin/mcp", Title: "Sign-in", Published: true, URLs: []string{"https://mcp.signin.com/mcp"}, SupportsDCR: true},
+		// DCR, but listed as needing setup before sign-in works.
+		{Name: "aws.api/mcp", Title: "AWS", Published: true, URLs: []string{"https://aws-mcp.us-east-1.api.aws/mcp"}, SupportsDCR: true},
 	}
 	guides := []guide{
 		testGuide("paired", "", "", remote("https://mcp.paired.com/mcp")),
@@ -390,8 +394,10 @@ func TestCoverage(t *testing.T) {
 	for _, f := range coverageFindings(guides, entries, pair(guides, entries)) {
 		got[f.Subject] = f
 	}
-	require.Len(t, got, 2)
+	require.Len(t, got, 3)
 	require.Equal(t, "Write a setup guide for Lonely", got["entry:com.lonely/mcp"].Title)
+	require.Equal(t, "Write a setup guide for AWS", got["entry:aws.api/mcp"].Title)
+	require.Contains(t, got["entry:aws.api/mcp"].Body, "IAM role")
 	require.Contains(t, got["guide:missing"].Body, "sets `speakeasy_add_server: catalog`")
 	require.Contains(t, got["entry:com.lonely/mcp"].Body, "add `com.lonely/mcp` to its `aliases`")
 

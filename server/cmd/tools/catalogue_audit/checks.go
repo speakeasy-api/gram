@@ -171,12 +171,23 @@ func driftFindings(entries []catalogueEntry, p pairing) []finding {
 	return out
 }
 
+// setupBeyondSignIn lists entries that support dynamic client registration
+// but still need setup before signing in works, with the reason. The
+// catalogue does not record such prerequisites, so they are listed here.
+var setupBeyondSignIn = map[string]string{
+	"aws.api/mcp": "users must grant OAuth permissions to their IAM role or user first",
+}
+
 // coverageFindings reports published entries without a setup guide, and
-// guides for a shared endpoint that the catalogue does not serve.
+// guides for a shared endpoint that the catalogue does not serve. An entry
+// that supports dynamic client registration installs with a plain sign-in,
+// so it has nothing for a guide to explain and is not a gap, unless it is
+// listed in setupBeyondSignIn.
 func coverageFindings(guides []guide, entries []catalogueEntry, p pairing) []finding {
 	var out []finding
 	for _, e := range entries {
-		if !e.Published || len(p.guidesByEntry[e.Name]) > 0 {
+		setup, needsSetup := setupBeyondSignIn[e.Name]
+		if !e.Published || (e.SupportsDCR && !needsSetup) || len(p.guidesByEntry[e.Name]) > 0 {
 			continue
 		}
 		body := fmt.Sprintf("[%s](%s) (`%s`) is published in the MCP catalogue, but no setup guide in [mcp-setup-docs](%s) matches it: no matching alias or endpoint found (%s).\n\nWrite a guide for it, following that repository's guide workflow. If a guide already covers this server under another endpoint, add `%s` to its `aliases` and update its endpoint.",
@@ -184,6 +195,9 @@ func coverageFindings(guides []guide, entries []catalogueEntry, p pairing) []fin
 		if e.speakeasyHosted() {
 			body = fmt.Sprintf("[%s](%s) (`%s`) is published in the MCP catalogue and served from Speakeasy's hosted catalogue (%s), but no setup guide in [mcp-setup-docs](%s) documents it.\n\nWrite a guide for Speakeasy's hosted server, following that repository's guide workflow; the Microsoft 365 guide is an example. A guide for the provider's own MCP server documents a different server, so do not alias it to this entry or change this entry's endpoint to match it. `%s` is only reachable on Speakeasy's network, so it not resolving publicly does not mean the endpoint is broken.",
 				e.Title, e.treeURL(), e.Name, codeList(e.URLs), guidesRepoURL, catalogueDomain)
+		}
+		if needsSetup {
+			body += "\n\nSigning in is not enough on its own: " + setup + ". The guide should cover that step."
 		}
 		out = append(out, finding{
 			Check:   checkCoverage,
