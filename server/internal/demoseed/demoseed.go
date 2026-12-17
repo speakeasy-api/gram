@@ -206,19 +206,9 @@ func seedPostgres(ctx context.Context, logger *slog.Logger, db txBeginner, blob 
 // which SQL alone cannot: it writes the embedded spec through the asset store
 // (fs locally, GCS in prod) and points the seeded assets row at it.
 func (s *seeder) uploadOpenAPIDoc(ctx context.Context, blob assets.BlobStore) error {
-	// The document's OAuth flow names the MCP fixture this deployment hosts.
-	openapiDoc := bytes.ReplaceAll(openapiDocTemplate, []byte(openapiFixturePlaceholder), []byte(fixtureauth.BaseURL(s.serverURL)))
-	docSHA := sha256.Sum256(openapiDoc)
-	w, objURL, err := blob.Write(ctx, "demoseed/"+s.spec.OrgSlug+"-openapi.yaml", "application/x-yaml", int64(len(openapiDoc)))
+	objURL, openapiDoc, docSHA, err := writeOpenAPIDoc(ctx, blob, s.spec.OrgSlug, s.serverURL)
 	if err != nil {
-		return fmt.Errorf("open demo openapi asset for writing: %w", err)
-	}
-	if _, err := w.Write(openapiDoc); err != nil {
-		defer o11y.NoLogDefer(w.Close)
-		return fmt.Errorf("write demo openapi asset: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("finalize demo openapi asset: %w", err)
+		return err
 	}
 	if err := s.q.PointAssetAtUpload(ctx, repo.PointAssetAtUploadParams{
 		Url:           objURL.String(),
@@ -231,6 +221,30 @@ func (s *seeder) uploadOpenAPIDoc(ctx context.Context, blob assets.BlobStore) er
 	}
 	s.logger.InfoContext(ctx, "demo openapi asset uploaded")
 	return nil
+}
+
+// writeOpenAPIDoc writes the organization's copy of the embedded spec and
+// returns its object URL, bytes and sha256. The object path includes the
+// sha256 because BlobStore.Write only creates: on GCS it keeps an existing
+// object and reports success, so a fixed path would keep the first document
+// ever written while the assets row records the new one's hash and length.
+func writeOpenAPIDoc(ctx context.Context, blob assets.BlobStore, orgSlug string, serverURL *url.URL) (*url.URL, []byte, [sha256.Size]byte, error) {
+	// The document's OAuth flow names the MCP fixture this deployment hosts.
+	doc := bytes.ReplaceAll(openapiDocTemplate, []byte(openapiFixturePlaceholder), []byte(fixtureauth.BaseURL(serverURL)))
+	docSHA := sha256.Sum256(doc)
+	objectPath := fmt.Sprintf("demoseed/%s-%s-openapi.yaml", orgSlug, hex.EncodeToString(docSHA[:]))
+	w, objURL, err := blob.Write(ctx, objectPath, "application/x-yaml", int64(len(doc)))
+	if err != nil {
+		return nil, nil, docSHA, fmt.Errorf("open demo openapi asset for writing: %w", err)
+	}
+	if _, err := w.Write(doc); err != nil {
+		defer o11y.NoLogDefer(w.Close)
+		return nil, nil, docSHA, fmt.Errorf("write demo openapi asset: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return nil, nil, docSHA, fmt.Errorf("finalize demo openapi asset: %w", err)
+	}
+	return objURL, doc, docSHA, nil
 }
 
 func waitForClickHouseDelete(
