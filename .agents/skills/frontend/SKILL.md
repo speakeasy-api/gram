@@ -1,10 +1,11 @@
 ---
 name: frontend
-description: Use when building, designing, redesigning, or reviewing any UI in the dashboard React frontend (client/dashboard, including the inlined Speakeasy Elements code) — a new page, tab, card, table, form, dialog, sheet, empty or error state, settings section, or UI copy — when writing or optimizing frontend hook/component tests, and when addressing design feedback or UI feedback on a pull request. Triggers: "build a page for", "add UI for", "make this look better", "redesign", "the UX is confusing", "layout shift", "overflow", "add a tab", "dashboard component".
+description: Use when building, designing, redesigning, or reviewing any UI in the dashboard React frontend (client/dashboard, including the inlined Speakeasy Elements code) — a new page, tab, card, table, form, dialog, sheet, empty or error state, settings section, or UI copy — when writing or optimizing frontend hook/component tests, when choosing selectors or test ids for end-to-end (Playwright) tests, and when addressing design feedback or UI feedback on a pull request. Triggers: "build a page for", "add UI for", "make this look better", "redesign", "the UX is confusing", "layout shift", "overflow", "add a tab", "dashboard component".
 metadata:
   relevant_files:
     - "client/dashboard/**"
     - "client/**/*.test.{ts,tsx}"
+    - "e2e/**"
 ---
 
 # Frontend
@@ -358,6 +359,47 @@ const fields = within(dialog);
 const apply = fields.getByRole("button", { name: "Apply" });
 // Reuse only during this opening; query again after closing and reopening.
 ```
+
+## End-to-end test selectors
+
+Browser tests (Playwright specs under `e2e/` and any other tool that drives the running dashboard) follow the same accessibility-first rule as component tests: find elements the way a user does. They cannot reach the React tree, so where role, name, and scope are not enough they need a stable attribute in the DOM. Use the first selector that matches exactly one element:
+
+1. **Role and exact accessible name**, scoped to a named dialog, region, or table row.
+2. **Label**, for form fields.
+3. **Test id**, only where role, name, and scope still cannot tell two elements apart.
+4. **Exact visible text**, to assert content, not to find controls.
+5. **CSS on a stable `data-*` or `aria-*` attribute**, such as `[data-status="failed"]`.
+
+Never select by class name (Tailwind classes change with styling), position (`nth`, `first()`), structural CSS (`div > div:nth-child(2)`), XPath, or coordinates. If a position is truly the only option, add a comment saying why.
+
+Playwright matches a string `name` as a case-insensitive substring unless `exact: true` is set, so set it. This example revokes one key on the organization API keys page, where every row has a button with the same name:
+
+```typescript
+const row = page
+  .getByRole("row")
+  .filter({ has: page.getByText("Deploy key", { exact: true }) });
+await row.getByRole("button", { name: "Revoke API key", exact: true }).click();
+const confirm = page.getByRole("dialog", {
+  name: "Revoke API Key",
+  exact: true,
+});
+await confirm.getByRole("button", { name: "Revoke Key", exact: true }).click();
+```
+
+When an action opens a menu, scope the item to it: `page.getByRole("menu").getByRole("menuitem", { name: "Delete", exact: true })`.
+
+### What the dashboard has to provide
+
+Check that a component renders the attribute before a test relies on it. Not every shared `components/ui` primitive forwards extra attributes to its interactive element; when one drops an `aria-*` or `data-*` attribute a call site needs, extend the primitive to forward it instead of wrapping it.
+
+- **Rows:** identify a row by a cell whose text is unique in the table, as above. Where no cell is unique, put a stable identifier (a slug or id, never an array index) on the row element in a `data-*` attribute and select the row by it. Keep personal data such as emails out of DOM attributes.
+- **Row actions:** buttons that repeat on every row may share a name; scoping to the row tells them apart, and the test still finds the right row after a sort. A row-specific name, for example ``triggerAriaLabel={`More actions for ${row.name}`}`` on `MoreActions` (it falls back to "Open menu"), also helps screen-reader users.
+- **Form fields:** every field takes its name from visible text where there is some: a `<label>` linked with `htmlFor` and `id`, a wrapping `<label>`, or `aria-labelledby` pointing at the text. Use `aria-label` only when there is no suitable visible text, so the name cannot drift from what the page shows.
+- **State without text:** assert the state assistive technology sees first: `toBeChecked()` for a `Switch` (`aria-checked`), a role query with `pressed` for a `SegmentedControl` (`aria-pressed`), `aria-expanded`, `aria-selected`. Add `data-state` or `data-status` with a plain value only for a state that has no semantic equivalent (connected, failed).
+
+### Naming test ids
+
+Use kebab-case `area-object-part`, for example `mcp-server-row` or `access-role-permission-count`. Name the thing, never its position or style (`left-panel`, `blue-button`). Keep dynamic values out of the id: put them in a second attribute.
 
 ## Await hook state without polling delays
 
