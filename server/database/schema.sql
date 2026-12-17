@@ -5895,6 +5895,7 @@ CREATE TABLE IF NOT EXISTS trigger_instances (
   target_display TEXT NOT NULL CHECK (target_display <> '' AND CHAR_LENGTH(target_display) <= 255),
   config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   status TEXT NOT NULL DEFAULT 'active',
+  suspension_cleanup_completed_at timestamptz,
 
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -5926,6 +5927,16 @@ COMMENT ON COLUMN trigger_instances.created_at IS '@access: confidential';
 COMMENT ON COLUMN trigger_instances.updated_at IS '@access: confidential';
 COMMENT ON COLUMN trigger_instances.deleted_at IS '@access: confidential';
 COMMENT ON COLUMN trigger_instances.deleted IS '@access: confidential';
+
+-- Terminal identities are immutable; completion survives retries and restoration.
+COMMENT ON COLUMN trigger_instances.suspension_cleanup_completed_at IS '@access: confidential';
+
+CREATE INDEX IF NOT EXISTS trigger_instances_pending_suspension_cleanup_idx
+ON trigger_instances (organization_id, id)
+WHERE suspension_cleanup_completed_at IS NULL
+  AND (status = 'suspended' OR deleted IS TRUE
+       OR (definition_slug = 'wake' AND status = 'cancelled'))
+  AND definition_slug IN ('cron', 'wake');
 
 CREATE UNIQUE INDEX IF NOT EXISTS trigger_instances_organization_project_id_key
 ON trigger_instances (organization_id, project_id, id);
@@ -7843,6 +7854,16 @@ COMMENT ON COLUMN assistant_thread_events.deleted IS '@access: confidential';
 CREATE UNIQUE INDEX IF NOT EXISTS assistant_thread_events_project_id_assistant_id_event_id_key
 ON assistant_thread_events (project_id, assistant_id, event_id)
 WHERE deleted IS FALSE;
+
+-- Dashboard retries must find the earliest request even after cancellation or deletion.
+CREATE INDEX IF NOT EXISTS assistant_thread_events_dashboard_request_idx
+ON assistant_thread_events (
+  project_id, assistant_id,
+  (md5(source_payload_json->>'user_id')), (md5(source_payload_json->>'idempotency_key')),
+  created_at, id
+)
+WHERE source_payload_json->>'user_id' IS NOT NULL
+  AND source_payload_json->>'idempotency_key' IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS assistant_thread_events_project_id_thread_status_created_at_idx
 ON assistant_thread_events (project_id, assistant_thread_id, status, created_at)

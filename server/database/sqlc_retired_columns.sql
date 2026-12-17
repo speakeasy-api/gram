@@ -29,3 +29,7 @@ ALTER TABLE trusted_issuer_sessions DROP COLUMN nonce_encrypted;
 -- name the column would then fail every API key lookup. Remove this statement in
 -- the change that first reads the column.
 ALTER TABLE api_keys DROP COLUMN grants_enforced;
+
+-- Pending: the schema PR's server image must also work before its migration.
+-- Remove this exclusion only with the application that consumes cleanup receipts.
+ALTER TABLE trigger_instances DROP COLUMN suspension_cleanup_completed_at;
