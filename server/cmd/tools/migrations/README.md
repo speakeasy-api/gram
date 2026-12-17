@@ -22,19 +22,17 @@ only with `-apply` (or its own explicit write flag) plus confirmation of the
 target environment and any other confirmations that backfill requires. Its
 guide documents the flags, output, and recovery.
 
-| Backfill                                                                    | Doc                                                                                      |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Pro organization enterprise-access entitlements                             | [PRO_ENTITLEMENTS_BACKFILL.md](./PRO_ENTITLEMENTS_BACKFILL.md)                           |
-| OpenRouter key disable causes for legacy rows                               | [OPENROUTER_DISABLE_CAUSES_MIGRATION.md](./OPENROUTER_DISABLE_CAUSES_MIGRATION.md)       |
-| Stored assistant grants for legacy built-in Admin and Member roles          | [ASSISTANT_ROLE_GRANTS_BACKFILL.md](./ASSISTANT_ROLE_GRANTS_BACKFILL.md)                 |
-| Kit runtime workload admission audit entries moved to `security_audit_logs` | [AUDIT_KIT_RUNTIME_SECURITY_BACKFILL.md](./AUDIT_KIT_RUNTIME_SECURITY_BACKFILL.md)       |
-| `remote_sessions.organization_id` from each session's client                | [REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md](./REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md)   |
-| Plaintext plugin marketplace tokens moved to their hash and sealed copy     | [MARKETPLACE_TOKENS_BACKFILL.md](./MARKETPLACE_TOKENS_BACKFILL.md)                       |
-| `functions_access.organization_id` from each runner key's project           | [FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md](./FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md) |
-| MCP sign-ins with an old default length moved to the current defaults       | [MCP_SIGN_IN_DEFAULTS_MIGRATION.md](./MCP_SIGN_IN_DEFAULTS_MIGRATION.md)                 |
-| Catalogue entry of remote MCP servers installed before it was recorded      | [REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md](./REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md)     |
-| `remote_sessions` stored deadlines from each client's session limits        | [REMOTE_SESSION_DEADLINES_BACKFILL.md](./REMOTE_SESSION_DEADLINES_BACKFILL.md)           |
-| Deprecated `mcp_metadata.header_display_names` labels checked against rules | [HEADER_DISPLAY_NAMES_MIGRATION.md](./HEADER_DISPLAY_NAMES_MIGRATION.md)                 |
+| Backfill                                                                    | Doc                                                                                    |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Pro organization enterprise-access entitlements                             | [PRO_ENTITLEMENTS_BACKFILL.md](./PRO_ENTITLEMENTS_BACKFILL.md)                         |
+| OpenRouter key disable causes for legacy rows                               | [OPENROUTER_DISABLE_CAUSES_MIGRATION.md](./OPENROUTER_DISABLE_CAUSES_MIGRATION.md)     |
+| Stored assistant grants for legacy built-in Admin and Member roles          | [ASSISTANT_ROLE_GRANTS_BACKFILL.md](./ASSISTANT_ROLE_GRANTS_BACKFILL.md)               |
+| Kit runtime workload admission audit entries moved to `security_audit_logs` | [AUDIT_KIT_RUNTIME_SECURITY_BACKFILL.md](./AUDIT_KIT_RUNTIME_SECURITY_BACKFILL.md)     |
+| `remote_sessions.organization_id` from each session's client                | [REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md](./REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md) |
+| MCP sign-ins with an old default length moved to the current defaults       | [MCP_SIGN_IN_DEFAULTS_MIGRATION.md](./MCP_SIGN_IN_DEFAULTS_MIGRATION.md)               |
+| Catalogue entry of remote MCP servers installed before it was recorded      | [REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md](./REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md)   |
+| `remote_sessions` stored deadlines from each client's session limits        | [REMOTE_SESSION_DEADLINES_BACKFILL.md](./REMOTE_SESSION_DEADLINES_BACKFILL.md)         |
+| Deprecated `mcp_metadata.header_display_names` labels checked against rules | [HEADER_DISPLAY_NAMES_MIGRATION.md](./HEADER_DISPLAY_NAMES_MIGRATION.md)               |
 
 ## ClickHouse data repairs
 

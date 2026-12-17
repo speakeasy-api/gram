@@ -2800,11 +2800,6 @@ UPDATE functions_access SET deleted_at = clock_timestamp() WHERE id = @id;
 -- Test-only fixture: reads a function runner key row as stored.
 SELECT * FROM functions_access WHERE id = @id;
 
--- name: GetFunctionsAccessOrganizationFixture :one
--- Test-only fixture: reads a function runner key's organization, soft-deleted
--- or not.
-SELECT organization_id, updated_at FROM functions_access WHERE id = @id;
-
 -- name: SetAPIKeyActivityFixture :exec
 -- Backdates a key's creation and last use so the plugin key reaper sees it as
 -- old or recently used.

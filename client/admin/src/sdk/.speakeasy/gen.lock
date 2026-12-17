@@ -101,7 +101,6 @@ trackedFiles:
   src/funcs/adminGetRegistryEntry.ts: {}
   src/funcs/adminGetRegistryOktaCandidates.ts: {}
   src/funcs/adminGetRegistryPromotionCandidate.ts: {}
-  src/funcs/adminGetSecretBackfills.ts: {}
   src/funcs/adminGetSelfServeStatus.ts: {}
   src/funcs/adminGetSession.ts: {}
   src/funcs/adminGetSpendBreakdown.ts: {}
@@ -163,9 +162,7 @@ trackedFiles:
   src/funcs/adminRevokeAPIKeys.ts: {}
   src/funcs/adminRollbackOrganizationEncryption.ts: {}
   src/funcs/adminRunIdleAPIKeyRevocation.ts: {}
-  src/funcs/adminRunMarketplaceTokenBackfill.ts: {}
   src/funcs/adminRunOrganizationEncryption.ts: {}
-  src/funcs/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/funcs/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/funcs/adminSaveRegistryEntry.ts: {}
   src/funcs/adminSearchAPIKeyRevocationTargets.ts: {}
@@ -296,7 +293,6 @@ trackedFiles:
   src/models/components/adminlistprojectmcpserversresult.ts: {}
   src/models/components/adminlistuserorganizationsresult.ts: {}
   src/models/components/adminlistusersresult.ts: {}
-  src/models/components/adminmarketplacetokenbackfill.ts: {}
   src/models/components/adminmcpserver.ts: {}
   src/models/components/adminmcpserverhealth.ts: {}
   src/models/components/adminmcpserverhealthauthclient.ts: {}
@@ -380,9 +376,6 @@ trackedFiles:
   src/models/components/adminresolveorganizationsresult.ts: {}
   src/models/components/adminrevocableapikey.ts: {}
   src/models/components/adminrevokedidleapikey.ts: {}
-  src/models/components/adminrunnerkeyorganizationbackfill.ts: {}
-  src/models/components/adminsecretbackfillorganization.ts: {}
-  src/models/components/adminsecretbackfills.ts: {}
   src/models/components/adminselfservestatus.ts: {}
   src/models/components/adminsession.ts: {}
   src/models/components/adminsignupoffer.ts: {}
@@ -472,9 +465,7 @@ trackedFiles:
   src/models/components/revokeapikeysrequestbody.ts: {}
   src/models/components/riskidrequestbody.ts: {}
   src/models/components/rollbackorganizationencryptionrequestbody.ts: {}
-  src/models/components/runmarketplacetokenbackfillrequestbody.ts: {}
   src/models/components/runorganizationencryptionrequestbody.ts: {}
-  src/models/components/runrunnerkeyorganizationbackfillrequestbody.ts: {}
   src/models/components/runtailscaleoauthmigrationsteprequestbody.ts: {}
   src/models/components/saveregistryentryrequestbody.ts: {}
   src/models/components/setadoptiondashboardurlrequestbody.ts: {}
@@ -668,8 +659,6 @@ trackedFiles:
   src/react-query/adminGetRegistryOktaCandidates.core.ts: {}
   src/react-query/adminGetRegistryOktaCandidates.ts: {}
   src/react-query/adminGetRegistryPromotionCandidate.ts: {}
-  src/react-query/adminGetSecretBackfills.core.ts: {}
-  src/react-query/adminGetSecretBackfills.ts: {}
   src/react-query/adminGetSelfServeStatus.core.ts: {}
   src/react-query/adminGetSelfServeStatus.ts: {}
   src/react-query/adminGetSession.core.ts: {}
@@ -778,9 +767,7 @@ trackedFiles:
   src/react-query/adminRevokeAPIKeys.ts: {}
   src/react-query/adminRollbackOrganizationEncryption.ts: {}
   src/react-query/adminRunIdleAPIKeyRevocation.ts: {}
-  src/react-query/adminRunMarketplaceTokenBackfill.ts: {}
   src/react-query/adminRunOrganizationEncryption.ts: {}
-  src/react-query/adminRunRunnerKeyOrganizationBackfill.ts: {}
   src/react-query/adminRunTailscaleOAuthMigrationStep.ts: {}
   src/react-query/adminSaveRegistryEntry.ts: {}
   src/react-query/adminSearchAPIKeyRevocationTargets.core.ts: {}

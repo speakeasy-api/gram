@@ -12,43 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const attributeGitHubConnections = `-- name: AttributeGitHubConnections :execrows
-UPDATE plugin_github_connections AS c
-SET organization_id = p.organization_id
-FROM projects AS p
-WHERE c.id IN (
-    SELECT target.id FROM plugin_github_connections AS target
-    JOIN projects AS tp ON tp.id = target.project_id
-    JOIN organization_metadata AS om ON om.id = tp.organization_id
-    WHERE target.organization_id IS NULL
-      AND ($1::text IS NULL OR tp.organization_id = $1::text)
-    ORDER BY target.id
-    LIMIT $2
-  )
-  AND p.id = c.project_id
-  AND c.organization_id IS NULL
-`
-
-type AttributeGitHubConnectionsParams struct {
-	OrganizationID pgtype.Text
-	LimitValue     int32
-}
-
-// The backfill's first step: copies each project's organization onto up to
-// limit connections stored without one, so every later write fences on the
-// right organization. With organization_id set, it picks only connections of
-// that organization's projects. projects.organization_id has no foreign key,
-// so a project whose organization has no metadata row is never picked: its
-// connection keeps a NULL organization_id and counts as unattributed. It
-// writes no token column, and updated_at stays the last-published timestamp.
-func (q *Queries) AttributeGitHubConnections(ctx context.Context, arg AttributeGitHubConnectionsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, attributeGitHubConnections, arg.OrganizationID, arg.LimitValue)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const clearMarketplaceTokenPlatformCopies = `-- name: ClearMarketplaceTokenPlatformCopies :one
 WITH cleared AS (
     UPDATE plugin_github_connections AS c
@@ -96,46 +59,6 @@ func (q *Queries) ClearMarketplaceTokenPlatformCopies(ctx context.Context, arg C
 	row := q.db.QueryRow(ctx, clearMarketplaceTokenPlatformCopies, arg.OrganizationID, arg.LimitValue, arg.DecidedGeneration)
 	var i ClearMarketplaceTokenPlatformCopiesRow
 	err := row.Scan(&i.PlatformOnly, &i.BesideOrgCopy)
-	return i, err
-}
-
-const countMarketplaceTokenBackfill = `-- name: CountMarketplaceTokenBackfill :one
-SELECT
-    COUNT(*) FILTER (WHERE c.organization_id IS NULL AND om.id IS NOT NULL)::bigint AS unattributed,
-    COUNT(*) FILTER (WHERE c.marketplace_token IS NOT NULL AND om.id IS NOT NULL)::bigint AS legacy,
-    COUNT(*) FILTER (WHERE c.marketplace_token_hash IS NOT NULL)::bigint AS hashed,
-    COUNT(*) FILTER (WHERE om.id IS NULL)::bigint AS missing_organization
-FROM plugin_github_connections AS c
-LEFT JOIN projects AS p ON p.id = c.project_id
-LEFT JOIN organization_metadata AS om ON om.id = p.organization_id
-WHERE $1::text IS NULL
-   OR COALESCE(c.organization_id, p.organization_id) = $1::text
-`
-
-type CountMarketplaceTokenBackfillRow struct {
-	Unattributed        int64
-	Legacy              int64
-	Hashed              int64
-	MissingOrganization int64
-}
-
-// What the backfill has left to do across every organization, or in one
-// organization when organization_id is set. A connection without an
-// organization_id belongs to its project's organization. A connection whose
-// project's organization has no metadata row counts only as
-// missing_organization: the backfill can neither attribute it nor move its
-// plaintext token. projects.organization_id has no foreign key, so such a
-// project can exist; a connection with an organization_id always has a
-// metadata row, through plugin_github_connections_organization_id_fkey.
-func (q *Queries) CountMarketplaceTokenBackfill(ctx context.Context, organizationID pgtype.Text) (CountMarketplaceTokenBackfillRow, error) {
-	row := q.db.QueryRow(ctx, countMarketplaceTokenBackfill, organizationID)
-	var i CountMarketplaceTokenBackfillRow
-	err := row.Scan(
-		&i.Unattributed,
-		&i.Legacy,
-		&i.Hashed,
-		&i.MissingOrganization,
-	)
 	return i, err
 }
 
@@ -248,106 +171,6 @@ func (q *Queries) GetGitHubConnectionRowFixture(ctx context.Context, id uuid.UUI
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const listLegacyMarketplaceTokens = `-- name: ListLegacyMarketplaceTokens :many
-SELECT c.id, c.organization_id::text AS organization_id, c.marketplace_token::text AS legacy_token
-FROM plugin_github_connections AS c
-WHERE c.marketplace_token IS NOT NULL
-  AND c.organization_id IS NOT NULL
-  AND ($1::text IS NULL OR c.organization_id = $1::text)
-  AND ($2::uuid IS NULL OR c.id > $2::uuid)
-ORDER BY c.id
-LIMIT $3
-`
-
-type ListLegacyMarketplaceTokensParams struct {
-	OrganizationID pgtype.Text
-	After          uuid.NullUUID
-	LimitValue     int32
-}
-
-type ListLegacyMarketplaceTokensRow struct {
-	ID             uuid.UUID
-	OrganizationID string
-	LegacyToken    string
-}
-
-// The backfill's next page of connections that still hold a plaintext token,
-// paged by id, of one organization when organization_id is set. Connections
-// without an organization are left to AttributeGitHubConnections.
-func (q *Queries) ListLegacyMarketplaceTokens(ctx context.Context, arg ListLegacyMarketplaceTokensParams) ([]ListLegacyMarketplaceTokensRow, error) {
-	rows, err := q.db.Query(ctx, listLegacyMarketplaceTokens, arg.OrganizationID, arg.After, arg.LimitValue)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListLegacyMarketplaceTokensRow
-	for rows.Next() {
-		var i ListLegacyMarketplaceTokensRow
-		if err := rows.Scan(&i.ID, &i.OrganizationID, &i.LegacyToken); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMarketplaceTokenBackfillOrganizations = `-- name: ListMarketplaceTokenBackfillOrganizations :many
-SELECT
-    om.id AS organization_id,
-    om.name AS organization_name,
-    om.slug AS organization_slug,
-    COUNT(*) FILTER (WHERE c.organization_id IS NULL)::bigint AS unattributed,
-    COUNT(*) FILTER (WHERE c.marketplace_token IS NOT NULL)::bigint AS legacy
-FROM plugin_github_connections AS c
-LEFT JOIN projects AS p ON p.id = c.project_id
-JOIN organization_metadata AS om ON om.id = COALESCE(c.organization_id, p.organization_id)
-WHERE c.organization_id IS NULL OR c.marketplace_token IS NOT NULL
-GROUP BY om.id, om.name, om.slug
-ORDER BY om.name, om.id
-`
-
-type ListMarketplaceTokenBackfillOrganizationsRow struct {
-	OrganizationID   string
-	OrganizationName string
-	OrganizationSlug string
-	Unattributed     int64
-	Legacy           int64
-}
-
-// The organizations the backfill has work left in, with how much: connections
-// without an organization_id and plaintext tokens. A connection without an
-// organization_id belongs to its project's organization. Organizations without
-// a metadata row are left out, because the backfill cannot attribute their
-// connections.
-func (q *Queries) ListMarketplaceTokenBackfillOrganizations(ctx context.Context) ([]ListMarketplaceTokenBackfillOrganizationsRow, error) {
-	rows, err := q.db.Query(ctx, listMarketplaceTokenBackfillOrganizations)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListMarketplaceTokenBackfillOrganizationsRow
-	for rows.Next() {
-		var i ListMarketplaceTokenBackfillOrganizationsRow
-		if err := rows.Scan(
-			&i.OrganizationID,
-			&i.OrganizationName,
-			&i.OrganizationSlug,
-			&i.Unattributed,
-			&i.Legacy,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listMarketplaceTokensSealed = `-- name: ListMarketplaceTokensSealed :many

@@ -2070,12 +2070,6 @@ SET
 WHERE id = @id
   AND status = 'pending';
 
--- name: AdminTryLockSecretBackfill :one
--- Takes the transaction-level lock that keeps two runs of one secret backfill
--- from overlapping, on any admin replica. It reports false, without waiting,
--- when another run holds it. The lock is released when the transaction ends.
-SELECT pg_try_advisory_xact_lock(hashtextextended('secret-backfill:' || @backfill::text, 0)) AS locked;
-
 -- name: AdminListAssistantSlackMigrationTargets :many
 -- Every live assistant in live projects of an organization, with its live bound
 -- dedicated agent ID when present. Locked in assistant ID order so concurrent

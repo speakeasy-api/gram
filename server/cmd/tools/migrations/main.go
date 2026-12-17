@@ -13,10 +13,6 @@
 //     AUDIT_KIT_RUNTIME_SECURITY_BACKFILL.md. It defaults to a dry run.
 //   - remote-sessions-organization: PostgreSQL application-data backfill; see
 //     REMOTE_SESSIONS_ORGANIZATION_BACKFILL.md. It defaults to a dry run.
-//   - marketplace-tokens: PostgreSQL application-data backfill; see
-//     MARKETPLACE_TOKENS_BACKFILL.md. It defaults to a dry run.
-//   - functions-access-organization: PostgreSQL application-data backfill; see
-//     FUNCTIONS_ACCESS_ORGANIZATION_BACKFILL.md. It defaults to a dry run.
 //   - remote-mcp-catalogue-origin: PostgreSQL application-data backfill; see
 //     REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md. It defaults to a dry run.
 //   - mcp-sign-in-defaults: PostgreSQL application-data migration; see
@@ -86,10 +82,6 @@ func run() int {
 		return runAuditKitRuntimeSecurity(args, os.Stdout, os.Getenv)
 	case remoteSessionsOrganizationName:
 		return runRemoteSessionsOrganization(args, os.Stdout, os.Getenv)
-	case marketplaceTokensName:
-		return runMarketplaceTokens(args, os.Stdout, os.Getenv)
-	case functionsAccessOrganizationName:
-		return runFunctionsAccessOrganization(args, os.Stdout, os.Getenv)
 	case remoteMCPCatalogueOriginName:
 		return runRemoteMCPCatalogueOrigin(args, os.Stdout, os.Getenv)
 	case mcpSignInDefaultsName:
@@ -102,7 +94,7 @@ func run() int {
 		return runRiskFindingAttribution(args, os.Stdout, os.Getenv)
 	default:
 		// The unrecognized name is deliberately not echoed (log injection).
-		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, marketplace-tokens, functions-access-organization, remote-mcp-catalogue-origin, mcp-sign-in-defaults, remote-session-deadlines, header-display-names, risk-finding-attribution)")
+		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, remote-mcp-catalogue-origin, mcp-sign-in-defaults, remote-session-deadlines, header-display-names, risk-finding-attribution)")
 		return 2
 	}
 }

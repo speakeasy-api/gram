@@ -2588,24 +2588,6 @@ func (q *Queries) GetEnvironmentEntryFixture(ctx context.Context, arg GetEnviron
 	return i, err
 }
 
-const getFunctionsAccessOrganizationFixture = `-- name: GetFunctionsAccessOrganizationFixture :one
-SELECT organization_id, updated_at FROM functions_access WHERE id = $1
-`
-
-type GetFunctionsAccessOrganizationFixtureRow struct {
-	OrganizationID pgtype.Text
-	UpdatedAt      pgtype.Timestamptz
-}
-
-// Test-only fixture: reads a function runner key's organization, soft-deleted
-// or not.
-func (q *Queries) GetFunctionsAccessOrganizationFixture(ctx context.Context, id uuid.UUID) (GetFunctionsAccessOrganizationFixtureRow, error) {
-	row := q.db.QueryRow(ctx, getFunctionsAccessOrganizationFixture, id)
-	var i GetFunctionsAccessOrganizationFixtureRow
-	err := row.Scan(&i.OrganizationID, &i.UpdatedAt)
-	return i, err
-}
-
 const getFunctionsAccessRowFixture = `-- name: GetFunctionsAccessRowFixture :one
 SELECT id, seq, project_id, deployment_id, function_id, organization_id, encryption_key, encryption_key_org_encrypted, bearer_format, created_at, updated_at, deleted_at, deleted FROM functions_access WHERE id = $1
 `

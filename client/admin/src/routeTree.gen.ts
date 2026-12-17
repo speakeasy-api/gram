@@ -31,7 +31,6 @@ import { Route as PluginRepositoryMigrationsRouteImport } from './routes/plugin-
 import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as RegistryRouteImport } from './routes/registry'
 import { Route as RemoteSessionIssuersRouteImport } from './routes/remote-session-issuers'
-import { Route as SecretBackfillsRouteImport } from './routes/secret-backfills'
 import { Route as SelfServeRouteImport } from './routes/self-serve'
 import { Route as SignupOffersRouteImport } from './routes/signup-offers'
 import { Route as StokenCalculatorRouteImport } from './routes/stoken-calculator'
@@ -188,11 +187,6 @@ const RegistryRoute = RegistryRouteImport.update({
 const RemoteSessionIssuersRoute = RemoteSessionIssuersRouteImport.update({
   id: '/remote-session-issuers',
   path: '/remote-session-issuers',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SecretBackfillsRoute = SecretBackfillsRouteImport.update({
-  id: '/secret-backfills',
-  path: '/secret-backfills',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SelfServeRoute = SelfServeRouteImport.update({
@@ -477,7 +471,6 @@ export interface FileRoutesByFullPath {
   '/projects': typeof ProjectsRouteWithChildren
   '/registry': typeof RegistryRouteWithChildren
   '/remote-session-issuers': typeof RemoteSessionIssuersRouteWithChildren
-  '/secret-backfills': typeof SecretBackfillsRoute
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
@@ -542,7 +535,6 @@ export interface FileRoutesByTo {
   '/onboarding-steps': typeof OnboardingStepsRoute
   '/platform-mcp-feedback': typeof PlatformMcpFeedbackRoute
   '/plugin-repository-migrations': typeof PluginRepositoryMigrationsRoute
-  '/secret-backfills': typeof SecretBackfillsRoute
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
@@ -607,7 +599,6 @@ export interface FileRoutesById {
   '/projects': typeof ProjectsRouteWithChildren
   '/registry': typeof RegistryRouteWithChildren
   '/remote-session-issuers': typeof RemoteSessionIssuersRouteWithChildren
-  '/secret-backfills': typeof SecretBackfillsRoute
   '/self-serve': typeof SelfServeRoute
   '/signup-offers': typeof SignupOffersRoute
   '/stoken-calculator': typeof StokenCalculatorRoute
@@ -680,7 +671,6 @@ export interface FileRouteTypes {
     | '/projects'
     | '/registry'
     | '/remote-session-issuers'
-    | '/secret-backfills'
     | '/self-serve'
     | '/signup-offers'
     | '/stoken-calculator'
@@ -745,7 +735,6 @@ export interface FileRouteTypes {
     | '/onboarding-steps'
     | '/platform-mcp-feedback'
     | '/plugin-repository-migrations'
-    | '/secret-backfills'
     | '/self-serve'
     | '/signup-offers'
     | '/stoken-calculator'
@@ -809,7 +798,6 @@ export interface FileRouteTypes {
     | '/projects'
     | '/registry'
     | '/remote-session-issuers'
-    | '/secret-backfills'
     | '/self-serve'
     | '/signup-offers'
     | '/stoken-calculator'
@@ -881,7 +869,6 @@ export interface RootRouteChildren {
   ProjectsRoute: typeof ProjectsRouteWithChildren
   RegistryRoute: typeof RegistryRouteWithChildren
   RemoteSessionIssuersRoute: typeof RemoteSessionIssuersRouteWithChildren
-  SecretBackfillsRoute: typeof SecretBackfillsRoute
   SelfServeRoute: typeof SelfServeRoute
   SignupOffersRoute: typeof SignupOffersRoute
   StokenCalculatorRoute: typeof StokenCalculatorRoute
@@ -1043,13 +1030,6 @@ declare module '@tanstack/react-router' {
       path: '/remote-session-issuers'
       fullPath: '/remote-session-issuers'
       preLoaderRoute: typeof RemoteSessionIssuersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/secret-backfills': {
-      id: '/secret-backfills'
-      path: '/secret-backfills'
-      fullPath: '/secret-backfills'
-      preLoaderRoute: typeof SecretBackfillsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/self-serve': {
@@ -1627,7 +1607,6 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectsRoute: ProjectsRouteWithChildren,
   RegistryRoute: RegistryRouteWithChildren,
   RemoteSessionIssuersRoute: RemoteSessionIssuersRouteWithChildren,
-  SecretBackfillsRoute: SecretBackfillsRoute,
   SelfServeRoute: SelfServeRoute,
   SignupOffersRoute: SignupOffersRoute,
   StokenCalculatorRoute: StokenCalculatorRoute,

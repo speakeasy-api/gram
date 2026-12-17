@@ -71,7 +71,6 @@ import { adminGetProjectRedeployPreview } from "../funcs/adminGetProjectRedeploy
 import { adminGetRegistryEntry } from "../funcs/adminGetRegistryEntry.js";
 import { adminGetRegistryOktaCandidates } from "../funcs/adminGetRegistryOktaCandidates.js";
 import { adminGetRegistryPromotionCandidate } from "../funcs/adminGetRegistryPromotionCandidate.js";
-import { adminGetSecretBackfills } from "../funcs/adminGetSecretBackfills.js";
 import { adminGetSelfServeStatus } from "../funcs/adminGetSelfServeStatus.js";
 import { adminGetSession } from "../funcs/adminGetSession.js";
 import { adminGetSpendBreakdown } from "../funcs/adminGetSpendBreakdown.js";
@@ -133,9 +132,7 @@ import { adminReverifyAIProductDocument } from "../funcs/adminReverifyAIProductD
 import { adminRevokeAPIKeys } from "../funcs/adminRevokeAPIKeys.js";
 import { adminRollbackOrganizationEncryption } from "../funcs/adminRollbackOrganizationEncryption.js";
 import { adminRunIdleAPIKeyRevocation } from "../funcs/adminRunIdleAPIKeyRevocation.js";
-import { adminRunMarketplaceTokenBackfill } from "../funcs/adminRunMarketplaceTokenBackfill.js";
 import { adminRunOrganizationEncryption } from "../funcs/adminRunOrganizationEncryption.js";
-import { adminRunRunnerKeyOrganizationBackfill } from "../funcs/adminRunRunnerKeyOrganizationBackfill.js";
 import { adminRunTailscaleOAuthMigrationStep } from "../funcs/adminRunTailscaleOAuthMigrationStep.js";
 import { adminSaveRegistryEntry } from "../funcs/adminSaveRegistryEntry.js";
 import { adminSearchAPIKeyRevocationTargets } from "../funcs/adminSearchAPIKeyRevocationTargets.js";
@@ -207,7 +204,6 @@ import { AdminListOrganizationProjectsResult } from "../models/components/adminl
 import { AdminListProjectMcpServersResult } from "../models/components/adminlistprojectmcpserversresult.js";
 import { AdminListUserOrganizationsResult } from "../models/components/adminlistuserorganizationsresult.js";
 import { AdminListUsersResult } from "../models/components/adminlistusersresult.js";
-import { AdminMarketplaceTokenBackfill } from "../models/components/adminmarketplacetokenbackfill.js";
 import { AdminMcpServerHealth } from "../models/components/adminmcpserverhealth.js";
 import { AdminMcpServerResourceScopes } from "../models/components/adminmcpserverresourcescopes.js";
 import { AdminMcpServerToolCalls } from "../models/components/adminmcpservertoolcalls.js";
@@ -244,8 +240,6 @@ import { AdminRegistryPage } from "../models/components/adminregistrypage.js";
 import { AdminRegistryPromotionCandidate } from "../models/components/adminregistrypromotioncandidate.js";
 import { AdminRegistryPromotionCandidates } from "../models/components/adminregistrypromotioncandidates.js";
 import { AdminResolveOrganizationsResult } from "../models/components/adminresolveorganizationsresult.js";
-import { AdminRunnerKeyOrganizationBackfill } from "../models/components/adminrunnerkeyorganizationbackfill.js";
-import { AdminSecretBackfills } from "../models/components/adminsecretbackfills.js";
 import { AdminSelfServeStatus } from "../models/components/adminselfservestatus.js";
 import { AdminSession } from "../models/components/adminsession.js";
 import { AdminSignupOffer } from "../models/components/adminsignupoffer.js";
@@ -321,9 +315,7 @@ import { RetryRegistryPromotionDocsRequestBody } from "../models/components/retr
 import { RevokeAPIKeysRequestBody } from "../models/components/revokeapikeysrequestbody.js";
 import { RiskIDRequestBody } from "../models/components/riskidrequestbody.js";
 import { RollbackOrganizationEncryptionRequestBody } from "../models/components/rollbackorganizationencryptionrequestbody.js";
-import { RunMarketplaceTokenBackfillRequestBody } from "../models/components/runmarketplacetokenbackfillrequestbody.js";
 import { RunOrganizationEncryptionRequestBody } from "../models/components/runorganizationencryptionrequestbody.js";
-import { RunRunnerKeyOrganizationBackfillRequestBody } from "../models/components/runrunnerkeyorganizationbackfillrequestbody.js";
 import { RunTailscaleOAuthMigrationStepRequestBody } from "../models/components/runtailscaleoauthmigrationsteprequestbody.js";
 import { SaveRegistryEntryRequestBody } from "../models/components/saveregistryentryrequestbody.js";
 import { SetAdoptionDashboardURLRequestBody } from "../models/components/setadoptiondashboardurlrequestbody.js";
@@ -2843,55 +2835,6 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<RemoteSessionIssuer> {
     return unwrapAsync(adminUpdateGlobalIssuer(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * getSecretBackfills admin
-   *
-   * @remarks
-   * Previews the temporary secret backfills: what applying each would change now. Writes nothing.
-   */
-  async getSecretBackfills(
-    options?: RequestOptions,
-  ): Promise<AdminSecretBackfills> {
-    return unwrapAsync(adminGetSecretBackfills(
-      this,
-      options,
-    ));
-  }
-
-  /**
-   * runMarketplaceTokenBackfill admin
-   *
-   * @remarks
-   * Applies the marketplace token backfill to one organization or to all: gives each GitHub connection its project's organization, then moves each plaintext marketplace token to its hash and the copies its organization's transition state writes, sealed with this process's platform key. Install URLs do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress, and when this process's platform key fingerprint is not the one the operator checked.
-   */
-  async runMarketplaceTokenBackfill(
-    request: RunMarketplaceTokenBackfillRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminMarketplaceTokenBackfill> {
-    return unwrapAsync(adminRunMarketplaceTokenBackfill(
-      this,
-      request,
-      options,
-    ));
-  }
-
-  /**
-   * runRunnerKeyOrganizationBackfill admin
-   *
-   * @remarks
-   * Applies the runner key organization backfill to one organization or to all: sets functions_access.organization_id from each runner key's project, in batches that each commit on their own. Runner keys and deployed function runners do not change. Safe to run again; an interrupted run continues where it stopped. Refused while another run of it is in progress.
-   */
-  async runRunnerKeyOrganizationBackfill(
-    request: RunRunnerKeyOrganizationBackfillRequestBody,
-    options?: RequestOptions,
-  ): Promise<AdminRunnerKeyOrganizationBackfill> {
-    return unwrapAsync(adminRunRunnerKeyOrganizationBackfill(
       this,
       request,
       options,
