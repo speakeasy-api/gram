@@ -109,11 +109,16 @@ retried. An endpoint match alone never settles a request.
 
 A guide merged after the pinned version stays invisible until the module bump
 deploys, and nothing settles while the delivery schedule or the worker's
-delivery pause holds delivery. Before reconciling a still-parked request by
-hand, confirm the bump that ships its guide has deployed and an unpaused
-delivery run has completed since. Then check published guides and open guide
-PRs by both slug and endpoint, because an older approval's slug can differ from
-the guide that shipped for it.
+delivery pause holds delivery. If a merged guide with the approved slug is
+expected in the default repository, wait until the bump that ships it has
+deployed and an unpaused delivery run has completed, then check whether the
+request settled. Otherwise reconcile straight away: a missing GitHub App can
+park an approval before its first guide request was filed, so there may be no
+guide to wait for. Either way, check published guides, open guide PRs and
+request issues by both slug and endpoint, because an older approval's slug can
+differ from the guide that shipped for it. If nothing accounts for the
+promotion, confirm delivery config with a production operator and retry it
+only after the user confirms.
 
 Ship generated database migrations in a separate migration-only PR and apply
 them before merging and deploying the API and worker change. Configure external
