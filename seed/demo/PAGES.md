@@ -259,7 +259,7 @@ present in a developer's org and deliberately absent from the shared demo org.
 
 | Page                         | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Integrations / Triggers      | Acceptable empty states                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Integrations / Triggers      | Two active dashboard roots and one retained suspended cron trigger; inspect configuration and replacement guidance without disabling the organization.                                                                                                                                                                                                                                                                                                                     |
 | Settings                     | Render fine without seed data                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ChatGPT/Work usage split     | Later phase (`chatgpt:usage:metrics` rows)                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Logs page content            | Enterprise-gated for the demo account type (README change 7)                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -389,6 +389,18 @@ Channels is enabled with three synthetic, leased instances grouped under two exi
 ### [~] Assistants: workload identity bindings
 
 AIM-409 assistant fixtures use one ordinary project-pinned trust registration (nonempty illustrative platform issuer/JWKS URLs, no wildcard admission), exact root admission/assignment, and complete generation-1 binding mirror tuples. The fifth managed agent belongs only to the bound assistant and has no grants or outbound credentials. Dashboard roots are durable, not per-wake. The demo trust URLs are inert display fixtures; runtime creation instead uses the deployment's configured Speakeasy issuer and existing JWKS. Browser verification pending.
+
+### Triggers: retained suspended configuration
+
+The enabled demo/local organization includes **Suspended weekly summary**, a
+terminal cron trigger targeting the identity-bound assistant. Its schedule and
+note remain readable; the details view shows **Suspended**, replacement guidance,
+and no editing/Save controls. The two active dashboard roots remain usable. The
+seed does not create a Temporal schedule or credentials for the suspended row.
+Postflight checks require exactly this retained fixture without disabling the
+organization; project deletion cascades its row on reseed. Browser verification
+of the read-only details view is pending; seed safety and dashboard unit tests
+cover the data and rendering contracts separately.
 
 ### Assistants: runtime selection
 

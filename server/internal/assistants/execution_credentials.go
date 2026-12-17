@@ -75,6 +75,7 @@ func (s *ServiceCore) mintTurnCredential(ctx context.Context, assistant assistan
 	}
 	credential.SelectionProfileVersionID = uuid.NullUUID{UUID: versionID, Valid: true}
 	token, err := s.assistantTokens.MintTurnCredential(ctx, credential, assistanttokens.RuntimeBinding{
+		OriginEventID: event.ID, OriginTriggerID: trigger,
 		OrganizationID: assistant.OrganizationID, ProjectID: assistant.ProjectID,
 		AssistantID: assistant.ID, ThreadID: thread.ID, ChatID: thread.ChatID,
 	})

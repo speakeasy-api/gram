@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	slackclient "github.com/speakeasy-api/gram/server/internal/thirdparty/slack/client"
 	"github.com/speakeasy-api/gram/server/internal/toolconfig"
+	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 )
 
 const (
@@ -102,6 +103,10 @@ func (a *App) slackBotToken(ctx context.Context, triggerInstanceID string) (stri
 	if err != nil {
 		return "", fmt.Errorf("get trigger instance: %w", err)
 	}
+	return a.slackBotTokenForInstance(ctx, instance)
+}
+
+func (a *App) slackBotTokenForInstance(ctx context.Context, instance triggerrepo.TriggerInstance) (string, error) {
 	if instance.DefinitionSlug == DefinitionSlugSpeakeasySlack {
 		return a.speakeasySlackToken(ctx, instance)
 	}

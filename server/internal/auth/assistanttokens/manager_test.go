@@ -285,7 +285,9 @@ func TestMCPAuthFlowSeparatesStableCallbackFromAttempt(t *testing.T) {
 	manager := New("test-secret", nil, nil, nil, nil)
 	assistantID := uuid.New()
 	attemptID := uuid.NewString()
+	originEventID, originTriggerID := uuid.New(), uuid.New()
 	token, err := manager.GenerateMCPAuthFlow(MCPAuthFlowInput{
+		OriginEventID: originEventID, OriginTriggerID: originTriggerID,
 		OrgID:             "org-test",
 		ProjectID:         uuid.New(),
 		UserID:            "user-test",
@@ -309,6 +311,8 @@ func TestMCPAuthFlowSeparatesStableCallbackFromAttempt(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, assistantID.String(), claims.FlowID)
 	require.Equal(t, attemptID, claims.ID)
+	require.Equal(t, originEventID.String(), claims.OriginEventID)
+	require.Equal(t, originTriggerID.String(), claims.OriginTriggerID)
 	require.Equal(t, "https://auth.example.com", claims.OAuthServerIssuer)
 }
 
@@ -349,4 +353,22 @@ func requireUnauthorized(t *testing.T, err error) {
 	se := &oops.ShareableError{}
 	require.ErrorAs(t, err, &se)
 	require.Equal(t, oops.CodeUnauthorized, se.Code)
+}
+
+func TestRuntimeCredentialPreservesOAuthOrigin(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "runtime_oauth_origin")
+	eventID, triggerID := uuid.New(), uuid.New()
+	token, err := f.manager.MintTurnCredential(t.Context(), principalcredential.Credential{
+		OrganizationID: "org-test", ProjectID: f.projectID,
+		Principal: urn.NewPrincipal(urn.PrincipalTypeAgent, f.agentID.String()), AuthorizerUserID: f.userID,
+	}, RuntimeBinding{
+		OrganizationID: "org-test", ProjectID: f.projectID, AssistantID: f.assistantID, ThreadID: f.threadID, ChatID: f.chatID,
+		OriginEventID: eventID, OriginTriggerID: triggerID,
+	})
+	require.NoError(t, err)
+	_, claims, err := f.manager.AuthorizeRuntime(t.Context(), "Bearer "+token)
+	require.NoError(t, err)
+	require.Equal(t, eventID, claims.OriginEventID)
+	require.Equal(t, triggerID, claims.OriginTriggerID)
 }

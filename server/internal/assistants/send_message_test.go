@@ -14,7 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/assistants"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	assetsrepo "github.com/speakeasy-api/gram/server/internal/assets/repo"
+	"github.com/speakeasy-api/gram/server/internal/assistantidentity"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
@@ -23,6 +25,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsRepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	skillsrepo "github.com/speakeasy-api/gram/server/internal/skills/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 )
 
 func projectAssistantGrant(scope authz.Scope, projectID uuid.UUID) authz.Grant {
@@ -85,6 +89,7 @@ func (f *fakeDashboardIngestor) IngestDirect(ctx context.Context, instanceID uui
 		EventID:           uuid.NewString(),
 		CorrelationID:     ev.CorrelationID,
 		EventJSON:         payload,
+		RawPayload:        payload,
 		TriggerInstanceID: instanceID.String(),
 	})
 	if err != nil {
@@ -443,4 +448,44 @@ func TestSendMessageWithSkillsRequiresSkillRead(t *testing.T) {
 		SkillIds:    []string{uuid.NewString()},
 	})
 	requireOopsCode(t, err, oops.CodeForbidden)
+}
+
+func TestSendMessageAfterRestorationCreatesFreshDashboardAuthority(t *testing.T) {
+	t.Parallel()
+	svc, ctx, projectID, conn := newRBACServiceWithConn(t, "send_restored_authority")
+	ctx = authztest.WithExactGrants(t, ctx, assistantWriteGrant(projectID))
+	managed, err := svc.core.EnableManagedAssistant(ctx, "org-test", projectID, "user-test", true)
+	require.NoError(t, err)
+	original, err := svc.core.resolveDashboardTriggerInstance(ctx, "org-test", projectID, managed.ID, managed.Name)
+	require.NoError(t, err)
+	ingestor := &fakeDashboardIngestor{core: svc.core, assistantID: managed.ID}
+	svc.core.SetDashboardIngestor(ingestor)
+	require.NoError(t, testrepo.New(conn).DisableDelegationOrganizationFixture(ctx, "org-test"))
+	_, err = adminrepo.New(conn).SuspendOrganizationTriggers(ctx, "org-test")
+	require.NoError(t, err)
+	_, err = svc.SendMessage(ctx, &gen.SendMessagePayload{AssistantID: managed.ID.String(), Message: "while disabled"})
+	require.Error(t, err)
+	require.Equal(t, uuid.Nil, ingestor.lastInstance)
+	_, err = adminrepo.New(conn).AdminEnableOrganization(ctx, "org-test")
+	require.NoError(t, err)
+	// Restoration alone does not authorize background repair or resume old work.
+	_, err = svc.core.resolveDashboardTriggerInstance(ctx, "org-test", projectID, managed.ID, managed.Name)
+	require.ErrorContains(t, err, "explicitly create a replacement")
+	res, err := svc.SendMessage(ctx, &gen.SendMessagePayload{AssistantID: managed.ID.String(), Message: "new intentional message"})
+	require.NoError(t, err)
+	require.True(t, res.Accepted)
+	require.NotEqual(t, original, ingestor.lastInstance)
+	require.NotEqual(t, uuid.Nil, ingestor.lastInstance)
+	resolution, err := testIdentityService.Resolve(ctx, conn, "org-test", projectID, managed.ID, ingestor.lastInstance)
+	require.NoError(t, err)
+	require.Equal(t, assistantidentity.Active, resolution.State)
+	require.Equal(t, ingestor.lastInstance, resolution.Identity.TriggerID)
+	instances, err := triggerrepo.New(conn).ListTriggerInstances(ctx, projectID)
+	require.NoError(t, err)
+	require.Len(t, instances, 2)
+	for _, instance := range instances {
+		if instance.ID == original {
+			require.Equal(t, "suspended", instance.Status)
+		}
+	}
 }

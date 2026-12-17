@@ -11,6 +11,11 @@ import (
 // runTurnRequest bundles everything a backend needs to deliver one turn to
 // the runner's /threads/{thread_id}/turn endpoint.
 type runTurnRequest struct {
+	// AdmitSubmission coordinates control-plane submission with disablement.
+	// Acknowledged runtime work may execute after inactivity disablement.
+	// ServiceCore supplies it; nil is reserved for standalone protocol tests.
+	AdmitSubmission func(context.Context, func(context.Context) error) error
+
 	ThreadID               uuid.UUID
 	EventID                uuid.UUID
 	EventAttempt           int
@@ -119,4 +124,11 @@ func validateRuntimeBackend(runtime RuntimeBackend, backend string) error {
 		return nil
 	}
 	return fmt.Errorf("assistant runtime backend %q is not supported by configured provider %q", backend, runtime.Backend())
+}
+
+func (t runTurnRequest) admitSubmission(ctx context.Context, start func(context.Context) error) error {
+	if t.AdmitSubmission == nil {
+		return start(ctx)
+	}
+	return t.AdmitSubmission(ctx, start)
 }

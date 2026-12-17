@@ -1954,6 +1954,7 @@ export function buildAssistantTools(
             const slackTriggers = (list.triggers ?? []).filter(
               (t) =>
                 t.definitionSlug === "slack" &&
+                t.status !== "suspended" &&
                 t.targetKind === "assistant" &&
                 t.targetRef === (live.id ?? draft.assistantId),
             );
@@ -2069,7 +2070,8 @@ export function buildAssistantTools(
       (t) =>
         t.targetKind === "assistant" &&
         t.targetRef === assistantId &&
-        t.definitionSlug === "slack",
+        t.definitionSlug === "slack" &&
+        t.status !== "suspended",
     );
   };
 

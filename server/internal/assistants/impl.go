@@ -567,6 +567,9 @@ func (s *Service) Dispatch(ctx context.Context, task bgtriggers.Task) error {
 	if err != nil {
 		return fmt.Errorf("enqueue assistant trigger task: %w", err)
 	}
+	if result.Dropped {
+		return bgtriggers.ErrDispatchDropped
+	}
 	if !result.ShouldSignal || result.AssistantID == uuid.Nil {
 		return nil
 	}

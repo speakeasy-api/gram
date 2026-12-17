@@ -701,7 +701,10 @@ function ConfirmDisable({
           <DialogTitle>Disable {org.name}?</DialogTitle>
           <DialogDescription>
             Every member loses access to Speakeasy until the organization is
-            re-enabled.
+            re-enabled. Pending assistant work is canceled and trigger IDs are
+            permanently retired. Re-enabling does not replay canceled work or
+            reactivate triggers; automations require new trigger IDs. Work
+            already in flight is not immediately terminated.
           </DialogDescription>
         </DialogHeader>
         {failure && <Failure>{errorMessage(failure)}</Failure>}

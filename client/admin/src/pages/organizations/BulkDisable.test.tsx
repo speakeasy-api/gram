@@ -80,6 +80,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("BulkDisable", () => {
+  it("discloses permanent execution retirement before confirmation", async () => {
+    await openDialog();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "permanently retired for every organization",
+    );
+    expect(dialog.textContent).toContain("automations require new trigger IDs");
+    expect(dialog.textContent).toContain("not immediately terminated");
+    expect(mocks.bulkDisableOrganizations).not.toHaveBeenCalled();
+  });
+
   it("refuses a CSV without an id or slug column and sends nothing", async () => {
     await openDialog();
     upload("name\nAcme\n");

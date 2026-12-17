@@ -70,6 +70,7 @@ function makeDeps(overrides?: {
     definitionSlug: "slack",
     webhookUrl: "https://api.example.invalid/rpc/triggers/trig-slack-1/webhook",
   });
+  const triggersUpdate = vi.fn();
   const environmentsCreate = vi.fn();
   const environmentsUpdateBySlug = vi.fn();
   const assistantsUpdate = vi
@@ -97,7 +98,7 @@ function makeDeps(overrides?: {
     triggers: {
       list: triggersList,
       create: triggersCreate,
-      update: vi.fn(),
+      update: triggersUpdate,
       delete: vi.fn(),
     },
     toolsets: {
@@ -140,6 +141,7 @@ function makeDeps(overrides?: {
       agentsCreatePolicyGrant,
       triggersList,
       triggersCreate,
+      triggersUpdate,
       environmentsCreate,
       environmentsUpdateBySlug,
       registerPending: draft.registerPending,
@@ -148,6 +150,121 @@ function makeDeps(overrides?: {
 }
 
 describe("Slack onboarding tools", () => {
+  it.each([false, true])(
+    "the app guide ignores retired rows (replacement exists: %s)",
+    async (hasReplacement) => {
+      const { deps, spies } = makeDeps({
+        pendingSubmit: (_id, resolve) =>
+          resolve({ success: true, installed: true }),
+      });
+      const retired = {
+        id: "retired-slack",
+        definitionSlug: "slack",
+        targetKind: "assistant",
+        targetRef: "asst-1",
+        status: "suspended",
+      };
+      spies.triggersList.mockResolvedValue({
+        triggers: [
+          retired,
+          ...(hasReplacement
+            ? [
+                {
+                  ...retired,
+                  id: "active-slack",
+                  status: "active",
+                  webhookUrl: "https://example.invalid/active",
+                },
+              ]
+            : []),
+        ],
+      });
+      const tools = buildAssistantTools(deps);
+      const result = await asExecutable(tools.show_slack_app_guide).execute(
+        {},
+        { toolCallId: "guide-slack" },
+      );
+      if (hasReplacement) {
+        expect(result.ok).toBe(false);
+        expect(result.slack_trigger).toEqual(
+          expect.objectContaining({
+            id: "active-slack",
+            webhook_url: "https://example.invalid/active",
+          }),
+        );
+        expect(spies.registerPending).not.toHaveBeenCalled();
+      } else {
+        expect(result.ok).toBe(true);
+        expect(result.installed).toBe(true);
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "skips retired Slack IDs during confirmed setup (replacement exists: %s)",
+    async (hasReplacement) => {
+      const { deps, spies } = makeDeps({
+        pendingSubmit: (_id, resolve) =>
+          resolve({
+            success: true,
+            capabilities: ["send"],
+            events: [],
+            reply_mode: "threads",
+          }),
+      });
+      const retired = {
+        id: "retired-slack",
+        definitionSlug: "slack",
+        targetKind: "assistant",
+        targetRef: "asst-1",
+        status: "suspended",
+        config: {},
+      };
+      spies.triggersList.mockResolvedValue({
+        triggers: [
+          retired,
+          ...(hasReplacement
+            ? [
+                {
+                  ...retired,
+                  id: "active-slack",
+                  status: "active",
+                  webhookUrl: "https://example.invalid/active",
+                },
+              ]
+            : []),
+        ],
+      });
+      const tools = buildAssistantTools(deps);
+      const result = await asExecutable(tools.propose_slack_setup).execute(
+        {},
+        { toolCallId: "replace-slack" },
+      );
+      expect(result.ok).toBe(true);
+      expect(spies.registerPending).toHaveBeenCalled();
+      if (hasReplacement) {
+        expect(spies.triggersCreate).not.toHaveBeenCalled();
+        expect(spies.triggersUpdate).toHaveBeenCalledWith({
+          updateTriggerInstanceForm: expect.objectContaining({
+            id: "active-slack",
+            status: "active",
+          }),
+        });
+        expect(result.webhook_url).toBe("https://example.invalid/active");
+      } else {
+        expect(spies.triggersUpdate).not.toHaveBeenCalled();
+        expect(spies.triggersCreate).toHaveBeenCalledWith({
+          createTriggerInstanceForm: expect.objectContaining({
+            definitionSlug: "slack",
+            targetRef: "asst-1",
+          }),
+        });
+        expect(result.trigger_id).toBe("trig-slack-1");
+      }
+      expect(retired.status).toBe("suspended");
+    },
+  );
+
   it("creates a slack_app auth client, built-in grants, and auth-client trigger", async () => {
     const { deps, spies } = makeDeps({
       pendingSubmit: (_id, resolve) =>

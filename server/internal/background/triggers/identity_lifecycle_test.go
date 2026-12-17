@@ -367,3 +367,17 @@ func TestUpgradeDuringTriggerCreateBindsIt(t *testing.T) {
 	require.True(t, f.bound(t, item.ID))
 	require.Equal(t, assistantidentity.Active, f.resolve(t, legacy, item.ID).State)
 }
+
+func TestCreateCompensationPreservesSuspendedConfiguration(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	item, err := f.app.Create(t.Context(), f.createParams())
+	require.NoError(t, err)
+	require.NoError(t, triggerrepo.New(f.db).SuspendOrganizationTriggerInstances(t.Context(), item.OrganizationID))
+	require.NoError(t, f.app.CompensateCreateForTest(t.Context(), item))
+	got, err := triggerrepo.New(f.db).GetTriggerInstanceByID(t.Context(), triggerrepo.GetTriggerInstanceByIDParams{ID: item.ID, ProjectID: item.ProjectID})
+	require.NoError(t, err)
+	require.Equal(t, triggers.StatusSuspended, got.Status)
+	require.False(t, got.Deleted)
+	require.Equal(t, item.ConfigJson, got.ConfigJson)
+}

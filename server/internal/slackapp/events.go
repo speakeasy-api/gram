@@ -24,6 +24,8 @@ import (
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 )
 
+var errSuspendedSlackTrigger = errors.New("the Slack trigger was suspended; explicitly create a replacement trigger")
+
 const (
 	// EventsPath is the Speakeasy Slack app's Events API request URL.
 	EventsPath = "/slack/events"
@@ -44,6 +46,9 @@ const (
 	// DisabledReply is posted when the workspace's project has no active
 	// project assistant.
 	DisabledReply = "The project assistant isn't turned on for the Speakeasy project this workspace is connected to."
+
+	// suspendedTriggerReply acknowledges messages that cannot dispatch after retirement.
+	suspendedTriggerReply = "This Slack connection is unavailable because its trigger has been retired."
 
 	// UnavailableReply is posted when the Speakeasy deployment runs without
 	// assistants.
@@ -192,6 +197,12 @@ func (e *Events) route(ctx context.Context, summary triggers.SlackEventSummary, 
 	}
 
 	instance, err := e.triggerInstance(ctx, managed)
+	if errors.Is(err, errSuspendedSlackTrigger) {
+		// Passive messages cannot authorize a replacement identity. Acknowledge
+		// the event so Slack does not retry this terminal configuration.
+		e.reply(ctx, workspace.Token, summary, suspendedTriggerReply)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -232,10 +243,28 @@ func (e *Events) triggerInstance(ctx context.Context, managed assistantrepo.GetM
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin Slack trigger transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Share the canonical organization lock with assistant execution admission.
+	// This must precede trigger identity locks and remain held through commit.
+	disabledAt, err := assistantrepo.New(tx).LockOrganizationExecutionAdmission(ctx, managed.ProjectID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && disabledAt.Valid) {
+		return triggerrepo.TriggerInstance{}, errors.New("organization is unavailable for Slack trigger provisioning")
+	}
+	if err != nil {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock Slack trigger organization admission: %w", err)
+	}
 	queries := triggerrepo.New(tx)
 	lookup := triggerrepo.GetSpeakeasySlackTriggerInstanceParams{ProjectID: managed.ProjectID, TargetKind: triggers.TargetKindAssistant, TargetRef: managed.ID.String()}
 	instance, err := queries.GetSpeakeasySlackTriggerInstance(ctx, lookup)
 	if errors.Is(err, pgx.ErrNoRows) {
+		suspended, lookupErr := assistantrepo.New(tx).HasSuspendedAssistantDirectTrigger(ctx, assistantrepo.HasSuspendedAssistantDirectTriggerParams{
+			ProjectID: managed.ProjectID, TargetRef: managed.ID.String(), DefinitionSlug: "speakeasy_slack",
+		})
+		if lookupErr != nil {
+			return triggerrepo.TriggerInstance{}, fmt.Errorf("check suspended Slack trigger: %w", lookupErr)
+		}
+		if suspended {
+			return triggerrepo.TriggerInstance{}, errSuspendedSlackTrigger
+		}
 		instance, err = queries.CreateSpeakeasySlackTriggerInstance(ctx, triggerrepo.CreateSpeakeasySlackTriggerInstanceParams{
 			OrganizationID: managed.OrganizationID,
 			ProjectID:      managed.ProjectID,

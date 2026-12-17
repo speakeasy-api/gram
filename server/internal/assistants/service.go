@@ -432,6 +432,8 @@ func assistantRecordFromUpdateRow(row assistantrepo.UpdateAssistantRow) assistan
 }
 
 type EnqueueResult struct {
+	// Dropped marks a terminal no-work outcome, not an accepted duplicate.
+	Dropped      bool
 	AssistantID  uuid.UUID
 	ThreadID     uuid.UUID
 	ShouldSignal bool
@@ -2677,33 +2679,6 @@ func (s *ServiceCore) reapRuntimeRow(ctx context.Context, record assistantRuntim
 	return true
 }
 
-// triggerTargetsForeignAssistant reports whether the trigger that produced a
-// task belongs to a different project than the assistant the task names. A
-// trigger must only drive assistants in its own project; this catches rows
-// written before that rule was enforced at write time. The lookup includes
-// soft-deleted triggers, so a queued delivery from a deleted cross-project
-// trigger is refused too. A trigger id that resolves to no row is refused. A
-// task with no trigger is not refused here.
-func (s *ServiceCore) triggerTargetsForeignAssistant(ctx context.Context, triggerInstanceID string, assistantProjectID uuid.UUID) (bool, error) {
-	if triggerInstanceID == "" {
-		return false, nil
-	}
-
-	id, err := uuid.Parse(triggerInstanceID)
-	if err != nil {
-		return false, fmt.Errorf("parse dispatching trigger id: %w", err)
-	}
-
-	triggerProjectID, err := triggerrepo.New(s.db).GetTriggerInstanceProjectIncludingDeleted(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("load dispatching trigger: %w", err)
-	}
-	return triggerProjectID != assistantProjectID, nil
-}
-
 func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Task) (EnqueueResult, error) {
 	assistantID, err := uuid.Parse(task.TargetRef)
 	if err != nil {
@@ -2716,7 +2691,7 @@ func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Ta
 			attr.SlogAssistantID(assistantID.String()),
 			attr.SlogTriggerInstanceID(task.TriggerInstanceID),
 		)
-		return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false}, nil
+		return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
 	}
 	assistant, err := s.getAssistantForDispatch(ctx, assistantID)
 	switch {
@@ -2729,27 +2704,16 @@ func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Ta
 			attr.SlogAssistantID(assistantID.String()),
 			attr.SlogTriggerInstanceID(task.TriggerInstanceID),
 		)
-		return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false}, nil
+		return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
 	case err != nil:
 		return EnqueueResult{}, err
-	}
-	foreign, err := s.triggerTargetsForeignAssistant(ctx, task.TriggerInstanceID, assistant.ProjectID)
-	if err != nil {
-		return EnqueueResult{}, err
-	}
-	if foreign {
-		// Retrying cannot make the projects match, so drop the dispatch.
-		s.logger.WarnContext(ctx, "skipping trigger dispatch: trigger is missing or in a different project from the assistant",
-			attr.SlogAssistantID(assistantID.String()),
-			attr.SlogTriggerInstanceID(task.TriggerInstanceID),
-		)
-		return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false}, nil
 	}
 	if assistant.Status != StatusActive {
 		return EnqueueResult{
 			AssistantID:  assistant.ID,
 			ThreadID:     uuid.Nil,
 			ShouldSignal: false,
+			Dropped:      true,
 		}, nil
 	}
 
@@ -2779,27 +2743,90 @@ func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Ta
 		_ = tx.Rollback(ctx)
 	}()
 
+	if err := lockOrganizationExecutionTx(ctx, tx, assistant.ProjectID); err != nil {
+		if errors.Is(err, errOrganizationExecutionDisabled) {
+			return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
+		}
+		return EnqueueResult{}, err
+	}
+
 	queries := assistantrepo.New(tx)
 	if err := queries.AcquireAssistantAdvisoryLock(ctx, assistant.ID.String()); err != nil {
 		return EnqueueResult{}, fmt.Errorf("lock assistant ingestion: %w", err)
 	}
 	current, err := queries.GetAssistantForDispatch(ctx, assistant.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false}, nil
+		return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
 	}
 	if err != nil {
 		return EnqueueResult{}, fmt.Errorf("revalidate assistant ingestion: %w", err)
 	}
 	if current.Status != StatusActive {
-		return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false}, nil
+		return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
 	}
+	// Queued tasks can outlive organization suspension and restoration. Check
+	// the current trigger under admission locks, and hold it through commit so
+	// deletion or retargeting cannot race the event insertion.
+	if triggerInstanceID.Valid {
+		targetRef, err := queries.LockActiveAssistantTriggerForEnqueue(ctx, assistantrepo.LockActiveAssistantTriggerForEnqueueParams{
+			ID:             triggerInstanceID.UUID,
+			ProjectID:      current.ProjectID,
+			OrganizationID: current.OrganizationID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
+		}
+		if err != nil {
+			return EnqueueResult{}, fmt.Errorf("revalidate assistant trigger ingestion: %w", err)
+		}
+		// Legacy targets may use any UUID spelling accepted by dispatch. Compare
+		// identity under the row lock without changing stored Slack routing text.
+		targetID, err := uuid.Parse(targetRef)
+		if err != nil || targetID != current.ID {
+			return EnqueueResult{AssistantID: uuid.Nil, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
+		}
+	}
+
+	if sourceKind == sourceKindDashboard {
+		var request dashboardIngestPayload
+		if err := json.Unmarshal(sourcePayloadJSON, &request); err != nil {
+			return EnqueueResult{}, fmt.Errorf("decode dashboard request identity: %w", err)
+		}
+		if request.IdempotencyKey != "" {
+			// Match direct ingress so delivery logs and runtime telemetry correlate.
+			// Legacy requests remain discoverable by their sender and original key.
+			task.EventID = bgtriggers.DashboardEventID(triggerInstanceID.UUID, request.UserID, request.IdempotencyKey)
+			// The assistant advisory lock serializes every enqueue, including
+			// retries that now carry a different dashboard trigger/event UUID.
+			previous, err := queries.FindDashboardMessageRequest(ctx, assistantrepo.FindDashboardMessageRequestParams{
+				ProjectID: current.ProjectID, AssistantID: current.ID, IdempotencyKey: request.IdempotencyKey, UserID: request.UserID,
+			})
+			if err == nil {
+				return EnqueueResult{AssistantID: current.ID, ThreadID: previous.ThreadID, ShouldSignal: previous.ActiveRoot, Dropped: false}, nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return EnqueueResult{}, fmt.Errorf("find prior dashboard admission: %w", err)
+			}
+		}
+	}
+
 	if sourceKind == sourceKindWake && triggerInstanceID.Valid {
 		// Hold the same lock as failure cleanup through the event commit. A
 		// late attempt must not enqueue after the wake became terminal.
 		if _, err := triggerrepo.New(tx).LockActiveWake(ctx, triggerInstanceID.UUID); errors.Is(err, pgx.ErrNoRows) {
-			return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false}, nil
+			return EnqueueResult{AssistantID: assistant.ID, ThreadID: uuid.Nil, ShouldSignal: false, Dropped: true}, nil
 		} else if err != nil {
 			return EnqueueResult{}, fmt.Errorf("lock wake for enqueue: %w", err)
+		}
+	}
+
+	// A fresh, validated external trigger is explicit execution authority after
+	// restoration. Provision a fresh continuation root before accepting its
+	// work, so wakes and OAuth resumes do not depend on a separate dashboard
+	// send. Retired tasks returned above can never perform this repair.
+	if triggerInstanceID.Valid && sourceKind != sourceKindDashboard {
+		if err := s.ensureDashboardTrigger(ctx, tx, current.OrganizationID, current.ProjectID, current.ID, current.Name, true); err != nil {
+			return EnqueueResult{}, fmt.Errorf("ensure assistant continuation root: %w", err)
 		}
 	}
 
@@ -2853,6 +2880,7 @@ func (s *ServiceCore) EnqueueTriggerTask(ctx context.Context, task bgtriggers.Ta
 		AssistantID:  assistant.ID,
 		ThreadID:     threadID,
 		ShouldSignal: true,
+		Dropped:      false,
 	}, nil
 }
 
@@ -3107,6 +3135,10 @@ func (s *ServiceCore) admitPendingThreadsV2(ctx context.Context, assistant assis
 		_ = tx.Rollback(ctx)
 	}()
 
+	if err := lockOrganizationExecutionTx(ctx, tx, assistant.ProjectID); err != nil {
+		return AdmitPendingThreadsResult{}, err
+	}
+
 	queries := assistantrepo.New(tx)
 	if err := queries.AcquireAssistantAdvisoryLock(ctx, assistant.ID.String()); err != nil {
 		return AdmitPendingThreadsResult{}, fmt.Errorf("acquire assistant advisory lock: %w", err)
@@ -3255,6 +3287,10 @@ func (s *ServiceCore) EnsureWarmupThread(ctx context.Context, assistantID uuid.U
 		_ = tx.Rollback(ctx)
 	}()
 
+	if err := lockOrganizationExecutionTx(ctx, tx, assistant.ProjectID); err != nil {
+		return noop, err
+	}
+
 	queries := assistantrepo.New(tx)
 	if err := queries.AcquireAssistantAdvisoryLock(ctx, assistant.ID.String()); err != nil {
 		return noop, fmt.Errorf("acquire assistant advisory lock: %w", err)
@@ -3366,6 +3402,21 @@ func (s *ServiceCore) ReleaseWarmupRuntime(ctx context.Context, projectID, assis
 }
 
 func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, threadID uuid.UUID) (ProcessThreadEventsResult, error) {
+	// A delayed activity must not provision a runtime for a disabled organization.
+	if err := s.admitExecutionSubmission(projectID, nil, executionAdmissionTimeout)(ctx, func(context.Context) error { return nil }); err != nil {
+		if errors.Is(err, errOrganizationExecutionDisabled) {
+			return ProcessThreadEventsResult{
+				AssistantID:         uuid.Nil,
+				WarmUntil:           time.Time{},
+				WarmTTLSeconds:      0,
+				RuntimeActive:       false,
+				RetryAdmission:      false,
+				ProcessedAnyEvent:   false,
+				BootstrappedRuntime: false,
+			}, nil
+		}
+		return ProcessThreadEventsResult{}, err
+	}
 	bootstrappedRuntime := false
 	thread, assistant, runtimeRecord, err := s.loadThreadContext(ctx, projectID, threadID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -3393,6 +3444,21 @@ func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, thread
 		}, nil
 	}
 	if err != nil {
+		return ProcessThreadEventsResult{}, err
+	}
+
+	if err := s.checkRuntimeReservation(ctx, runtimeRecord); err != nil {
+		if errors.Is(err, errOrganizationExecutionDisabled) || errors.Is(err, errRuntimeAuthorityRetired) {
+			return ProcessThreadEventsResult{
+				AssistantID:         assistant.ID,
+				WarmUntil:           time.Time{},
+				WarmTTLSeconds:      0,
+				RuntimeActive:       false,
+				RetryAdmission:      false,
+				ProcessedAnyEvent:   false,
+				BootstrappedRuntime: false,
+			}, nil
+		}
 		return ProcessThreadEventsResult{}, err
 	}
 
@@ -3466,6 +3532,17 @@ func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, thread
 	processedAny := false
 	for {
 		event, ok, err := s.claimRuntimeEvent(ctx, runtimeRecord, thread.ID)
+		if errors.Is(err, errOrganizationExecutionDisabled) || errors.Is(err, errRuntimeAuthorityRetired) {
+			return ProcessThreadEventsResult{
+				AssistantID:         assistant.ID,
+				WarmUntil:           time.Time{},
+				WarmTTLSeconds:      0,
+				RuntimeActive:       false,
+				RetryAdmission:      false,
+				ProcessedAnyEvent:   processedAny,
+				BootstrappedRuntime: false,
+			}, nil
+		}
 		if err != nil {
 			return ProcessThreadEventsResult{}, err
 		}
@@ -3488,6 +3565,17 @@ func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, thread
 		}
 		currentSkillSnapshot, runErr := s.processEventTurnWithProtocol(turnCtx, thread, assistant, runtimeRecord, event, protocol)
 		stopLeaseHeartbeat()
+		if errors.Is(runErr, errOrganizationExecutionDisabled) || errors.Is(runErr, errRuntimeAuthorityRetired) {
+			return ProcessThreadEventsResult{
+				AssistantID:         assistant.ID,
+				WarmUntil:           time.Time{},
+				WarmTTLSeconds:      0,
+				RuntimeActive:       false,
+				RetryAdmission:      false,
+				ProcessedAnyEvent:   processedAny,
+				BootstrappedRuntime: false,
+			}, nil
+		}
 		if runErr != nil {
 			s.logger.WarnContext(ctx, "assistant turn failed",
 				attr.SlogAssistantThreadID(thread.ID.String()),
@@ -3545,7 +3633,7 @@ func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, thread
 					// re-admission below reserves a fresh VM instead of redispatching
 					// onto this dead one.
 					failCtx, cancelFail := context.WithTimeout(context.WithoutCancel(ctx), teardownCapCleanupTimeout)
-					err := s.failEvent(failCtx, thread.ProjectID, event.ID, fmt.Errorf("exceeded %d runtime teardowns: %w", maxRuntimeTeardowns, runErr))
+					err := s.failEvent(failCtx, thread.ProjectID, event.ID, event.Attempts, fmt.Errorf("exceeded %d runtime teardowns: %w", maxRuntimeTeardowns, runErr))
 					cancelFail()
 					if err != nil {
 						return ProcessThreadEventsResult{}, err
@@ -3597,7 +3685,7 @@ func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, thread
 						attr.SlogError(healErr),
 					)
 					s.emitAssistantTelemetry(turnCtx, assistant, thread, &runtimeRecord, &event, "event_terminal", "assistant self-heal failed", "ERROR", healErr)
-					if err := s.failEvent(ctx, thread.ProjectID, event.ID, fmt.Errorf("self-heal failed: %w", healErr)); err != nil {
+					if err := s.failEvent(ctx, thread.ProjectID, event.ID, event.Attempts, fmt.Errorf("self-heal failed: %w", healErr)); err != nil {
 						return ProcessThreadEventsResult{}, err
 					}
 					warmUntil := time.Now().UTC().Add(time.Duration(assistant.WarmTTLSeconds) * time.Second)
@@ -3646,7 +3734,7 @@ func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, thread
 					message = "assistant event identity rejected"
 				}
 				s.emitAssistantTelemetry(turnCtx, assistant, thread, &runtimeRecord, &event, "event_terminal", message, "ERROR", runErr)
-				if err := s.failEvent(ctx, thread.ProjectID, event.ID, runErr); err != nil {
+				if err := s.failEvent(ctx, thread.ProjectID, event.ID, event.Attempts, runErr); err != nil {
 					return ProcessThreadEventsResult{}, err
 				}
 				warmUntil := time.Now().UTC().Add(time.Duration(assistant.WarmTTLSeconds) * time.Second)
@@ -3668,7 +3756,7 @@ func (s *ServiceCore) ProcessThreadEvents(ctx context.Context, projectID, thread
 			// event. The warm runtime stays up for subsequent events.
 			if event.Attempts >= maxEventAttempts && !errors.Is(runErr, ErrRuntimeInvocationBusy) {
 				s.emitAssistantTelemetry(turnCtx, assistant, thread, &runtimeRecord, &event, "event_terminal", "assistant event exceeded max attempts", "ERROR", runErr)
-				if err := s.failEvent(ctx, thread.ProjectID, event.ID, fmt.Errorf("exceeded %d attempts: %w", maxEventAttempts, runErr)); err != nil {
+				if err := s.failEvent(ctx, thread.ProjectID, event.ID, event.Attempts, fmt.Errorf("exceeded %d attempts: %w", maxEventAttempts, runErr)); err != nil {
 					return ProcessThreadEventsResult{}, err
 				}
 				warmUntil := time.Now().UTC().Add(time.Duration(assistant.WarmTTLSeconds) * time.Second)
@@ -3834,6 +3922,7 @@ func (s *ServiceCore) processEventTurnWithProtocol(
 		}
 	}
 	if err := protocol.RunTurn(ctx, runtime, runTurnRequest{
+		AdmitSubmission:        s.admitExecutionSubmission(assistant.ProjectID, &event, executionAdmissionTimeout),
 		EventID:                event.ID,
 		EventAttempt:           event.Attempts,
 		CanonicalUserMessageID: canonicalUserMessageID,
@@ -4750,7 +4839,22 @@ func decodePersistedToolCalls(raw []byte) ([]runtimeToolCall, error) {
 }
 
 func (s *ServiceCore) claimNextPendingEvent(ctx context.Context, projectID, threadID uuid.UUID) (assistantThreadEventRecord, bool, error) {
-	return claimNextPendingEventWithQueries(ctx, assistantrepo.New(s.db), projectID, threadID)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return assistantThreadEventRecord{}, false, fmt.Errorf("begin pending event admission: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockOrganizationExecutionTx(ctx, tx, projectID); err != nil {
+		return assistantThreadEventRecord{}, false, err
+	}
+	event, claimed, err := claimNextPendingEventWithQueries(ctx, assistantrepo.New(tx), projectID, threadID)
+	if err != nil {
+		return assistantThreadEventRecord{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return assistantThreadEventRecord{}, false, fmt.Errorf("commit pending event admission: %w", err)
+	}
+	return event, claimed, nil
 }
 
 func claimNextPendingEventWithQueries(ctx context.Context, queries *assistantrepo.Queries, projectID, threadID uuid.UUID) (assistantThreadEventRecord, bool, error) {
@@ -4815,12 +4919,14 @@ func (s *ServiceCore) recordTurnClassification(ctx context.Context, assistantID,
 	))
 }
 
-func (s *ServiceCore) failEvent(ctx context.Context, projectID, eventID uuid.UUID, runErr error) error {
+func (s *ServiceCore) failEvent(ctx context.Context, projectID, eventID uuid.UUID, claimedAttempt int, runErr error) error {
 	err := assistantrepo.New(s.db).FailAssistantThreadEvent(ctx, assistantrepo.FailAssistantThreadEventParams{
-		FailedStatus: eventStatusFailed,
-		LastError:    conv.ToPGText(runErr.Error()),
-		EventID:      eventID,
-		ProjectID:    projectID,
+		ProcessingStatus: eventStatusProcessing,
+		ClaimedAttempt:   int64(claimedAttempt),
+		FailedStatus:     eventStatusFailed,
+		LastError:        conv.ToPGText(runErr.Error()),
+		EventID:          eventID,
+		ProjectID:        projectID,
 	})
 	if err != nil {
 		return fmt.Errorf("fail assistant thread event: %w", err)

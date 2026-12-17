@@ -2119,6 +2119,7 @@ WHERE ti.organization_id = @organization_id
   AND ti.definition_slug = 'slack'
   AND ti.target_kind = 'assistant'
   AND ti.target_ref = @assistant_id::text
+  AND ti.status <> 'suspended'
   AND ti.deleted IS FALSE
 ORDER BY ti.created_at, ti.id
 FOR UPDATE OF ti;
@@ -2231,6 +2232,7 @@ SET
 WHERE id = @id
   AND organization_id = @organization_id
   AND project_id = @project_id
+  AND status <> 'suspended'
   AND deleted IS FALSE
 RETURNING
     id,
@@ -2471,6 +2473,84 @@ LIMIT @row_limit;
 INSERT INTO remote_session_issuers (slug, issuer, project_id)
 VALUES (@slug, @issuer, sqlc.narg('project_id'))
 RETURNING id;
+
+-- name: CountOrganizationsWithoutOrganizationUserSessionIssuer :one
+-- How many active organizations have no live organization-level user session
+-- issuer.
+SELECT count(*)::bigint
+FROM organization_metadata AS o
+WHERE o.disabled_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_issuers AS issuer
+    WHERE issuer.organization_id = o.id
+      AND issuer.project_id IS NULL
+      AND issuer.deleted IS FALSE
+  );
+
+-- name: CancelOrganizationAssistantEvents :exec
+-- Caller holds the organization metadata FOR UPDATE lock. Terminalize queued
+-- work rather than replaying it when access is restored; retain all payloads.
+UPDATE assistant_thread_events AS event
+SET status = 'cancelled',
+    last_error = 'organization execution suspended',
+    processed_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+FROM assistants AS assistant
+WHERE assistant.id = event.assistant_id
+  AND assistant.project_id = event.project_id
+  AND event.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = @organization_id)
+  AND assistant.organization_id = @organization_id
+  AND event.status IN ('pending', 'processing')
+  AND event.deleted IS FALSE;
+
+-- name: SuspendOrganizationTriggers :many
+-- Lock and return each changed identity's prior state for an atomic audit.
+WITH previous AS MATERIALIZED (
+    SELECT trigger.* FROM trigger_instances AS trigger
+    WHERE trigger.organization_id = @organization_id
+      AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = @organization_id)
+      AND trigger.status <> 'suspended'
+      AND (trigger.definition_slug <> 'wake' OR trigger.status NOT IN ('fired', 'cancelled'))
+      AND trigger.deleted IS FALSE
+    ORDER BY trigger.id
+    FOR UPDATE
+)
+UPDATE trigger_instances AS trigger
+SET status = 'suspended', updated_at = clock_timestamp()
+FROM previous
+WHERE trigger.id = previous.id
+RETURNING previous.*, trigger.updated_at AS suspended_at;
+
+-- name: AdminInsertExecutionSuspensionFixture :exec
+-- Synthetic organization/project-owned queue and cron fixture.
+WITH assistant AS (
+    INSERT INTO assistants (project_id, organization_id, name, model, instructions)
+    VALUES (@project_id, @organization_id, 'Example assistant', 'example/model', 'Example instructions')
+    RETURNING id
+), chat AS (
+    INSERT INTO chats (project_id, organization_id)
+    VALUES (@project_id, @organization_id)
+    RETURNING id
+), thread AS (
+    INSERT INTO assistant_threads (assistant_id, project_id, correlation_id, chat_id, source_kind)
+    SELECT assistant.id, @project_id, 'example', chat.id, 'manual'
+    FROM assistant, chat
+    RETURNING id, assistant_id
+), trigger AS (
+    INSERT INTO trigger_instances (organization_id, project_id, definition_slug, name, target_kind, target_ref, target_display, status)
+    SELECT @organization_id, @project_id, 'cron', 'Example ' || fixture.status, 'assistant', assistant.id::text, 'Example assistant', fixture.status
+    FROM assistant CROSS JOIN (VALUES ('active'), ('paused'), ('fired'), ('cancelled')) AS fixture(status)
+)
+INSERT INTO assistant_thread_events (assistant_thread_id, assistant_id, project_id, event_id, correlation_id, status, normalized_payload_json)
+SELECT thread.id, thread.assistant_id, @project_id, fixture.status, 'example', fixture.status, '{"text":"preserved example"}'::jsonb
+FROM thread CROSS JOIN (VALUES ('pending'), ('processing'), ('completed'), ('failed')) AS fixture(status);
+
+-- name: AdminGetExecutionSuspensionFixture :one
+SELECT array_agg(event.status ORDER BY event.event_id)::text[] AS statuses,
+       count(*) FILTER (WHERE event.normalized_payload_json->>'text' = 'preserved example' AND event.deleted IS FALSE) AS retained_events,
+       (SELECT array_agg(trigger.status ORDER BY trigger.name)::text[] FROM trigger_instances AS trigger WHERE trigger.project_id = @project_id) AS trigger_statuses
+FROM assistant_thread_events AS event
+WHERE event.project_id = @project_id;
 
 -- name: AdminSetServerSignInProviderFixture :exec
 UPDATE mcp_servers SET remote_session_issuer_id = @remote_session_issuer_id WHERE id = @id;

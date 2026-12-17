@@ -136,6 +136,9 @@ func (s *ServiceCore) EnableManagedAssistant(
 		// Repair managed assistants provisioned before dashboard ingress existed:
 		// the trigger is provisioned lazily here so re-running enable is enough.
 		if err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if err := lockOrganizationExecutionTx(ctx, tx, projectID); err != nil {
+				return err
+			}
 			// Repair any bound agent, including a suspended or revoked one, so
 			// the ceiling is in place when it becomes active again.
 			if provisionIdentity && existing.IdentityState != string(assistantidentity.NeverConfigured) {
@@ -143,7 +146,7 @@ func (s *ServiceCore) EnableManagedAssistant(
 					return err
 				}
 			}
-			return s.ensureDashboardTrigger(ctx, tx, organizationID, projectID, existing.ID, existing.Name)
+			return s.ensureDashboardTrigger(ctx, tx, organizationID, projectID, existing.ID, existing.Name, true)
 		}); err != nil {
 			return assistantRecord{}, fmt.Errorf("heal managed assistant dashboard trigger: %w", err)
 		}
@@ -277,7 +280,28 @@ func dashboardTriggerTarget(projectID, assistantID uuid.UUID) triggerrepo.ListAc
 // when absent. Idempotent so the enable fast path can heal a managed assistant
 // that predates dashboard ingress without depending on a fresh create. A new
 // trigger is bound to the assistant's workload identity like any other root.
-func (s *ServiceCore) ensureDashboardTrigger(ctx context.Context, tx pgx.Tx, organizationID string, projectID, assistantID uuid.UUID, name string) error {
+// allowReplacement is reserved for explicit enable/configuration and authorized
+// user sends. Background credential repair cannot replace suspended authority.
+// The caller must hold organization execution admission before any identity locks.
+func (s *ServiceCore) ensureDashboardTrigger(ctx context.Context, tx pgx.Tx, organizationID string, projectID, assistantID uuid.UUID, name string, allowReplacement bool) error {
+	// An active explicit replacement wins over suspended history. Missing roots
+	// may only be repaired when no prior authority was retired by suspension.
+	instances, err := triggerrepo.New(tx).ListActiveTriggerInstancesByTarget(ctx, dashboardTriggerTarget(projectID, assistantID))
+	if err != nil {
+		return fmt.Errorf("find dashboard trigger: %w", err)
+	}
+	if len(instances) > 0 {
+		return nil
+	}
+	suspended, err := assistantrepo.New(tx).HasSuspendedAssistantDirectTrigger(ctx, assistantrepo.HasSuspendedAssistantDirectTriggerParams{
+		ProjectID: projectID, TargetRef: assistantID.String(), DefinitionSlug: sourceKindDashboard,
+	})
+	if err != nil {
+		return fmt.Errorf("check suspended dashboard trigger: %w", err)
+	}
+	if suspended && !allowReplacement {
+		return errors.New("dashboard trigger was suspended; explicitly create a replacement trigger")
+	}
 	item, err := triggerrepo.New(tx).CreateDashboardTriggerInstance(ctx, triggerrepo.CreateDashboardTriggerInstanceParams{
 		OrganizationID: organizationID,
 		ProjectID:      projectID,
@@ -327,6 +351,10 @@ func (s *ServiceCore) createManagedAssistant(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := lockOrganizationExecutionTx(ctx, tx, projectID); err != nil {
+		return assistantRecord{}, err
+	}
+
 	queries := assistantrepo.New(tx)
 	created, err := queries.CreateAssistant(ctx, assistantrepo.CreateAssistantParams{
 		ProjectID:       projectID,
@@ -360,7 +388,7 @@ func (s *ServiceCore) createManagedAssistant(
 			return assistantRecord{}, err
 		}
 	}
-	if err := s.ensureDashboardTrigger(ctx, tx, organizationID, projectID, record.ID, name); err != nil {
+	if err := s.ensureDashboardTrigger(ctx, tx, organizationID, projectID, record.ID, name, true); err != nil {
 		return assistantRecord{}, err
 	}
 
@@ -465,6 +493,26 @@ func (s *ServiceCore) SendDashboardMessage(ctx context.Context, projectID, assis
 		return DashboardSendResult{}, err
 	}
 
+	if idempotencyKey == "" {
+		idempotencyKey = uuid.NewString()
+	}
+	// Request identity survives replacement of the dashboard trigger root.
+	queries := assistantrepo.New(s.db)
+	request := assistantrepo.FindDashboardMessageRequestParams{
+		ProjectID: projectID, AssistantID: assistantID, IdempotencyKey: idempotencyKey, UserID: userID,
+	}
+	previous, err := queries.FindDashboardMessageRequest(ctx, request)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return DashboardSendResult{}, fmt.Errorf("find dashboard request: %w", err)
+	}
+	previouslyAdmitted := err == nil
+	if previouslyAdmitted {
+		chatID = previous.ChatID
+		if !previous.ActiveRoot {
+			return DashboardSendResult{ChatID: previous.ChatID, ThreadID: previous.ThreadID, Accepted: true}, nil
+		}
+	}
+
 	skillContext := make([]dashboardTurnSkillContext, 0, len(skillIDs))
 	if len(skillIDs) > 0 {
 		rows, err := assistantrepo.New(s.db).ResolveAssistantTurnSkills(ctx, assistantrepo.ResolveAssistantTurnSkillsParams{
@@ -503,18 +551,33 @@ func (s *ServiceCore) SendDashboardMessage(ctx context.Context, projectID, assis
 	}
 	correlationID := chatID.String()
 
-	instanceID, err := s.resolveDashboardTriggerInstance(ctx, assistant.OrganizationID, projectID, assistant.ID, assistant.Name)
-	if err != nil {
-		return DashboardSendResult{}, err
+	// Active-root retries re-signal their original admission without creating
+	// replacement authority. New requests may establish a fresh dashboard root.
+	instanceID := previous.TriggerInstanceID.UUID
+	if !previouslyAdmitted {
+		// A new authorized user message is intentional execution after restoration.
+		// Dashboard ingress has no schedule to resume: create a fresh bound root,
+		// leaving suspended roots and their queued work retired. Background credential
+		// repair uses resolveDashboardTriggerInstance and cannot grant this authority.
+		if err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if err := lockOrganizationExecutionTx(ctx, tx, projectID); err != nil {
+				return err
+			}
+			return s.ensureDashboardTrigger(ctx, tx, assistant.OrganizationID, projectID, assistant.ID, assistant.Name, true)
+		}); err != nil {
+			return DashboardSendResult{}, fmt.Errorf("provision dashboard message ingress: %w", err)
+		}
+
+		instanceID, err = s.resolveDashboardTriggerInstance(ctx, assistant.OrganizationID, projectID, assistant.ID, assistant.Name)
+		if err != nil {
+			return DashboardSendResult{}, err
+		}
 	}
 
 	if s.dashboardIngestor == nil {
 		return DashboardSendResult{}, fmt.Errorf("dashboard ingestor is not configured")
 	}
 
-	if idempotencyKey == "" {
-		idempotencyKey = uuid.NewString()
-	}
 	payload, err := json.Marshal(dashboardIngestPayload{
 		Text:           text,
 		UserID:         userID,
@@ -538,10 +601,25 @@ func (s *ServiceCore) SendDashboardMessage(ctx context.Context, projectID, assis
 		Accepted: task != nil,
 	}
 	if task == nil {
+		if previouslyAdmitted {
+			return DashboardSendResult{ChatID: previous.ChatID, ThreadID: previous.ThreadID, Accepted: true}, nil
+		}
 		return result, nil
 	}
 
-	queries := assistantrepo.New(s.db)
+	// Concurrent first sends can propose different chats. Admission deduplicates
+	// under its own transaction; respond with the event that actually committed.
+	stored, err := queries.FindDashboardMessageRequest(ctx, request)
+	if errors.Is(err, pgx.ErrNoRows) {
+		result.Accepted = false
+		return result, nil
+	}
+	if err != nil {
+		return DashboardSendResult{}, fmt.Errorf("resolve admitted dashboard request: %w", err)
+	}
+	chatID = stored.ChatID
+	result.ChatID = stored.ChatID
+	result.ThreadID = stored.ThreadID
 	observationCtx, cancelObservations := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelObservations()
 	for _, skill := range skillContext {
@@ -562,15 +640,6 @@ func (s *ServiceCore) SendDashboardMessage(ctx context.Context, projectID, assis
 		}
 	}
 
-	threadID, err := queries.GetAssistantThreadIDByCorrelation(ctx, assistantrepo.GetAssistantThreadIDByCorrelationParams{
-		ProjectID:     projectID,
-		AssistantID:   assistant.ID,
-		CorrelationID: correlationID,
-	})
-	if err != nil {
-		return DashboardSendResult{}, fmt.Errorf("resolve dashboard thread: %w", err)
-	}
-	result.ThreadID = threadID
 	return result, nil
 }
 
@@ -585,7 +654,10 @@ func (s *ServiceCore) resolveDashboardTriggerInstance(ctx context.Context, organ
 	}
 	if len(instances) == 0 {
 		if err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			return s.ensureDashboardTrigger(ctx, tx, organizationID, projectID, assistantID, name)
+			if err := lockOrganizationExecutionTx(ctx, tx, projectID); err != nil {
+				return err
+			}
+			return s.ensureDashboardTrigger(ctx, tx, organizationID, projectID, assistantID, name, false)
 		}); err != nil {
 			return uuid.Nil, fmt.Errorf("heal dashboard trigger: %w", err)
 		}

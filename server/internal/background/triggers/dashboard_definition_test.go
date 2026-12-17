@@ -36,10 +36,14 @@ func TestDashboardDefinitionBuildDirectEvent(t *testing.T) {
 	require.True(t, ok)
 	require.JSONEq(t, `[{"name":"incident-analysis","content":"verbatim"}]`, string(skillEvent.SkillContext))
 
-	// Event id is derived from instance + idempotency key so retries dedupe.
+	// Event identity includes instance, sender and idempotency key.
 	retry, err := def.BuildDirectEvent(instance, dashboardTriggerConfig{}, []byte(`{"text":"top errors?","user_id":"user-1","correlation_id":"conv-1","idempotency_key":"key-1"}`), receivedAt.Add(time.Minute))
 	require.NoError(t, err)
 	require.Equal(t, envelope.EventID, retry.EventID, "same idempotency key yields same event id")
+
+	otherUser, err := def.BuildDirectEvent(instance, dashboardTriggerConfig{}, []byte(`{"text":"hello","user_id":"user-2","correlation_id":"conv-2","idempotency_key":"key-1"}`), receivedAt)
+	require.NoError(t, err)
+	require.NotEqual(t, envelope.EventID, otherUser.EventID, "another sender must not collide before assistant admission")
 
 	other, err := def.BuildDirectEvent(instance, dashboardTriggerConfig{}, []byte(`{"text":"top errors?","user_id":"user-1","correlation_id":"conv-1","idempotency_key":"key-2"}`), receivedAt)
 	require.NoError(t, err)

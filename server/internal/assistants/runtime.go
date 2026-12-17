@@ -167,8 +167,14 @@ func (c runnerClient) turn(ctx context.Context, baseURL string, runtime assistan
 		MaxTimeSeconds: int(timeout / time.Second),
 		IdempotencyKey: turn.IdempotencyKey,
 	}
-	if _, err := c.request(ctx, baseURL, req); err != nil {
-		return fmt.Errorf("%w: execute %s turn request: %w", classifyTurnError(err), c.backend, err)
+	if err := turn.admitSubmission(ctx, func(startCtx context.Context) error {
+		_, err := c.request(startCtx, baseURL, req)
+		if err != nil {
+			return fmt.Errorf("%w: execute %s turn request: %w", classifyTurnError(err), c.backend, err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	return nil
 }

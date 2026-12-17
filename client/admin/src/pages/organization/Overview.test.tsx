@@ -1631,7 +1631,7 @@ describe("Overview", () => {
       "enabled",
       ORG,
       "Every member loses access to Speakeasy until the organization is re-enabled.",
-      "Sessions end immediately; nothing is deleted.",
+      "trigger IDs are permanently retired.",
     ],
     [
       "disabled",
@@ -1651,6 +1651,9 @@ describe("Overview", () => {
       const danger = panelNamed("Danger zone");
       expect(danger.textContent).toContain(impact);
       expect(danger.textContent).toContain(causeQualification);
+      expect(danger.textContent).toContain(
+        "automations require new trigger IDs",
+      );
     },
   );
 

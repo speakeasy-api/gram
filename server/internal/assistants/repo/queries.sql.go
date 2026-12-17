@@ -115,7 +115,7 @@ SELECT EXISTS (
   SELECT 1 FROM trigger_instances t
   WHERE t.project_id = $1 AND t.target_kind = 'assistant'
     AND t.target_ref = $2::uuid::text AND t.definition_slug = 'wake'
-    AND t.deleted IS FALSE AND t.status NOT IN ('fired', 'cancelled')
+    AND t.deleted IS FALSE AND t.status NOT IN ('fired', 'cancelled', 'suspended')
 ) AS busy
 `
 
@@ -345,6 +345,23 @@ func (q *Queries) CallerOwnsDashboardChat(ctx context.Context, arg CallerOwnsDas
 	var ok int32
 	err := row.Scan(&ok)
 	return ok, err
+}
+
+const cancelAssistantExecutionClaimFixture = `-- name: CancelAssistantExecutionClaimFixture :exec
+UPDATE assistant_thread_events
+SET status = 'cancelled'
+WHERE id = $1 AND project_id = $2 AND status = 'processing'
+`
+
+type CancelAssistantExecutionClaimFixtureParams struct {
+	EventID   uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Test-only simulation of suspension terminalizing a prepared processing claim.
+func (q *Queries) CancelAssistantExecutionClaimFixture(ctx context.Context, arg CancelAssistantExecutionClaimFixtureParams) error {
+	_, err := q.db.Exec(ctx, cancelAssistantExecutionClaimFixture, arg.EventID, arg.ProjectID)
+	return err
 }
 
 const cancelPendingAssistantThreadEvents = `-- name: CancelPendingAssistantThreadEvents :execrows
@@ -1133,13 +1150,17 @@ SET
   updated_at = clock_timestamp()
 WHERE id = $3
   AND project_id = $4
+  AND status = $5
+  AND attempts = $6
 `
 
 type FailAssistantThreadEventParams struct {
-	FailedStatus string
-	LastError    pgtype.Text
-	EventID      uuid.UUID
-	ProjectID    uuid.UUID
+	FailedStatus     string
+	LastError        pgtype.Text
+	EventID          uuid.UUID
+	ProjectID        uuid.UUID
+	ProcessingStatus string
+	ClaimedAttempt   int64
 }
 
 func (q *Queries) FailAssistantThreadEvent(ctx context.Context, arg FailAssistantThreadEventParams) error {
@@ -1148,8 +1169,58 @@ func (q *Queries) FailAssistantThreadEvent(ctx context.Context, arg FailAssistan
 		arg.LastError,
 		arg.EventID,
 		arg.ProjectID,
+		arg.ProcessingStatus,
+		arg.ClaimedAttempt,
 	)
 	return err
+}
+
+const findDashboardMessageRequest = `-- name: FindDashboardMessageRequest :one
+SELECT t.chat_id, t.id AS thread_id, e.trigger_instance_id,
+       COALESCE(i.status = 'active' AND i.deleted IS FALSE, FALSE)::boolean AS active_root
+FROM assistant_thread_events e
+JOIN assistant_threads t ON t.id = e.assistant_thread_id AND t.project_id = e.project_id
+LEFT JOIN trigger_instances i ON i.id = e.trigger_instance_id AND i.project_id = e.project_id
+WHERE e.project_id = $1 AND e.assistant_id = $2
+  AND t.source_kind = 'dashboard'
+  AND md5(e.source_payload_json->>'idempotency_key') = md5($3::text)
+  AND md5(e.source_payload_json->>'user_id') = md5($4::text)
+  AND e.source_payload_json->>'idempotency_key' = $3::text
+  AND e.source_payload_json->>'user_id' = $4::text
+ORDER BY e.created_at, e.id
+LIMIT 1
+`
+
+type FindDashboardMessageRequestParams struct {
+	ProjectID      uuid.UUID
+	AssistantID    uuid.UUID
+	IdempotencyKey string
+	UserID         string
+}
+
+type FindDashboardMessageRequestRow struct {
+	ChatID            uuid.UUID
+	ThreadID          uuid.UUID
+	TriggerInstanceID uuid.NullUUID
+	ActiveRoot        bool
+}
+
+// Preserve request identity for legacy trigger-scoped UUIDs and cancelled events.
+func (q *Queries) FindDashboardMessageRequest(ctx context.Context, arg FindDashboardMessageRequestParams) (FindDashboardMessageRequestRow, error) {
+	row := q.db.QueryRow(ctx, findDashboardMessageRequest,
+		arg.ProjectID,
+		arg.AssistantID,
+		arg.IdempotencyKey,
+		arg.UserID,
+	)
+	var i FindDashboardMessageRequestRow
+	err := row.Scan(
+		&i.ChatID,
+		&i.ThreadID,
+		&i.TriggerInstanceID,
+		&i.ActiveRoot,
+	)
+	return i, err
 }
 
 const getActiveAssistantRuntimeByThreadID = `-- name: GetActiveAssistantRuntimeByThreadID :one
@@ -2220,6 +2291,30 @@ func (q *Queries) HasPendingRuntimeSwitchRetirement(ctx context.Context, arg Has
 	return exists, err
 }
 
+const hasSuspendedAssistantDirectTrigger = `-- name: HasSuspendedAssistantDirectTrigger :one
+SELECT EXISTS (
+    SELECT 1 FROM trigger_instances
+    WHERE project_id = $1
+      AND target_kind = 'assistant'
+      AND target_ref = $2
+      AND definition_slug = $3
+      AND status = 'suspended'
+)
+`
+
+type HasSuspendedAssistantDirectTriggerParams struct {
+	ProjectID      uuid.UUID
+	TargetRef      string
+	DefinitionSlug string
+}
+
+func (q *Queries) HasSuspendedAssistantDirectTrigger(ctx context.Context, arg HasSuspendedAssistantDirectTriggerParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSuspendedAssistantDirectTrigger, arg.ProjectID, arg.TargetRef, arg.DefinitionSlug)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasUndrainedKitBackendTransition = `-- name: HasUndrainedKitBackendTransition :one
 SELECT EXISTS (
   SELECT 1 FROM assistant_runtimes
@@ -2384,6 +2479,35 @@ func (q *Queries) InvalidateAssistantMCPOAuthClient(ctx context.Context, arg Inv
 		arg.ClientID,
 	)
 	return err
+}
+
+const isAssistantExecutionClaimCurrent = `-- name: IsAssistantExecutionClaimCurrent :one
+SELECT EXISTS (
+    SELECT 1 FROM assistant_thread_events
+    WHERE id = $1 AND project_id = $2 AND assistant_id = $3
+      AND status = 'processing' AND attempts = $4 AND deleted IS FALSE
+)
+`
+
+type IsAssistantExecutionClaimCurrentParams struct {
+	EventID     uuid.UUID
+	ProjectID   uuid.UUID
+	AssistantID uuid.UUID
+	Attempts    int64
+}
+
+// Caller holds organization execution admission. A restored organization must
+// not revive a prepared turn whose processing event suspension cancelled.
+func (q *Queries) IsAssistantExecutionClaimCurrent(ctx context.Context, arg IsAssistantExecutionClaimCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isAssistantExecutionClaimCurrent,
+		arg.EventID,
+		arg.ProjectID,
+		arg.AssistantID,
+		arg.Attempts,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const kitInterruptPending = `-- name: KitInterruptPending :one
@@ -4201,6 +4325,75 @@ func (q *Queries) LoadThreadContextV2(ctx context.Context, arg LoadThreadContext
 	return i, err
 }
 
+const lockActiveAssistantTriggerForEnqueue = `-- name: LockActiveAssistantTriggerForEnqueue :one
+SELECT target_ref FROM trigger_instances
+WHERE id = $1
+  AND project_id = $2
+  AND organization_id = $3
+  AND target_kind = 'assistant'
+  AND status = 'active'
+  AND deleted IS FALSE
+FOR SHARE
+`
+
+type LockActiveAssistantTriggerForEnqueueParams struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+func (q *Queries) LockActiveAssistantTriggerForEnqueue(ctx context.Context, arg LockActiveAssistantTriggerForEnqueueParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockActiveAssistantTriggerForEnqueue, arg.ID, arg.ProjectID, arg.OrganizationID)
+	var target_ref string
+	err := row.Scan(&target_ref)
+	return target_ref, err
+}
+
+const lockAssistantMCPAuthOriginEvent = `-- name: LockAssistantMCPAuthOriginEvent :one
+SELECT id FROM assistant_thread_events
+WHERE id = $1 AND project_id = $2
+  AND assistant_id = $3 AND assistant_thread_id = $4
+  AND deleted IS FALSE AND status <> 'cancelled'
+FOR SHARE
+`
+
+type LockAssistantMCPAuthOriginEventParams struct {
+	EventID     uuid.UUID
+	ProjectID   uuid.UUID
+	AssistantID uuid.UUID
+	ThreadID    uuid.UUID
+}
+
+// OAuth flows retain their originating event even after normal completion.
+// Suspension terminalizes processing events and retires their trigger roots.
+func (q *Queries) LockAssistantMCPAuthOriginEvent(ctx context.Context, arg LockAssistantMCPAuthOriginEventParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAssistantMCPAuthOriginEvent,
+		arg.EventID,
+		arg.ProjectID,
+		arg.AssistantID,
+		arg.ThreadID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockAssistantOrganizationExecutionNowaitFixture = `-- name: LockAssistantOrganizationExecutionNowaitFixture :one
+SELECT o.id
+FROM organization_metadata AS o
+JOIN projects AS p ON p.organization_id = o.id
+WHERE p.id = $1
+FOR UPDATE OF o NOWAIT
+`
+
+// Test-only probe of the canonical disable lock while admission is held.
+func (q *Queries) LockAssistantOrganizationExecutionNowaitFixture(ctx context.Context, projectID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockAssistantOrganizationExecutionNowaitFixture, projectID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockKitLocalWorkloadSubject = `-- name: LockKitLocalWorkloadSubject :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
@@ -4210,6 +4403,24 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 func (q *Queries) LockKitLocalWorkloadSubject(ctx context.Context, subjectKey string) error {
 	_, err := q.db.Exec(ctx, lockKitLocalWorkloadSubject, subjectKey)
 	return err
+}
+
+const lockOrganizationExecutionAdmission = `-- name: LockOrganizationExecutionAdmission :one
+SELECT o.disabled_at
+FROM organization_metadata AS o
+JOIN projects AS p ON p.organization_id = o.id
+WHERE p.id = $1
+FOR SHARE OF o
+`
+
+// Shares the canonical metadata lock with admin's FOR UPDATE disable fence.
+// Take this before assistant advisory/row locks; the caller holds it through
+// enqueue/claim commit or runtime submission acknowledgement.
+func (q *Queries) LockOrganizationExecutionAdmission(ctx context.Context, projectID uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationExecutionAdmission, projectID)
+	var disabled_at pgtype.Timestamptz
+	err := row.Scan(&disabled_at)
+	return disabled_at, err
 }
 
 const lockProjectForKitWorkload = `-- name: LockProjectForKitWorkload :one
@@ -5053,6 +5264,17 @@ func (q *Queries) ResolveToolsetsForWrite(ctx context.Context, arg ResolveToolse
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreAssistantTriggerOrganizationFixture = `-- name: RestoreAssistantTriggerOrganizationFixture :exec
+UPDATE organization_metadata SET disabled_at = NULL
+WHERE id = $1::text
+`
+
+// Test-only organization restore; suspended trigger instances remain terminal.
+func (q *Queries) RestoreAssistantTriggerOrganizationFixture(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, restoreAssistantTriggerOrganizationFixture, organizationID)
+	return err
 }
 
 const retireAssistantMCPOAuthClients = `-- name: RetireAssistantMCPOAuthClients :exec

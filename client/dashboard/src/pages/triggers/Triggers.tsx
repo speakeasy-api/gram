@@ -100,6 +100,8 @@ function StatusBadge({ status }: { status: string }) {
       return <Badge variant="neutral">Fired</Badge>;
     case "cancelled":
       return <Badge variant="neutral">Cancelled</Badge>;
+    case "suspended":
+      return <Badge variant="neutral">Suspended</Badge>;
     case "paused":
     default:
       return <Badge variant="neutral">Paused</Badge>;
@@ -186,7 +188,9 @@ function TriggersTable({
   triggers,
   definitions,
   onEdit,
+  canWrite,
 }: {
+  canWrite: boolean;
   triggers: TriggerInstance[];
   definitions: TriggerDefinition[];
   onEdit?: (trigger: TriggerInstance) => void;
@@ -198,7 +202,18 @@ function TriggersTable({
       key: "name",
       header: "Name",
       width: "1fr",
-      render: (trigger) => <span className="font-medium">{trigger.name}</span>,
+      render: (trigger) =>
+        !canWrite && trigger.status === "suspended" ? (
+          <button
+            type="button"
+            className="text-left font-medium hover:underline"
+            onClick={() => onEdit?.(trigger)}
+          >
+            {trigger.name}
+          </button>
+        ) : (
+          <span className="font-medium">{trigger.name}</span>
+        ),
     },
     {
       key: "definitionSlug",
@@ -267,7 +282,7 @@ function TriggersTable({
       columns={columns}
       data={triggers}
       rowKey={(trigger) => trigger.id}
-      onRowClick={onEdit}
+      onRowClick={canWrite ? onEdit : undefined}
     />
   );
 }
@@ -512,7 +527,9 @@ function TriggerDialog({
   open,
   onOpenChange,
   editingTrigger,
+  canWrite,
 }: {
+  canWrite: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingTrigger: TriggerInstance | null;
@@ -546,6 +563,7 @@ function TriggerDialog({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const isEditing = editingTrigger !== null;
+  const isSuspended = editingTrigger?.status === "suspended";
   const selectedDefinition = definitions.find((d) => d.slug === definitionSlug);
 
   const populateFromTrigger = (trigger: TriggerInstance) => {
@@ -635,7 +653,7 @@ function TriggerDialog({
   };
 
   const handleUpdate = async () => {
-    if (!editingTrigger || !targetKind) return;
+    if (!editingTrigger || isSuspended || !targetKind) return;
     await updateMutation.mutateAsync({
       request: {
         updateTriggerInstanceForm: {
@@ -672,176 +690,219 @@ function TriggerDialog({
       <Dialog.Content className="flex max-h-[85vh] flex-col sm:max-w-xl">
         <Dialog.Header>
           <Dialog.Title>
-            {isEditing ? "Edit Trigger" : "Create Trigger"}
+            {isSuspended
+              ? "Suspended Trigger"
+              : isEditing
+                ? "Edit Trigger"
+                : "Create Trigger"}
           </Dialog.Title>
           <Dialog.Description>
-            {isEditing
-              ? "Update the trigger configuration."
-              : "Choose a trigger type and configure it."}
+            {isSuspended
+              ? "This trigger cannot be edited or resumed. After organization access is restored, create a new trigger with fresh credentials."
+              : isEditing
+                ? "Update the trigger configuration."
+                : "Choose a trigger type and configure it."}
           </Dialog.Description>
         </Dialog.Header>
 
         <div className="min-h-0 overflow-y-auto">
-          <Stack gap={4}>
-            <div>
-              <Text variant="body" className="mb-1 font-medium">
-                Name
-              </Text>
-              <Input value={name} onChange={setName} placeholder="My Trigger" />
-            </div>
-
-            {!isEditing && (
+          {isSuspended ? (
+            <Stack gap={4}>
+              <Text variant="subheading">{editingTrigger.name}</Text>
+              <dl className="space-y-2 text-sm">
+                <dt className="font-medium">Trigger type</dt>
+                <dd>{editingTrigger.definitionSlug}</dd>
+                <dt className="font-medium">Environment</dt>
+                <dd>
+                  {environments.find((env) => env.id === environmentId)?.name ||
+                    environmentId ||
+                    "None"}
+                </dd>
+                <dt className="font-medium">Target</dt>
+                <dd>
+                  {targetKind}: {targetDisplay || targetRef}
+                </dd>
+                <dt className="font-medium">Target reference</dt>
+                <dd className="break-all">{targetRef}</dd>
+                <dt className="font-medium">Configuration</dt>
+                <dd>
+                  <pre className="whitespace-pre-wrap break-all">
+                    {JSON.stringify(editingTrigger.config, null, 2)}
+                  </pre>
+                </dd>
+              </dl>
+            </Stack>
+          ) : (
+            <Stack gap={4}>
               <div>
                 <Text variant="body" className="mb-1 font-medium">
-                  Trigger Type
+                  Name
+                </Text>
+                <Input
+                  value={name}
+                  onChange={setName}
+                  placeholder="My Trigger"
+                />
+              </div>
+
+              {!isEditing && (
+                <div>
+                  <Text variant="body" className="mb-1 font-medium">
+                    Trigger Type
+                  </Text>
+                  <Select
+                    value={definitionSlug}
+                    onValueChange={(val) => {
+                      setDefinitionSlug(val);
+                      setConfig({});
+                    }}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select a trigger type..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {definitions.map((def) => (
+                        <SelectItem
+                          key={def.slug}
+                          value={def.slug}
+                          description={def.description}
+                        >
+                          {def.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {needsEnvironment && (
+                <div>
+                  <Text variant="body" className="mb-1 font-medium">
+                    Environment
+                  </Text>
+                  <Text small muted className="mb-1">
+                    This trigger type requires environment variables. Select an
+                    environment that has them configured.
+                  </Text>
+                  <Select
+                    value={environmentId}
+                    onValueChange={setEnvironmentId}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Select an environment..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {environments.map((env) => (
+                        <SelectItem key={env.id} value={env.id}>
+                          {env.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {missingEnvVars.length > 0 && selectedEnvironment && (
+                <div className="border-warning-default bg-warning-softest border p-3">
+                  <Text variant="body" className="mb-1 font-medium">
+                    Missing environment variables
+                  </Text>
+                  <Text small className="text-warning-foreground">
+                    The selected environment is missing required variables. The
+                    trigger will be created but will fail at runtime until these
+                    are configured in{" "}
+                    <routes.environments.environment.Link
+                      params={[selectedEnvironment.slug]}
+                      className="font-medium underline"
+                    >
+                      {selectedEnvironment.name}
+                    </routes.environments.environment.Link>
+                    :
+                  </Text>
+                  <ul className="mt-2 space-y-1">
+                    {missingEnvVars.map((req) => (
+                      <li
+                        key={req.name}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <code className="bg-muted px-1.5 py-0.5 text-xs">
+                          {req.name}
+                        </code>
+                        {req.description && (
+                          <span className="text-muted-foreground">
+                            {req.description}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {selectedDefinition && (
+                <TriggerConfigFields
+                  definition={selectedDefinition}
+                  config={config}
+                  onChange={setConfig}
+                />
+              )}
+
+              <div>
+                <Text variant="body" className="mb-1 font-medium">
+                  Target Kind
                 </Text>
                 <Select
-                  value={definitionSlug}
-                  onValueChange={(val) => {
-                    setDefinitionSlug(val);
-                    setConfig({});
-                  }}
+                  value={targetKind}
+                  onValueChange={(value) =>
+                    setTargetKind(
+                      isTriggerTargetKind(value) ? value : undefined,
+                    )
+                  }
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select a trigger type..." />
+                    <SelectValue placeholder="Select a target kind..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {definitions.map((def) => (
+                    {triggerTargetKindOptions.map((option) => (
                       <SelectItem
-                        key={def.slug}
-                        value={def.slug}
-                        description={def.description}
+                        key={option.value}
+                        value={option.value}
+                        description={option.description}
                       >
-                        {def.title}
+                        {option.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-            )}
 
-            {needsEnvironment && (
               <div>
                 <Text variant="body" className="mb-1 font-medium">
-                  Environment
+                  Target Display Name
                 </Text>
-                <Text small muted className="mb-1">
-                  This trigger type requires environment variables. Select an
-                  environment that has them configured.
-                </Text>
-                <Select value={environmentId} onValueChange={setEnvironmentId}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select an environment..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {environments.map((env) => (
-                      <SelectItem key={env.id} value={env.id}>
-                        {env.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Input
+                  value={targetDisplay}
+                  onChange={setTargetDisplay}
+                  placeholder="e.g. My Assistant"
+                />
               </div>
-            )}
 
-            {missingEnvVars.length > 0 && selectedEnvironment && (
-              <div className="border-warning-default bg-warning-softest border p-3">
+              <div>
                 <Text variant="body" className="mb-1 font-medium">
-                  Missing environment variables
+                  Target Reference
                 </Text>
-                <Text small className="text-warning-foreground">
-                  The selected environment is missing required variables. The
-                  trigger will be created but will fail at runtime until these
-                  are configured in{" "}
-                  <routes.environments.environment.Link
-                    params={[selectedEnvironment.slug]}
-                    className="font-medium underline"
-                  >
-                    {selectedEnvironment.name}
-                  </routes.environments.environment.Link>
-                  :
-                </Text>
-                <ul className="mt-2 space-y-1">
-                  {missingEnvVars.map((req) => (
-                    <li
-                      key={req.name}
-                      className="flex items-center gap-2 text-sm"
-                    >
-                      <code className="bg-muted px-1.5 py-0.5 text-xs">
-                        {req.name}
-                      </code>
-                      {req.description && (
-                        <span className="text-muted-foreground">
-                          {req.description}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <Input
+                  value={targetRef}
+                  onChange={setTargetRef}
+                  placeholder="e.g. assistant ID or slug"
+                />
               </div>
-            )}
-
-            {selectedDefinition && (
-              <TriggerConfigFields
-                definition={selectedDefinition}
-                config={config}
-                onChange={setConfig}
-              />
-            )}
-
-            <div>
-              <Text variant="body" className="mb-1 font-medium">
-                Target Kind
-              </Text>
-              <Select
-                value={targetKind}
-                onValueChange={(value) =>
-                  setTargetKind(isTriggerTargetKind(value) ? value : undefined)
-                }
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select a target kind..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {triggerTargetKindOptions.map((option) => (
-                    <SelectItem
-                      key={option.value}
-                      value={option.value}
-                      description={option.description}
-                    >
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Text variant="body" className="mb-1 font-medium">
-                Target Display Name
-              </Text>
-              <Input
-                value={targetDisplay}
-                onChange={setTargetDisplay}
-                placeholder="e.g. My Assistant"
-              />
-            </div>
-
-            <div>
-              <Text variant="body" className="mb-1 font-medium">
-                Target Reference
-              </Text>
-              <Input
-                value={targetRef}
-                onChange={setTargetRef}
-                placeholder="e.g. assistant ID or slug"
-              />
-            </div>
-          </Stack>
+            </Stack>
+          )}
         </div>
 
         <Dialog.Footer>
-          {isEditing && (
+          {canWrite && isEditing && (
             <div className="mr-auto">
               {confirmDelete ? (
                 <Stack direction="horizontal" gap={2}>
@@ -875,20 +936,22 @@ function TriggerDialog({
             </div>
           )}
           <Button variant="tertiary" onClick={() => handleOpenChange(false)}>
-            Cancel
+            {isSuspended ? "Close" : "Cancel"}
           </Button>
-          <Button
-            onClick={() => void (isEditing ? handleUpdate() : handleCreate())}
-            disabled={!isValid || isPending}
-          >
-            {isPending
-              ? isEditing
-                ? "Saving..."
-                : "Creating..."
-              : isEditing
-                ? "Save Changes"
-                : "Create Trigger"}
-          </Button>
+          {canWrite && !isSuspended && (
+            <Button
+              onClick={() => void (isEditing ? handleUpdate() : handleCreate())}
+              disabled={!isValid || isPending}
+            >
+              {isPending
+                ? isEditing
+                  ? "Saving..."
+                  : "Creating..."
+                : isEditing
+                  ? "Save Changes"
+                  : "Create Trigger"}
+            </Button>
+          )}
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog>
@@ -930,6 +993,7 @@ export function TriggersPanel(): JSX.Element {
   };
 
   const openEdit = (trigger: TriggerInstance) => {
+    if (!canWrite && trigger.status !== "suspended") return;
     setEditingTrigger(trigger);
     setDialogOpen(true);
   };
@@ -971,14 +1035,16 @@ export function TriggersPanel(): JSX.Element {
             <TriggersTable
               triggers={triggers}
               definitions={definitions}
-              onEdit={canWrite ? openEdit : undefined}
+              canWrite={canWrite}
+              onEdit={openEdit}
             />
           )}
         </Page.Section.Body>
       </Page.Section>
 
-      {canWrite && (
+      {(canWrite || editingTrigger?.status === "suspended") && (
         <TriggerDialog
+          canWrite={canWrite}
           open={dialogOpen}
           onOpenChange={(open) => {
             setDialogOpen(open);

@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/auth/chatsessions"
@@ -24,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/database"
 	directoryrepo "github.com/speakeasy-api/gram/server/internal/directory/repo"
@@ -33,6 +35,7 @@ import (
 	orgid "github.com/speakeasy-api/gram/server/internal/organizations/id"
 	"github.com/speakeasy-api/gram/server/internal/organizations/orgprovision"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgexecution"
 	"github.com/speakeasy-api/gram/server/internal/plugins"
 	pluginassignments "github.com/speakeasy-api/gram/server/internal/plugins/assignments"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
@@ -671,7 +674,7 @@ func shouldApplyOrganizationEvent(row orgrepo.OrganizationMetadatum, payload wor
 	return ShouldProcessEvent(lastEventID, rowUpdatedAt, eventID, payload.UpdatedAt)
 }
 
-func handleOrganizationDeleted(ctx context.Context, logger *slog.Logger, dbtx database.DBTX, event events.Event) error {
+func handleOrganizationDeleted(ctx context.Context, logger *slog.Logger, dbtx pgx.Tx, event events.Event) error {
 	var payload workosOrganizationEventPayload
 	if err := json.Unmarshal(event.Data, &payload); err != nil {
 		return oops.Permanent(fmt.Errorf("unmarshal organization delete event payload: %w", err))
@@ -685,6 +688,17 @@ func handleOrganizationDeleted(ctx context.Context, logger *slog.Logger, dbtx da
 		return nil
 	case err != nil:
 		return fmt.Errorf("get organization by workos id %q: %w", payload.ID, err)
+	}
+
+	// Serialize with admission and restoration before deciding or writing.
+	locked, err := adminrepo.New(dbtx).LockOrganizationAccess(ctx, row.ID)
+	if err != nil {
+		return fmt.Errorf("lock deleted organization: %w", err)
+	}
+	// Re-read event ordering after acquiring the canonical lock.
+	row, err = repo.GetOrganizationByWorkosID(ctx, conv.ToPGText(payload.ID))
+	if err != nil {
+		return fmt.Errorf("reload deleted organization: %w", err)
 	}
 
 	var lastEventID *string
@@ -706,6 +720,27 @@ func handleOrganizationDeleted(ctx context.Context, logger *slog.Logger, dbtx da
 		return fmt.Errorf("disable organization %q: %w", payload.ID, err)
 	}
 
+	ctx = contextvalues.SetActingSurface(ctx, string(audit.SurfaceSystem))
+	actor := urn.NewSystemPrincipal("workos")
+	actorName := "WorkOS"
+	auditLogger := audit.NewLogger()
+	if err := orgexecution.SuspendTx(ctx, dbtx, auditLogger, row.ID, actor, &actorName); err != nil {
+		return fmt.Errorf("suspend deleted organization execution: %w", err)
+	}
+	if !locked.DisabledAt.Valid {
+		disabled, err := repo.GetOrganizationByWorkosID(ctx, conv.ToPGText(payload.ID))
+		if err != nil {
+			return fmt.Errorf("read deleted organization: %w", err)
+		}
+		if err := auditLogger.LogOrganizationDisabled(ctx, dbtx, audit.LogOrganizationAccessEvent{
+			OrganizationID: row.ID, Actor: actor, ActorDisplayName: &actorName, ActorSlug: nil,
+			OrganizationName: row.Name, OrganizationSlug: row.Slug,
+			OrganizationSnapshotBefore: &audit.OrganizationAccessSnapshot{DisabledAt: nil},
+			OrganizationSnapshotAfter:  &audit.OrganizationAccessSnapshot{DisabledAt: &disabled.DisabledAt.Time},
+		}); err != nil {
+			return fmt.Errorf("audit WorkOS organization disablement: %w", err)
+		}
+	}
 	return nil
 }
 

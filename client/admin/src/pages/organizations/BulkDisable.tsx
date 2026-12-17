@@ -163,7 +163,11 @@ export function BulkDisable({
             <DialogDescription>
               Upload a CSV with an <code>id</code> or <code>slug</code> column.
               Each organization it names is removed from the whitelist and
-              disabled. Nothing changes until you confirm the list.
+              disabled. Pending assistant work is canceled and trigger IDs are
+              permanently retired for every organization. Re-enabling does not
+              replay canceled work or reactivate triggers; automations require
+              new trigger IDs. Work already in flight is not immediately
+              terminated. Nothing changes until you confirm the list.
             </DialogDescription>
           </DialogHeader>
 

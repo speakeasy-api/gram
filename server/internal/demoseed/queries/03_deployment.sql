@@ -242,6 +242,15 @@ VALUES
   (@id, @organization_id::text, @project_id::uuid, 'dashboard', @name::text || ' dashboard', 'assistant',
    @target_ref, @name::text);
 
+-- name: DeployInsertSuspendedTrigger :exec
+-- Retained configuration for an old identity; no remote schedule or credential.
+INSERT INTO trigger_instances
+  (id, organization_id, project_id, definition_slug, name, target_kind, target_ref, target_display, config_json, status)
+VALUES (@id, @organization_id::text, @project_id::uuid, 'cron', 'Suspended weekly summary',
+        'assistant', @target_ref, 'Identity-bound assistant',
+        '{"schedule":"0 9 * * 1","note":"Retained example configuration. Create a replacement to resume."}'::jsonb,
+        'suspended');
+
 -- The project's assistant trigger trust registration, under the deployment's
 -- signing issuer. Runtime provisioning looks it up by issuer and creates it
 -- under this same name, so any other issuer would block every later binding

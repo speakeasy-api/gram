@@ -599,6 +599,33 @@ func (q *Queries) DeployInsertPrincipalGrant(ctx context.Context, arg DeployInse
 	return err
 }
 
+const deployInsertSuspendedTrigger = `-- name: DeployInsertSuspendedTrigger :exec
+INSERT INTO trigger_instances
+  (id, organization_id, project_id, definition_slug, name, target_kind, target_ref, target_display, config_json, status)
+VALUES ($1, $2::text, $3::uuid, 'cron', 'Suspended weekly summary',
+        'assistant', $4, 'Identity-bound assistant',
+        '{"schedule":"0 9 * * 1","note":"Retained example configuration. Create a replacement to resume."}'::jsonb,
+        'suspended')
+`
+
+type DeployInsertSuspendedTriggerParams struct {
+	ID             uuid.UUID
+	OrganizationID string
+	ProjectID      uuid.UUID
+	TargetRef      string
+}
+
+// Retained configuration for an old identity; no remote schedule or credential.
+func (q *Queries) DeployInsertSuspendedTrigger(ctx context.Context, arg DeployInsertSuspendedTriggerParams) error {
+	_, err := q.db.Exec(ctx, deployInsertSuspendedTrigger,
+		arg.ID,
+		arg.OrganizationID,
+		arg.ProjectID,
+		arg.TargetRef,
+	)
+	return err
+}
+
 const deployInsertToolsetVersions = `-- name: DeployInsertToolsetVersions :exec
 INSERT INTO toolset_versions (toolset_id, version, tool_urns, resource_urns) VALUES
   ($1, extract(epoch FROM now())::bigint, $2::text[], '{}')

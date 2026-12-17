@@ -35,6 +35,8 @@ type TriggerInstance struct {
 	// @access: confidential
 	Status string
 	// @access: confidential
+	SuspensionCleanupCompletedAt pgtype.Timestamptz
+	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
 	UpdatedAt pgtype.Timestamptz

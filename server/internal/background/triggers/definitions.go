@@ -149,6 +149,12 @@ type wakeTriggerConfig struct {
 
 func (c wakeTriggerConfig) Filter(_ context.Context, _ any) (bool, error) { return true, nil }
 
+// DashboardEventID is shared by direct ingress and assistant admission so
+// delivery logs and runtime telemetry retain the same sender-scoped identity.
+func DashboardEventID(instanceID uuid.UUID, userID, idempotencyKey string) string {
+	return uuid.NewSHA1(uuid.NewSHA1(instanceID, []byte(userID)), []byte(idempotencyKey)).String()
+}
+
 type dashboardTriggerConfig struct{}
 
 func (dashboardTriggerConfig) Filter(_ context.Context, _ any) (bool, error) { return true, nil }
@@ -484,7 +490,7 @@ func newDashboardDefinition() Definition {
 				return nil, fmt.Errorf("dashboard message correlation id is required")
 			}
 			return &EventEnvelope{
-				EventID:           uuid.NewSHA1(uuid.NameSpaceURL, []byte(instance.ID.String()+":"+event.IdempotencyKey)).String(),
+				EventID:           DashboardEventID(instance.ID, event.UserID, event.IdempotencyKey),
 				CorrelationID:     event.CorrelationID,
 				TriggerInstanceID: instance.ID.String(),
 				DefinitionSlug:    instance.DefinitionSlug,

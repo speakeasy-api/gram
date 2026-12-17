@@ -51,12 +51,14 @@ func TestMCPAuthCallbackCancellationAndReplay(t *testing.T) {
 	conn, err := assistantsInfra.CloneTestDatabase(t, "assistant_callback_cancel")
 	require.NoError(t, err)
 	projectID, assistantID, _, threadID := insertAssistantFixture(t, conn)
+	originEventID, originTriggerID := seedMCPAuthOrigin(t, conn, projectID, assistantID, threadID)
 	seedAssistantOrgMetadata(t, conn)
 	service := newCIMDAuthTestService(t, conn)
 	service.core.assistantTokens = assistanttokens.New("test-secret", conn, nil, nil, nil)
 	signaler := &stubWorkflowSignaler{signalledThreads: nil}
 	service.signaler = signaler
 	state, err := service.core.assistantTokens.GenerateMCPAuthFlow(assistanttokens.MCPAuthFlowInput{
+		OriginEventID: originEventID, OriginTriggerID: originTriggerID,
 		ProjectID: projectID, AssistantID: assistantID, ThreadID: threadID,
 		FlowID: "flow", AttemptID: uuid.NewString(), UserID: "test-user",
 		McpURL: "https://example.test/mcp/example", TTL: time.Minute,
@@ -83,6 +85,7 @@ func TestMCPAuthCallbackRejectedGrantRendersFailure(t *testing.T) {
 	conn, err := assistantsInfra.CloneTestDatabase(t, "assistant_callback_rejected_grant")
 	require.NoError(t, err)
 	projectID, assistantID, _, threadID := insertAssistantFixture(t, conn)
+	originEventID, originTriggerID := seedMCPAuthOrigin(t, conn, projectID, assistantID, threadID)
 	seedAssistantOrgMetadata(t, conn)
 	service := newCIMDAuthTestService(t, conn)
 	service.core.assistantTokens = assistanttokens.New("test-secret", conn, nil, nil, nil)
@@ -96,6 +99,7 @@ func TestMCPAuthCallbackRejectedGrantRendersFailure(t *testing.T) {
 	verifier, err := service.core.encryptionClient.Encrypt([]byte("test-verifier"))
 	require.NoError(t, err)
 	state, err := service.core.assistantTokens.GenerateMCPAuthFlow(assistanttokens.MCPAuthFlowInput{
+		OriginEventID: originEventID, OriginTriggerID: originTriggerID,
 		ProjectID: projectID, AssistantID: assistantID, ThreadID: threadID,
 		FlowID: "flow", AttemptID: uuid.NewString(), UserID: "test-user",
 		McpURL: "https://example.test/mcp/example", TTL: time.Minute,
@@ -126,6 +130,7 @@ func TestMCPAuthCallbackRecoveryDestinations(t *testing.T) {
 			conn, err := assistantsInfra.CloneTestDatabase(t, "callback_recovery_"+strings.ReplaceAll(scenario, "-", "_"))
 			require.NoError(t, err)
 			projectID, assistantID, chatID, threadID := insertAssistantFixture(t, conn)
+			originEventID, originTriggerID := seedMCPAuthOrigin(t, conn, projectID, assistantID, threadID)
 			seedAssistantOrgMetadata(t, conn)
 			service := newCIMDAuthTestService(t, conn)
 			service.core.assistantTokens = assistanttokens.New("test-secret", conn, nil, nil, nil)
@@ -156,13 +161,13 @@ func TestMCPAuthCallbackRecoveryDestinations(t *testing.T) {
 				switch scenario {
 				case "wrong-assistant":
 					assistantID = uuid.New()
-					status = http.StatusForbidden
+					status = http.StatusBadRequest
 				case "wrong-project":
 					projectID = uuid.New()
-					status = http.StatusNotFound
+					status = http.StatusBadRequest
 				case "missing-thread":
 					threadID = uuid.New()
-					status = http.StatusNotFound
+					status = http.StatusBadRequest
 				case "deleted-assistant":
 					require.NoError(t, assistantrepo.New(conn).DeleteAssistant(t.Context(), assistantrepo.DeleteAssistantParams{AssistantID: assistantID, ProjectID: projectID}))
 				case "wrong-flow":
@@ -170,6 +175,7 @@ func TestMCPAuthCallbackRecoveryDestinations(t *testing.T) {
 				}
 			}
 			state, err := service.core.assistantTokens.GenerateMCPAuthFlow(assistanttokens.MCPAuthFlowInput{
+				OriginEventID: originEventID, OriginTriggerID: originTriggerID,
 				ProjectID: projectID, AssistantID: assistantID, ThreadID: threadID,
 				FlowID: flowID, AttemptID: uuid.NewString(), UserID: "test-user",
 				McpURL: "https://example.test/mcp/example", TTL: time.Minute,

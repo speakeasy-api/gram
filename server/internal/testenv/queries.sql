@@ -3052,6 +3052,12 @@ FROM user_session_issuers AS iss
 WHERE iss.id = @user_session_issuer_id
 RETURNING id;
 
+-- name: SetLegacyDashboardEventIdentityFixture :exec
+-- Seed the pre-sender-scoping identity to verify old requests remain retryable.
+UPDATE assistant_thread_events
+SET event_id = @event_id
+WHERE id = @id AND project_id = @project_id;
+
 
 -- name: SetUserSessionClientIssuedAtFixture :exec
 -- Backdates an inbound session client's registration, and soft-deletes it when

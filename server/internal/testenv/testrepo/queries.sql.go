@@ -7884,6 +7884,24 @@ func (q *Queries) SetHostedToolsetVisibilityFixture(ctx context.Context, arg Set
 	return result.RowsAffected(), nil
 }
 
+const setLegacyDashboardEventIdentityFixture = `-- name: SetLegacyDashboardEventIdentityFixture :exec
+UPDATE assistant_thread_events
+SET event_id = $1
+WHERE id = $2 AND project_id = $3
+`
+
+type SetLegacyDashboardEventIdentityFixtureParams struct {
+	EventID   string
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Seed the pre-sender-scoping identity to verify old requests remain retryable.
+func (q *Queries) SetLegacyDashboardEventIdentityFixture(ctx context.Context, arg SetLegacyDashboardEventIdentityFixtureParams) error {
+	_, err := q.db.Exec(ctx, setLegacyDashboardEventIdentityFixture, arg.EventID, arg.ID, arg.ProjectID)
+	return err
+}
+
 const setLegacySessionClientFixture = `-- name: SetLegacySessionClientFixture :exec
 UPDATE user_sessions SET user_session_client_id = $1 WHERE id = $2
 `

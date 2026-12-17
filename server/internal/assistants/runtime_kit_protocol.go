@@ -467,7 +467,15 @@ func (p *KitRuntimeProtocol) RunTurn(ctx context.Context, r assistantRuntimeReco
 	if idempotencyKey != "" {
 		promptParams["idempotencyKey"] = idempotencyKey
 	}
-	raw, err := c.Call(work, "session/prompt", promptParams, session.SessionID)
+	var raw json.RawMessage
+	err = req.admitSubmission(work, func(startCtx context.Context) error {
+		var err error
+		raw, err = c.Call(startCtx, "session/prompt", promptParams, session.SessionID)
+		if err != nil {
+			return fmt.Errorf("submit kit prompt: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("kit session/prompt: %w", err)
 	}

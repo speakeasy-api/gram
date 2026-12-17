@@ -413,3 +413,14 @@ func TestSetStatusRefusesWakes(t *testing.T) {
 	require.ErrorIs(t, err, triggers.ErrBadRequest)
 	require.Equal(t, triggers.StatusActive, f.storedTrigger(t, active.ID).Status)
 }
+
+func TestSuspendedTriggersFreeProjectQuota(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	for range triggers.MaxTriggersPerProject {
+		f.seedTrigger(t, triggers.DefinitionSlugCron, triggers.StatusSuspended, `{}`)
+	}
+	_, err := f.app.Create(t.Context(), f.createParams())
+	require.NoError(t, err)
+	require.Equal(t, triggers.MaxTriggersPerProject+1, f.triggerCount(t))
+}

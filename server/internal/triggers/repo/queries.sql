@@ -101,6 +101,52 @@ WHERE ti.project_id = @project_id
   AND ti.deleted IS FALSE
 ORDER BY ti.created_at DESC;
 
+-- name: SuspendOrganizationTriggerInstances :exec
+UPDATE trigger_instances AS trigger
+SET status = 'suspended', updated_at = clock_timestamp()
+WHERE trigger.organization_id = @organization_id
+  AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = @organization_id)
+  AND status <> 'suspended'
+  AND (definition_slug <> 'wake' OR status NOT IN ('fired', 'cancelled'))
+  AND deleted IS FALSE;
+
+-- name: ListOrganizationTriggerSchedules :many
+-- Only terminal identities are safe to clean up after access is restored.
+SELECT trigger.id, trigger.project_id, trigger.definition_slug
+FROM trigger_instances AS trigger
+WHERE trigger.organization_id = @organization_id
+  AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = @organization_id)
+  AND (trigger.status = 'suspended' OR trigger.deleted IS TRUE
+       OR (trigger.definition_slug = 'wake' AND trigger.status = 'cancelled'))
+  AND trigger.definition_slug IN ('cron', 'wake')
+  AND trigger.id > @after_id
+ORDER BY trigger.id
+LIMIT 100;
+
+-- name: ListPendingOrganizationTriggerSchedules :many
+-- Keep the pending predicate literal so generic plans can use the partial index.
+SELECT trigger.id, trigger.project_id, trigger.definition_slug
+FROM trigger_instances AS trigger
+WHERE trigger.organization_id = @organization_id
+  AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = @organization_id)
+  AND (trigger.status = 'suspended' OR trigger.deleted IS TRUE
+       OR (trigger.definition_slug = 'wake' AND trigger.status = 'cancelled'))
+  AND trigger.definition_slug IN ('cron', 'wake')
+  AND trigger.suspension_cleanup_completed_at IS NULL
+  AND trigger.id > @after_id
+ORDER BY trigger.id
+LIMIT 100;
+
+-- name: CompleteTriggerSuspensionCleanup :exec
+UPDATE trigger_instances
+SET suspension_cleanup_completed_at = clock_timestamp()
+WHERE id = @id
+  AND project_id = @project_id
+  AND organization_id = @organization_id
+  AND (status = 'suspended' OR deleted IS TRUE
+       OR (definition_slug = 'wake' AND status = 'cancelled'))
+  AND suspension_cleanup_completed_at IS NULL;
+
 -- name: LockProjectTriggerCreation :exec
 -- Serializes trigger creation within a project until the transaction ends,
 -- so the trigger count checked before an insert stays accurate.
@@ -108,12 +154,13 @@ SELECT pg_advisory_xact_lock(hashtextextended('trigger_instances:create:' || sql
 
 -- name: CountProjectTriggerInstances :one
 -- Counts the triggers held against the per-project trigger limit. Deleted
--- triggers, wakes that fired or were cancelled, and the system-managed
+-- and suspended triggers, wakes that fired or were cancelled, and the system-managed
 -- dashboard and Speakeasy Slack triggers are not counted.
 SELECT COUNT(*)
 FROM trigger_instances ti
 WHERE ti.project_id = @project_id
   AND ti.deleted IS FALSE
+  AND ti.status <> 'suspended'
   AND ti.definition_slug NOT IN ('dashboard', 'speakeasy_slack')
   AND (ti.definition_slug <> 'wake' OR ti.status = 'active');
 
@@ -181,6 +228,7 @@ SET
     updated_at = clock_timestamp()
 WHERE id = @id
   AND project_id = @project_id
+  AND status <> 'suspended'
   AND deleted IS FALSE
 RETURNING *;
 
@@ -191,6 +239,7 @@ SET
     updated_at = clock_timestamp()
 WHERE id = @id
   AND project_id = @project_id
+  AND status <> 'suspended'
   AND deleted IS FALSE
 RETURNING *;
 
@@ -201,6 +250,7 @@ SET
     updated_at = clock_timestamp()
 WHERE id = @id
   AND status = @expected_status
+  AND status <> 'suspended'
   AND deleted IS FALSE
 RETURNING *;
 
@@ -362,3 +412,19 @@ WHERE jti = @jti AND subject_urn = @subject_urn
   AND organization_id = @organization_id
   AND (project_id = @project_id OR project_id IS NULL)
   AND deleted IS FALSE AND expires_at > clock_timestamp();
+
+-- name: ListTerminalTriggerOrganizations :many
+-- Recheck terminal identities even after cleanup: an ambiguous remote create may arrive late.
+SELECT DISTINCT trigger.organization_id
+FROM trigger_instances AS trigger
+JOIN projects AS project ON project.id = trigger.project_id AND project.organization_id = trigger.organization_id
+WHERE (trigger.status = 'suspended' OR trigger.deleted IS TRUE
+       OR (trigger.definition_slug = 'wake' AND trigger.status = 'cancelled'))
+  AND trigger.definition_slug IN ('cron', 'wake')
+  AND trigger.organization_id > @after_organization_id::text
+ORDER BY trigger.organization_id
+LIMIT 100;
+
+-- name: GetTriggerInstanceIncludingDeleted :one
+-- Internal terminal-delivery cleanup only; never use this for dispatch admission.
+SELECT * FROM trigger_instances WHERE id = @id;

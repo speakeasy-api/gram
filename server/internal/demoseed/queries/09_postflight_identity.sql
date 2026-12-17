@@ -344,6 +344,13 @@ WHERE organization_id = @org_id::text AND project_id = @project_id::uuid AND del
 SELECT count(*) FROM trigger_instances
 WHERE organization_id = @org_id::text AND project_id = @project_id::uuid AND deleted IS FALSE;
 
+-- name: PostflightIDSuspendedTrigger :one
+SELECT count(*) FROM trigger_instances t
+WHERE t.organization_id = @org_id::text AND t.project_id = @project_id::uuid
+  AND t.id = @trigger_id::uuid AND t.deleted IS FALSE
+  AND t.status = 'suspended' AND t.definition_slug = 'cron'
+  AND t.config_json->>'schedule' = '0 9 * * 1';
+
 -- name: PostflightIDAssistantAgentBindings :one
 SELECT count(*) FROM assistant_agent_bindings
 WHERE organization_id = @org_id::text AND project_id = @project_id::uuid;

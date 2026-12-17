@@ -14,6 +14,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/orgexecution"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -96,6 +97,10 @@ func Enforce(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, membersh
 		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("disable organization over user cap: %w", err)
+	}
+
+	if err := orgexecution.SuspendTx(ctx, tx, auditLogger, disabled.ID, actor, new(actorDisplayName)); err != nil {
+		return false, fmt.Errorf("suspend capped organization execution: %w", err)
 	}
 
 	disabledAt := disabled.DisabledAt.Time

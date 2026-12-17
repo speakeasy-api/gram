@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/speakeasy-api/gram/server/internal/agents/runtimepolicy"
+	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/auth/assistanttokens"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
@@ -88,7 +89,9 @@ func newMCPAuthFlowHarness(t *testing.T, dbName, slug string) mcpAuthFlowHarness
 	assistant, err := core.CreateAssistant(t.Context(), "org-test", project, "user-1", "Registration", "openai/gpt-4o-mini", "", nil, nil, 300, 1, StatusActive, true, nil, nil)
 	require.NoError(t, err)
 	thread := seedThreadWithEvent(t, db, assistant.ID, slug, slug, eventStatusPending)
-	_, err = core.processEventTurn(t.Context(), assistantThreadRecord{ID: thread, ProjectID: project, AssistantID: assistant.ID, SourceKind: sourceKindDashboard}, assistant, assistantRuntimeRecord{}, assistantThreadEventRecord{ID: uuid.New(), EventID: uuid.NewString(), NormalizedPayloadJSON: []byte(`{"text":"hi","user_id":"user-1"}`)})
+	origin, err := assistantrepo.New(db).GetLatestAssistantThreadEventByThreadID(t.Context(), assistantrepo.GetLatestAssistantThreadEventByThreadIDParams{ProjectID: project, AssistantThreadID: thread})
+	require.NoError(t, err)
+	_, err = core.processEventTurn(t.Context(), assistantThreadRecord{ID: thread, ProjectID: project, AssistantID: assistant.ID, SourceKind: sourceKindDashboard}, assistant, assistantRuntimeRecord{}, assistantThreadEventRecord{ID: origin.ID, EventID: origin.EventID, NormalizedPayloadJSON: []byte(`{"text":"hi","user_id":"user-1"}`)})
 	require.NoError(t, err)
 
 	return mcpAuthFlowHarness{service: service, projectID: project, assistantID: assistant.ID, threadID: thread, token: *dispatched.Load()}

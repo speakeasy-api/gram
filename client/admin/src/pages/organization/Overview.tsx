@@ -536,8 +536,8 @@ export function Overview({
               </p>
               <p className="text-muted-foreground mt-0.5 text-sm">
                 {org.disabled_at
-                  ? `Disabled ${fmtDateShort(org.disabled_at)}. Re-enabling restores organization access for every member and takes effect at once. Model provider keys with admin, billing, or unknown disable causes remain disabled.`
-                  : "Every member loses access to Speakeasy until the organization is re-enabled. Sessions end immediately; nothing is deleted."}
+                  ? `Disabled ${fmtDateShort(org.disabled_at)}. Re-enabling restores organization access for every member and takes effect at once. Pending work from the disabled period is canceled and trigger IDs are permanently retired. Canceled work is not replayed and triggers are not reactivated; automations require new trigger IDs. Model provider keys with admin, billing, or unknown disable causes remain disabled.`
+                  : "Every member loses access to Speakeasy until the organization is re-enabled. Pending assistant work is canceled and trigger IDs are permanently retired. Re-enabling does not replay canceled work or reactivate triggers; automations require new trigger IDs. Work already in flight is not immediately terminated; data is retained."}
               </p>
             </div>
             <OrganizationActions

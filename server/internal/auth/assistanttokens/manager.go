@@ -31,17 +31,21 @@ type Claims struct {
 	AssistantID string
 
 	// ThreadID is the assistant thread bound to the runtime credential.
-	ThreadID string
+	ThreadID        string
+	OriginEventID   uuid.UUID
+	OriginTriggerID uuid.UUID
 }
 
 const mcpAuthFlowIssuer = "gram-assistants-mcp-auth-flow"
 
 type MCPAuthFlowInput struct {
-	OrgID       string
-	ProjectID   uuid.UUID
-	UserID      string
-	AssistantID uuid.UUID
-	ThreadID    uuid.UUID
+	OrgID           string
+	ProjectID       uuid.UUID
+	UserID          string
+	AssistantID     uuid.UUID
+	ThreadID        uuid.UUID
+	OriginEventID   uuid.UUID
+	OriginTriggerID uuid.UUID
 	// AttemptID uniquely identifies one authorization attempt.
 	AttemptID string
 	// FlowID binds the token to the stable callback path.
@@ -58,6 +62,8 @@ type MCPAuthFlowInput struct {
 }
 
 type MCPAuthFlowClaims struct {
+	OriginEventID     string `json:"origin_event_id,omitempty"`
+	OriginTriggerID   string `json:"origin_trigger_id,omitempty"`
 	OrgID             string `json:"org_id"`
 	ProjectID         string `json:"project_id"`
 	UserID            string `json:"user_id"`
@@ -111,6 +117,8 @@ func (m *Manager) GenerateMCPAuthFlow(input MCPAuthFlowInput) (string, error) {
 		attemptID = input.FlowID
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, MCPAuthFlowClaims{
+		OriginEventID:     input.OriginEventID.String(),
+		OriginTriggerID:   input.OriginTriggerID.String(),
 		OrgID:             input.OrgID,
 		ProjectID:         input.ProjectID.String(),
 		UserID:            input.UserID,
@@ -150,6 +158,8 @@ func (m *Manager) ValidateMCPAuthFlow(tokenString string) (*MCPAuthFlowClaims, e
 	}
 
 	token, err := jwt.ParseWithClaims(tokenString, &MCPAuthFlowClaims{
+		OriginEventID:     "",
+		OriginTriggerID:   "",
 		OrgID:             "",
 		ProjectID:         "",
 		UserID:            "",

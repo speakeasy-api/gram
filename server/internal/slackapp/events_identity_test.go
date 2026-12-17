@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/assistantidentity"
 	identityrepo "github.com/speakeasy-api/gram/server/internal/assistantidentity/repo"
 	assistantsrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
@@ -26,6 +28,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"
 	slackrepo "github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 	workloadrepo "github.com/speakeasy-api/gram/server/internal/workloadpolicy/repo"
@@ -205,4 +208,53 @@ func TestEventsBindFailureRollsBackTriggerCreation(t *testing.T) {
 	require.Equal(t, http.StatusOK, f.deliver(t, events))
 	require.Len(t, dispatcher.instances, 1)
 	require.Equal(t, assistantidentity.Active, f.resolve(t, dispatcher.instances[0].ID).State)
+}
+
+func TestSlackIngressDoesNotRepairSuspendedAuthority(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	events := f.events(t, &capturingDispatcher{})
+	managed, err := assistantsrepo.New(f.db).GetManagedAssistantByProject(t.Context(), f.projectID)
+	require.NoError(t, err)
+	original, err := events.triggerInstance(t.Context(), managed)
+	require.NoError(t, err)
+	_, err = adminrepo.New(f.db).SuspendOrganizationTriggers(t.Context(), identityTestOrg)
+	require.NoError(t, err)
+	_, err = events.triggerInstance(t.Context(), managed)
+	require.ErrorContains(t, err, "explicitly create a replacement")
+	require.Equal(t, http.StatusOK, f.deliver(t, events), "passive messages must acknowledge retired configuration")
+	instances, err := triggerrepo.New(f.db).ListTriggerInstances(t.Context(), f.projectID)
+	require.NoError(t, err)
+	require.Len(t, instances, 1)
+	require.Equal(t, "suspended", instances[0].Status)
+	replacement, err := triggerrepo.New(f.db).CreateSpeakeasySlackTriggerInstance(t.Context(), triggerrepo.CreateSpeakeasySlackTriggerInstanceParams{
+		OrganizationID: identityTestOrg, ProjectID: f.projectID, Name: managed.Name,
+		TargetKind: triggers.TargetKindAssistant, TargetRef: managed.ID.String(), TargetDisplay: managed.Name, ConfigJson: triggers.SpeakeasySlackConfig,
+	})
+	require.NoError(t, err)
+	require.NotEqual(t, original.ID, replacement.ID)
+	resolved, err := events.triggerInstance(t.Context(), managed)
+	require.NoError(t, err)
+	require.Equal(t, replacement.ID, resolved.ID)
+	require.True(t, f.bound(t, replacement.ID))
+}
+
+func TestSlackIngressProvisioningWaitsForOrganizationAdmission(t *testing.T) {
+	t.Parallel()
+	f := newIdentityFixture(t)
+	events := f.events(t, &capturingDispatcher{})
+	managed, err := assistantsrepo.New(f.db).GetManagedAssistantByProject(t.Context(), f.projectID)
+	require.NoError(t, err)
+	tx := testenv.BeginTx(t, t.Context(), f.db)
+	require.NoError(t, testrepo.New(tx).DisableDelegationOrganizationFixture(t.Context(), identityTestOrg))
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err = events.triggerInstance(ctx, managed)
+	require.Error(t, err)
+	require.NoError(t, tx.Commit(t.Context()))
+	_, err = events.triggerInstance(t.Context(), managed)
+	require.ErrorContains(t, err, "organization is unavailable")
+	instances, err := triggerrepo.New(f.db).ListTriggerInstances(t.Context(), f.projectID)
+	require.NoError(t, err)
+	require.Empty(t, instances)
 }

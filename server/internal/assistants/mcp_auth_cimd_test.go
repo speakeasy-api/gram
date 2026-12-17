@@ -71,7 +71,7 @@ func (*failingFlags) EvaluateFlag(context.Context, feature.Flag, string, map[str
 
 func seedAssistantOrgMetadata(t *testing.T, conn *pgxpool.Pool) {
 	t.Helper()
-	err := orgsrepo.New(conn).CreateOrganizationMetadata(t.Context(), orgsrepo.CreateOrganizationMetadataParams{
+	_, err := orgsrepo.New(conn).UpsertOrganizationMetadata(t.Context(), orgsrepo.UpsertOrganizationMetadataParams{
 		ID:   "org-test",
 		Name: "Test Org",
 		Slug: "acme",
@@ -557,6 +557,7 @@ func TestHandleMCPAuthCallbackInvalidClientRetiresCIMDClient(t *testing.T) {
 	conn, err := assistantsInfra.CloneTestDatabase(t, "assistants_mcp_oauth_cimd_callback_invalid_client")
 	require.NoError(t, err)
 	projectID, assistantID, _, threadID := insertAssistantFixture(t, conn)
+	originEventID, originTriggerID := seedMCPAuthOrigin(t, conn, projectID, assistantID, threadID)
 
 	service := newCIMDAuthTestService(t, conn)
 	service.core.assistantTokens = assistanttokens.New("test-jwt-secret", conn, nil, nil, nil)
@@ -568,6 +569,7 @@ func TestHandleMCPAuthCallbackInvalidClientRetiresCIMDClient(t *testing.T) {
 	require.NoError(t, err)
 
 	state, err := service.core.assistantTokens.GenerateMCPAuthFlow(assistanttokens.MCPAuthFlowInput{
+		OriginEventID: originEventID, OriginTriggerID: originTriggerID,
 		OrgID:             "org-test",
 		ProjectID:         projectID,
 		UserID:            "user-test",
@@ -595,7 +597,7 @@ func TestHandleMCPAuthCallbackInvalidClientRetiresCIMDClient(t *testing.T) {
 	mux := goahttp.NewMuxer()
 	Attach(mux, service)
 	mux.ServeHTTP(rec, req)
-	require.NotEmpty(t, oauthtest.RequireAuthorizationErrorRecovery(t, rec, http.StatusBadRequest, "https://app.getgram.ai/@self/projects/default/assistants").Code)
+	require.NotEmpty(t, oauthtest.RequireAuthorizationErrorRecovery(t, rec, http.StatusBadRequest, "https://app.getgram.ai/acme/projects/project/assistants/"+assistantID.String()+"?tab=sessions").Code)
 	require.NotContains(t, rec.Body.String(), "Authentication complete")
 
 	row, err := assistantrepo.New(conn).GetAssistantMCPOAuthClient(t.Context(), assistantrepo.GetAssistantMCPOAuthClientParams{

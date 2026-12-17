@@ -264,7 +264,12 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 		}, 2, "demo seed postflight: expected 2 assistants, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDTriggerInstances(ctx, repo.PostflightIDTriggerInstancesParams{OrgID: org, ProjectID: proj})
-		}, 2, "demo seed postflight: expected 2 dashboard roots, found %d"},
+		}, 3, "demo seed postflight: expected 2 dashboard roots and 1 suspended trigger, found %d"},
+		{func(ctx context.Context) (int64, error) {
+			return s.q.PostflightIDSuspendedTrigger(ctx, repo.PostflightIDSuspendedTriggerParams{
+				OrgID: org, ProjectID: proj, TriggerID: s.det("assistant-suspended-cron"),
+			})
+		}, 1, "demo seed postflight: expected retained suspended trigger, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDAssistantAgentBindings(ctx, repo.PostflightIDAssistantAgentBindingsParams{OrgID: org, ProjectID: proj})
 		}, 1, "demo seed postflight: expected 1 assistant binding, found %d"},

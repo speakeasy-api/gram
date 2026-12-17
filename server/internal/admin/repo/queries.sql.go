@@ -1115,6 +1115,27 @@ func (q *Queries) AdminGetEnvironmentIDBySlug(ctx context.Context, arg AdminGetE
 	return id, err
 }
 
+const adminGetExecutionSuspensionFixture = `-- name: AdminGetExecutionSuspensionFixture :one
+SELECT array_agg(event.status ORDER BY event.event_id)::text[] AS statuses,
+       count(*) FILTER (WHERE event.normalized_payload_json->>'text' = 'preserved example' AND event.deleted IS FALSE) AS retained_events,
+       (SELECT array_agg(trigger.status ORDER BY trigger.name)::text[] FROM trigger_instances AS trigger WHERE trigger.project_id = $1) AS trigger_statuses
+FROM assistant_thread_events AS event
+WHERE event.project_id = $1
+`
+
+type AdminGetExecutionSuspensionFixtureRow struct {
+	Statuses        []string
+	RetainedEvents  int64
+	TriggerStatuses []string
+}
+
+func (q *Queries) AdminGetExecutionSuspensionFixture(ctx context.Context, projectID uuid.UUID) (AdminGetExecutionSuspensionFixtureRow, error) {
+	row := q.db.QueryRow(ctx, adminGetExecutionSuspensionFixture, projectID)
+	var i AdminGetExecutionSuspensionFixtureRow
+	err := row.Scan(&i.Statuses, &i.RetainedEvents, &i.TriggerStatuses)
+	return i, err
+}
+
 const adminGetIssuerFixture = `-- name: AdminGetIssuerFixture :one
 SELECT id, issuer
 FROM remote_session_issuers
@@ -1657,6 +1678,41 @@ func (q *Queries) AdminInsertAuthPermissionProvisionFixture(ctx context.Context,
 		arg.Scope,
 		arg.Selectors,
 	)
+	return err
+}
+
+const adminInsertExecutionSuspensionFixture = `-- name: AdminInsertExecutionSuspensionFixture :exec
+WITH assistant AS (
+    INSERT INTO assistants (project_id, organization_id, name, model, instructions)
+    VALUES ($1, $2, 'Example assistant', 'example/model', 'Example instructions')
+    RETURNING id
+), chat AS (
+    INSERT INTO chats (project_id, organization_id)
+    VALUES ($1, $2)
+    RETURNING id
+), thread AS (
+    INSERT INTO assistant_threads (assistant_id, project_id, correlation_id, chat_id, source_kind)
+    SELECT assistant.id, $1, 'example', chat.id, 'manual'
+    FROM assistant, chat
+    RETURNING id, assistant_id
+), trigger AS (
+    INSERT INTO trigger_instances (organization_id, project_id, definition_slug, name, target_kind, target_ref, target_display, status)
+    SELECT $2, $1, 'cron', 'Example ' || fixture.status, 'assistant', assistant.id::text, 'Example assistant', fixture.status
+    FROM assistant CROSS JOIN (VALUES ('active'), ('paused'), ('fired'), ('cancelled')) AS fixture(status)
+)
+INSERT INTO assistant_thread_events (assistant_thread_id, assistant_id, project_id, event_id, correlation_id, status, normalized_payload_json)
+SELECT thread.id, thread.assistant_id, $1, fixture.status, 'example', fixture.status, '{"text":"preserved example"}'::jsonb
+FROM thread CROSS JOIN (VALUES ('pending'), ('processing'), ('completed'), ('failed')) AS fixture(status)
+`
+
+type AdminInsertExecutionSuspensionFixtureParams struct {
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+// Synthetic organization/project-owned queue and cron fixture.
+func (q *Queries) AdminInsertExecutionSuspensionFixture(ctx context.Context, arg AdminInsertExecutionSuspensionFixtureParams) error {
+	_, err := q.db.Exec(ctx, adminInsertExecutionSuspensionFixture, arg.ProjectID, arg.OrganizationID)
 	return err
 }
 
@@ -2325,6 +2381,7 @@ WHERE ti.organization_id = $1
   AND ti.definition_slug = 'slack'
   AND ti.target_kind = 'assistant'
   AND ti.target_ref = $3::text
+  AND ti.status <> 'suspended'
   AND ti.deleted IS FALSE
 ORDER BY ti.created_at, ti.id
 FOR UPDATE OF ti
@@ -4841,6 +4898,7 @@ SET
 WHERE id = $2
   AND organization_id = $3
   AND project_id = $4
+  AND status <> 'suspended'
   AND deleted IS FALSE
 RETURNING
     id,
@@ -5594,6 +5652,49 @@ func (q *Queries) AdminUserSessionStats(ctx context.Context, arg AdminUserSessio
 	return i, err
 }
 
+const cancelOrganizationAssistantEvents = `-- name: CancelOrganizationAssistantEvents :exec
+UPDATE assistant_thread_events AS event
+SET status = 'cancelled',
+    last_error = 'organization execution suspended',
+    processed_at = clock_timestamp(),
+    updated_at = clock_timestamp()
+FROM assistants AS assistant
+WHERE assistant.id = event.assistant_id
+  AND assistant.project_id = event.project_id
+  AND event.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = $1)
+  AND assistant.organization_id = $1
+  AND event.status IN ('pending', 'processing')
+  AND event.deleted IS FALSE
+`
+
+// Caller holds the organization metadata FOR UPDATE lock. Terminalize queued
+// work rather than replaying it when access is restored; retain all payloads.
+func (q *Queries) CancelOrganizationAssistantEvents(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, cancelOrganizationAssistantEvents, organizationID)
+	return err
+}
+
+const countOrganizationsWithoutOrganizationUserSessionIssuer = `-- name: CountOrganizationsWithoutOrganizationUserSessionIssuer :one
+SELECT count(*)::bigint
+FROM organization_metadata AS o
+WHERE o.disabled_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM user_session_issuers AS issuer
+    WHERE issuer.organization_id = o.id
+      AND issuer.project_id IS NULL
+      AND issuer.deleted IS FALSE
+  )
+`
+
+// How many active organizations have no live organization-level user session
+// issuer.
+func (q *Queries) CountOrganizationsWithoutOrganizationUserSessionIssuer(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOrganizationsWithoutOrganizationUserSessionIssuer)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createSignupOffer = `-- name: CreateSignupOffer :one
 INSERT INTO signup_offers (name, stripe_promotion_code_id, signup_flow)
 VALUES ($1, $2, $3)
@@ -6045,6 +6146,85 @@ func (q *Queries) SetOrganizationWhitelist(ctx context.Context, arg SetOrganizat
 	var whitelisted bool
 	err := row.Scan(&whitelisted)
 	return whitelisted, err
+}
+
+const suspendOrganizationTriggers = `-- name: SuspendOrganizationTriggers :many
+WITH previous AS MATERIALIZED (
+    SELECT trigger.id, trigger.organization_id, trigger.project_id, trigger.definition_slug, trigger.name, trigger.environment_id, trigger.auth_client_id, trigger.target_kind, trigger.target_ref, trigger.target_display, trigger.config_json, trigger.status, trigger.suspension_cleanup_completed_at, trigger.created_at, trigger.updated_at, trigger.deleted_at, trigger.deleted FROM trigger_instances AS trigger
+    WHERE trigger.organization_id = $1
+      AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = $1)
+      AND trigger.status <> 'suspended'
+      AND (trigger.definition_slug <> 'wake' OR trigger.status NOT IN ('fired', 'cancelled'))
+      AND trigger.deleted IS FALSE
+    ORDER BY trigger.id
+    FOR UPDATE
+)
+UPDATE trigger_instances AS trigger
+SET status = 'suspended', updated_at = clock_timestamp()
+FROM previous
+WHERE trigger.id = previous.id
+RETURNING previous.id, previous.organization_id, previous.project_id, previous.definition_slug, previous.name, previous.environment_id, previous.auth_client_id, previous.target_kind, previous.target_ref, previous.target_display, previous.config_json, previous.status, previous.suspension_cleanup_completed_at, previous.created_at, previous.updated_at, previous.deleted_at, previous.deleted, trigger.updated_at AS suspended_at
+`
+
+type SuspendOrganizationTriggersRow struct {
+	ID                           uuid.UUID
+	OrganizationID               string
+	ProjectID                    uuid.UUID
+	DefinitionSlug               string
+	Name                         string
+	EnvironmentID                uuid.NullUUID
+	AuthClientID                 uuid.NullUUID
+	TargetKind                   string
+	TargetRef                    string
+	TargetDisplay                string
+	ConfigJson                   []byte
+	Status                       string
+	SuspensionCleanupCompletedAt pgtype.Timestamptz
+	CreatedAt                    pgtype.Timestamptz
+	UpdatedAt                    pgtype.Timestamptz
+	DeletedAt                    pgtype.Timestamptz
+	Deleted                      bool
+	SuspendedAt                  pgtype.Timestamptz
+}
+
+// Lock and return each changed identity's prior state for an atomic audit.
+func (q *Queries) SuspendOrganizationTriggers(ctx context.Context, organizationID string) ([]SuspendOrganizationTriggersRow, error) {
+	rows, err := q.db.Query(ctx, suspendOrganizationTriggers, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SuspendOrganizationTriggersRow
+	for rows.Next() {
+		var i SuspendOrganizationTriggersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.ProjectID,
+			&i.DefinitionSlug,
+			&i.Name,
+			&i.EnvironmentID,
+			&i.AuthClientID,
+			&i.TargetKind,
+			&i.TargetRef,
+			&i.TargetDisplay,
+			&i.ConfigJson,
+			&i.Status,
+			&i.SuspensionCleanupCompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Deleted,
+			&i.SuspendedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateSignupOffer = `-- name: UpdateSignupOffer :one

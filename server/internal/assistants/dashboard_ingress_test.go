@@ -1,12 +1,16 @@
 package assistants
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -178,4 +182,51 @@ func TestBuildAssistantEventPayloadDashboard(t *testing.T) {
 	require.JSONEq(t, `{"user_id":"user-1"}`, string(sourceRef))
 	require.Equal(t, payload, normalized)
 	require.JSONEq(t, string(payload), string(source))
+}
+
+func TestDashboardIngressBackgroundRepairRequiresExplicitRestoration(t *testing.T) {
+	t.Parallel()
+	conn, err := assistantsInfra.CloneTestDatabase(t, "dashboard_suspended_authority")
+	require.NoError(t, err)
+	ctx := t.Context()
+	core := newProvisioningCore(t, conn)
+	projectID := newProvisioningProject(t, conn, "dash-suspended")
+	managed, err := core.EnableManagedAssistant(ctx, "org-test", projectID, "user-1", true)
+	require.NoError(t, err)
+	original, err := core.resolveDashboardTriggerInstance(ctx, "org-test", projectID, managed.ID, managed.Name)
+	require.NoError(t, err)
+	_, err = adminrepo.New(conn).SuspendOrganizationTriggers(ctx, "org-test")
+	require.NoError(t, err)
+	_, err = core.resolveDashboardTriggerInstance(ctx, "org-test", projectID, managed.ID, managed.Name)
+	require.ErrorContains(t, err, "explicitly create a replacement")
+	instances, err := triggerrepo.New(conn).ListTriggerInstances(ctx, projectID)
+	require.NoError(t, err)
+	require.Len(t, instances, 1)
+	require.Equal(t, "suspended", instances[0].Status)
+	_, err = core.EnableManagedAssistant(ctx, "org-test", projectID, "user-1", true)
+	require.NoError(t, err, "explicit configuration can provision a fresh root")
+	resolved, err := core.resolveDashboardTriggerInstance(ctx, "org-test", projectID, managed.ID, managed.Name)
+	require.NoError(t, err)
+	require.NotEqual(t, original, resolved)
+
+}
+
+func TestManagedIngressProvisioningWaitsForOrganizationAdmission(t *testing.T) {
+	t.Parallel()
+	conn, err := assistantsInfra.CloneTestDatabase(t, "managed_ingress_admission")
+	require.NoError(t, err)
+	projectID := newProvisioningProject(t, conn, "dash-disabled")
+	core := newProvisioningCore(t, conn)
+	tx := testenv.BeginTx(t, t.Context(), conn)
+	require.NoError(t, testrepo.New(tx).DisableDelegationOrganizationFixture(t.Context(), "org-test"))
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err = core.EnableManagedAssistant(ctx, "org-test", projectID, "user-1", true)
+	require.Error(t, err)
+	require.NoError(t, tx.Commit(t.Context()))
+	_, err = core.EnableManagedAssistant(t.Context(), "org-test", projectID, "user-1", true)
+	require.ErrorIs(t, err, errOrganizationExecutionDisabled)
+	instances, err := triggerrepo.New(conn).ListTriggerInstances(t.Context(), projectID)
+	require.NoError(t, err)
+	require.Empty(t, instances)
 }

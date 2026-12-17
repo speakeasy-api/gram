@@ -18,6 +18,7 @@ export const TriggerInstanceStatus = {
   Paused: "paused",
   Fired: "fired",
   Cancelled: "cancelled",
+  Suspended: "suspended",
 } as const;
 /**
  * The trigger instance status.

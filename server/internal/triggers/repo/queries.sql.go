@@ -49,17 +49,40 @@ func (q *Queries) AdvanceTriggerThreadRouteCursor(ctx context.Context, arg Advan
 	return err
 }
 
+const completeTriggerSuspensionCleanup = `-- name: CompleteTriggerSuspensionCleanup :exec
+UPDATE trigger_instances
+SET suspension_cleanup_completed_at = clock_timestamp()
+WHERE id = $1
+  AND project_id = $2
+  AND organization_id = $3
+  AND (status = 'suspended' OR deleted IS TRUE
+       OR (definition_slug = 'wake' AND status = 'cancelled'))
+  AND suspension_cleanup_completed_at IS NULL
+`
+
+type CompleteTriggerSuspensionCleanupParams struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+func (q *Queries) CompleteTriggerSuspensionCleanup(ctx context.Context, arg CompleteTriggerSuspensionCleanupParams) error {
+	_, err := q.db.Exec(ctx, completeTriggerSuspensionCleanup, arg.ID, arg.ProjectID, arg.OrganizationID)
+	return err
+}
+
 const countProjectTriggerInstances = `-- name: CountProjectTriggerInstances :one
 SELECT COUNT(*)
 FROM trigger_instances ti
 WHERE ti.project_id = $1
   AND ti.deleted IS FALSE
+  AND ti.status <> 'suspended'
   AND ti.definition_slug NOT IN ('dashboard', 'speakeasy_slack')
   AND (ti.definition_slug <> 'wake' OR ti.status = 'active')
 `
 
 // Counts the triggers held against the per-project trigger limit. Deleted
-// triggers, wakes that fired or were cancelled, and the system-managed
+// and suspended triggers, wakes that fired or were cancelled, and the system-managed
 // dashboard and Speakeasy Slack triggers are not counted.
 func (q *Queries) CountProjectTriggerInstances(ctx context.Context, projectID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countProjectTriggerInstances, projectID)
@@ -95,7 +118,7 @@ INSERT INTO trigger_instances (
 ON CONFLICT (project_id, target_ref)
   WHERE definition_slug = 'dashboard' AND status = 'active' AND deleted IS FALSE
 DO NOTHING
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateDashboardTriggerInstanceParams struct {
@@ -138,6 +161,7 @@ func (q *Queries) CreateDashboardTriggerInstance(ctx context.Context, arg Create
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -173,7 +197,7 @@ INSERT INTO trigger_instances (
 ON CONFLICT (project_id, target_ref)
   WHERE definition_slug = 'speakeasy_slack' AND status = 'active' AND deleted IS FALSE
 DO NOTHING
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateSpeakeasySlackTriggerInstanceParams struct {
@@ -210,6 +234,7 @@ func (q *Queries) CreateSpeakeasySlackTriggerInstance(ctx context.Context, arg C
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -243,7 +268,7 @@ INSERT INTO trigger_instances (
     $9,
     $10,
     $11
-) RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+) RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type CreateTriggerInstanceParams struct {
@@ -288,6 +313,7 @@ func (q *Queries) CreateTriggerInstance(ctx context.Context, arg CreateTriggerIn
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -304,7 +330,7 @@ SET
 WHERE id = $1
   AND project_id = $2
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type DeleteTriggerInstanceParams struct {
@@ -328,6 +354,7 @@ func (q *Queries) DeleteTriggerInstance(ctx context.Context, arg DeleteTriggerIn
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -366,7 +393,7 @@ func (q *Queries) DeleteTriggerInstancesByTargetExceptDefinition(ctx context.Con
 }
 
 const getSpeakeasySlackTriggerInstance = `-- name: GetSpeakeasySlackTriggerInstance :one
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances
 WHERE project_id = $1
   AND definition_slug = 'speakeasy_slack'
@@ -399,6 +426,7 @@ func (q *Queries) GetSpeakeasySlackTriggerInstance(ctx context.Context, arg GetS
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -408,7 +436,7 @@ func (q *Queries) GetSpeakeasySlackTriggerInstance(ctx context.Context, arg GetS
 }
 
 const getTriggerInstanceByID = `-- name: GetTriggerInstanceByID :one
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.id = $1
   AND ti.project_id = $2
@@ -436,6 +464,7 @@ func (q *Queries) GetTriggerInstanceByID(ctx context.Context, arg GetTriggerInst
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -445,7 +474,7 @@ func (q *Queries) GetTriggerInstanceByID(ctx context.Context, arg GetTriggerInst
 }
 
 const getTriggerInstanceByIDForUpdate = `-- name: GetTriggerInstanceByIDForUpdate :one
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.id = $1
   AND ti.project_id = $2
@@ -474,6 +503,7 @@ func (q *Queries) GetTriggerInstanceByIDForUpdate(ctx context.Context, arg GetTr
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -483,7 +513,7 @@ func (q *Queries) GetTriggerInstanceByIDForUpdate(ctx context.Context, arg GetTr
 }
 
 const getTriggerInstanceByIDPublic = `-- name: GetTriggerInstanceByIDPublic :one
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.id = $1
   AND ti.deleted IS FALSE
@@ -505,6 +535,37 @@ func (q *Queries) GetTriggerInstanceByIDPublic(ctx context.Context, id uuid.UUID
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.Deleted,
+	)
+	return i, err
+}
+
+const getTriggerInstanceIncludingDeleted = `-- name: GetTriggerInstanceIncludingDeleted :one
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted FROM trigger_instances WHERE id = $1
+`
+
+// Internal terminal-delivery cleanup only; never use this for dispatch admission.
+func (q *Queries) GetTriggerInstanceIncludingDeleted(ctx context.Context, id uuid.UUID) (TriggerInstance, error) {
+	row := q.db.QueryRow(ctx, getTriggerInstanceIncludingDeleted, id)
+	var i TriggerInstance
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProjectID,
+		&i.DefinitionSlug,
+		&i.Name,
+		&i.EnvironmentID,
+		&i.AuthClientID,
+		&i.TargetKind,
+		&i.TargetRef,
+		&i.TargetDisplay,
+		&i.ConfigJson,
+		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -615,7 +676,7 @@ func (q *Queries) GetWakeWorkloadSession(ctx context.Context, arg GetWakeWorkloa
 }
 
 const listActiveTriggerInstancesByTarget = `-- name: ListActiveTriggerInstancesByTarget :many
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.project_id = $1
   AND ti.definition_slug = $2
@@ -659,6 +720,7 @@ func (q *Queries) ListActiveTriggerInstancesByTarget(ctx context.Context, arg Li
 			&i.TargetDisplay,
 			&i.ConfigJson,
 			&i.Status,
+			&i.SuspensionCleanupCompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -667,6 +729,130 @@ func (q *Queries) ListActiveTriggerInstancesByTarget(ctx context.Context, arg Li
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationTriggerSchedules = `-- name: ListOrganizationTriggerSchedules :many
+SELECT trigger.id, trigger.project_id, trigger.definition_slug
+FROM trigger_instances AS trigger
+WHERE trigger.organization_id = $1
+  AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = $1)
+  AND (trigger.status = 'suspended' OR trigger.deleted IS TRUE
+       OR (trigger.definition_slug = 'wake' AND trigger.status = 'cancelled'))
+  AND trigger.definition_slug IN ('cron', 'wake')
+  AND trigger.id > $2
+ORDER BY trigger.id
+LIMIT 100
+`
+
+type ListOrganizationTriggerSchedulesParams struct {
+	OrganizationID string
+	AfterID        uuid.UUID
+}
+
+type ListOrganizationTriggerSchedulesRow struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	DefinitionSlug string
+}
+
+// Only terminal identities are safe to clean up after access is restored.
+func (q *Queries) ListOrganizationTriggerSchedules(ctx context.Context, arg ListOrganizationTriggerSchedulesParams) ([]ListOrganizationTriggerSchedulesRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationTriggerSchedules, arg.OrganizationID, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationTriggerSchedulesRow
+	for rows.Next() {
+		var i ListOrganizationTriggerSchedulesRow
+		if err := rows.Scan(&i.ID, &i.ProjectID, &i.DefinitionSlug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingOrganizationTriggerSchedules = `-- name: ListPendingOrganizationTriggerSchedules :many
+SELECT trigger.id, trigger.project_id, trigger.definition_slug
+FROM trigger_instances AS trigger
+WHERE trigger.organization_id = $1
+  AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = $1)
+  AND (trigger.status = 'suspended' OR trigger.deleted IS TRUE
+       OR (trigger.definition_slug = 'wake' AND trigger.status = 'cancelled'))
+  AND trigger.definition_slug IN ('cron', 'wake')
+  AND trigger.suspension_cleanup_completed_at IS NULL
+  AND trigger.id > $2
+ORDER BY trigger.id
+LIMIT 100
+`
+
+type ListPendingOrganizationTriggerSchedulesParams struct {
+	OrganizationID string
+	AfterID        uuid.UUID
+}
+
+type ListPendingOrganizationTriggerSchedulesRow struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	DefinitionSlug string
+}
+
+// Keep the pending predicate literal so generic plans can use the partial index.
+func (q *Queries) ListPendingOrganizationTriggerSchedules(ctx context.Context, arg ListPendingOrganizationTriggerSchedulesParams) ([]ListPendingOrganizationTriggerSchedulesRow, error) {
+	rows, err := q.db.Query(ctx, listPendingOrganizationTriggerSchedules, arg.OrganizationID, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingOrganizationTriggerSchedulesRow
+	for rows.Next() {
+		var i ListPendingOrganizationTriggerSchedulesRow
+		if err := rows.Scan(&i.ID, &i.ProjectID, &i.DefinitionSlug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTerminalTriggerOrganizations = `-- name: ListTerminalTriggerOrganizations :many
+SELECT DISTINCT trigger.organization_id
+FROM trigger_instances AS trigger
+JOIN projects AS project ON project.id = trigger.project_id AND project.organization_id = trigger.organization_id
+WHERE (trigger.status = 'suspended' OR trigger.deleted IS TRUE
+       OR (trigger.definition_slug = 'wake' AND trigger.status = 'cancelled'))
+  AND trigger.definition_slug IN ('cron', 'wake')
+  AND trigger.organization_id > $1::text
+ORDER BY trigger.organization_id
+LIMIT 100
+`
+
+// Recheck terminal identities even after cleanup: an ambiguous remote create may arrive late.
+func (q *Queries) ListTerminalTriggerOrganizations(ctx context.Context, afterOrganizationID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTerminalTriggerOrganizations, afterOrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var organization_id string
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -743,7 +929,7 @@ func (q *Queries) ListTriggerEvents(ctx context.Context, arg ListTriggerEventsPa
 }
 
 const listTriggerInstances = `-- name: ListTriggerInstances :many
-SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+SELECT id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 FROM trigger_instances ti
 WHERE ti.project_id = $1
   AND ti.deleted IS FALSE
@@ -772,6 +958,7 @@ func (q *Queries) ListTriggerInstances(ctx context.Context, projectID uuid.UUID)
 			&i.TargetDisplay,
 			&i.ConfigJson,
 			&i.Status,
+			&i.SuspensionCleanupCompletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
@@ -892,8 +1079,9 @@ SET
     updated_at = clock_timestamp()
 WHERE id = $2
   AND project_id = $3
+  AND status <> 'suspended'
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type SetTriggerInstanceStatusParams struct {
@@ -918,6 +1106,7 @@ func (q *Queries) SetTriggerInstanceStatus(ctx context.Context, arg SetTriggerIn
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -933,8 +1122,9 @@ SET
     updated_at = clock_timestamp()
 WHERE id = $2
   AND status = $3
+  AND status <> 'suspended'
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type SetTriggerInstanceStatusByIDParams struct {
@@ -959,6 +1149,7 @@ func (q *Queries) SetTriggerInstanceStatusByID(ctx context.Context, arg SetTrigg
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
@@ -1002,6 +1193,21 @@ func (q *Queries) SetTriggerThreadRoutesStateForTarget(ctx context.Context, arg 
 	return result.RowsAffected(), nil
 }
 
+const suspendOrganizationTriggerInstances = `-- name: SuspendOrganizationTriggerInstances :exec
+UPDATE trigger_instances AS trigger
+SET status = 'suspended', updated_at = clock_timestamp()
+WHERE trigger.organization_id = $1
+  AND trigger.project_id IN (SELECT p.id FROM projects AS p WHERE p.organization_id = $1)
+  AND status <> 'suspended'
+  AND (definition_slug <> 'wake' OR status NOT IN ('fired', 'cancelled'))
+  AND deleted IS FALSE
+`
+
+func (q *Queries) SuspendOrganizationTriggerInstances(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, suspendOrganizationTriggerInstances, organizationID)
+	return err
+}
+
 const updateTriggerInstance = `-- name: UpdateTriggerInstance :one
 UPDATE trigger_instances
 SET
@@ -1022,8 +1228,9 @@ SET
     updated_at = clock_timestamp()
 WHERE id = $11
   AND project_id = $12
+  AND status <> 'suspended'
   AND deleted IS FALSE
-RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, created_at, updated_at, deleted_at, deleted
+RETURNING id, organization_id, project_id, definition_slug, name, environment_id, auth_client_id, target_kind, target_ref, target_display, config_json, status, suspension_cleanup_completed_at, created_at, updated_at, deleted_at, deleted
 `
 
 type UpdateTriggerInstanceParams struct {
@@ -1070,6 +1277,7 @@ func (q *Queries) UpdateTriggerInstance(ctx context.Context, arg UpdateTriggerIn
 		&i.TargetDisplay,
 		&i.ConfigJson,
 		&i.Status,
+		&i.SuspensionCleanupCompletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,

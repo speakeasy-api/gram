@@ -53,6 +53,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/background"
+	"github.com/speakeasy-api/gram/server/internal/background/triggers"
 	"github.com/speakeasy-api/gram/server/internal/billingnotifications"
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
@@ -753,6 +754,7 @@ func newStreamsCommand() *cli.Command {
 			shutdownFuncs = append(shutdownFuncs, svixShutdown)
 
 			svixRelayHandler := svixrelay.NewHandler(logger, meterProvider, db, svixClient)
+			organizationSuspensionHandler := triggers.NewOrganizationSuspensionHandler(logger, db, temporalEnv)
 			paygKeyRefreshHandler := usage.NewPaygKeyRefreshHandler(logger, openRouterKeyRefresher)
 			trialConversionKeyReconcileHandler := usage.NewEnterpriseTrialConversionKeyReconcileHandler(logger, openRouterKeyRefresher)
 			billingNotificationHandler := billingnotifications.NewEventHandler(logger, &background.TemporalBillingEmailScheduler{TemporalEnv: temporalEnv})
@@ -777,6 +779,9 @@ func newStreamsCommand() *cli.Command {
 
 			webhookEventHandler := streams.HandlerFunc[*webhooksv1.Event](func(ctx context.Context, event *webhooksv1.Event, metadata gcp.MessageMetadata) error {
 				var handlerErrors []error
+				if err := organizationSuspensionHandler.Handle(ctx, event, metadata); err != nil {
+					handlerErrors = append(handlerErrors, fmt.Errorf("suspend organization execution: %w", err))
+				}
 				if err := svixRelayHandler.Handle(ctx, event, metadata); err != nil {
 					handlerErrors = append(handlerErrors, fmt.Errorf("relay webhook event to Svix: %w", err))
 				}
@@ -983,6 +988,10 @@ func newStreamsCommand() *cli.Command {
 					mustReceiveBatchWithResult(rg, &riskv1.Finding{}, &riskv1.FindingCHWriter{}, risk.NewFindingCHWriter(logger, db, meterProvider, chrepo.New(chConn), riskFingerprinter, builtinPresets, risk.NewOutboxRiskFindingCreatedEmitter(db)), gcp.BatchReceiveSettings{MaxMessages: 1000, MaxBytes: 10 * constants.MiB, MaxLatency: 1 * time.Second, MaxBufferedMessages: 0, MaxBufferedBytes: 0})
 				}
 			}
+
+			group.Go(func() error {
+				return organizationSuspensionHandler.RunSuspensionReconciliation(gctx)
+			})
 
 			// This is just a heartbeat publisher that validates the publisher-
 			// subscriber flow is working by driving a simple message through

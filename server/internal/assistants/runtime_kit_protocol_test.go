@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -289,6 +290,12 @@ func TestKitProtocolRunTurnPersistsReplaysAndProjects(t *testing.T) {
 		_, err := core.ValidateKitRuntimeSessionInTx(ctx, tx, key, b.SessionID)
 		return err
 	})
+	var admissionHeld atomic.Bool
+	admit := func(ctx context.Context, send func(context.Context) error) error {
+		admissionHeld.Store(true)
+		defer admissionHeld.Store(false)
+		return send(ctx)
+	}
 	var mu sync.Mutex
 	streams := map[string]chan string{}
 	methods := []string{}
@@ -420,6 +427,9 @@ func TestKitProtocolRunTurnPersistsReplaysAndProjects(t *testing.T) {
 				selectedModel = value
 				result = catalog()
 			case "session/prompt":
+				if !admissionHeld.Load() {
+					t.Error("prompt transport bypassed admission")
+				}
 				var delivery, idempotencyKey string
 				_ = json.Unmarshal(msg.Params["delivery"], &delivery)
 				_ = json.Unmarshal(msg.Params["idempotencyKey"], &idempotencyKey)
@@ -468,6 +478,9 @@ func TestKitProtocolRunTurnPersistsReplaysAndProjects(t *testing.T) {
 				}
 				result = fmt.Sprintf(`{"messageId":"authoritative-user-message-%d"}`, prompts)
 			case "kit/session/status":
+				if admissionHeld.Load() {
+					t.Error("admission held during turn settlement")
+				}
 				// Pinned Kit normal live completion emits chunks only, not a
 				// final full replacement. Settlement must await their writes.
 				if prompts == 1 {
@@ -518,11 +531,11 @@ func TestKitProtocolRunTurnPersistsReplaysAndProjects(t *testing.T) {
 	mu.Lock()
 	require.Zero(t, connections, "missing session must not dial")
 	mu.Unlock()
-	require.NoError(t, p.RunTurn(ctx, r, runTurnRequest{Model: "openai/gpt-4.1-mini", ReasoningEffort: "low", ThreadID: key.ThreadID, Prompt: "hello", EventID: eventID, IdempotencyKey: eventID.String(), CanonicalUserMessageID: currentID}))
+	require.NoError(t, p.RunTurn(ctx, r, runTurnRequest{AdmitSubmission: admit, Model: "openai/gpt-4.1-mini", ReasoningEffort: "low", ThreadID: key.ThreadID, Prompt: "hello", EventID: eventID, IdempotencyKey: eventID.String(), CanonicalUserMessageID: currentID}))
 	// A new adapter reconstructs the durable correlation before replay.
 	restarted, err := NewKitRuntimeProtocol(p.config)
 	require.NoError(t, err)
-	require.NoError(t, restarted.RunTurn(ctx, r, runTurnRequest{Model: "openai/gpt-4.1", ReasoningEffort: "high", ThreadID: key.ThreadID, Prompt: "hello", EventID: eventID2, IdempotencyKey: eventID2.String(), CanonicalUserMessageID: currentID}))
+	require.NoError(t, restarted.RunTurn(ctx, r, runTurnRequest{AdmitSubmission: admit, Model: "openai/gpt-4.1", ReasoningEffort: "high", ThreadID: key.ThreadID, Prompt: "hello", EventID: eventID2, IdempotencyKey: eventID2.String(), CanonicalUserMessageID: currentID}))
 	messages, err := (*transcriptstore.Transcripts)(nil).ListLatestGenerationChatMessages(ctx, db, key.ProjectID, chatID)
 	require.NoError(t, err)
 	users, finals := 0, 0
@@ -539,7 +552,7 @@ func TestKitProtocolRunTurnPersistsReplaysAndProjects(t *testing.T) {
 	// Desired-set removal cannot be expressed by an additive MCP upsert.
 	// Reject before opening another transport or submitting another prompt.
 	for _, desired := range [][]runtimeMCPServer{{}, {{ID: "client", URL: "https://mcp.example/mcp"}}} {
-		err := p.RunTurn(ctx, r, runTurnRequest{Model: "openai/gpt-4.1", ReasoningEffort: "high", ThreadID: key.ThreadID, Prompt: "must not send", MCPServers: desired})
+		err := p.RunTurn(ctx, r, runTurnRequest{AdmitSubmission: admit, Model: "openai/gpt-4.1", ReasoningEffort: "high", ThreadID: key.ThreadID, Prompt: "must not send", MCPServers: desired})
 		require.ErrorIs(t, err, ErrKitMCPDesiredSetUnsupported)
 	}
 	interrupted, err = p.InterruptTurn(ctx, r, key.ThreadID)

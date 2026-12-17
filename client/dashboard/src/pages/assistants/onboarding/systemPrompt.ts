@@ -76,6 +76,7 @@ Recommend:
 ${usesProjectMCPAccess ? KIT_CONNECTIONS : LEGACY_CONNECTIONS}
 
 # Triggers FAQ
+- Suspended triggers are terminal: they remain readable and deletable but cannot be edited or resumed. After organization access is restored, create a replacement trigger with a new ID and fresh credentials. Never reactivate the suspended trigger.
 - Deactivate → \`update_trigger(status:paused)\`. Re-enable → \`status:active\`.
 - Change schedule → \`update_trigger(config)\`.
 - Where to paste webhook URL → \`show_webhook_url\` with instructions. Slack: Event Subscriptions → Request URL.

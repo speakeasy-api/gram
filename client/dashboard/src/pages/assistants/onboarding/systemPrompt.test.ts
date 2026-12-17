@@ -43,3 +43,13 @@ it("includes attachment guidance for Default-runtime assistants", () => {
   expect(prompt).toContain("attached-tools");
   expect(prompt).toContain("attached-server");
 });
+
+it("requires replacement instead of resuming suspended triggers", () => {
+  const prompt = buildSystemPrompt({
+    mode: "edit",
+    snapshot,
+    usesProjectMCPAccess: true,
+  });
+  expect(prompt).toContain("cannot be edited or resumed");
+  expect(prompt).toContain("new ID and fresh credentials");
+});

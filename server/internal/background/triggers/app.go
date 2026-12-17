@@ -41,8 +41,10 @@ const (
 	TargetKindNoop      = "noop"
 	StatusActive        = "active"
 	StatusPaused        = "paused"
-	StatusFired         = "fired"
-	StatusCancelled     = "cancelled"
+	// StatusSuspended is terminal: restoration requires a new trigger identity.
+	StatusSuspended = "suspended"
+	StatusFired     = "fired"
+	StatusCancelled = "cancelled"
 
 	DefinitionSlugSlack     = "slack"
 	DefinitionSlugMSTeams   = "msteams"
@@ -389,11 +391,17 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("marshal trigger config: %w", err)
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, triggerAdmissionTimeout)
+	defer cancel()
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin trigger create transaction: %w", err)
 	}
-	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+	defer rollbackTriggerAdmission(ctx, tx)
+
+	if err := lockTriggerOrganizationTx(ctx, tx, params.OrganizationID, params.ProjectID); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 
 	if err := requireTriggerCapacity(ctx, tx, params.ProjectID); err != nil {
 		return triggerrepo.TriggerInstance{}, err
@@ -440,7 +448,7 @@ func (a *App) Create(ctx context.Context, params CreateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("commit trigger create transaction: %w", err)
 	}
 
-	if err := a.reconcileSchedule(ctx, item, definition, config); err != nil {
+	if err := a.reconcileSchedule(ctx, item); err != nil {
 		cleanupErr := a.compensateCreate(ctx, item)
 		return triggerrepo.TriggerInstance{}, errors.Join(err, cleanupErr)
 	}
@@ -497,6 +505,9 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger before update: %w", err)
 	}
+	if existing.Status == StatusSuspended {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: suspended triggers must be recreated", ErrBadRequest)
+	}
 	if existing.DefinitionSlug != params.DefinitionSlug {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("trigger %s is %q, expected %q", existing.ID.String(), existing.DefinitionSlug, params.DefinitionSlug)
 	}
@@ -548,7 +559,7 @@ func (a *App) Update(ctx context.Context, params UpdateParams, hooks ...Instance
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("commit trigger update transaction: %w", err)
 	}
 
-	if err := a.reconcileSchedule(ctx, item, definition, config); err != nil {
+	if err := a.reconcileSchedule(ctx, item); err != nil {
 		return triggerrepo.TriggerInstance{}, err
 	}
 
@@ -568,7 +579,7 @@ func (a *App) Delete(ctx context.Context, projectID uuid.UUID, id uuid.UUID, hoo
 func (a *App) compensateCreate(ctx context.Context, item triggerrepo.TriggerInstance) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	_, err := a.deleteInstance(cleanupCtx, item.ProjectID, item.ID)
+	_, err := a.deleteInstanceWithPolicy(cleanupCtx, item.ProjectID, item.ID, true)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -579,6 +590,10 @@ func (a *App) compensateCreate(ctx context.Context, item triggerrepo.TriggerInst
 }
 
 func (a *App) deleteInstance(ctx context.Context, projectID uuid.UUID, id uuid.UUID, hooks ...InstanceDBHook) (triggerrepo.TriggerInstance, error) {
+	return a.deleteInstanceWithPolicy(ctx, projectID, id, false, hooks...)
+}
+
+func (a *App) deleteInstanceWithPolicy(ctx context.Context, projectID uuid.UUID, id uuid.UUID, preserveSuspended bool, hooks ...InstanceDBHook) (triggerrepo.TriggerInstance, error) {
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin trigger delete transaction: %w", err)
@@ -588,6 +603,10 @@ func (a *App) deleteInstance(ctx context.Context, projectID uuid.UUID, id uuid.U
 	existing, err := triggerrepo.New(tx).GetTriggerInstanceByIDForUpdate(ctx, triggerrepo.GetTriggerInstanceByIDForUpdateParams{ID: id, ProjectID: projectID})
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger before deletion: %w", err)
+	}
+	// Compensation must not erase configuration retained by a concurrent disable.
+	if preserveSuspended && existing.Status == StatusSuspended {
+		return existing, nil
 	}
 	if err := a.identities.TombstoneTrigger(ctx, tx, existing.ProjectID, existing.ID); err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("withdraw trigger workload identity: %w", err)
@@ -620,6 +639,14 @@ func (a *App) SetStatus(ctx context.Context, projectID uuid.UUID, id uuid.UUID, 
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin trigger set-status transaction: %w", err)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+
+	existing, err := triggerrepo.New(tx).GetTriggerInstanceByIDForUpdate(ctx, triggerrepo.GetTriggerInstanceByIDForUpdateParams{ID: id, ProjectID: projectID})
+	if err != nil {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("lock trigger before status update: %w", err)
+	}
+	if existing.Status == StatusSuspended {
+		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: suspended triggers must be recreated", ErrBadRequest)
+	}
 
 	item, err := triggerrepo.New(tx).SetTriggerInstanceStatus(ctx, triggerrepo.SetTriggerInstanceStatusParams{
 		Status:    status,
@@ -664,11 +691,10 @@ func (a *App) SetStatus(ctx context.Context, projectID uuid.UUID, id uuid.UUID, 
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("decode trigger config: %w", err)
 	}
-	definition, config, err := a.validateInstance(ctx, item.OrganizationID, item.ProjectID, nullUUIDToUUID(item.EnvironmentID), nullUUIDToUUID(item.AuthClientID), item.DefinitionSlug, rawConfig)
-	if err != nil {
+	if _, _, err := a.validateInstance(ctx, item.OrganizationID, item.ProjectID, nullUUIDToUUID(item.EnvironmentID), nullUUIDToUUID(item.AuthClientID), item.DefinitionSlug, rawConfig); err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: validate trigger instance: %w", ErrBadRequest, err)
 	}
-	if err := a.reconcileSchedule(ctx, item, definition, config); err != nil {
+	if err := a.reconcileSchedule(ctx, item); err != nil {
 		return triggerrepo.TriggerInstance{}, err
 	}
 
@@ -704,11 +730,17 @@ func (a *App) CreateWakeInstance(ctx context.Context, params CreateWakeInstanceP
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, triggerAdmissionTimeout)
+	defer cancel()
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("begin wake create transaction: %w", err)
 	}
-	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+	defer rollbackTriggerAdmission(ctx, tx)
+
+	if err := lockTriggerOrganizationTx(ctx, tx, params.OrganizationID, params.ProjectID); err != nil {
+		return triggerrepo.TriggerInstance{}, err
+	}
 
 	if err := requireTriggerCapacity(ctx, tx, params.ProjectID); err != nil {
 		return triggerrepo.TriggerInstance{}, err
@@ -800,7 +832,7 @@ func (a *App) CreateWakeInstance(ctx context.Context, params CreateWakeInstanceP
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("commit wake create transaction: %w", err)
 	}
 
-	if err := ExecuteTriggerWakeWorkflow(ctx, a.temporalEnv, item.ID, params.FireAt); err != nil {
+	if err := a.reconcileSchedule(ctx, item); err != nil {
 		// Roll back the DB row so the caller can retry cleanly. The audit
 		// log entry stays — it records the attempt regardless of outcome.
 		cleanupErr := a.compensateCreate(ctx, item)
@@ -831,6 +863,16 @@ func (a *App) CancelWakeInstance(ctx context.Context, projectID uuid.UUID, insta
 		return triggerrepo.TriggerInstance{}, fmt.Errorf("%w: not a wake trigger", ErrBadRequest)
 	}
 	if existing.Status != StatusActive {
+		if existing.Status == StatusCancelled {
+			// Local cancellation may have committed before the remote call failed.
+			// Release the row lock and retry only the idempotent remote effect.
+			if err := tx.Commit(ctx); err != nil {
+				return triggerrepo.TriggerInstance{}, fmt.Errorf("commit repeated wake cancellation: %w", err)
+			}
+			if err := CancelTriggerWakeWorkflow(ctx, a.temporalEnv, instanceID); err != nil {
+				return triggerrepo.TriggerInstance{}, err
+			}
+		}
 		return existing, nil
 	}
 
@@ -1680,6 +1722,9 @@ func (a *App) requireTargetAvailable(targetKind string) error {
 	return fmt.Errorf("%w: %s", ErrTargetUnavailable, targetKind)
 }
 
+// ErrDispatchDropped is a terminal no-work outcome, not a retryable failure.
+var ErrDispatchDropped = errors.New("trigger dispatch dropped")
+
 // Dispatch delivers input to its target. A task whose organization is now
 // disabled is dropped without an error, so it is not retried.
 func (a *App) Dispatch(ctx context.Context, input Task) error {
@@ -1721,6 +1766,10 @@ func (a *App) dispatch(ctx context.Context, input Task) (bool, error) {
 		return false, fmt.Errorf("backfill thread: %w", err)
 	}
 	if err := dispatcher.Dispatch(ctx, input); err != nil {
+		if errors.Is(err, ErrDispatchDropped) {
+			a.completeDroppedDispatch(ctx, input)
+			return false, nil
+		}
 		return false, fmt.Errorf("dispatch trigger target: %w", err)
 	}
 	return true, nil
@@ -1796,24 +1845,43 @@ func (a *App) validateInstance(ctx context.Context, organizationID string, proje
 	return definition, config, nil
 }
 
-func (a *App) reconcileSchedule(ctx context.Context, instance triggerrepo.TriggerInstance, definition Definition, config Config) error {
-	if definition.Kind != KindSchedule {
+func (a *App) reconcileSchedule(ctx context.Context, instance triggerrepo.TriggerInstance) error {
+	definition, ok := GetDefinition(instance.DefinitionSlug)
+	if !ok || definition.Kind != KindSchedule {
 		return nil
 	}
-
-	schedule, err := definition.ExtractSchedule(config)
-	if err != nil {
-		return fmt.Errorf("extract trigger schedule: %w", err)
-	}
-	if err := ScheduleTriggerCronWorkflow(ctx, a.temporalEnv, ScheduleTriggerCronWorkflowOptions{
-		InstanceID:     instance.ID,
-		InstanceStatus: instance.Status,
-		Schedule:       schedule,
-	}); err != nil {
-		return fmt.Errorf("schedule trigger cron workflow: %w", err)
-	}
-
-	return nil
+	return a.admitTriggerSchedule(ctx, instance, func(ctx context.Context, current triggerrepo.TriggerInstance) error {
+		rawConfig, err := configJSONToMap(current.ConfigJson)
+		if err != nil {
+			return fmt.Errorf("decode trigger schedule config: %w", err)
+		}
+		config, err := definition.DecodeConfig(rawConfig)
+		if err != nil {
+			return fmt.Errorf("decode trigger schedule: %w", err)
+		}
+		schedule, err := definition.ExtractSchedule(config)
+		if err != nil {
+			return fmt.Errorf("extract trigger schedule: %w", err)
+		}
+		if current.DefinitionSlug == DefinitionSlugWake {
+			if current.Status != StatusActive {
+				return nil
+			}
+			fireAt, err := time.Parse(time.RFC3339Nano, schedule)
+			if err != nil {
+				return fmt.Errorf("parse wake schedule: %w", err)
+			}
+			return ExecuteTriggerWakeWorkflow(ctx, a.temporalEnv, current.ID, fireAt)
+		}
+		if err := ScheduleTriggerCronWorkflow(ctx, a.temporalEnv, ScheduleTriggerCronWorkflowOptions{
+			InstanceID:     current.ID,
+			InstanceStatus: current.Status,
+			Schedule:       schedule,
+		}); err != nil {
+			return fmt.Errorf("schedule trigger cron workflow: %w", err)
+		}
+		return nil
+	})
 }
 
 func (a *App) deleteSchedule(ctx context.Context, instance triggerrepo.TriggerInstance) error {

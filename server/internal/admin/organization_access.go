@@ -56,6 +56,13 @@ func SetOrganizationAccessTx(ctx context.Context, tx pgx.Tx, auditLogger *audit.
 	if err != nil {
 		return OrganizationAccessState{}, fmt.Errorf("set organization access: %w", err)
 	}
+	// Historical disables may predate execution retirement. Reconcile while
+	// holding the admission lock, before restoration can become visible.
+	if !enabled || before.DisabledAt != nil {
+		if err := SuspendOrganizationExecutionTx(ctx, tx, auditLogger, organizationID, actor, actorDisplayName); err != nil {
+			return OrganizationAccessState{}, err
+		}
+	}
 	after := organizationAccessState(updated.ID, updated.Name, updated.Slug, updated.DisabledAt)
 	if accessEnabled(before) == enabled {
 		return after, nil

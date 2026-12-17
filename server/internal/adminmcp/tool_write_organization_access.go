@@ -14,7 +14,10 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit"
 )
 
-const organizationAccessSideEffects = "Disabling blocks organisation access according to the dashboard's existing behaviour. It does not cancel subscriptions, change provider keys or immediately terminate in-flight work."
+const (
+	organizationDisableSideEffects = "Disabling blocks organization access, cancels pending assistant work and permanently suspends trigger identities. It does not cancel subscriptions, change provider keys or immediately terminate in-flight work. Re-enabling does not replay canceled work or reactivate suspended triggers. Triggers require explicit reconfiguration with new trigger IDs; a new authorized dashboard message may provision fresh managed authority after re-enabling."
+	organizationEnableSideEffects  = "Enabling restores organization access but does not replay canceled assistant work or reactivate permanently suspended trigger identities. Triggers require explicit reconfiguration with new trigger IDs; a new authorized dashboard message may provision fresh managed authority."
+)
 
 // OrganizationAccessInput identifies one exact organisation.
 type OrganizationAccessInput struct {
@@ -44,6 +47,13 @@ func (w *organizationAccessWriter) desiredEnabled() bool {
 	return w.operation == OperationEnableOrganization
 }
 
+func (w *organizationAccessWriter) sideEffects() string {
+	if w.desiredEnabled() {
+		return organizationEnableSideEffects
+	}
+	return organizationDisableSideEffects
+}
+
 func (w *organizationAccessWriter) apply(ctx context.Context, input OrganizationAccessInput) (organizationAccessReceipt, error) {
 	authority, err := requireWriteAuthority(ctx, w.writes, w.operation)
 	if err != nil {
@@ -61,7 +71,7 @@ func (w *organizationAccessWriter) apply(ctx context.Context, input Organization
 			return organizationAccessReceipt{}, fmt.Errorf("read organization access state: %w", err)
 		}
 		enabledBefore := before.DisabledAt == nil
-		if enabledBefore == w.desiredEnabled() {
+		if enabledBefore && w.desiredEnabled() {
 			return organizationAccessReceipt{}, errors.New("organization already has the requested access state; nothing would change")
 		}
 		ctx, actor, displayName := staffMutation(ctx, authority)
@@ -72,7 +82,7 @@ func (w *organizationAccessWriter) apply(ctx context.Context, input Organization
 		if err != nil {
 			return organizationAccessReceipt{}, fmt.Errorf("set organization access: %w", err)
 		}
-		return organizationAccessReceipt{OrganizationID: after.OrganizationID, Name: after.Name, Slug: after.Slug, EnabledBefore: enabledBefore, EnabledAfter: w.desiredEnabled(), DisabledAt: after.DisabledAt, SideEffects: organizationAccessSideEffects}, nil
+		return organizationAccessReceipt{OrganizationID: after.OrganizationID, Name: after.Name, Slug: after.Slug, EnabledBefore: enabledBefore, EnabledAfter: w.desiredEnabled(), DisabledAt: after.DisabledAt, SideEffects: w.sideEffects()}, nil
 	})
 }
 
@@ -83,7 +93,7 @@ func (w *organizationAccessWriter) register(server *mcp.Server) {
 	if !w.desiredEnabled() {
 		name = string(OperationDisableOrganization)
 		title = "Disable Organization"
-		description = "Disable access for one exact canonical organization ID. Disabling blocks access according to existing dashboard behaviour, but does not cancel subscriptions, change provider keys or immediately terminate in-flight work."
+		description = "Disable access for one exact canonical organization ID."
 	}
-	addWriteTool(server, &mcp.Tool{Name: name, Title: title, Description: description}, w.apply)
+	addWriteTool(server, &mcp.Tool{Name: name, Title: title, Description: description + " " + w.sideEffects() + " Include these side effects when requesting confirmation."}, w.apply)
 }

@@ -148402,6 +148402,7 @@ components:
                         - paused
                         - fired
                         - cancelled
+                        - suspended
                 target_display:
                     type: string
                     description: The user-facing target display value.

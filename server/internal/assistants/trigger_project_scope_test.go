@@ -1,22 +1,30 @@
 package assistants
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	bgtriggers "github.com/speakeasy-api/gram/server/internal/background/triggers"
+	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	triggerrepo "github.com/speakeasy-api/gram/server/internal/triggers/repo"
 )
 
-// A trigger stored before targets were checked at write time can name an
-// assistant from another project. Dispatch must drop its events instead of
-// starting turns on that assistant.
-func TestEnqueueTriggerTaskDropsTriggerFromAnotherProject(t *testing.T) {
+// Admission must validate current trigger authority even when a queued task
+// predates a target change, deletion, or organization suspension.
+//
+//nolint:paralleltest,tparallel // Legacy UUID cases share the organization disabled later in this test.
+func TestEnqueueTriggerTaskValidatesCurrentTriggerAtAdmission(t *testing.T) {
 	t.Parallel()
 
 	db, err := assistantsInfra.CloneTestDatabase(t, "assistant_trigger_project_scope")
@@ -27,10 +35,10 @@ func TestEnqueueTriggerTaskDropsTriggerFromAnotherProject(t *testing.T) {
 	target, err := core.CreateAssistant(t.Context(), "org-test", targetProject, "user-1", "Scope target", "openai/gpt-4o-mini", "", nil, nil, 300, 1, StatusActive, true, nil, nil)
 	require.NoError(t, err)
 
-	createTrigger := func(projectID uuid.UUID) triggerrepo.TriggerInstance {
+	createTrigger := func(projectID uuid.UUID, organizationID string) triggerrepo.TriggerInstance {
 		t.Helper()
 		item, err := triggerrepo.New(db).CreateTriggerInstance(t.Context(), triggerrepo.CreateTriggerInstanceParams{
-			OrganizationID: "org-test",
+			OrganizationID: organizationID,
 			ProjectID:      projectID,
 			DefinitionSlug: bgtriggers.DefinitionSlugSlack,
 			Name:           "Scope trigger",
@@ -47,11 +55,15 @@ func TestEnqueueTriggerTaskDropsTriggerFromAnotherProject(t *testing.T) {
 	}
 	enqueue := func(trigger triggerrepo.TriggerInstance, correlationID string) EnqueueResult {
 		t.Helper()
+		targetRef := trigger.TargetRef
+		if targetRef == "" {
+			targetRef = target.ID.String()
+		}
 		result, err := core.EnqueueTriggerTask(t.Context(), bgtriggers.Task{
 			TriggerInstanceID: trigger.ID.String(),
 			DefinitionSlug:    sourceKindSlack,
 			TargetKind:        bgtriggers.TargetKindAssistant,
-			TargetRef:         target.ID.String(),
+			TargetRef:         targetRef,
 			EventID:           "evt-" + correlationID,
 			CorrelationID:     correlationID,
 			EventJSON:         []byte(`{"team_id":"T1","channel_id":"C1","thread_id":"1.0","user_id":"U1","text":"hi"}`),
@@ -60,21 +72,129 @@ func TestEnqueueTriggerTaskDropsTriggerFromAnotherProject(t *testing.T) {
 		return result
 	}
 
-	foreign := enqueue(createTrigger(otherProject), "corr-foreign")
+	foreign := enqueue(createTrigger(otherProject, "org-test"), "corr-foreign")
 	require.Equal(t, uuid.Nil, foreign.AssistantID)
 	require.Equal(t, uuid.Nil, foreign.ThreadID)
 	require.False(t, foreign.ShouldSignal)
 
-	deletedForeign := createTrigger(otherProject)
+	deletedForeign := createTrigger(otherProject, "org-test")
 	_, err = triggerrepo.New(db).DeleteTriggerInstance(t.Context(), triggerrepo.DeleteTriggerInstanceParams{ID: deletedForeign.ID, ProjectID: otherProject})
 	require.NoError(t, err)
 	queuedAfterDelete := enqueue(deletedForeign, "corr-deleted-foreign")
 	require.Equal(t, uuid.Nil, queuedAfterDelete.AssistantID)
 	require.False(t, queuedAfterDelete.ShouldSignal)
 
-	own := enqueue(createTrigger(targetProject), "corr-own")
+	assertDropped := func(trigger triggerrepo.TriggerInstance, correlationID string) {
+		t.Helper()
+		result := enqueue(trigger, correlationID)
+		require.False(t, result.ShouldSignal)
+		require.Equal(t, uuid.Nil, result.ThreadID)
+		_, err := assistantrepo.New(db).GetAssistantThreadIDByCorrelation(t.Context(), assistantrepo.GetAssistantThreadIDByCorrelationParams{
+			ProjectID: targetProject, AssistantID: target.ID, CorrelationID: correlationID,
+		})
+		require.ErrorIs(t, err, pgx.ErrNoRows, "dropped delivery must not create a thread or event")
+	}
+	require.NoError(t, testrepo.New(db).CreateOrganizationMetadataFixture(t.Context(), testrepo.CreateOrganizationMetadataFixtureParams{
+		ID: "org-other", Name: "Other organization", Slug: "other-org", GramAccountType: "free",
+		FreeTrialStartedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		FreeTrialEndsAt:    pgtype.Timestamptz{Time: time.Now().Add(14 * 24 * time.Hour), Valid: true},
+	}))
+	crossOrgProject, err := projectsrepo.New(db).CreateProject(t.Context(), projectsrepo.CreateProjectParams{
+		OrganizationID: "org-other", Name: "Other project", Slug: "other-project",
+	})
+	require.NoError(t, err)
+	assertDropped(createTrigger(crossOrgProject.ID, "org-other"), "corr-cross-org")
+
+	missing := triggerrepo.TriggerInstance{ID: uuid.New()}
+	assertDropped(missing, "corr-missing")
+	deletedOwn := createTrigger(targetProject, "org-test")
+	_, err = triggerrepo.New(db).DeleteTriggerInstance(t.Context(), triggerrepo.DeleteTriggerInstanceParams{ID: deletedOwn.ID, ProjectID: targetProject})
+	require.NoError(t, err)
+	assertDropped(deletedOwn, "corr-deleted-own")
+
+	for _, tc := range []struct{ name, status, targetKind, targetRef string }{
+		{name: "paused", status: "paused", targetKind: "assistant", targetRef: target.ID.String()},
+		{name: "cancelled", status: "cancelled", targetKind: "assistant", targetRef: target.ID.String()},
+		{name: "fired", status: "fired", targetKind: "assistant", targetRef: target.ID.String()},
+		{name: "malformed-target", status: "active", targetKind: "assistant", targetRef: "not-a-uuid"},
+		{name: "other-target", status: "active", targetKind: "assistant", targetRef: uuid.NewString()},
+		{name: "other-kind", status: "active", targetKind: "tool", targetRef: target.ID.String()},
+	} {
+		trigger := createTrigger(targetProject, "org-test")
+		_, err := triggerrepo.New(db).UpdateTriggerInstance(t.Context(), triggerrepo.UpdateTriggerInstanceParams{
+			ID: trigger.ID, ProjectID: targetProject,
+			Status:     pgtype.Text{String: tc.status, Valid: true},
+			TargetKind: pgtype.Text{String: tc.targetKind, Valid: true},
+			TargetRef:  pgtype.Text{String: tc.targetRef, Valid: true},
+		})
+		require.NoError(t, err)
+		assertDropped(trigger, "corr-"+tc.name)
+	}
+
+	// Older triggers retain their original routing text. Admission compares
+	// UUID identity without rewriting the text used by Slack bindings.
+	for _, tc := range []struct{ name, targetRef string }{
+		{name: "uppercase", targetRef: strings.ToUpper(target.ID.String())},
+		{name: "compact", targetRef: strings.ReplaceAll(target.ID.String(), "-", "")},
+		{name: "braced", targetRef: "{" + target.ID.String() + "}"},
+		{name: "urn", targetRef: "urn:uuid:" + target.ID.String()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trigger := createTrigger(targetProject, "org-test")
+			trigger, err := triggerrepo.New(db).UpdateTriggerInstance(t.Context(), triggerrepo.UpdateTriggerInstanceParams{
+				ID: trigger.ID, ProjectID: targetProject,
+				TargetRef: pgtype.Text{String: tc.targetRef, Valid: true},
+			})
+			require.NoError(t, err)
+			for _, taskRef := range []string{tc.targetRef, target.ID.String()} {
+				taskTrigger := trigger
+				taskTrigger.TargetRef = taskRef
+				result := enqueue(taskTrigger, "corr-legacy-"+tc.name+"-"+taskRef)
+				require.Equal(t, target.ID, result.AssistantID)
+				require.NotEqual(t, uuid.Nil, result.ThreadID)
+				require.True(t, result.ShouldSignal)
+				event, claimed, err := core.claimNextPendingEvent(t.Context(), targetProject, result.ThreadID)
+				require.NoError(t, err)
+				require.True(t, claimed)
+				require.Equal(t, trigger.ID, event.TriggerInstanceID.UUID)
+			}
+			stored, err := triggerrepo.New(db).GetTriggerInstanceByID(t.Context(), triggerrepo.GetTriggerInstanceByIDParams{
+				ID: trigger.ID, ProjectID: targetProject,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.targetRef, stored.TargetRef, "preserve Slack routing text")
+		})
+	}
+
+	// The task already exists in Temporal before disable, but has not reached
+	// this enqueue boundary. Restoring the organization never revives its trigger.
+	originalRoot, err := core.resolveDashboardTriggerInstance(t.Context(), "org-test", targetProject, target.ID, target.Name)
+	require.NoError(t, err)
+	queuedBeforeDisable := createTrigger(targetProject, "org-test")
+	require.NoError(t, testrepo.New(db).DisableDelegationOrganizationFixture(t.Context(), "org-test"))
+	require.NoError(t, triggerrepo.New(db).SuspendOrganizationTriggerInstances(t.Context(), "org-test"))
+	require.NoError(t, assistantrepo.New(db).RestoreAssistantTriggerOrganizationFixture(t.Context(), "org-test"))
+	assertDropped(queuedBeforeDisable, "corr-queued-before-disable")
+	_, err = core.resolveDashboardTriggerInstance(t.Context(), "org-test", targetProject, target.ID, target.Name)
+	require.ErrorContains(t, err, "explicitly create a replacement", "a retired task cannot repair continuation authority")
+
+	own := enqueue(createTrigger(targetProject, "org-test"), "corr-own")
 	require.Equal(t, target.ID, own.AssistantID)
 	require.NotEqual(t, uuid.Nil, own.ThreadID)
+	require.True(t, own.ShouldSignal)
+	event, claimed, err := core.claimNextPendingEvent(t.Context(), targetProject, own.ThreadID)
+	require.NoError(t, err)
+	require.True(t, claimed, "fresh replacement can execute after restore")
+	require.Equal(t, "evt-corr-own", event.EventID)
+	freshRoot, err := core.resolveDashboardTriggerInstance(t.Context(), "org-test", targetProject, target.ID, target.Name)
+	require.NoError(t, err, "fresh Slack ingress establishes continuation authority")
+	require.NotEqual(t, originalRoot, freshRoot)
+	continuationRoot, err := core.executionTrigger(t.Context(), assistantRecord{OrganizationID: "org-test", ProjectID: targetProject, ID: target.ID, Name: target.Name}, assistantThreadEventRecord{})
+	require.NoError(t, err)
+	require.Equal(t, freshRoot, continuationRoot)
+	retired, err := triggerrepo.New(db).GetTriggerInstanceByID(t.Context(), triggerrepo.GetTriggerInstanceByIDParams{ID: originalRoot, ProjectID: targetProject})
+	require.NoError(t, err)
+	require.Equal(t, "suspended", retired.Status)
 }
 
 //nolint:paralleltest,tparallel // Run one contention case at a time so the lock observer can acquire a connection.
@@ -151,7 +271,7 @@ func TestWakeEnqueueAndFailureCleanupAgreeOnTerminalState(t *testing.T) {
 					})
 					done <- enqueueOutcome{result: result, err: err}
 				}()
-				testenv.WaitForQueryBlockedBy(t, ctx, db, testenv.BackendPID(holder), "%LockActiveWake :one%")
+				testenv.WaitForQueryBlockedBy(t, ctx, db, testenv.BackendPID(holder), "%LockActiveAssistantTriggerForEnqueue :one%")
 				require.NoError(t, holder.Commit(ctx))
 				outcome := <-done
 				require.NoError(t, outcome.err)

@@ -132,13 +132,15 @@ func (e *mcpOAuthTokenError) Error() string {
 }
 
 type mcpAuthEventPayload struct {
-	ResumeUserID     string `json:"_gram_resume_user_id,omitempty"`
-	GramEventKind    string `json:"gram_event_kind"`
-	Status           string `json:"status"`
-	ServerID         string `json:"mcp_server_id"`
-	McpSlug          string `json:"mcp_slug"`
-	Error            string `json:"error,omitempty"`
-	ErrorDescription string `json:"error_description,omitempty"`
+	OriginEventID    uuid.UUID `json:"origin_event_id"`
+	OriginTriggerID  uuid.UUID `json:"origin_trigger_id"`
+	ResumeUserID     string    `json:"_gram_resume_user_id,omitempty"`
+	GramEventKind    string    `json:"gram_event_kind"`
+	Status           string    `json:"status"`
+	ServerID         string    `json:"mcp_server_id"`
+	McpSlug          string    `json:"mcp_slug"`
+	Error            string    `json:"error,omitempty"`
+	ErrorDescription string    `json:"error_description,omitempty"`
 }
 
 func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request) error {
@@ -183,6 +185,10 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 	}
 	if principal.ThreadID == uuid.Nil || principal.ThreadID != threadID {
 		return oops.E(oops.CodeForbidden, nil, "token thread does not match requested thread")
+	}
+
+	if err := s.checkMCPAuthOrigin(ctx, projectID, principal.AssistantID, threadID, claims.OriginEventID, claims.OriginTriggerID); err != nil {
+		return mcpAuthAdmissionError(err)
 	}
 
 	mcpURL, err := url.Parse(req.URL)
@@ -245,6 +251,7 @@ func (s *Service) handleCreateMCPAuthFlow(w http.ResponseWriter, r *http.Request
 	}
 
 	state, err := s.core.assistantTokens.GenerateMCPAuthFlow(assistanttokens.MCPAuthFlowInput{
+		OriginEventID: claims.OriginEventID, OriginTriggerID: claims.OriginTriggerID,
 		OrgID:             claims.OrgID,
 		ProjectID:         projectID,
 		UserID:            claims.UserID,
@@ -325,7 +332,17 @@ func (s *Service) handleMCPAuthCallback(w http.ResponseWriter, r *http.Request) 
 		return oops.E(oops.CodeBadRequest, err, "callback mcp url missing slug").LogError(ctx, s.logger)
 	}
 
+	originEventID, eventErr := uuid.Parse(claims.OriginEventID)
+	originTriggerID, triggerErr := uuid.Parse(claims.OriginTriggerID)
+	if eventErr != nil || triggerErr != nil {
+		return mcpAuthAdmissionError(errRuntimeAuthorityRetired)
+	}
+	if err := s.checkMCPAuthOrigin(ctx, projectID, assistantID, threadID, originEventID, originTriggerID); err != nil {
+		return mcpAuthAdmissionError(err)
+	}
+
 	payload := mcpAuthEventPayload{
+		OriginEventID: originEventID, OriginTriggerID: originTriggerID,
 		ResumeUserID:     claims.UserID,
 		GramEventKind:    mcpAuthEventKind,
 		Status:           mcpAuthStatusSuccess,
@@ -353,6 +370,9 @@ func (s *Service) handleMCPAuthCallback(w http.ResponseWriter, r *http.Request) 
 		payload.Error = "invalid_request"
 		payload.ErrorDescription = "authorization code missing from callback"
 	default:
+		// Do not consume the provider's one-time code for a disabled
+		// organization. Enqueue takes the admission lock again after the
+		// network exchange, since suspension can intervene meanwhile.
 		if err := s.consumeMCPAuthGrant(ctx, claims, code); err != nil {
 			var tokenErr *mcpOAuthTokenError
 			if errors.As(err, &tokenErr) && tokenErr.Code == "invalid_client" {
@@ -372,7 +392,7 @@ func (s *Service) handleMCPAuthCallback(w http.ResponseWriter, r *http.Request) 
 
 	eventCreated, err := s.enqueueMCPAuthEvent(ctx, projectID, assistantID, threadID, mcpAuthAttemptID(claims), payload)
 	if err != nil {
-		return err
+		return mcpAuthAdmissionError(err)
 	}
 	if eventCreated {
 		if err := s.signaler.SignalCoordinator(ctx, assistantID); err != nil {
@@ -395,6 +415,15 @@ func (s *Service) handleMCPAuthCallback(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, "<!doctype html><title>Authentication complete</title><p>Authentication complete. You can close this window.</p>")
 	return nil
+}
+
+// mcpAuthAdmissionError gives an interrupted connection a restart outcome.
+// A provider may already have consumed the code when enqueue loses admission.
+func mcpAuthAdmissionError(err error) error {
+	if errors.Is(err, errOrganizationExecutionDisabled) || errors.Is(err, errRuntimeAuthorityRetired) {
+		return fmt.Errorf("complete assistant connection: %w", oops.WithBrowserReason(oops.E(oops.CodeBadRequest, err, "assistant access changed; return to your assistant conversation and start a new connection"), oauthui.ReasonExpired))
+	}
+	return err
 }
 
 // mcpAuthRecovery resolves a dashboard destination from validated callback IDs.
@@ -469,7 +498,12 @@ func mcpAuthAttemptID(claims *assistanttokens.MCPAuthFlowClaims) string {
 }
 
 func (s *Service) enqueueMCPAuthEvent(ctx context.Context, projectID, assistantID, threadID uuid.UUID, flowID string, payload mcpAuthEventPayload) (bool, error) {
-	repo := assistantrepo.New(s.core.db)
+	tx, err := s.core.db.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin mcp auth event admission: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	repo := assistantrepo.New(tx)
 	thread, err := repo.ResolveThreadCorrelation(ctx, assistantrepo.ResolveThreadCorrelationParams{
 		ThreadID:  threadID,
 		ProjectID: projectID,
@@ -484,6 +518,10 @@ func (s *Service) enqueueMCPAuthEvent(ctx context.Context, projectID, assistantI
 		return false, oops.E(oops.CodeForbidden, nil, "assistant thread assistant mismatch").LogError(ctx, s.logger)
 	}
 
+	if err := validateMCPAuthOriginTx(ctx, tx, projectID, assistantID, threadID, payload.OriginEventID, payload.OriginTriggerID); err != nil {
+		return false, err
+	}
+
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return false, oops.E(oops.CodeUnexpected, err, "marshal mcp auth event").LogError(ctx, s.logger)
@@ -492,7 +530,7 @@ func (s *Service) enqueueMCPAuthEvent(ctx context.Context, projectID, assistantI
 		AssistantThreadID:     threadID,
 		AssistantID:           assistantID,
 		ProjectID:             projectID,
-		TriggerInstanceID:     uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		TriggerInstanceID:     uuid.NullUUID{UUID: payload.OriginTriggerID, Valid: true},
 		EventID:               mcpAuthEventKind + ":" + flowID,
 		CorrelationID:         thread.CorrelationID,
 		Status:                eventStatusPending,
@@ -505,6 +543,9 @@ func (s *Service) enqueueMCPAuthEvent(ctx context.Context, projectID, assistantI
 	case err != nil:
 		return false, oops.E(oops.CodeUnexpected, err, "insert mcp auth assistant event").LogError(ctx, s.logger)
 	default:
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("commit mcp auth event admission: %w", err)
+		}
 		return true, nil
 	}
 }

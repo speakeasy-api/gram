@@ -322,6 +322,7 @@ func seedAssistantWithActiveAndPending(t *testing.T, conn *pgxpool.Pool, slug st
 
 func seedAssistant(t *testing.T, conn *pgxpool.Pool, slug string, maxConcurrency int) (uuid.UUID, uuid.UUID) {
 	t.Helper()
+	seedAssistantOrgMetadata(t, conn)
 	ctx := t.Context()
 	proj, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
 		Name:           slug,
@@ -1129,6 +1130,8 @@ func insertAssistantFixture(t *testing.T, conn *pgxpool.Pool) (projectID, assist
 	t.Helper()
 	ctx := t.Context()
 
+	seedAssistantOrgMetadata(t, conn)
+
 	proj, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{
 		Name:           "Project",
 		Slug:           "project",
@@ -1745,6 +1748,7 @@ func TestServiceCoreProcessThreadEventsCapsRuntimeTeardowns(t *testing.T) {
 // project slug or the per-thread-active runtime unique index.
 func insertReapableProject(t *testing.T, conn *pgxpool.Pool, slug string) (projectID, assistantID, threadID uuid.UUID) {
 	t.Helper()
+	seedAssistantOrgMetadata(t, conn)
 	ctx := t.Context()
 
 	proj, err := projectsrepo.New(conn).CreateProject(ctx, projectsrepo.CreateProjectParams{

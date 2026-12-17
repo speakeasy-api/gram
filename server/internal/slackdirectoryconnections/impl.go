@@ -24,6 +24,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	srv "github.com/speakeasy-api/gram/server/gen/http/slack_directory_connections/server"
 	gen "github.com/speakeasy-api/gram/server/gen/slack_directory_connections"
+	"github.com/speakeasy-api/gram/server/internal/assistantidentity"
+	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/auth"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
@@ -49,6 +51,7 @@ import (
 const stateTTL = 10 * time.Minute
 
 type Service struct {
+	identities    *assistantidentity.Service
 	db            *pgxpool.Pool
 	auth          *auth.Auth
 	authz         *authz.Engine
@@ -65,8 +68,8 @@ type Service struct {
 var _ gen.Service = (*Service)(nil)
 var _ gen.Auther = (*Service)(nil)
 
-func NewService(logger *slog.Logger, tp trace.TracerProvider, db *pgxpool.Pool, sessions *sessions.Manager, engine *authz.Engine, auditLogger *audit.Logger, stateCache cache.Cache, creds *slackcredentials.Credentials, provider Provider, siteURL *url.URL, scheduler SyncScheduler) *Service {
-	return &Service{db: db, auth: auth.New(logger, db, sessions, engine), authz: engine, audit: auditLogger, cache: stateCache, creds: creds, provider: provider, syncScheduler: scheduler, siteURL: siteURL, tracer: tp.Tracer("github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"), logger: logger}
+func NewService(logger *slog.Logger, tp trace.TracerProvider, db *pgxpool.Pool, sessions *sessions.Manager, engine *authz.Engine, auditLogger *audit.Logger, stateCache cache.Cache, creds *slackcredentials.Credentials, provider Provider, siteURL *url.URL, scheduler SyncScheduler, identities *assistantidentity.Service) *Service {
+	return &Service{identities: identities, db: db, auth: auth.New(logger, db, sessions, engine), authz: engine, audit: auditLogger, cache: stateCache, creds: creds, provider: provider, syncScheduler: scheduler, siteURL: siteURL, tracer: tp.Tracer("github.com/speakeasy-api/gram/server/internal/slackdirectoryconnections"), logger: logger}
 }
 func Attach(mux goahttp.Muxer, service *Service) {
 	endpoints := gen.NewEndpoints(service)
@@ -444,6 +447,15 @@ func (s *Service) SetDefaultProject(ctx context.Context, p *gen.SetDefaultProjec
 		return nil, oops.E(oops.CodeUnexpected, err, "could not update Slack workspace").LogError(ctx, s.logger)
 	}
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
+	if projectID.Valid {
+		if _, err := projectsrepo.New(tx).GetProjectByIDAndOrganizationID(ctx, projectsrepo.GetProjectByIDAndOrganizationIDParams{ID: projectID.UUID, OrganizationID: ac.ActiveOrganizationID}); err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "The project does not exist in this organization.")
+		}
+		disabledAt, err := assistantrepo.New(tx).LockOrganizationExecutionAdmission(ctx, projectID.UUID)
+		if err != nil || disabledAt.Valid {
+			return nil, oops.E(oops.CodeForbidden, err, "The organization is unavailable for Slack setup.")
+		}
+	}
 	queries := repo.New(tx)
 	before, err := queries.LockSlackDirectoryConnection(ctx, repo.LockSlackDirectoryConnectionParams{OrganizationID: ac.ActiveOrganizationID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -469,6 +481,11 @@ func (s *Service) SetDefaultProject(ctx context.Context, p *gen.SetDefaultProjec
 			return nil, oops.E(oops.CodeConflict, nil, "This project already answers in another Slack workspace. Clear it there first.")
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "could not update Slack workspace").LogError(ctx, s.logger)
+	}
+	if projectID.Valid {
+		if err := s.ensureManagedSlackTrigger(ctx, tx, ac.ActiveOrganizationID, projectID.UUID); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "could not set up the managed Slack trigger").LogError(ctx, s.logger)
+		}
 	}
 	memberCount, err := queries.CountSlackDirectorySnapshotMembers(ctx, repo.CountSlackDirectorySnapshotMembersParams{OrganizationID: ac.ActiveOrganizationID, ID: id})
 	if err != nil {

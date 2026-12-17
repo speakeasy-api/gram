@@ -21,11 +21,13 @@ import (
 // minted for. The credential itself names only its principal; the runtime
 // routes look the binding up by credential ID.
 type RuntimeBinding struct {
-	OrganizationID string    `json:"organization_id"`
-	ProjectID      uuid.UUID `json:"project_id"`
-	AssistantID    uuid.UUID `json:"assistant_id"`
-	ThreadID       uuid.UUID `json:"thread_id"`
-	ChatID         uuid.UUID `json:"chat_id"`
+	OriginEventID   uuid.UUID `json:"origin_event_id"`
+	OriginTriggerID uuid.UUID `json:"origin_trigger_id"`
+	OrganizationID  string    `json:"organization_id"`
+	ProjectID       uuid.UUID `json:"project_id"`
+	AssistantID     uuid.UUID `json:"assistant_id"`
+	ThreadID        uuid.UUID `json:"thread_id"`
+	ChatID          uuid.UUID `json:"chat_id"`
 }
 
 type runtimeChatKey struct{}
@@ -128,6 +130,8 @@ func (m *Manager) AuthorizeRuntime(ctx context.Context, header string) (context.
 	claims.AssistantID = binding.AssistantID.String()
 	claims.ThreadID = binding.ThreadID.String()
 	claims.UserID = userID
+	claims.OriginEventID = binding.OriginEventID
+	claims.OriginTriggerID = binding.OriginTriggerID
 	return authed, &claims, nil
 }
 

@@ -1407,6 +1407,27 @@ func (q *Queries) PostflightIDSlackbotSession(ctx context.Context, projectID uui
 	return count, err
 }
 
+const postflightIDSuspendedTrigger = `-- name: PostflightIDSuspendedTrigger :one
+SELECT count(*) FROM trigger_instances t
+WHERE t.organization_id = $1::text AND t.project_id = $2::uuid
+  AND t.id = $3::uuid AND t.deleted IS FALSE
+  AND t.status = 'suspended' AND t.definition_slug = 'cron'
+  AND t.config_json->>'schedule' = '0 9 * * 1'
+`
+
+type PostflightIDSuspendedTriggerParams struct {
+	OrgID     string
+	ProjectID uuid.UUID
+	TriggerID uuid.UUID
+}
+
+func (q *Queries) PostflightIDSuspendedTrigger(ctx context.Context, arg PostflightIDSuspendedTriggerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDSuspendedTrigger, arg.OrgID, arg.ProjectID, arg.TriggerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightIDTriggerInstances = `-- name: PostflightIDTriggerInstances :one
 SELECT count(*) FROM trigger_instances
 WHERE organization_id = $1::text AND project_id = $2::uuid AND deleted IS FALSE

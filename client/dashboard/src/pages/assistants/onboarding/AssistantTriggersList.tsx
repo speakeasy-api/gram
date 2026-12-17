@@ -17,6 +17,8 @@ function triggerStatusLabel(status: string): string {
   switch (status) {
     case "active":
       return "Active";
+    case "suspended":
+      return "Suspended";
     case "paused":
       return "Paused";
     case "fired":
@@ -135,6 +137,13 @@ function TriggerRow({
           {triggerStatusLabel(trigger.status)}
         </Badge>
       </button>
+
+      {trigger.status === "suspended" && (
+        <Text small muted className="px-3 pb-2">
+          This trigger cannot be edited or resumed. After organization access is
+          restored, create a new trigger with fresh credentials.
+        </Text>
+      )}
 
       {expanded && (
         <TriggerTraffic triggerId={trigger.id} onOpenChat={onOpenChat} />

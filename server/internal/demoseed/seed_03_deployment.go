@@ -579,6 +579,15 @@ func (s *seeder) seedDeploymentAssistants(ctx context.Context) error {
 		}
 	}
 
+	// Keep the organization and its live roots enabled while showing the
+	// retained, read-only configuration of a retired scheduled trigger.
+	if err := s.q.DeployInsertSuspendedTrigger(ctx, repo.DeployInsertSuspendedTriggerParams{
+		ID: s.det("assistant-suspended-cron"), OrganizationID: org,
+		ProjectID: proj, TargetRef: bound.String(),
+	}); err != nil {
+		return fmt.Errorf("insert demo suspended trigger: %w", err)
+	}
+
 	if err := s.q.DeployInsertAssistantWorkloadIssuer(ctx, repo.DeployInsertAssistantWorkloadIssuerParams{
 		ID:             trust,
 		OrganizationID: org,

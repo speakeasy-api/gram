@@ -134,6 +134,8 @@ func TestInterruptDashboardTurnCancelsQueuedTurn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, eventStatusCancelled, event.Status)
 
+	seedAssistantOrgMetadata(t, conn)
+
 	// The decisive assertion: admission must no longer see the thread, or the
 	// coordinator would spin up a VM to run the turn the user just stopped.
 	admitted, err := core.AdmitPendingThreads(t.Context(), assistantID)

@@ -1221,7 +1221,9 @@ SET
   last_error = @last_error,
   updated_at = clock_timestamp()
 WHERE id = @event_id
-  AND project_id = @project_id;
+  AND project_id = @project_id
+  AND status = @processing_status
+  AND attempts = @claimed_attempt;
 
 -- name: CancelPendingAssistantThreadEvents :execrows
 -- Drops every turn queued on a thread that no runner has claimed yet. Used by
@@ -1956,7 +1958,7 @@ SELECT EXISTS (
   SELECT 1 FROM trigger_instances t
   WHERE t.project_id = @project_id AND t.target_kind = 'assistant'
     AND t.target_ref = sqlc.arg('assistant_id')::uuid::text AND t.definition_slug = 'wake'
-    AND t.deleted IS FALSE AND t.status NOT IN ('fired', 'cancelled')
+    AND t.deleted IS FALSE AND t.status NOT IN ('fired', 'cancelled', 'suspended')
 ) AS busy;
 
 -- name: ListIdleATEThreads :many
@@ -2302,3 +2304,86 @@ SELECT EXISTS (
             AND (bpg.expires_at IS NULL OR bpg.expires_at > clock_timestamp())
       )
 )::boolean AS has_grant;
+
+-- name: LockOrganizationExecutionAdmission :one
+-- Shares the canonical metadata lock with admin's FOR UPDATE disable fence.
+-- Take this before assistant advisory/row locks; the caller holds it through
+-- enqueue/claim commit or runtime submission acknowledgement.
+SELECT o.disabled_at
+FROM organization_metadata AS o
+JOIN projects AS p ON p.organization_id = o.id
+WHERE p.id = @project_id
+FOR SHARE OF o;
+
+-- name: IsAssistantExecutionClaimCurrent :one
+-- Caller holds organization execution admission. A restored organization must
+-- not revive a prepared turn whose processing event suspension cancelled.
+SELECT EXISTS (
+    SELECT 1 FROM assistant_thread_events
+    WHERE id = @event_id AND project_id = @project_id AND assistant_id = @assistant_id
+      AND status = 'processing' AND attempts = @attempts AND deleted IS FALSE
+);
+
+-- name: LockAssistantOrganizationExecutionNowaitFixture :one
+-- Test-only probe of the canonical disable lock while admission is held.
+SELECT o.id
+FROM organization_metadata AS o
+JOIN projects AS p ON p.organization_id = o.id
+WHERE p.id = @project_id
+FOR UPDATE OF o NOWAIT;
+
+-- name: CancelAssistantExecutionClaimFixture :exec
+-- Test-only simulation of suspension terminalizing a prepared processing claim.
+UPDATE assistant_thread_events
+SET status = 'cancelled'
+WHERE id = @event_id AND project_id = @project_id AND status = 'processing';
+
+-- name: HasSuspendedAssistantDirectTrigger :one
+SELECT EXISTS (
+    SELECT 1 FROM trigger_instances
+    WHERE project_id = @project_id
+      AND target_kind = 'assistant'
+      AND target_ref = @target_ref
+      AND definition_slug = @definition_slug
+      AND status = 'suspended'
+);
+
+-- name: LockActiveAssistantTriggerForEnqueue :one
+SELECT target_ref FROM trigger_instances
+WHERE id = @id
+  AND project_id = @project_id
+  AND organization_id = @organization_id
+  AND target_kind = 'assistant'
+  AND status = 'active'
+  AND deleted IS FALSE
+FOR SHARE;
+
+-- name: RestoreAssistantTriggerOrganizationFixture :exec
+-- Test-only organization restore; suspended trigger instances remain terminal.
+UPDATE organization_metadata SET disabled_at = NULL
+WHERE id = @organization_id::text;
+
+-- name: FindDashboardMessageRequest :one
+-- Preserve request identity for legacy trigger-scoped UUIDs and cancelled events.
+SELECT t.chat_id, t.id AS thread_id, e.trigger_instance_id,
+       COALESCE(i.status = 'active' AND i.deleted IS FALSE, FALSE)::boolean AS active_root
+FROM assistant_thread_events e
+JOIN assistant_threads t ON t.id = e.assistant_thread_id AND t.project_id = e.project_id
+LEFT JOIN trigger_instances i ON i.id = e.trigger_instance_id AND i.project_id = e.project_id
+WHERE e.project_id = @project_id AND e.assistant_id = @assistant_id
+  AND t.source_kind = 'dashboard'
+  AND md5(e.source_payload_json->>'idempotency_key') = md5(@idempotency_key::text)
+  AND md5(e.source_payload_json->>'user_id') = md5(@user_id::text)
+  AND e.source_payload_json->>'idempotency_key' = @idempotency_key::text
+  AND e.source_payload_json->>'user_id' = @user_id::text
+ORDER BY e.created_at, e.id
+LIMIT 1;
+
+-- name: LockAssistantMCPAuthOriginEvent :one
+-- OAuth flows retain their originating event even after normal completion.
+-- Suspension terminalizes processing events and retires their trigger roots.
+SELECT id FROM assistant_thread_events
+WHERE id = @event_id AND project_id = @project_id
+  AND assistant_id = @assistant_id AND assistant_thread_id = @thread_id
+  AND deleted IS FALSE AND status <> 'cancelled'
+FOR SHARE;

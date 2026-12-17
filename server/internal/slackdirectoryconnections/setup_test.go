@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	gen "github.com/speakeasy-api/gram/server/gen/slack_directory_connections"
+	"github.com/speakeasy-api/gram/server/internal/assistantidentity"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
@@ -93,7 +94,7 @@ func newService(t *testing.T) (context.Context, *fixture) {
 	// build reads f.creds when called, so a test that swaps the seam gets a
 	// service over the new one.
 	f.build = func(oauth slackdirectoryconnections.Provider) *slackdirectoryconnections.Service {
-		return slackdirectoryconnections.NewService(logger, tp, db, sessions, engine, audit.NewLogger(), store, f.creds, oauth, site, scheduler)
+		return slackdirectoryconnections.NewService(logger, tp, db, sessions, engine, audit.NewLogger(), store, f.creds, oauth, site, scheduler, assistantidentity.New("https://issuer.example.invalid", audit.NewLogger()))
 	}
 	f.service = f.build(provider)
 	return ctx, f

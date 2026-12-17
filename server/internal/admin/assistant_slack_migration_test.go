@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	agentrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/assistantidentity"
 	assistantrepo "github.com/speakeasy-api/gram/server/internal/assistants/repo"
@@ -219,6 +220,17 @@ func TestMigrateOrganizationAssistantSlack(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	retired, err := triggerrepo.New(db).CreateTriggerInstance(ctx, triggerrepo.CreateTriggerInstanceParams{
+		OrganizationID: org.id, ProjectID: org.project, DefinitionSlug: "slack", Name: "Retired Slack",
+		EnvironmentID: uuid.NullUUID{UUID: envRow.ID, Valid: true}, TargetKind: "assistant", TargetRef: noSlack.String(),
+		TargetDisplay: "No operational Slack", ConfigJson: []byte(`{"routing":"threads"}`), Status: "suspended",
+	})
+	require.NoError(t, err)
+	_, err = adminrepo.New(db).AdminRepointSlackTriggerToAuthClient(ctx, adminrepo.AdminRepointSlackTriggerToAuthClientParams{
+		ID: retired.ID, OrganizationID: org.id, ProjectID: org.project, AuthClientID: uuid.NullUUID{UUID: uuid.New(), Valid: true},
+	})
+	require.ErrorIs(t, err, pgx.ErrNoRows, "the update also protects retired rows if given a stale migration candidate")
+
 	// Run migration for org.
 	run, err := svc.MigrateOrganizationAssistantSlack(ctx, &gen.MigrateOrganizationAssistantSlackPayload{OrganizationID: org.id})
 	require.NoError(t, err)
@@ -228,6 +240,10 @@ func TestMigrateOrganizationAssistantSlack(t *testing.T) {
 	require.Equal(t, int64(1), run.NoSlack)
 	require.Equal(t, int64(1), run.NeedsIdentity)
 	require.Zero(t, run.Failed)
+
+	retiredAfter, err := triggerrepo.New(db).GetTriggerInstanceByID(ctx, triggerrepo.GetTriggerInstanceByIDParams{ID: retired.ID, ProjectID: org.project})
+	require.NoError(t, err)
+	require.Equal(t, retired, retiredAfter, "credential migration must not rewrite retired trigger configuration")
 
 	byID := make(map[string]*gen.AdminAssistantSlackMigrationResult, len(run.Results))
 	for _, r := range run.Results {

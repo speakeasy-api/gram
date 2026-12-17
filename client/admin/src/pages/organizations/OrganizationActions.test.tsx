@@ -2168,7 +2168,10 @@ describe("the peek panel footer", () => {
       screen.getByRole("button", { name: `Disable ${ORG.name}` }),
     );
 
-    await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("permanently retired");
+    expect(dialog.textContent).toContain("automations require new trigger IDs");
+    expect(dialog.textContent).toContain("not immediately terminated");
     expect(mocks.disableOrganization).not.toHaveBeenCalled();
   });
 
