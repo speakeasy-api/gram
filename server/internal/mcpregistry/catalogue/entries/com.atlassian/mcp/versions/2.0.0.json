@@ -1,0 +1,33 @@
+{
+  "server": {
+    "name": "com.atlassian/mcp",
+    "icons": [
+      {
+        "src": "https://wac-cdn.atlassian.com/assets/img/favicons/atlassian/favicon.png",
+        "mimeType": "image/png"
+      }
+    ],
+    "title": "Atlassian",
+    "remotes": [
+      {
+        "url": "https://mcp.atlassian.com/v2/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "version": "2.0.0",
+    "websiteUrl": "https://www.atlassian.com",
+    "description": "Atlassian's hosted MCP server for Jira, Confluence, Bitbucket, and other Atlassian apps."
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "supportsDcr": true,
+      "supportsCimd": true,
+      "authSetup": "dcr",
+      "authDiscoveryStatus": "complete",
+      "documentationUrl": "https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/"
+    },
+    "com.speakeasy.ai/okta": {
+      "oinNames": ["atlassian"]
+    }
+  }
+}
