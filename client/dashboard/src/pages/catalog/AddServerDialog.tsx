@@ -249,6 +249,8 @@ export function AddServerDialog({
     )
       return undefined;
     const server = enrichedServers[0]!;
+    if (server.registrySpecifier === "com.x/mcp")
+      return { identityMode: "agent" as const };
     if (!catalogServerHasGuidedSetup(server)) return undefined;
     if (salesforceEntry && salesforceIdentity) return salesforceIdentity;
     return { identityMode: "user" as const };

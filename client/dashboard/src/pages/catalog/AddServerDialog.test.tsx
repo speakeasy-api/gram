@@ -207,7 +207,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("guided setup identity defaults", () => {
+describe("catalog Add identity defaults", () => {
   const entries = [
     ["github", "https://api.githubcopilot.com/mcp"],
     ["slack", "https://mcp.slack.com/mcp"],
@@ -263,6 +263,13 @@ describe("guided setup identity defaults", () => {
     await screen.findByRole("radio", { name: /User identity/ });
     expect(mocks.workflow.mock.calls.at(-1)![0].initialConfiguration).toEqual({
       identityMode: "user",
+    });
+  });
+  it("defaults X to a shared credential", async () => {
+    show("com.x/mcp", "https://api.x.com/mcp");
+    await screen.findByRole("radio", { name: /User identity/ });
+    expect(mocks.workflow.mock.calls.at(-1)![0].initialConfiguration).toEqual({
+      identityMode: "agent",
     });
   });
   it("keeps ordinary manual-auth catalog entries on their existing default", async () => {

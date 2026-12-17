@@ -1,0 +1,22 @@
+{
+  "server": {
+    "name": "com.x/mcp",
+    "title": "X",
+    "description": "X's hosted MCP server for searching posts and looking up users, trends, and news.",
+    "version": "1.0.0",
+    "websiteUrl": "https://x.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://api.x.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/x",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "manual"
+    }
+  }
+}
