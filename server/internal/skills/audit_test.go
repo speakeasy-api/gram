@@ -50,14 +50,15 @@ func TestSkillsAuditAndOutboxAreAtomicAndSnapshotsAreContentFree(t *testing.T) {
 	requireAuditAndOutboxCounts(t, ctx, ti, createAfter, addBefore, archiveBefore, outboxAfterCreate)
 
 	secondContent := skillManifest("audited-skill", secondSummary, secondBody)
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{ID: first.Skill.ID, Content: secondContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{ID: first.Skill.ID, Content: secondContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
 	addAfter, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillAddVersion)
 	require.NoError(t, err)
 	require.Equal(t, addBefore+1, addAfter)
 	outboxAfterAdd, err := testrepo.New(ti.conn).CountOutboxEntriesByEventType(ctx, string(events.SkillV1.EventType()))
 	require.NoError(t, err)
-	require.Equal(t, outboxAfterCreate+1, outboxAfterAdd)
+	// The proposal, its merge and the version it records each emit an event.
+	require.Equal(t, outboxAfterCreate+3, outboxAfterAdd)
 
 	addRecord, err := audittest.LatestAuditLogByAction(ctx, ti.conn, audit.ActionSkillAddVersion)
 	require.NoError(t, err)
@@ -76,7 +77,7 @@ func TestSkillsAuditAndOutboxAreAtomicAndSnapshotsAreContentFree(t *testing.T) {
 
 	_, err = ti.service.Create(ctx, &gen.CreatePayload{Content: "---\nname: [\n---\n", SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	requireOopsCode(t, err, oops.CodeBadRequest)
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               first.Skill.ID,
 		Content:          skillManifest("wrong-name", "Invalid transaction.", "body"),
 		SessionToken:     nil,

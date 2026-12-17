@@ -44,6 +44,7 @@ import { Line } from "react-chartjs-2";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { agentSessionHref } from "@/pages/chatLogs/agentSessionLink";
+import { skillVersionHref } from "./skill-version-href";
 import skillEfficacyMethodology from "../../../../../docs/skills/measuring-skill-efficacy.md?raw";
 
 ChartJS.register(
@@ -421,8 +422,8 @@ export function RegressionWarning({
         {signal.predecessorVersionId && (
           <Button size="sm" variant="secondary" asChild>
             <Link
-              to={routes.skills.detail.versions.version.href(
-                skillId,
+              to={skillVersionHref(
+                routes.skills.detail.content.href(skillId),
                 signal.predecessorVersionId,
               )}
             >

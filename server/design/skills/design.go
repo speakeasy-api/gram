@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	skillCreateFilesDescription   = "Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. When the manifest names an existing skill, omit to keep the supporting files of its current version, send an empty list to remove them all, or send the complete new set. " + skillFilesHistoryNote + " At most 100 files, 5 MiB per file and 10 MiB in total."
-	skillFilesInputDescription    = "Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. Omit to keep the supporting files of the current version, send an empty list to remove them all, or send the complete new set. " + skillFilesHistoryNote + " At most 100 files, 5 MiB per file and 10 MiB in total."
-	skillApprovalFilesDescription = "Supporting files stored with the approved SKILL.md. Omit to keep the supporting files of the suggestion's base version with any taken changes to them applied, send an empty list to remove them all, or send the complete new set. Cannot be sent while taking a change that edits a supporting file: approve without files so the suggested edits apply, or leave those changes out of change_ids. At most 100 files, 5 MiB per file and 10 MiB in total."
+	skillCreateFilesDescription              = "Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. " + skillFilesHistoryNote + " At most 100 files, 5 MiB per file and 10 MiB in total."
+	skillChangeRequestFilesDescription       = "The complete set of supporting files the change proposes, such as scripts/, references/ and assets/ entries. Omit to keep the supporting files of the skill's current version, or send an empty list to remove them all. At most 100 files, 5 MiB per file and 10 MiB in total."
+	skillChangeRequestUpdateFilesDescription = "The complete set of supporting files the change proposes, such as scripts/, references/ and assets/ entries. Omit to keep the supporting files the change request already proposes, or send an empty list to remove them all. At most 100 files, 5 MiB per file and 10 MiB in total."
+	skillApprovalFilesDescription            = "Supporting files stored with the approved SKILL.md. Omit to keep the supporting files of the suggestion's base version with any taken changes to them applied, send an empty list to remove them all, or send the complete new set. Cannot be sent while taking a change that edits a supporting file: approve without files so the suggested edits apply, or leave those changes out of change_ids. At most 100 files, 5 MiB per file and 10 MiB in total."
 
 	// skillFilesHistoryNote explains that a write matching an older version
 	// returns that version rather than making it current.
@@ -46,7 +47,7 @@ var _ = Service("skills", func() {
 	shared.DeclareErrorResponses()
 
 	Method("create", func() {
-		Description("Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and may create a skill, add a version to an existing skill, or return an existing canonical version as a no-op.")
+		Description("Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and creates the skill the manifest names. A manifest that names an existing skill is a no-op when the skill already holds that content and a conflict otherwise: an existing skill changes only through a change request.")
 
 		Payload(func() {
 			Attribute("content", String, "The complete uploaded SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
@@ -71,39 +72,6 @@ var _ = Service("skills", func() {
 		Meta("openapi:operationId", "createSkill")
 		Meta("openapi:extension:x-speakeasy-name-override", "create")
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "CreateSkill"}`)
-	})
-
-	Method("addVersion", func() {
-		Description("Record an uploaded SKILL.md as a version of an existing skill. The implementation requires the skills product feature and skill write scope, and returns the existing canonical version as a no-op when appropriate.")
-
-		Payload(func() {
-			Attribute("id", String, "The skill ID.", func() {
-				Format(FormatUUID)
-			})
-			Attribute("content", String, "The complete uploaded SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
-			Attribute("derived_from_version_id", String, "The optional source version this new version was derived from.", func() { Format(FormatUUID) })
-			Attribute("expected_latest_version_id", String, "The version the caller believes is current. When set, the write is rejected as a conflict if the skill has moved on.", func() { Format(FormatUUID) })
-			Attribute("files", ArrayOf(SkillFileInput), skillFilesInputDescription, preserveEmptyFileList)
-			Required("id", "content")
-			security.SessionPayload()
-			security.ByKeyPayload()
-			security.ProjectPayload()
-		})
-
-		Result(RecordSkillResult)
-
-		HTTP(func() {
-			POST("/rpc/skills.addVersion")
-			security.SessionHeader()
-			security.ByKeyHeader()
-			security.ProjectHeader()
-			Body(AddSkillVersionRequestBody)
-			Response(StatusOK)
-		})
-
-		Meta("openapi:operationId", "addSkillVersion")
-		Meta("openapi:extension:x-speakeasy-name-override", "addVersion")
-		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "AddSkillVersion"}`)
 	})
 
 	Method("restoreVersion", func() {
@@ -555,6 +523,210 @@ var _ = Service("skills", func() {
 		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SkillVersions"}`)
 	})
 
+	Method("createChangeRequest", func() {
+		Description("Propose an edit to a skill without changing it: the complete SKILL.md and supporting files the author wants as the next version. The skill keeps serving its current version until the change request is merged. Several change requests can be open on one skill. Requires the skill write scope. A proposal identical to the current version is refused.")
+
+		Payload(func() {
+			Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+			Attribute("title", String, "A short summary of the change.", func() {
+				MinLength(1)
+				MaxLength(200)
+			})
+			Attribute("description", String, "Why the change is proposed.", func() { MaxLength(4000) })
+			Attribute("content", String, "The complete proposed SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
+			Attribute("files", ArrayOf(SkillFileInput), skillChangeRequestFilesDescription, preserveEmptyFileList)
+			Attribute("base_version_id", String, "The version the change was written against. When set, the request is refused as a conflict unless it is still the skill's current version.", func() { Format(FormatUUID) })
+			Required("id", "title", "content")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(SkillChangeRequest)
+
+		HTTP(func() {
+			POST("/rpc/skills.createChangeRequest")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Body(CreateSkillChangeRequestRequestBody)
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "createSkillChangeRequest")
+		Meta("openapi:extension:x-speakeasy-name-override", "createChangeRequest")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "CreateSkillChangeRequest"}`)
+	})
+
+	Method("updateChangeRequest", func() {
+		Description("Replace what an open change request proposes. The draft keeps the version it was written against unless base_version_id marks it as written against the skill's current version, which makes an out-of-date change request mergeable again. Refused as a conflict when revision is not the change request's latest. Requires the skill write scope.")
+
+		Payload(func() {
+			Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+			Attribute("change_request_id", String, "The change request ID.", func() { Format(FormatUUID) })
+			Attribute("title", String, "A short summary of the change.", func() {
+				MinLength(1)
+				MaxLength(200)
+			})
+			Attribute("description", String, "Why the change is proposed.", func() { MaxLength(4000) })
+			Attribute("content", String, "The complete proposed SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
+			Attribute("files", ArrayOf(SkillFileInput), skillChangeRequestUpdateFilesDescription, preserveEmptyFileList)
+			Attribute("revision", Int64, "The change request's revision the caller last read. Refused as a conflict when the change request has been edited since.")
+			Attribute("base_version_id", String, "Marks the draft as written against this version, which makes an out-of-date change request mergeable again. Refused as a conflict unless it is the skill's current version. Without it the draft keeps its base.", func() { Format(FormatUUID) })
+			Required("id", "change_request_id", "title", "content", "revision")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(SkillChangeRequest)
+
+		HTTP(func() {
+			POST("/rpc/skills.updateChangeRequest")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Body(UpdateSkillChangeRequestRequestBody)
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "updateSkillChangeRequest")
+		Meta("openapi:extension:x-speakeasy-name-override", "updateChangeRequest")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "UpdateSkillChangeRequest"}`)
+	})
+
+	Method("mergeChangeRequest", func() {
+		Description("Record an open change request as the skill's next version, which distribution then serves. Refused as a conflict when the skill has moved past the version the change was written against (update the change request first), or when revision is not the change request's latest, so a reviewer never merges a draft they have not seen. Requires the skill write scope. The author may merge their own change request.")
+
+		Payload(func() {
+			Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+			Attribute("change_request_id", String, "The change request ID.", func() { Format(FormatUUID) })
+			Attribute("revision", Int64, "The change request's revision the caller last read. Refused as a conflict when the change request has been edited since.")
+			Required("id", "change_request_id", "revision")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(MergeSkillChangeRequestResult)
+
+		HTTP(func() {
+			POST("/rpc/skills.mergeChangeRequest")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Body(MergeSkillChangeRequestRequestBody)
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "mergeSkillChangeRequest")
+		Meta("openapi:extension:x-speakeasy-name-override", "mergeChangeRequest")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "MergeSkillChangeRequest"}`)
+	})
+
+	Method("closeChangeRequest", func() {
+		Description("Close an open change request without merging it. Requires the skill write scope.")
+
+		Payload(func() {
+			Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+			Attribute("change_request_id", String, "The change request ID.", func() { Format(FormatUUID) })
+			Required("id", "change_request_id")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(SkillChangeRequest)
+
+		HTTP(func() {
+			POST("/rpc/skills.closeChangeRequest")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Body(ResolveSkillChangeRequestRequestBody)
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "closeSkillChangeRequest")
+		Meta("openapi:extension:x-speakeasy-name-override", "closeChangeRequest")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "CloseSkillChangeRequest"}`)
+	})
+
+	Method("listChangeRequests", func() {
+		Description("List a skill's change requests in one status, newest first. Requires the skill read scope.")
+
+		Payload(func() {
+			Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+			Attribute("status", String, "The status to list.", func() {
+				Enum("open", "merged", "closed")
+				Default("open")
+			})
+			Attribute("cursor", String, "Cursor for the next page of change requests.")
+			Attribute("limit", Int, "The number of change requests to return per page.", func() {
+				Default(20)
+				Minimum(1)
+				Maximum(50)
+			})
+			Required("id")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(ListSkillChangeRequestsResult)
+
+		HTTP(func() {
+			GET("/rpc/skills.listChangeRequests")
+			Param("id")
+			Param("status")
+			Param("cursor")
+			Param("limit")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		shared.CursorPagination()
+		Meta("openapi:operationId", "listSkillChangeRequests")
+		Meta("openapi:extension:x-speakeasy-name-override", "listChangeRequests")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SkillChangeRequests"}`)
+	})
+
+	Method("getChangeRequestFile", func() {
+		Description("Fetch the bytes of one supporting file an open or closed change request proposes. A merged change request keeps no files of its own: read them from the version it recorded. Requires the skill read scope.")
+
+		Payload(func() {
+			Attribute("skill_id", String, "The skill ID.", func() { Format(FormatUUID) })
+			Attribute("change_request_id", String, "The change request ID.", func() { Format(FormatUUID) })
+			Attribute("path", String, "The file path relative to the skill root.", func() {
+				MinLength(1)
+				MaxLength(512)
+			})
+			Required("skill_id", "change_request_id", "path")
+			security.SessionPayload()
+			security.ByKeyPayload()
+			security.ProjectPayload()
+		})
+
+		Result(SkillVersionFileContent)
+
+		HTTP(func() {
+			GET("/rpc/skills.getChangeRequestFile")
+			Param("skill_id")
+			Param("change_request_id")
+			Param("path")
+			security.SessionHeader()
+			security.ByKeyHeader()
+			security.ProjectHeader()
+			Response(StatusOK)
+		})
+
+		Meta("openapi:operationId", "getSkillChangeRequestFile")
+		Meta("openapi:extension:x-speakeasy-name-override", "getChangeRequestFile")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name": "SkillChangeRequestFile"}`)
+	})
+
 	Method("getVersionFile", func() {
 		Description("Get one supporting file of a skill version, including its bytes. The implementation requires the skills product feature and skill read scope.")
 
@@ -902,17 +1074,94 @@ var CreateSkillRequestBody = Type("CreateSkillRequestBody", func() {
 	Required("content")
 })
 
-var AddSkillVersionRequestBody = Type("AddSkillVersionRequestBody", func() {
-	Meta("openapi:typename", "AddSkillVersionRequestBody")
+var CreateSkillChangeRequestRequestBody = Type("CreateSkillChangeRequestRequestBody", func() {
+	Meta("openapi:typename", "CreateSkillChangeRequestRequestBody")
 
-	Attribute("id", String, "The skill ID.", func() {
-		Format(FormatUUID)
+	Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+	Attribute("title", String, "A short summary of the change.", func() {
+		MinLength(1)
+		MaxLength(200)
 	})
-	Attribute("content", String, "The complete uploaded SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
-	Attribute("derived_from_version_id", String, "The optional source version this new version was derived from.", func() { Format(FormatUUID) })
-	Attribute("expected_latest_version_id", String, "The version the caller believes is current. When set, the write is rejected as a conflict if the skill has moved on.", func() { Format(FormatUUID) })
-	Attribute("files", ArrayOf(SkillFileInput), skillFilesInputDescription, preserveEmptyFileList)
-	Required("id", "content")
+	Attribute("description", String, "Why the change is proposed.", func() { MaxLength(4000) })
+	Attribute("content", String, "The complete proposed SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
+	Attribute("files", ArrayOf(SkillFileInput), skillChangeRequestFilesDescription, preserveEmptyFileList)
+	Attribute("base_version_id", String, "The version the change was written against. When set, the request is refused as a conflict unless it is still the skill's current version.", func() { Format(FormatUUID) })
+	Required("id", "title", "content")
+})
+
+var UpdateSkillChangeRequestRequestBody = Type("UpdateSkillChangeRequestRequestBody", func() {
+	Meta("openapi:typename", "UpdateSkillChangeRequestRequestBody")
+
+	Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+	Attribute("change_request_id", String, "The change request ID.", func() { Format(FormatUUID) })
+	Attribute("title", String, "A short summary of the change.", func() {
+		MinLength(1)
+		MaxLength(200)
+	})
+	Attribute("description", String, "Why the change is proposed.", func() { MaxLength(4000) })
+	Attribute("content", String, "The complete proposed SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.")
+	Attribute("files", ArrayOf(SkillFileInput), skillChangeRequestUpdateFilesDescription, preserveEmptyFileList)
+	Attribute("revision", Int64, "The change request's revision the caller last read. Refused as a conflict when the change request has been edited since.")
+	Attribute("base_version_id", String, "Marks the draft as written against this version, which makes an out-of-date change request mergeable again. Refused as a conflict unless it is the skill's current version. Without it the draft keeps its base.", func() { Format(FormatUUID) })
+	Required("id", "change_request_id", "title", "content", "revision")
+})
+
+var MergeSkillChangeRequestRequestBody = Type("MergeSkillChangeRequestRequestBody", func() {
+	Meta("openapi:typename", "MergeSkillChangeRequestRequestBody")
+
+	Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+	Attribute("change_request_id", String, "The change request ID.", func() { Format(FormatUUID) })
+	Attribute("revision", Int64, "The change request's revision the caller last read. Refused as a conflict when the change request has been edited since.")
+	Required("id", "change_request_id", "revision")
+})
+
+var ResolveSkillChangeRequestRequestBody = Type("ResolveSkillChangeRequestRequestBody", func() {
+	Meta("openapi:typename", "ResolveSkillChangeRequestRequestBody")
+
+	Attribute("id", String, "The skill ID.", func() { Format(FormatUUID) })
+	Attribute("change_request_id", String, "The change request ID.", func() { Format(FormatUUID) })
+	Required("id", "change_request_id")
+})
+
+var SkillChangeRequest = Type("SkillChangeRequest", func() {
+	Meta("struct:pkg:path", "types")
+	Description("A proposed edit to a skill. It holds the complete SKILL.md and supporting files its author wants as the skill's next version, and changes nothing until it is merged.")
+
+	Attribute("id", String, "The change request ID.", func() { Format(FormatUUID) })
+	Attribute("skill_id", String, "The skill the change is proposed for.", func() { Format(FormatUUID) })
+	Attribute("base_version_id", String, "The version the change is written against: the skill's current version when it was proposed, or the version an update last marked it as written against.", func() { Format(FormatUUID) })
+	Attribute("revision", Int64, "Starts at 1 and goes up with every edit. Pass it to updateChangeRequest and mergeChangeRequest to act on the draft you read.")
+	Attribute("title", String, "A short summary of the change.")
+	Attribute("description", String, "Why the change is proposed.")
+	Attribute("content", String, "The complete proposed SKILL.md content.")
+	Attribute("files", ArrayOf(SkillFile), "The complete set of supporting files the change proposes, sorted by path. Fetch a file's bytes with getChangeRequestFile. Empty once merged: the recorded version holds the files.")
+	Attribute("status", String, "Whether the change request is open, was merged into a version, or was closed without merging.", func() {
+		Enum("open", "merged", "closed")
+	})
+	Attribute("out_of_date", Boolean, "Whether the skill has moved past base_version_id. An open change request that is out of date cannot be merged until it is updated.")
+	Attribute("created_by_user_id", String, "The user that proposed the change.")
+	Attribute("created_at", String, "When the change was proposed.", func() { Format(FormatDateTime) })
+	Attribute("updated_at", String, "When the change request last changed.", func() { Format(FormatDateTime) })
+	Attribute("resolved_by_user_id", String, "The user that merged or closed the change request.")
+	Attribute("resolved_at", String, "When the change request was merged or closed.", func() { Format(FormatDateTime) })
+	Attribute("merged_version_id", String, "The skill version a merge recorded.", func() { Format(FormatUUID) })
+
+	Required("id", "skill_id", "base_version_id", "revision", "title", "content", "files", "status", "out_of_date", "created_by_user_id", "created_at", "updated_at")
+})
+
+var MergeSkillChangeRequestResult = Type("MergeSkillChangeRequestResult", func() {
+	Attribute("change_request", SkillChangeRequest, "The merged change request.")
+	Attribute("skill", Skill, "The skill after the merge.")
+	Attribute("version", SkillVersion, "The version the merge recorded.")
+
+	Required("change_request", "skill", "version")
+})
+
+var ListSkillChangeRequestsResult = Type("ListSkillChangeRequestsResult", func() {
+	Attribute("change_requests", ArrayOf(SkillChangeRequest), "The page of change requests.")
+	Attribute("next_cursor", String, "Cursor for the next page of change requests.")
+
+	Required("change_requests")
 })
 
 var RestoreSkillVersionRequestBody = Type("RestoreSkillVersionRequestBody", func() {

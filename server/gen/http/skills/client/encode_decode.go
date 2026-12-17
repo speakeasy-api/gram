@@ -262,248 +262,6 @@ func DecodeCreateResponse(decoder func(*http.Response) goahttp.Decoder, restoreB
 	}
 }
 
-// BuildAddVersionRequest instantiates a HTTP request object with method and
-// path set to call the "skills" service "addVersion" endpoint
-func (c *Client) BuildAddVersionRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: AddVersionSkillsPath()}
-	req, err := http.NewRequest("POST", u.String(), nil)
-	if err != nil {
-		return nil, goahttp.ErrInvalidURL("skills", "addVersion", u.String(), err)
-	}
-	if ctx != nil {
-		req = req.WithContext(ctx)
-	}
-
-	return req, nil
-}
-
-// EncodeAddVersionRequest returns an encoder for requests sent to the skills
-// addVersion server.
-func EncodeAddVersionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
-	return func(req *http.Request, v any) error {
-		p, ok := v.(*skills.AddVersionPayload)
-		if !ok {
-			return goahttp.ErrInvalidType("skills", "addVersion", "*skills.AddVersionPayload", v)
-		}
-		if p.SessionToken != nil {
-			head := *p.SessionToken
-			req.Header.Set("Gram-Session", head)
-		}
-		if p.ApikeyToken != nil {
-			head := *p.ApikeyToken
-			req.Header.Set("Gram-Key", head)
-		}
-		if p.ProjectSlugInput != nil {
-			head := *p.ProjectSlugInput
-			req.Header.Set("Gram-Project", head)
-		}
-		body := NewAddVersionRequestBody(p)
-		if err := encoder(req).Encode(&body); err != nil {
-			return goahttp.ErrEncodingError("skills", "addVersion", err)
-		}
-		return nil
-	}
-}
-
-// DecodeAddVersionResponse returns a decoder for responses returned by the
-// skills addVersion endpoint. restoreBody controls whether the response body
-// should be restored after having been read.
-// DecodeAddVersionResponse may return the following errors:
-//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
-//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
-//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
-//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
-//   - "conflict" (type *goa.ServiceError): http.StatusConflict
-//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
-//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
-//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
-//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
-//   - error: internal error
-func DecodeAddVersionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
-	return func(resp *http.Response) (any, error) {
-		if restoreBody {
-			b, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return nil, err
-			}
-			resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			defer func() {
-				resp.Body = io.NopCloser(bytes.NewBuffer(b))
-			}()
-		} else {
-			defer resp.Body.Close()
-		}
-		switch resp.StatusCode {
-		case http.StatusOK:
-			var (
-				body AddVersionResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			res := NewAddVersionRecordSkillResultOK(&body)
-			return res, nil
-		case http.StatusUnauthorized:
-			var (
-				body AddVersionUnauthorizedResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionUnauthorizedResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionUnauthorized(&body)
-		case http.StatusForbidden:
-			var (
-				body AddVersionForbiddenResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionForbiddenResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionForbidden(&body)
-		case http.StatusBadRequest:
-			var (
-				body AddVersionBadRequestResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionBadRequestResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionBadRequest(&body)
-		case http.StatusNotFound:
-			var (
-				body AddVersionNotFoundResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionNotFoundResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionNotFound(&body)
-		case http.StatusConflict:
-			var (
-				body AddVersionConflictResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionConflictResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionConflict(&body)
-		case http.StatusUnsupportedMediaType:
-			var (
-				body AddVersionUnsupportedMediaResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionUnsupportedMediaResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionUnsupportedMedia(&body)
-		case http.StatusUnprocessableEntity:
-			var (
-				body AddVersionInvalidResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionInvalidResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionInvalid(&body)
-		case http.StatusInternalServerError:
-			en := resp.Header.Get("goa-error")
-			switch en {
-			case "invariant_violation":
-				var (
-					body AddVersionInvariantViolationResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-				}
-				err = ValidateAddVersionInvariantViolationResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-				}
-				return nil, NewAddVersionInvariantViolation(&body)
-			case "unexpected":
-				var (
-					body AddVersionUnexpectedResponseBody
-					err  error
-				)
-				err = decoder(resp).Decode(&body)
-				if err != nil {
-					return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-				}
-				err = ValidateAddVersionUnexpectedResponseBody(&body)
-				if err != nil {
-					return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-				}
-				return nil, NewAddVersionUnexpected(&body)
-			default:
-				body, _ := io.ReadAll(resp.Body)
-				return nil, goahttp.ErrInvalidResponse("skills", "addVersion", resp.StatusCode, string(body))
-			}
-		case http.StatusBadGateway:
-			var (
-				body AddVersionGatewayErrorResponseBody
-				err  error
-			)
-			err = decoder(resp).Decode(&body)
-			if err != nil {
-				return nil, goahttp.ErrDecodingError("skills", "addVersion", err)
-			}
-			err = ValidateAddVersionGatewayErrorResponseBody(&body)
-			if err != nil {
-				return nil, goahttp.ErrValidationError("skills", "addVersion", err)
-			}
-			return nil, NewAddVersionGatewayError(&body)
-		default:
-			body, _ := io.ReadAll(resp.Body)
-			return nil, goahttp.ErrInvalidResponse("skills", "addVersion", resp.StatusCode, string(body))
-		}
-	}
-}
-
 // BuildRestoreVersionRequest instantiates a HTTP request object with method
 // and path set to call the "skills" service "restoreVersion" endpoint
 func (c *Client) BuildRestoreVersionRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -3908,6 +3666,1469 @@ func DecodeListVersionsResponse(decoder func(*http.Response) goahttp.Decoder, re
 	}
 }
 
+// BuildCreateChangeRequestRequest instantiates a HTTP request object with
+// method and path set to call the "skills" service "createChangeRequest"
+// endpoint
+func (c *Client) BuildCreateChangeRequestRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CreateChangeRequestSkillsPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("skills", "createChangeRequest", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCreateChangeRequestRequest returns an encoder for requests sent to the
+// skills createChangeRequest server.
+func EncodeCreateChangeRequestRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*skills.CreateChangeRequestPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("skills", "createChangeRequest", "*skills.CreateChangeRequestPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		body := NewCreateChangeRequestRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("skills", "createChangeRequest", err)
+		}
+		return nil
+	}
+}
+
+// DecodeCreateChangeRequestResponse returns a decoder for responses returned
+// by the skills createChangeRequest endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeCreateChangeRequestResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCreateChangeRequestResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CreateChangeRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			res := NewCreateChangeRequestSkillChangeRequestOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body CreateChangeRequestUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CreateChangeRequestForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CreateChangeRequestBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CreateChangeRequestNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CreateChangeRequestConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CreateChangeRequestUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CreateChangeRequestInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CreateChangeRequestInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+				}
+				err = ValidateCreateChangeRequestInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+				}
+				return nil, NewCreateChangeRequestInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CreateChangeRequestUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+				}
+				err = ValidateCreateChangeRequestUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+				}
+				return nil, NewCreateChangeRequestUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("skills", "createChangeRequest", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CreateChangeRequestGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "createChangeRequest", err)
+			}
+			err = ValidateCreateChangeRequestGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "createChangeRequest", err)
+			}
+			return nil, NewCreateChangeRequestGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("skills", "createChangeRequest", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildUpdateChangeRequestRequest instantiates a HTTP request object with
+// method and path set to call the "skills" service "updateChangeRequest"
+// endpoint
+func (c *Client) BuildUpdateChangeRequestRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: UpdateChangeRequestSkillsPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("skills", "updateChangeRequest", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeUpdateChangeRequestRequest returns an encoder for requests sent to the
+// skills updateChangeRequest server.
+func EncodeUpdateChangeRequestRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*skills.UpdateChangeRequestPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("skills", "updateChangeRequest", "*skills.UpdateChangeRequestPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		body := NewUpdateChangeRequestRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("skills", "updateChangeRequest", err)
+		}
+		return nil
+	}
+}
+
+// DecodeUpdateChangeRequestResponse returns a decoder for responses returned
+// by the skills updateChangeRequest endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeUpdateChangeRequestResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeUpdateChangeRequestResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body UpdateChangeRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			res := NewUpdateChangeRequestSkillChangeRequestOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body UpdateChangeRequestUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body UpdateChangeRequestForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body UpdateChangeRequestBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body UpdateChangeRequestNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body UpdateChangeRequestConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body UpdateChangeRequestUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body UpdateChangeRequestInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body UpdateChangeRequestInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+				}
+				err = ValidateUpdateChangeRequestInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+				}
+				return nil, NewUpdateChangeRequestInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body UpdateChangeRequestUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+				}
+				err = ValidateUpdateChangeRequestUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+				}
+				return nil, NewUpdateChangeRequestUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("skills", "updateChangeRequest", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body UpdateChangeRequestGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "updateChangeRequest", err)
+			}
+			err = ValidateUpdateChangeRequestGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "updateChangeRequest", err)
+			}
+			return nil, NewUpdateChangeRequestGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("skills", "updateChangeRequest", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildMergeChangeRequestRequest instantiates a HTTP request object with
+// method and path set to call the "skills" service "mergeChangeRequest"
+// endpoint
+func (c *Client) BuildMergeChangeRequestRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MergeChangeRequestSkillsPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("skills", "mergeChangeRequest", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeMergeChangeRequestRequest returns an encoder for requests sent to the
+// skills mergeChangeRequest server.
+func EncodeMergeChangeRequestRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*skills.MergeChangeRequestPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("skills", "mergeChangeRequest", "*skills.MergeChangeRequestPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		body := NewMergeChangeRequestRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("skills", "mergeChangeRequest", err)
+		}
+		return nil
+	}
+}
+
+// DecodeMergeChangeRequestResponse returns a decoder for responses returned by
+// the skills mergeChangeRequest endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeMergeChangeRequestResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeMergeChangeRequestResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body MergeChangeRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			res := NewMergeChangeRequestMergeSkillChangeRequestResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body MergeChangeRequestUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body MergeChangeRequestForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body MergeChangeRequestBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body MergeChangeRequestNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body MergeChangeRequestConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body MergeChangeRequestUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body MergeChangeRequestInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body MergeChangeRequestInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+				}
+				err = ValidateMergeChangeRequestInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+				}
+				return nil, NewMergeChangeRequestInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body MergeChangeRequestUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+				}
+				err = ValidateMergeChangeRequestUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+				}
+				return nil, NewMergeChangeRequestUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("skills", "mergeChangeRequest", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body MergeChangeRequestGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "mergeChangeRequest", err)
+			}
+			err = ValidateMergeChangeRequestGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "mergeChangeRequest", err)
+			}
+			return nil, NewMergeChangeRequestGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("skills", "mergeChangeRequest", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildCloseChangeRequestRequest instantiates a HTTP request object with
+// method and path set to call the "skills" service "closeChangeRequest"
+// endpoint
+func (c *Client) BuildCloseChangeRequestRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CloseChangeRequestSkillsPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("skills", "closeChangeRequest", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeCloseChangeRequestRequest returns an encoder for requests sent to the
+// skills closeChangeRequest server.
+func EncodeCloseChangeRequestRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*skills.CloseChangeRequestPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("skills", "closeChangeRequest", "*skills.CloseChangeRequestPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		body := NewCloseChangeRequestRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("skills", "closeChangeRequest", err)
+		}
+		return nil
+	}
+}
+
+// DecodeCloseChangeRequestResponse returns a decoder for responses returned by
+// the skills closeChangeRequest endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeCloseChangeRequestResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeCloseChangeRequestResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body CloseChangeRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			res := NewCloseChangeRequestSkillChangeRequestOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body CloseChangeRequestUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body CloseChangeRequestForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body CloseChangeRequestBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body CloseChangeRequestNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body CloseChangeRequestConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body CloseChangeRequestUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body CloseChangeRequestInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body CloseChangeRequestInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+				}
+				err = ValidateCloseChangeRequestInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+				}
+				return nil, NewCloseChangeRequestInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body CloseChangeRequestUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+				}
+				err = ValidateCloseChangeRequestUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+				}
+				return nil, NewCloseChangeRequestUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("skills", "closeChangeRequest", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body CloseChangeRequestGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "closeChangeRequest", err)
+			}
+			err = ValidateCloseChangeRequestGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "closeChangeRequest", err)
+			}
+			return nil, NewCloseChangeRequestGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("skills", "closeChangeRequest", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildListChangeRequestsRequest instantiates a HTTP request object with
+// method and path set to call the "skills" service "listChangeRequests"
+// endpoint
+func (c *Client) BuildListChangeRequestsRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: ListChangeRequestsSkillsPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("skills", "listChangeRequests", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeListChangeRequestsRequest returns an encoder for requests sent to the
+// skills listChangeRequests server.
+func EncodeListChangeRequestsRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*skills.ListChangeRequestsPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("skills", "listChangeRequests", "*skills.ListChangeRequestsPayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		values := req.URL.Query()
+		values.Add("id", p.ID)
+		values.Add("status", p.Status)
+		if p.Cursor != nil {
+			values.Add("cursor", *p.Cursor)
+		}
+		values.Add("limit", fmt.Sprintf("%v", p.Limit))
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeListChangeRequestsResponse returns a decoder for responses returned by
+// the skills listChangeRequests endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+// DecodeListChangeRequestsResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeListChangeRequestsResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body ListChangeRequestsResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			res := NewListChangeRequestsListSkillChangeRequestsResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body ListChangeRequestsUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body ListChangeRequestsForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body ListChangeRequestsBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body ListChangeRequestsNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body ListChangeRequestsConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body ListChangeRequestsUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body ListChangeRequestsInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body ListChangeRequestsInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+				}
+				err = ValidateListChangeRequestsInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+				}
+				return nil, NewListChangeRequestsInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body ListChangeRequestsUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+				}
+				err = ValidateListChangeRequestsUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+				}
+				return nil, NewListChangeRequestsUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("skills", "listChangeRequests", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body ListChangeRequestsGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "listChangeRequests", err)
+			}
+			err = ValidateListChangeRequestsGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "listChangeRequests", err)
+			}
+			return nil, NewListChangeRequestsGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("skills", "listChangeRequests", resp.StatusCode, string(body))
+		}
+	}
+}
+
+// BuildGetChangeRequestFileRequest instantiates a HTTP request object with
+// method and path set to call the "skills" service "getChangeRequestFile"
+// endpoint
+func (c *Client) BuildGetChangeRequestFileRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: GetChangeRequestFileSkillsPath()}
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("skills", "getChangeRequestFile", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeGetChangeRequestFileRequest returns an encoder for requests sent to
+// the skills getChangeRequestFile server.
+func EncodeGetChangeRequestFileRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*skills.GetChangeRequestFilePayload)
+		if !ok {
+			return goahttp.ErrInvalidType("skills", "getChangeRequestFile", "*skills.GetChangeRequestFilePayload", v)
+		}
+		if p.SessionToken != nil {
+			head := *p.SessionToken
+			req.Header.Set("Gram-Session", head)
+		}
+		if p.ApikeyToken != nil {
+			head := *p.ApikeyToken
+			req.Header.Set("Gram-Key", head)
+		}
+		if p.ProjectSlugInput != nil {
+			head := *p.ProjectSlugInput
+			req.Header.Set("Gram-Project", head)
+		}
+		values := req.URL.Query()
+		values.Add("skill_id", p.SkillID)
+		values.Add("change_request_id", p.ChangeRequestID)
+		values.Add("path", p.Path)
+		req.URL.RawQuery = values.Encode()
+		return nil
+	}
+}
+
+// DecodeGetChangeRequestFileResponse returns a decoder for responses returned
+// by the skills getChangeRequestFile endpoint. restoreBody controls whether
+// the response body should be restored after having been read.
+// DecodeGetChangeRequestFileResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeGetChangeRequestFileResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body GetChangeRequestFileResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			res := NewGetChangeRequestFileSkillVersionFileContentOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body GetChangeRequestFileUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body GetChangeRequestFileForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body GetChangeRequestFileBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body GetChangeRequestFileNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body GetChangeRequestFileConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body GetChangeRequestFileUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body GetChangeRequestFileInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body GetChangeRequestFileInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+				}
+				err = ValidateGetChangeRequestFileInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+				}
+				return nil, NewGetChangeRequestFileInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body GetChangeRequestFileUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+				}
+				err = ValidateGetChangeRequestFileUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+				}
+				return nil, NewGetChangeRequestFileUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("skills", "getChangeRequestFile", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body GetChangeRequestFileGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("skills", "getChangeRequestFile", err)
+			}
+			err = ValidateGetChangeRequestFileGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("skills", "getChangeRequestFile", err)
+			}
+			return nil, NewGetChangeRequestFileGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("skills", "getChangeRequestFile", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildGetVersionFileRequest instantiates a HTTP request object with method
 // and path set to call the "skills" service "getVersionFile" endpoint
 func (c *Client) BuildGetVersionFileRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -6885,6 +8106,39 @@ func unmarshalUnknownSkillActivationResponseBodyToSkillsUnknownSkillActivation(v
 		SourceLevel: v.SourceLevel,
 		SeenAt:      *v.SeenAt,
 		Reason:      *v.Reason,
+	}
+
+	return res
+}
+
+// unmarshalSkillChangeRequestResponseBodyToTypesSkillChangeRequest builds a
+// value of type *types.SkillChangeRequest from a value of type
+// *SkillChangeRequestResponseBody.
+func unmarshalSkillChangeRequestResponseBodyToTypesSkillChangeRequest(v *SkillChangeRequestResponseBody) *types.SkillChangeRequest {
+	res := &types.SkillChangeRequest{
+		ID:               *v.ID,
+		SkillID:          *v.SkillID,
+		BaseVersionID:    *v.BaseVersionID,
+		Revision:         *v.Revision,
+		Title:            *v.Title,
+		Description:      v.Description,
+		Content:          *v.Content,
+		Status:           *v.Status,
+		OutOfDate:        *v.OutOfDate,
+		CreatedByUserID:  *v.CreatedByUserID,
+		CreatedAt:        *v.CreatedAt,
+		UpdatedAt:        *v.UpdatedAt,
+		ResolvedByUserID: v.ResolvedByUserID,
+		ResolvedAt:       v.ResolvedAt,
+		MergedVersionID:  v.MergedVersionID,
+	}
+	res.Files = make([]*types.SkillFile, len(v.Files))
+	for i, val := range v.Files {
+		if val == nil {
+			res.Files[i] = nil
+			continue
+		}
+		res.Files[i] = unmarshalSkillFileResponseBodyToTypesSkillFile(val)
 	}
 
 	return res

@@ -865,6 +865,32 @@ export const compareSkillTreeEntries: FileTreeSortComparator = (a, b) => {
   return a.segments.length - b.segments.length;
 };
 
+/** How many files, SKILL.md included, differ between two sides of a skill. */
+export function countChangedFiles(
+  before: { content: string; files: ReadonlyArray<SkillFileMeta> },
+  after: { content: string; files: ReadonlyArray<SkillFileMeta> },
+): number {
+  const supporting = diffSkillFiles(before.files, after.files).filter(
+    (change) => change.status !== "unchanged",
+  ).length;
+  return supporting + (before.content === after.content ? 0 : 1);
+}
+
+/** Orders file paths the way the file tree lists them. */
+export function compareSkillPaths(a: string, b: string): number {
+  const entry = (path: string) => {
+    const segments = path.split("/");
+    return {
+      path,
+      segments,
+      basename: segments[segments.length - 1] ?? path,
+      depth: segments.length - 1,
+      isDirectory: false,
+    };
+  };
+  return compareSkillTreeEntries(entry(a), entry(b));
+}
+
 /**
  * Packs a skill version as a ZIP holding one folder named after the skill:
  * SKILL.md plus every supporting file at its own path.
@@ -915,7 +941,8 @@ export function saveBytes(
   URL.revokeObjectURL(url);
 }
 
-export type SkillFileState = "added" | "modified";
+/** How a change touches a file, shown as a mark on it in the file tree. */
+export type SkillFileState = "added" | "modified" | "deleted";
 
 /**
  * How each file of a version differs from the version before it, for the

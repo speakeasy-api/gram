@@ -36,7 +36,8 @@ import SkillOverview from "./pages/skills/SkillOverview";
 import SkillScoredSessions from "./pages/skills/SkillScoredSessions";
 import SkillSettings from "./pages/skills/SkillSettings";
 import SkillUsage from "./pages/skills/SkillUsage";
-import SkillVersionHistory from "./pages/skills/SkillVersionHistory";
+import SkillChanges from "./pages/skills/SkillChanges";
+import SkillVersionRedirect from "./pages/skills/SkillVersionRedirect";
 import Deployment from "./pages/deployments/deployment/Deployment";
 import Deployments, { DeploymentsRoot } from "./pages/deployments/Deployments";
 import ProjectIdentityRedirect from "./pages/org/ProjectIdentityRedirect";
@@ -293,11 +294,19 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
           feedback: {
             component: SkillFeedback,
           },
+          changes: {
+            component: SkillChanges,
+            subPages: {
+              change: {
+                component: SkillChanges,
+              },
+            },
+          },
           versions: {
-            component: SkillVersionHistory,
+            component: SkillVersionRedirect,
             subPages: {
               version: {
-                component: SkillVersionHistory,
+                component: SkillVersionRedirect,
               },
             },
           },

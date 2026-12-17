@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/skills"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/skills"
 	"github.com/speakeasy-api/gram/server/internal/skills/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -21,7 +20,15 @@ func TestResolveSkillSuggestionBaseUsesPreviousValidVersion(t *testing.T) {
 
 	ctx, ti := newTestService(t)
 	first := createSkill(t, ctx, ti, "base-fallback", "First.")
-	invalid, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
+		ID:               first.Skill.ID,
+		Content:          skillManifest("base-fallback", "Second.", "second"),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	invalid, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               first.Skill.ID,
 		Content:          "---\nname: base-fallback\n---\n\ninvalid\n",
 		SessionToken:     nil,
@@ -30,12 +37,11 @@ func TestResolveSkillSuggestionBaseUsesPreviousValidVersion(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.False(t, invalid.Version.SpecValid)
-	latest, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID:               first.Skill.ID,
-		Content:          skillManifest("base-fallback", "Latest.", "latest"),
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
+	// A restored version is compared with the valid version that was current
+	// before it, not with the version it was first written against.
+	_, err = ti.service.RestoreVersion(ctx, &gen.RestoreVersionPayload{
+		ID: first.Skill.ID, VersionID: second.Version.ID,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 
@@ -44,7 +50,7 @@ func TestResolveSkillSuggestionBaseUsesPreviousValidVersion(t *testing.T) {
 		SkillID:   uuid.MustParse(first.Skill.ID),
 	})
 	require.NoError(t, err)
-	require.Equal(t, uuid.MustParse(latest.Version.ID), resolved.BaseVersionID)
+	require.Equal(t, uuid.MustParse(second.Version.ID), resolved.BaseVersionID)
 	require.Equal(t, uuid.MustParse(first.Version.ID), resolved.PredecessorVersionID)
 	require.NotEqual(t, uuid.MustParse(invalid.Version.ID), resolved.PredecessorVersionID)
 
@@ -61,21 +67,23 @@ func TestResolveSkillSuggestionBasePrefersLineageParent(t *testing.T) {
 
 	ctx, ti := newTestService(t)
 	first := createSkill(t, ctx, ti, "base-lineage", "First.")
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	// The parent is the version the change was written against, even when it
+	// is not valid, so it differs from the previous valid version.
+	parent, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               first.Skill.ID,
-		Content:          skillManifest("base-lineage", "Second.", "second"),
+		Content:          "---\nname: base-lineage\n---\n\ninvalid\n",
 		SessionToken:     nil,
 		ApikeyToken:      nil,
 		ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
-	derived, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID:                   first.Skill.ID,
-		Content:              skillManifest("base-lineage", "Derived.", "derived"),
-		DerivedFromVersionID: conv.PtrEmpty(first.Version.ID),
-		SessionToken:         nil,
-		ApikeyToken:          nil,
-		ProjectSlugInput:     nil,
+	require.False(t, parent.Version.SpecValid)
+	derived, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
+		ID:               first.Skill.ID,
+		Content:          skillManifest("base-lineage", "Derived.", "derived"),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 
@@ -85,8 +93,8 @@ func TestResolveSkillSuggestionBasePrefersLineageParent(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, uuid.MustParse(derived.Version.ID), resolved.BaseVersionID)
-	require.Equal(t, uuid.MustParse(first.Version.ID), resolved.PredecessorVersionID)
-	require.NotEqual(t, uuid.MustParse(second.Version.ID), resolved.PredecessorVersionID)
+	require.Equal(t, uuid.MustParse(parent.Version.ID), resolved.PredecessorVersionID)
+	require.NotEqual(t, uuid.MustParse(first.Version.ID), resolved.PredecessorVersionID)
 }
 
 func TestResolveSkillRegressionBasesMatchesSuggestionBaseVersionPairs(t *testing.T) {
@@ -95,9 +103,9 @@ func TestResolveSkillRegressionBasesMatchesSuggestionBaseVersionPairs(t *testing
 	ctx, ti := newTestService(t)
 	first := createSkill(t, ctx, ti, "batch-base-first", "First.")
 	second := createSkill(t, ctx, ti, "batch-base-second", "Second.")
-	_, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: first.Skill.ID, Content: skillManifest("batch-base-first", "Derived.", "derived"),
-		DerivedFromVersionID: conv.PtrEmpty(first.Version.ID), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 
@@ -169,7 +177,7 @@ func TestSkillEditSuggestionLifecycleAndTenantIsolation(t *testing.T) {
 		BaseVersionID:      baseID,
 	})
 	require.ErrorIs(t, err, pgx.ErrNoRows)
-	invalidVersion, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	invalidVersion, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               created.Skill.ID,
 		Content:          "---\nname: suggestion-lifecycle\n---\n\ninvalid base\n",
 		SessionToken:     nil,
@@ -182,7 +190,7 @@ func TestSkillEditSuggestionLifecycleAndTenantIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, suggestion.ID, stillOpen.ID)
 
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               created.Skill.ID,
 		Content:          skillManifest("suggestion-lifecycle", "New base.", "new base"),
 		SessionToken:     nil,
@@ -223,7 +231,7 @@ func TestSkillSuggestionBaseLockSerializesVersionCreation(t *testing.T) {
 	}
 	finished := make(chan addVersionResult, 1)
 	go func() {
-		result, addErr := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		result, addErr := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 			ID:               created.Skill.ID,
 			Content:          skillManifest("suggestion-lock", "Moved.", "moved"),
 			SessionToken:     nil,

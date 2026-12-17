@@ -667,3 +667,8 @@ SELECT count(*)
 FROM remote_session_clients
 WHERE organization_id = @org_id::text
   AND NULLIF(client_secret_encrypted, '') IS NOT NULL;
+
+-- name: PostflightCountSkillChangeRequests :one
+SELECT count(*)
+FROM skill_change_requests
+WHERE project_id = @project_id::uuid;

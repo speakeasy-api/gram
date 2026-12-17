@@ -47,9 +47,9 @@ func distributeToPlugin(t *testing.T, ctx context.Context, ti *testInstance, ski
 func addSkillVersion(t *testing.T, ctx context.Context, ti *testInstance, skill *gen.RecordSkillResult, description string) *gen.RecordSkillResult {
 	t.Helper()
 
-	result, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	result, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: skill.Skill.ID, Content: skillManifest(skill.Skill.Name, description, description),
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 	require.True(t, result.CreatedVersion)
@@ -68,21 +68,6 @@ func TestSkillAddVersionRepublishesPluginTrackingLatest(t *testing.T) {
 
 	require.Len(t, ti.publisher.recorded(), before+1)
 	require.Equal(t, ti.projectID, ti.publisher.recorded()[before])
-}
-
-func TestSkillCreateAsNewVersionRepublishesPluginTrackingLatest(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	connectMarketplace(t, ctx, ti, ti.projectID)
-	created := createSkill(t, ctx, ti, "republish-create-version", "First.")
-	before := distributeToPlugin(t, ctx, ti, created, "republish-create-version", nil)
-
-	result := createSkill(t, ctx, ti, "republish-create-version", "Second.")
-	require.False(t, result.CreatedSkill)
-	require.True(t, result.CreatedVersion)
-
-	require.Len(t, ti.publisher.recorded(), before+1)
 }
 
 func TestSkillAddVersionSkipsSkillWithoutPluginDistribution(t *testing.T) {
@@ -122,24 +107,6 @@ func TestSkillAddVersionSkipsPinnedDistribution(t *testing.T) {
 	addSkillVersion(t, ctx, ti, created, "Second.")
 
 	require.Len(t, ti.publisher.recorded(), before, "a pinned distribution keeps packaging the pinned version")
-}
-
-func TestSkillAddVersionReplaySkipsUnchangedContent(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	connectMarketplace(t, ctx, ti, ti.projectID)
-	created := createSkill(t, ctx, ti, "republish-replay", "First.")
-	before := distributeToPlugin(t, ctx, ti, created, "republish-replay", nil)
-
-	replayed, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID: created.Skill.ID, Content: created.Version.Content,
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
-	})
-	require.NoError(t, err)
-	require.False(t, replayed.CreatedVersion)
-
-	require.Len(t, ti.publisher.recorded(), before, "re-recording the current version changes no package")
 }
 
 func TestSkillApproveSuggestionRepublishesOnce(t *testing.T) {

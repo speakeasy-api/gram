@@ -108,7 +108,11 @@ function SkillDetailFrame({
       route: detail.scoredSessions,
     },
     { key: "feedback", title: "Agent feedback", route: detail.feedback },
-    { key: "versions", title: "Versions", route: detail.versions },
+    {
+      key: "changes",
+      title: "Change Requests",
+      route: detail.changes,
+    },
     { key: "settings", title: "Settings", route: detail.settings },
   ].map(({ route, ...tab }) => ({
     ...tab,

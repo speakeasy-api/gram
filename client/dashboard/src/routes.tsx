@@ -198,8 +198,20 @@ const ROUTE_STRUCTURE = {
             title: "Agent Feedback",
             url: "feedback",
           },
+          changes: {
+            title: "Skill Change Requests",
+            url: "changes",
+            subPages: {
+              change: {
+                title: "Skill Change Request",
+                url: ":changeRequestId",
+              },
+            },
+          },
+          // Version links predate change requests (saved links, the
+          // regression warning). They open the version in the Content tab.
           versions: {
-            title: "Skill Version History",
+            title: "Skill Versions",
             url: "versions",
             subPages: {
               version: {

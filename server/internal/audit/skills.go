@@ -13,22 +13,26 @@ import (
 )
 
 const (
-	ActionSkillCreate             Action = "skill:create"
-	ActionSkillAddVersion         Action = "skill:add_version"
-	ActionSkillPromoteVersion     Action = "skill:promote_version"
-	ActionSkillRestoreVersion     Action = "skill:restore_version"
-	ActionSkillUpdate             Action = "skill:update"
-	ActionSkillArchive            Action = "skill:archive"
-	ActionSkillDistribute         Action = "skill:distribute"
-	ActionSkillUpdateDistribution Action = "skill:update_distribution"
-	ActionSkillUndistribute       Action = "skill:undistribute"
-	ActionSkillShareLinkCreate    Action = "skill:share_link_create"
-	ActionSkillShareLinkRevoke    Action = "skill:share_link_revoke"
-	ActionSkillSuggestionApprove  Action = "skill:suggestion_approve"
-	ActionSkillSuggestionDismiss  Action = "skill:suggestion_dismiss"
-	ActionSkillLink               Action = "skill:link"
-	ActionSkillUpdateLink         Action = "skill:update_link"
-	ActionSkillUnlink             Action = "skill:unlink"
+	ActionSkillCreate              Action = "skill:create"
+	ActionSkillAddVersion          Action = "skill:add_version"
+	ActionSkillPromoteVersion      Action = "skill:promote_version"
+	ActionSkillRestoreVersion      Action = "skill:restore_version"
+	ActionSkillUpdate              Action = "skill:update"
+	ActionSkillArchive             Action = "skill:archive"
+	ActionSkillDistribute          Action = "skill:distribute"
+	ActionSkillUpdateDistribution  Action = "skill:update_distribution"
+	ActionSkillUndistribute        Action = "skill:undistribute"
+	ActionSkillShareLinkCreate     Action = "skill:share_link_create"
+	ActionSkillShareLinkRevoke     Action = "skill:share_link_revoke"
+	ActionSkillSuggestionApprove   Action = "skill:suggestion_approve"
+	ActionSkillSuggestionDismiss   Action = "skill:suggestion_dismiss"
+	ActionSkillLink                Action = "skill:link"
+	ActionSkillUpdateLink          Action = "skill:update_link"
+	ActionSkillUnlink              Action = "skill:unlink"
+	ActionSkillChangeRequestOpen   Action = "skill:change_request_open"
+	ActionSkillChangeRequestUpdate Action = "skill:change_request_update"
+	ActionSkillChangeRequestMerge  Action = "skill:change_request_merge"
+	ActionSkillChangeRequestClose  Action = "skill:change_request_close"
 )
 
 // SkillSnapshot captures content-free parent state for skill audit events. It
@@ -718,4 +722,94 @@ type LogSkillUnlinkEvent struct {
 // skill through it.
 func (l *Logger) LogSkillUnlink(ctx context.Context, dbtx repo.DBTX, event LogSkillUnlinkEvent) error {
 	return l.logSkillLink(ctx, dbtx, ActionSkillUnlink, skillLinkEvent(event))
+}
+
+// LogSkillChangeRequestEvent records a step in the life of a change request:
+// a proposed edit to a skill that changes nothing until it is merged.
+type LogSkillChangeRequestEvent struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+
+	Actor            urn.Principal
+	ActorDisplayName *string
+	ActorSlug        *string
+
+	SkillURN              urn.Skill
+	SkillName             string
+	SkillDisplayName      string
+	ChangeRequestMetadata SkillChangeRequestMetadata
+}
+
+// SkillChangeRequestMetadata names the change request and the versions it
+// relates to. It carries the title, never the proposed content.
+type SkillChangeRequestMetadata struct {
+	ChangeRequestID uuid.UUID
+	Title           string
+	BaseVersionID   uuid.UUID
+	// Revision is the change request's revision after this step. An update
+	// that logs revision N replaced revision N-1, even when the title and
+	// base stayed the same.
+	Revision int64
+
+	// MergedVersionID is the version a merge recorded. Nil for every other
+	// step.
+	MergedVersionID *uuid.UUID
+}
+
+// LogSkillChangeRequestOpen records a newly proposed change.
+func (l *Logger) LogSkillChangeRequestOpen(ctx context.Context, dbtx repo.DBTX, event LogSkillChangeRequestEvent) error {
+	return l.logSkillChangeRequest(ctx, dbtx, ActionSkillChangeRequestOpen, event)
+}
+
+// LogSkillChangeRequestUpdate records an edit to what an open change request
+// proposes.
+func (l *Logger) LogSkillChangeRequestUpdate(ctx context.Context, dbtx repo.DBTX, event LogSkillChangeRequestEvent) error {
+	return l.logSkillChangeRequest(ctx, dbtx, ActionSkillChangeRequestUpdate, event)
+}
+
+// LogSkillChangeRequestMerge records a merge. The version it created is
+// logged on its own as skill:add_version.
+func (l *Logger) LogSkillChangeRequestMerge(ctx context.Context, dbtx repo.DBTX, event LogSkillChangeRequestEvent) error {
+	return l.logSkillChangeRequest(ctx, dbtx, ActionSkillChangeRequestMerge, event)
+}
+
+// LogSkillChangeRequestClose records a change request closed without a merge.
+func (l *Logger) LogSkillChangeRequestClose(ctx context.Context, dbtx repo.DBTX, event LogSkillChangeRequestEvent) error {
+	return l.logSkillChangeRequest(ctx, dbtx, ActionSkillChangeRequestClose, event)
+}
+
+func (l *Logger) logSkillChangeRequest(ctx context.Context, dbtx repo.DBTX, action Action, event LogSkillChangeRequestEvent) error {
+	metadataValues := map[string]any{
+		"change_request_id": event.ChangeRequestMetadata.ChangeRequestID.String(),
+		"title":             event.ChangeRequestMetadata.Title,
+		"base_version_id":   event.ChangeRequestMetadata.BaseVersionID.String(),
+		"revision":          event.ChangeRequestMetadata.Revision,
+	}
+	if event.ChangeRequestMetadata.MergedVersionID != nil {
+		metadataValues["merged_version_id"] = event.ChangeRequestMetadata.MergedVersionID.String()
+	}
+	metadata, err := marshalAuditPayload(metadataValues)
+	if err != nil {
+		return fmt.Errorf("marshal %s metadata: %w", action, err)
+	}
+
+	entry := repo.InsertAuditLogParams{
+		IsInternal:         false,
+		OrganizationID:     event.OrganizationID,
+		ProjectID:          uuid.NullUUID{UUID: event.ProjectID, Valid: event.ProjectID != uuid.Nil},
+		ActorID:            event.Actor.ID,
+		ActorType:          string(event.Actor.Type),
+		ActorDisplayName:   conv.PtrToPGTextEmpty(event.ActorDisplayName),
+		ActorSlug:          conv.PtrToPGTextEmpty(event.ActorSlug),
+		Action:             string(action),
+		SubjectID:          event.SkillURN.ID.String(),
+		SubjectType:        string(subjectTypeSkill),
+		SubjectDisplayName: conv.ToPGTextEmpty(event.SkillDisplayName),
+		SubjectSlug:        conv.ToPGTextEmpty(event.SkillName),
+		BeforeSnapshot:     nil,
+		AfterSnapshot:      nil,
+		Metadata:           metadata,
+	}
+
+	return l.log(ctx, dbtx, auditEntry{Params: entry, OutboxEvent: events.SkillV1})
 }

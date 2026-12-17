@@ -161,9 +161,9 @@ func TestSkillGetSharedReturnsLatestVersion(t *testing.T) {
 	require.NotNil(t, shared.ReferrerPolicy)
 	require.Equal(t, "no-referrer", *shared.ReferrerPolicy)
 
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: created.Skill.ID, Content: skillManifest("public-skill", "A public summary.", "updated body"),
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 

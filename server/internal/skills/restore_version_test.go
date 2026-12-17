@@ -1,6 +1,7 @@
 package skills_test
 
 import (
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"testing"
 
 	"github.com/google/uuid"
@@ -13,7 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
-	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	skillservice "github.com/speakeasy-api/gram/server/internal/skills"
@@ -25,12 +25,12 @@ func TestRestoreSkillVersionUpdatesCurrentResolversWithoutMovingPins(t *testing.
 
 	ctx, ti := newTestService(t)
 	first := createSkill(t, ctx, ti, "restorable", "First summary.")
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: first.Skill.ID, Content: skillManifest("restorable", "Second summary.", "second"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
-	third, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	third, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: first.Skill.ID, Content: skillManifest("restorable", "Third summary.", "third"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -153,9 +153,9 @@ func TestRestoreSkillVersionPreservesLineageAndRemovesCapturedOrigin(t *testing.
 	ctx, ti := newTestService(t)
 	captured, err := skillservice.CaptureSkillContent(ctx, ti.conn, ti.projectID, skillManifest("captured-restore", "Captured.", "captured"))
 	require.NoError(t, err)
-	manual, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	manual, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: captured.SkillID.String(), Content: skillManifest("captured-restore", "Manual.", "manual"),
-		DerivedFromVersionID: conv.PtrEmpty(captured.SkillVersionID.String()), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 	_, err = ti.service.RestoreVersion(ctx, &gen.RestoreVersionPayload{ID: captured.SkillID.String(), VersionID: captured.SkillVersionID.String(), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
@@ -177,7 +177,7 @@ func TestRestoreSkillVersionPromotesValidVersionAfterNewerInvalidVersion(t *test
 
 	ctx, ti := newTestService(t)
 	created := createSkill(t, ctx, ti, "restore-after-invalid", "Valid.")
-	invalid, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	invalid, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: created.Skill.ID, Content: "---\nname: restore-after-invalid\n---\n\ninvalid\n",
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -196,67 +196,6 @@ func TestRestoreSkillVersionPromotesValidVersionAfterNewerInvalidVersion(t *test
 	})
 	require.NoError(t, err)
 	require.True(t, version.PromotedAt.Valid)
-}
-
-func TestRestoreSkillVersionPromotesCurrentCapturedTargetToManual(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	manual := createSkill(t, ctx, ti, "restore-current-captured", "Manual.")
-	captured, err := skillservice.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("restore-current-captured", "Captured.", "captured"))
-	require.NoError(t, err)
-	require.NotEqual(t, manual.Version.ID, captured.SkillVersionID.String())
-	state, err := ti.repo.GetSkillState(ctx, repo.GetSkillStateParams{ProjectID: ti.projectID, SkillID: captured.SkillID})
-	require.NoError(t, err)
-	require.Equal(t, uuid.MustParse(manual.Version.ID), state.LatestVersionID)
-	runtimeVersionID, err := ti.repo.GetLatestValidSkillVersion(ctx, repo.GetLatestValidSkillVersionParams{ProjectID: ti.projectID, SkillID: captured.SkillID})
-	require.NoError(t, err)
-	require.Equal(t, uuid.MustParse(manual.Version.ID), runtimeVersionID)
-
-	plugin := createPlugin(t, ctx, ti, ti.projectID, "restore-current-captured-plugin")
-	distribution, err := ti.service.Distribute(ctx, &gen.DistributePayload{
-		ID: manual.Skill.ID, PluginID: new(plugin.ID.String()), PinnedVersionID: nil,
-		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
-	})
-	require.NoError(t, err)
-	require.Equal(t, manual.Version.ID, distribution.ResolvedVersionID)
-	open, err := seedSuggestion(t, ctx, ti, seedSuggestionParams{
-		ProposedDiff: diffTo(t, manual.Version.Content, skillManifest("restore-current-captured", "Manual.", "# restore-current-captured, expanded")),
-		Rationale:    "stale", ScoredSessionCount: 0,
-		BaseVersionID: uuid.MustParse(manual.Version.ID), ProjectID: ti.projectID, SkillID: captured.SkillID,
-	})
-	require.NoError(t, err)
-	auditBefore, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillRestoreVersion)
-	require.NoError(t, err)
-
-	restored, err := ti.service.RestoreVersion(ctx, &gen.RestoreVersionPayload{
-		ID: manual.Skill.ID, VersionID: captured.SkillVersionID.String(),
-		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
-	})
-	require.NoError(t, err)
-	require.Equal(t, captured.SkillVersionID.String(), *restored.Skill.LatestVersionID)
-	require.Equal(t, "Captured.", *restored.Skill.Summary)
-	_, err = ti.repo.GetSkillVersionOrigin(ctx, repo.GetSkillVersionOriginParams{
-		ProjectID: ti.projectID, SkillID: captured.SkillID, SkillVersionID: captured.SkillVersionID,
-	})
-	require.ErrorIs(t, err, pgx.ErrNoRows)
-	capturedVersion, err := ti.repo.GetProjectSkillVersion(ctx, repo.GetProjectSkillVersionParams{ProjectID: ti.projectID, SkillVersionID: captured.SkillVersionID})
-	require.NoError(t, err)
-	require.True(t, capturedVersion.PromotedAt.Valid)
-	runtimeVersionID, err = ti.repo.GetLatestValidSkillVersion(ctx, repo.GetLatestValidSkillVersionParams{ProjectID: ti.projectID, SkillID: captured.SkillID})
-	require.NoError(t, err)
-	require.Equal(t, captured.SkillVersionID, runtimeVersionID)
-	pluginSkills, err := pluginsrepo.New(ti.conn).ListPluginSkillsForProject(ctx, pluginsrepo.ListPluginSkillsForProjectParams{ProjectID: ti.projectID, PluginIds: nil})
-	require.NoError(t, err)
-	require.Len(t, pluginSkills, 1)
-	require.Equal(t, capturedManifest("restore-current-captured", "Captured.", "captured"), pluginSkills[0].SkillContent)
-	suggestion, err := ti.repo.GetLatestSkillEditSuggestion(ctx, repo.GetLatestSkillEditSuggestionParams{ProjectID: ti.projectID, SkillID: captured.SkillID})
-	require.NoError(t, err)
-	require.Equal(t, open.ID, suggestion.ID)
-	require.Equal(t, "superseded", suggestion.Status)
-	auditAfter, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillRestoreVersion)
-	require.NoError(t, err)
-	require.Equal(t, auditBefore+1, auditAfter)
 }
 
 func TestRestoreSkillVersionPromotesSoleCapturedVersionToManual(t *testing.T) {
@@ -291,12 +230,12 @@ func TestRestoreSkillVersionUsesPreviousEffectiveCurrentOverHistoricalLineage(t 
 
 	ctx, ti := newTestService(t)
 	first := createSkill(t, ctx, ti, "restore-lineage-predecessor", "First.")
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: first.Skill.ID, Content: skillManifest("restore-lineage-predecessor", "Second.", "second"),
-		DerivedFromVersionID: conv.PtrEmpty(first.Version.ID), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
-	third, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	third, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: first.Skill.ID, Content: skillManifest("restore-lineage-predecessor", "Third.", "third"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -322,7 +261,7 @@ func TestRestoreSkillVersionRejectsInvalidAndCrossSkillTargets(t *testing.T) {
 	ctx, ti := newTestService(t)
 	created := createSkill(t, ctx, ti, "restore-validation", "Valid.")
 	other := createSkill(t, ctx, ti, "restore-other", "Other.")
-	invalid, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{ID: created.Skill.ID, Content: "---\nname: restore-validation\n---\n\ninvalid\n", SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	invalid, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{ID: created.Skill.ID, Content: "---\nname: restore-validation\n---\n\ninvalid\n", SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
 	require.False(t, invalid.Version.SpecValid)
 

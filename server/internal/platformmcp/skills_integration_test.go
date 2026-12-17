@@ -92,33 +92,33 @@ func TestPlatformMCPSkillsToolsAuthorAndDistributeEndToEnd(t *testing.T) {
 	})
 	require.Contains(t, withContent.LatestVersion.Content, "Ask which project first.")
 
-	// A correction is a new immutable version, guarded by the version the
-	// caller read.
-	revised := callSkillsTool[SkillAuthoringResult](t, ctx, session, "add_skill_version", map[string]any{
-		"project_slug":               fixture.project.Slug,
-		"skill_id":                   created.Skill.ID,
-		"content":                    skillsFixtureManifest("catalog-add", "Adds a reviewed MCP from the catalogue.", "Ask which project first, then which catalogue entry."),
-		"expected_latest_version_id": created.Version.ID,
+	// A correction is proposed as a change request, which changes nothing
+	// until a person merges it.
+	proposed := callSkillsTool[SkillChangeProposal](t, ctx, session, "propose_skill_change", map[string]any{
+		"project_slug": fixture.project.Slug,
+		"skill_id":     created.Skill.ID,
+		"title":        "Ask for the catalogue entry",
+		"content":      skillsFixtureManifest("catalog-add", "Adds a reviewed MCP from the catalogue.", "Ask which project first, then which catalogue entry."),
 	})
-	require.True(t, revised.CreatedVersion)
-	require.NotEqual(t, created.Version.ID, revised.Version.ID)
+	require.Equal(t, "open", proposed.Status)
+	require.Equal(t, created.Version.ID, proposed.BaseVersionID)
 
-	// The same token again is stale, and a stale write is refused rather than
-	// applied on top of the version it did not see.
-	conflict := callSkillsRefusal(t, ctx, session, "add_skill_version", map[string]any{
-		"project_slug":               fixture.project.Slug,
-		"skill_id":                   created.Skill.ID,
-		"content":                    skillsFixtureManifest("catalog-add", "Adds a reviewed MCP from the catalogue.", "A third opinion."),
-		"expected_latest_version_id": created.Version.ID,
+	// Proposing what the skill already holds is refused: there is nothing to
+	// propose.
+	refusedSame := callSkillsRefusal(t, ctx, session, "propose_skill_change", map[string]any{
+		"project_slug": fixture.project.Slug,
+		"skill_id":     created.Skill.ID,
+		"title":        "No change",
+		"content":      skillsFixtureManifest("catalog-add", "Adds a reviewed MCP from the catalogue.", "Ask which project first."),
 	})
-	require.Equal(t, "conflict", conflict.Code)
+	require.NotEmpty(t, refusedSame.Code)
 
 	versions, err := skillsrepo.New(fixture.conn).GetSkillState(ctx, skillsrepo.GetSkillStateParams{
 		ProjectID: fixture.project.ID,
 		SkillID:   uuid.MustParse(created.Skill.ID),
 	})
 	require.NoError(t, err)
-	require.EqualValues(t, 2, versions.VersionCount, "the refused write recorded nothing")
+	require.EqualValues(t, 1, versions.VersionCount, "a proposal records no version")
 
 	// Naming a target that does not exist distributes nothing — least of all to
 	// the default plugin, which is exactly the plugin an implicit fallback would
@@ -141,7 +141,7 @@ func TestPlatformMCPSkillsToolsAuthorAndDistributeEndToEnd(t *testing.T) {
 	})
 	require.Equal(t, SkillTargetPlugin, distributed.Target.Kind)
 	require.Equal(t, fixture.marketingPluginID.String(), distributed.Target.ID)
-	require.Equal(t, revised.Version.ID, distributed.ResolvedVersionID, "a distribution that pins nothing tracks the latest valid version")
+	require.Equal(t, created.Version.ID, distributed.ResolvedVersionID, "a distribution that pins nothing tracks the latest valid version")
 
 	// Idempotent on project, target, and skill: a repeat converges rather than
 	// attaching the skill twice.
@@ -165,7 +165,7 @@ func TestPlatformMCPSkillsToolsAuthorAndDistributeEndToEnd(t *testing.T) {
 	require.Equal(t, SkillTarget{Kind: SkillTargetPlugin, ID: fixture.marketingPluginID.String(), Name: "Marketing"}, listed.Distributions[0].Target)
 	require.True(t, listed.Distributions[0].FollowsLatest)
 	require.Empty(t, listed.Distributions[0].PinnedVersionID)
-	require.Equal(t, revised.Version.ID, listed.Distributions[0].ResolvedVersionID)
+	require.Equal(t, created.Version.ID, listed.Distributions[0].ResolvedVersionID)
 	require.Nil(t, listed.Distributions[0].LastLoadedOverMcpAt, "nothing has read the skill over MCP yet")
 	require.Empty(t, listed.NextCursor)
 
@@ -175,7 +175,7 @@ func TestPlatformMCPSkillsToolsAuthorAndDistributeEndToEnd(t *testing.T) {
 	written, err := mcpskills.NewResolver(testenv.NewLogger(t), fixture.conn).RecordRead(ctx, mcpskills.Read{
 		Entry: mcpskills.Entry{
 			SkillID: uuid.MustParse(created.Skill.ID), ProjectID: fixture.project.ID, ProjectSlug: fixture.project.Slug,
-			VersionID: uuid.MustParse(revised.Version.ID),
+			VersionID: uuid.MustParse(created.Version.ID),
 			Name:      "add-mcp", Content: "", RawSHA256: "", Frontmatter: nil,
 		},
 		UserID: "", SessionID: "mcp-session", SeenAt: readAt,
@@ -437,20 +437,20 @@ func TestPlatformMCPSkillWriterCanAuthorButCannotDistribute(t *testing.T) {
 	})
 	require.Equal(t, created.Version.ID, current.LatestVersion.ID)
 
-	revised := callSkillsTool[SkillAuthoringResult](t, ctx, fixture.session, "add_skill_version", map[string]any{
-		"project_slug":               fixture.project.Slug,
-		"skill_id":                   created.Skill.ID,
-		"content":                    skillsFixtureManifest("delegated-writer", "Authored with delegated skill write.", "Revised body."),
-		"expected_latest_version_id": current.LatestVersion.ID,
+	proposed := callSkillsTool[SkillChangeProposal](t, ctx, fixture.session, "propose_skill_change", map[string]any{
+		"project_slug": fixture.project.Slug,
+		"skill_id":     created.Skill.ID,
+		"title":        "Revise the body",
+		"content":      skillsFixtureManifest("delegated-writer", "Authored with delegated skill write.", "Revised body."),
 	})
-	require.True(t, revised.CreatedVersion)
+	require.Equal(t, "open", proposed.Status)
 
 	updated := callSkillsTool[UpdateSkillMetadataOutput](t, ctx, fixture.session, "update_skill_metadata", map[string]any{
 		"project_slug":               fixture.project.Slug,
 		"skill_id":                   created.Skill.ID,
 		"display_name":               "Delegated writer updated",
 		"summary":                    "Updated with delegated skill write.",
-		"expected_latest_version_id": revised.Version.ID,
+		"expected_latest_version_id": current.LatestVersion.ID,
 	})
 	require.Equal(t, "Delegated writer updated", updated.Skill.DisplayName)
 	require.Equal(t, "Updated with delegated skill write.", updated.Skill.Summary)

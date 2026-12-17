@@ -8,10 +8,10 @@ import {
   UseMutationResult,
 } from "@tanstack/react-query";
 import { GramCore } from "../core.js";
-import { skillsAddVersion } from "../funcs/skillsAddVersion.js";
+import { skillsCloseChangeRequest } from "../funcs/skillsCloseChangeRequest.js";
 import { combineSignals } from "../lib/primitives.js";
 import { RequestOptions } from "../lib/sdks.js";
-import { RecordSkillResult } from "../models/components/recordskillresult.js";
+import { SkillChangeRequest } from "../models/components/skillchangerequest.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -24,22 +24,22 @@ import { ResponseValidationError } from "../models/errors/responsevalidationerro
 import { SDKValidationError } from "../models/errors/sdkvalidationerror.js";
 import { ServiceError } from "../models/errors/serviceerror.js";
 import {
-  AddSkillVersionRequest,
-  AddSkillVersionSecurity,
-} from "../models/operations/addskillversion.js";
+  CloseSkillChangeRequestRequest,
+  CloseSkillChangeRequestSecurity,
+} from "../models/operations/closeskillchangerequest.js";
 import { unwrapAsync } from "../types/fp.js";
 import { useGramContext } from "./_context.js";
 import { MutationHookOptions } from "./_types.js";
 
-export type AddSkillVersionMutationVariables = {
-  request: AddSkillVersionRequest;
-  security?: AddSkillVersionSecurity | undefined;
+export type CloseSkillChangeRequestMutationVariables = {
+  request: CloseSkillChangeRequestRequest;
+  security?: CloseSkillChangeRequestSecurity | undefined;
   options?: RequestOptions;
 };
 
-export type AddSkillVersionMutationData = RecordSkillResult;
+export type CloseSkillChangeRequestMutationData = SkillChangeRequest;
 
-export type AddSkillVersionMutationError =
+export type CloseSkillChangeRequestMutationError =
   | ServiceError
   | GramError
   | ResponseValidationError
@@ -51,49 +51,49 @@ export type AddSkillVersionMutationError =
   | SDKValidationError;
 
 /**
- * addVersion skills
+ * closeChangeRequest skills
  *
  * @remarks
- * Record an uploaded SKILL.md as a version of an existing skill. The implementation requires the skills product feature and skill write scope, and returns the existing canonical version as a no-op when appropriate.
+ * Close an open change request without merging it. Requires the skill write scope.
  */
-export function useAddSkillVersionMutation(
+export function useCloseSkillChangeRequestMutation(
   options?: MutationHookOptions<
-    AddSkillVersionMutationData,
-    AddSkillVersionMutationError,
-    AddSkillVersionMutationVariables
+    CloseSkillChangeRequestMutationData,
+    CloseSkillChangeRequestMutationError,
+    CloseSkillChangeRequestMutationVariables
   >,
 ): UseMutationResult<
-  AddSkillVersionMutationData,
-  AddSkillVersionMutationError,
-  AddSkillVersionMutationVariables
+  CloseSkillChangeRequestMutationData,
+  CloseSkillChangeRequestMutationError,
+  CloseSkillChangeRequestMutationVariables
 > {
   const client = useGramContext();
   return useMutation({
-    ...buildAddSkillVersionMutation(client, options),
+    ...buildCloseSkillChangeRequestMutation(client, options),
     ...options,
   });
 }
 
-export function mutationKeyAddSkillVersion(): MutationKey {
-  return ["@gram/client", "skills", "addVersion"];
+export function mutationKeyCloseSkillChangeRequest(): MutationKey {
+  return ["@gram/client", "skills", "closeChangeRequest"];
 }
 
-export function buildAddSkillVersionMutation(
+export function buildCloseSkillChangeRequestMutation(
   client$: GramCore,
   hookOptions?: RequestOptions,
 ): {
   mutationKey: MutationKey;
   mutationFn: (
-    variables: AddSkillVersionMutationVariables,
-  ) => Promise<AddSkillVersionMutationData>;
+    variables: CloseSkillChangeRequestMutationVariables,
+  ) => Promise<CloseSkillChangeRequestMutationData>;
 } {
   return {
-    mutationKey: mutationKeyAddSkillVersion(),
-    mutationFn: function addSkillVersionMutationFn({
+    mutationKey: mutationKeyCloseSkillChangeRequest(),
+    mutationFn: function closeSkillChangeRequestMutationFn({
       request,
       security,
       options,
-    }): Promise<AddSkillVersionMutationData> {
+    }): Promise<CloseSkillChangeRequestMutationData> {
       const mergedOptions = {
         ...hookOptions,
         ...options,
@@ -106,7 +106,7 @@ export function buildAddSkillVersionMutation(
           ),
         },
       };
-      return unwrapAsync(skillsAddVersion(
+      return unwrapAsync(skillsCloseChangeRequest(
         client$,
         request,
         security,

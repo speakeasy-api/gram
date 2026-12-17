@@ -83,7 +83,7 @@ var (
 // idempotency, and typed audit for every surface that authors a skill.
 type SkillsManagement interface {
 	Create(context.Context, *genskills.CreatePayload) (*genskills.RecordSkillResult, error)
-	AddVersion(context.Context, *genskills.AddVersionPayload) (*genskills.RecordSkillResult, error)
+	CreateChangeRequest(context.Context, *genskills.CreateChangeRequestPayload) (*types.SkillChangeRequest, error)
 	Update(context.Context, *genskills.UpdatePayload) (*types.Skill, error)
 	List(context.Context, *genskills.ListPayload) (*genskills.ListSkillsResult, error)
 	Get(context.Context, *genskills.GetPayload) (*genskills.GetSkillResult, error)
@@ -638,49 +638,83 @@ func (s *SkillsService) CreateSkill(ctx context.Context, principal Principal, in
 	return s.authoringResult(ctx, principal, project, result), nil
 }
 
-// AddSkillVersionInput carries the full replacement manifest plus the version
-// the caller believes is current. Versions are immutable, so a correction is
-// another version rather than an edit of one.
-type AddSkillVersionInput struct {
-	ProjectSlug             string
-	SkillID                 string
-	Content                 string
-	ExpectedLatestVersionID string
+// ProposeSkillChangeInput carries the complete SKILL.md and supporting files
+// a change request proposes as a skill's next version.
+type ProposeSkillChangeInput struct {
+	ProjectSlug string
+	SkillID     string
+	Title       string
+	Description string
+	Content     string
 
-	// Files are the supporting files of the new version. Nil keeps the
+	// Files are the supporting files the change proposes. Nil keeps the
 	// current version's files; an empty list removes them.
 	Files []SkillFileToolInput
+
+	// ExpectedLatestVersionID is the version the change was written against.
+	// When set, the proposal is refused once the skill has moved past it.
+	ExpectedLatestVersionID string
 }
 
-func (s *SkillsService) AddSkillVersion(ctx context.Context, principal Principal, input AddSkillVersionInput) (SkillAuthoringResult, error) {
+// SkillChangeProposal reports the change request a proposal opened and,
+// deliberately, that nothing changed yet.
+type SkillChangeProposal struct {
+	ProjectSlug     string `json:"project_slug"`
+	SkillID         string `json:"skill_id"`
+	ChangeRequestID string `json:"change_request_id" jsonschema:"ID of the change request that holds the proposal"`
+	Title           string `json:"title"`
+	Status          string `json:"status" jsonschema:"open until a person merges or closes the change request"`
+	BaseVersionID   string `json:"base_version_id" jsonschema:"the skill's current version, which the proposal was written against"`
+	PendingMessage  string `json:"pending_message" jsonschema:"states that the skill is unchanged until a person merges the change request"`
+}
+
+const proposedSkillChangeMessage = "The change is proposed, and the skill is unchanged. Every plugin, assistant and MCP server keeps serving its current version until a person merges the change request on the skill's Change Requests tab in the dashboard. No tool merges it."
+
+// ProposeSkillChange opens a change request on a skill. It never changes the
+// skill: only a merge, which a person does in the dashboard, records a version.
+func (s *SkillsService) ProposeSkillChange(ctx context.Context, principal Principal, input ProposeSkillChangeInput) (SkillChangeProposal, error) {
+	var none SkillChangeProposal
 	ctx, project, err := s.begin(ctx, principal, input.ProjectSlug)
 	if err != nil {
-		return SkillAuthoringResult{}, err
+		return none, err
 	}
 	if _, err := uuid.Parse(input.SkillID); err != nil {
-		return SkillAuthoringResult{}, ErrRegistrationInvalid
+		return none, ErrRegistrationInvalid
+	}
+	if strings.TrimSpace(input.Title) == "" {
+		// The same refusal the API gives, so the caller learns what to fix.
+		return none, oops.E(oops.CodeBadRequest, nil, "a change request needs a title")
 	}
 	if err := checkSkillContent(input.Content); err != nil {
-		return SkillAuthoringResult{}, err
+		return none, err
 	}
 	files, err := skillFileInputs(input.Files)
 	if err != nil {
-		return SkillAuthoringResult{}, err
+		return none, err
 	}
-	result, err := s.skills.AddVersion(ctx, &genskills.AddVersionPayload{
-		ID:                      input.SkillID,
-		Content:                 input.Content,
-		Files:                   files,
-		DerivedFromVersionID:    optionalString(strings.TrimSpace(input.ExpectedLatestVersionID)),
-		ExpectedLatestVersionID: optionalString(strings.TrimSpace(input.ExpectedLatestVersionID)),
-		SessionToken:            nil,
-		ApikeyToken:             nil,
-		ProjectSlugInput:        nil,
+	result, err := s.skills.CreateChangeRequest(ctx, &genskills.CreateChangeRequestPayload{
+		ID:               input.SkillID,
+		Title:            input.Title,
+		Description:      optionalString(strings.TrimSpace(input.Description)),
+		Content:          input.Content,
+		Files:            files,
+		BaseVersionID:    optionalString(strings.TrimSpace(input.ExpectedLatestVersionID)),
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
 	})
 	if err != nil {
-		return SkillAuthoringResult{}, err
+		return none, err
 	}
-	return s.authoringResult(ctx, principal, project, result), nil
+	return SkillChangeProposal{
+		ProjectSlug:     project.Slug,
+		SkillID:         result.SkillID,
+		ChangeRequestID: result.ID,
+		Title:           result.Title,
+		Status:          result.Status,
+		BaseVersionID:   result.BaseVersionID,
+		PendingMessage:  proposedSkillChangeMessage,
+	}, nil
 }
 
 // UpdateSkillMetadataInput changes registry naming only. Instructions live in

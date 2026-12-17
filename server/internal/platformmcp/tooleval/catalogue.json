@@ -7243,7 +7243,7 @@
     },
     {
       "name": "list_skill_versions",
-      "description": "List a skill's versions, newest first. A version is a fixed snapshot of the instructions: it is never edited in place, so a correction is recorded as a new version with add_skill_version.",
+      "description": "List a skill's versions, newest first. A version is a fixed snapshot of the instructions: it is never edited in place, so a correction is a new version, which propose_skill_change proposes and a merge records.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -7435,7 +7435,7 @@
               "required": ["path"],
               "additionalProperties": false
             },
-            "description": "supporting files of the new version besides SKILL.md. Omit to keep the files of the version the suggestion was written against with any taken changes to them applied, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion. Refused when change_ids takes a change to a supporting file"
+            "description": "supporting files of the new version besides SKILL.md. Omit to keep the files of the version the suggestion was written against with any taken changes to them applied, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API method skills.approveSuggestion or the dashboard. Refused when change_ids takes a change to a supporting file"
           },
           "expected_base_version_id": {
             "type": "string",
@@ -7489,7 +7489,7 @@
     },
     {
       "name": "create_skill",
-      "description": "Write a new skill in a named project — a set of instructions an agent loads when it applies — from complete SKILL.md content, plus optional supporting files such as scripts/, references/ and assets/ entries. Writing it alone does nothing: no agent loads it until distribute_skill gives it to a plugin or an assistant, or link_skill_to_mcp serves it from an MCP server or gateway. Constraints: an existing active skill with the same normalized name records a new version instead, and identical content and files return the existing version unchanged.",
+      "description": "Write a new skill in a named project — a set of instructions an agent loads when it applies — from complete SKILL.md content, plus optional supporting files such as scripts/, references/ and assets/ entries. Writing it alone does nothing: no agent loads it until distribute_skill gives it to a plugin or an assistant, or link_skill_to_mcp serves it from an MCP server or gateway. Constraints: an existing active skill with the same normalized name is not changed — identical content and files return its existing version unchanged, and anything else is refused; change an existing skill with propose_skill_change.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -7526,7 +7526,7 @@
               "required": ["path"],
               "additionalProperties": false
             },
-            "description": "optional supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. When the SKILL.md names an existing skill, omit to keep its current version's files and pass an empty list to remove them; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion"
+            "description": "optional supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API method skills.create or the dashboard"
           }
         },
         "required": ["project_slug", "content"],
@@ -7541,8 +7541,8 @@
       }
     },
     {
-      "name": "add_skill_version",
-      "description": "Change what a skill tells an agent, by recording a new version from complete replacement SKILL.md content. Versions are fixed snapshots, so a correction is a new one rather than an edit. Supporting files (scripts/, references/, assets/) carry over from the current version unless files is passed; an empty files list removes them. Constraints: pass the version you read as expected_latest_version_id — if the skill has moved on since, the write is refused rather than overwriting someone else's version. Identical content and files return the existing version unchanged. Recording a version gives it to nobody new; the plugins, assistants, and MCP servers or gateways that already carry the skill and track its latest version pick it up. To take a change proposed by list_skill_suggestions, use approve_skill_suggestion where it is offered, or have the user approve it in the AI Control Plane dashboard; either closes the suggestion, which a new version recorded here does not.",
+      "name": "propose_skill_change",
+      "description": "Propose a change to what a skill tells an agent, as a change request holding the complete replacement SKILL.md and supporting files. Proposing changes nothing: the skill keeps its current version, and every plugin, assistant and MCP server keeps serving it, until a person merges the change request on the skill's Change Requests tab in the AI Control Plane dashboard. No tool merges a change request. Supporting files (scripts/, references/, assets/) carry over from the current version unless files is passed; an empty files list removes them. Constraints: content and files identical to the skill's current version are refused, since there is nothing to propose. Each call opens another change request, so do not repeat a call that succeeded. Pass the version you read as expected_latest_version_id, so a change written against an older version is refused instead of proposed over newer edits. To take a change proposed by list_skill_suggestions, use approve_skill_suggestion where it is offered instead.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -7554,13 +7554,17 @@
             "type": "string",
             "description": "skill ID returned by list_skills"
           },
+          "title": {
+            "type": "string",
+            "description": "short summary of the change for the person who reviews it, at most 200 characters"
+          },
+          "description": {
+            "type": "string",
+            "description": "why the change is proposed, at most 4000 characters"
+          },
           "content": {
             "type": "string",
-            "description": "the complete replacement SKILL.md; versions are immutable, so a correction is a new version rather than an edit"
-          },
-          "expected_latest_version_id": {
-            "type": "string",
-            "description": "the version the caller read before writing, from get_skill; the write is refused as a conflict if the skill has moved on"
+            "description": "the complete replacement SKILL.md the change proposes, including YAML frontmatter; at most 65536 UTF-8 bytes"
           },
           "files": {
             "type": ["null", "array"],
@@ -7587,21 +7591,20 @@
               "required": ["path"],
               "additionalProperties": false
             },
-            "description": "supporting files of the new version besides SKILL.md. Omit to keep the current version's files, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion"
+            "description": "the supporting files the change proposes besides SKILL.md. Omit to keep the current version's files, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API or the dashboard"
+          },
+          "expected_latest_version_id": {
+            "type": "string",
+            "description": "the version the change was written against, from get_skill; the proposal is refused as a conflict if the skill has moved on"
           }
         },
-        "required": [
-          "project_slug",
-          "skill_id",
-          "content",
-          "expected_latest_version_id"
-        ],
+        "required": ["project_slug", "skill_id", "title", "content"],
         "additionalProperties": false
       },
       "read_only": false,
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       }

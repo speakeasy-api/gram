@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { encodeJSON } from "@gram/client/lib/encodings.js";
-import { AddSkillVersionRequestBody$outboundSchema } from "@gram/client/models/components/addskillversionrequestbody.js";
+import { CreateSkillChangeRequestRequestBody$outboundSchema } from "@gram/client/models/components/createskillchangerequestrequestbody.js";
 import { CreateSkillRequestBody$outboundSchema } from "@gram/client/models/components/createskillrequestbody.js";
 import { describe, expect, it } from "vitest";
 import * as z from "zod/v4-mini";
@@ -21,10 +21,11 @@ describe("supporting file serialization", () => {
         }),
     ],
     [
-      "addVersion",
+      "createChangeRequest",
       () =>
-        z.parse(AddSkillVersionRequestBody$outboundSchema, {
+        z.parse(CreateSkillChangeRequestRequestBody$outboundSchema, {
           id: "skill_a",
+          title: "Change",
           content: "---\nname: x\n---\n",
           files,
         }),

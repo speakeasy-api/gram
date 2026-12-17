@@ -939,6 +939,116 @@ func (q *Queries) CreateSkill(ctx context.Context, arg CreateSkillParams) (Skill
 	return i, err
 }
 
+const createSkillChangeRequest = `-- name: CreateSkillChangeRequest :one
+INSERT INTO skill_change_requests (
+  project_id,
+  skill_id,
+  base_version_id,
+  title,
+  description,
+  content,
+  canonical_sha256,
+  raw_sha256,
+  created_by_user_id
+)
+SELECT s.project_id, s.id, sv.id, $1, $2, $3, $4, $5, $6
+FROM skills s
+JOIN skill_versions sv ON sv.skill_id = s.id
+WHERE s.project_id = $7
+  AND s.id = $8
+  AND s.archived_at IS NULL
+  AND sv.id = $9
+RETURNING id, project_id, skill_id, base_version_id, revision, title, description, content, canonical_sha256, raw_sha256, status, created_by_user_id, resolved_by_user_id, resolved_at, merged_version_id, created_at, updated_at
+`
+
+type CreateSkillChangeRequestParams struct {
+	Title           string
+	Description     pgtype.Text
+	Content         string
+	CanonicalSha256 string
+	RawSha256       string
+	CreatedByUserID string
+	ProjectID       uuid.UUID
+	SkillID         uuid.UUID
+	BaseVersionID   uuid.UUID
+}
+
+// Opens a change request against a version of a live skill. Returns no row
+// when the skill or the base version is not in the project.
+func (q *Queries) CreateSkillChangeRequest(ctx context.Context, arg CreateSkillChangeRequestParams) (SkillChangeRequest, error) {
+	row := q.db.QueryRow(ctx, createSkillChangeRequest,
+		arg.Title,
+		arg.Description,
+		arg.Content,
+		arg.CanonicalSha256,
+		arg.RawSha256,
+		arg.CreatedByUserID,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.BaseVersionID,
+	)
+	var i SkillChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SkillID,
+		&i.BaseVersionID,
+		&i.Revision,
+		&i.Title,
+		&i.Description,
+		&i.Content,
+		&i.CanonicalSha256,
+		&i.RawSha256,
+		&i.Status,
+		&i.CreatedByUserID,
+		&i.ResolvedByUserID,
+		&i.ResolvedAt,
+		&i.MergedVersionID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const createSkillChangeRequestFile = `-- name: CreateSkillChangeRequestFile :exec
+INSERT INTO skill_change_request_files (
+  change_request_id,
+  project_id,
+  path,
+  content,
+  sha256,
+  size_bytes,
+  content_type
+)
+SELECT cr.id, cr.project_id, $1, $2, $3, $4, $5
+FROM skill_change_requests cr
+WHERE cr.project_id = $6
+  AND cr.id = $7
+`
+
+type CreateSkillChangeRequestFileParams struct {
+	Path            string
+	Content         []byte
+	Sha256          string
+	SizeBytes       int64
+	ContentType     string
+	ProjectID       uuid.UUID
+	ChangeRequestID uuid.UUID
+}
+
+func (q *Queries) CreateSkillChangeRequestFile(ctx context.Context, arg CreateSkillChangeRequestFileParams) error {
+	_, err := q.db.Exec(ctx, createSkillChangeRequestFile,
+		arg.Path,
+		arg.Content,
+		arg.Sha256,
+		arg.SizeBytes,
+		arg.ContentType,
+		arg.ProjectID,
+		arg.ChangeRequestID,
+	)
+	return err
+}
+
 const createSkillDistribution = `-- name: CreateSkillDistribution :one
 INSERT INTO skill_distributions (
   project_id,
@@ -1401,6 +1511,22 @@ func (q *Queries) CreateSkillVersionLineage(ctx context.Context, arg CreateSkill
 		arg.SkillID,
 		arg.SkillVersionID,
 	)
+	return err
+}
+
+const deleteSkillChangeRequestFiles = `-- name: DeleteSkillChangeRequestFiles :exec
+DELETE FROM skill_change_request_files
+WHERE project_id = $1
+  AND change_request_id = $2
+`
+
+type DeleteSkillChangeRequestFilesParams struct {
+	ProjectID       uuid.UUID
+	ChangeRequestID uuid.UUID
+}
+
+func (q *Queries) DeleteSkillChangeRequestFiles(ctx context.Context, arg DeleteSkillChangeRequestFilesParams) error {
+	_, err := q.db.Exec(ctx, deleteSkillChangeRequestFiles, arg.ProjectID, arg.ChangeRequestID)
 	return err
 }
 
@@ -2187,6 +2313,132 @@ func (q *Queries) GetSkillByNameForUpdate(ctx context.Context, arg GetSkillByNam
 		&i.LastSeenAt,
 		&i.SeenCount,
 		&i.ArchivedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSkillChangeRequest = `-- name: GetSkillChangeRequest :one
+SELECT cr.id, cr.project_id, cr.skill_id, cr.base_version_id, cr.revision, cr.title, cr.description, cr.content, cr.canonical_sha256, cr.raw_sha256, cr.status, cr.created_by_user_id, cr.resolved_by_user_id, cr.resolved_at, cr.merged_version_id, cr.created_at, cr.updated_at
+FROM skill_change_requests cr
+JOIN skills s ON s.project_id = cr.project_id AND s.id = cr.skill_id
+WHERE cr.project_id = $1
+  AND cr.skill_id = $2
+  AND cr.id = $3
+  AND s.archived_at IS NULL
+`
+
+type GetSkillChangeRequestParams struct {
+	ProjectID uuid.UUID
+	SkillID   uuid.UUID
+	ID        uuid.UUID
+}
+
+func (q *Queries) GetSkillChangeRequest(ctx context.Context, arg GetSkillChangeRequestParams) (SkillChangeRequest, error) {
+	row := q.db.QueryRow(ctx, getSkillChangeRequest, arg.ProjectID, arg.SkillID, arg.ID)
+	var i SkillChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SkillID,
+		&i.BaseVersionID,
+		&i.Revision,
+		&i.Title,
+		&i.Description,
+		&i.Content,
+		&i.CanonicalSha256,
+		&i.RawSha256,
+		&i.Status,
+		&i.CreatedByUserID,
+		&i.ResolvedByUserID,
+		&i.ResolvedAt,
+		&i.MergedVersionID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSkillChangeRequestFile = `-- name: GetSkillChangeRequestFile :one
+SELECT f.path, f.content, f.sha256, f.size_bytes, f.content_type
+FROM skill_change_request_files f
+JOIN skill_change_requests cr ON cr.project_id = f.project_id AND cr.id = f.change_request_id
+WHERE f.project_id = $1
+  AND cr.skill_id = $2
+  AND f.change_request_id = $3
+  AND f.path = $4
+`
+
+type GetSkillChangeRequestFileParams struct {
+	ProjectID       uuid.UUID
+	SkillID         uuid.UUID
+	ChangeRequestID uuid.UUID
+	Path            string
+}
+
+type GetSkillChangeRequestFileRow struct {
+	Path        string
+	Content     []byte
+	Sha256      string
+	SizeBytes   int64
+	ContentType string
+}
+
+func (q *Queries) GetSkillChangeRequestFile(ctx context.Context, arg GetSkillChangeRequestFileParams) (GetSkillChangeRequestFileRow, error) {
+	row := q.db.QueryRow(ctx, getSkillChangeRequestFile,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.ChangeRequestID,
+		arg.Path,
+	)
+	var i GetSkillChangeRequestFileRow
+	err := row.Scan(
+		&i.Path,
+		&i.Content,
+		&i.Sha256,
+		&i.SizeBytes,
+		&i.ContentType,
+	)
+	return i, err
+}
+
+const getSkillChangeRequestForUpdate = `-- name: GetSkillChangeRequestForUpdate :one
+SELECT id, project_id, skill_id, base_version_id, revision, title, description, content, canonical_sha256, raw_sha256, status, created_by_user_id, resolved_by_user_id, resolved_at, merged_version_id, created_at, updated_at
+FROM skill_change_requests
+WHERE project_id = $1
+  AND skill_id = $2
+  AND id = $3
+FOR UPDATE
+`
+
+type GetSkillChangeRequestForUpdateParams struct {
+	ProjectID uuid.UUID
+	SkillID   uuid.UUID
+	ID        uuid.UUID
+}
+
+// Callers lock the skill row first, so two writers of one change request
+// take their locks in the same order.
+func (q *Queries) GetSkillChangeRequestForUpdate(ctx context.Context, arg GetSkillChangeRequestForUpdateParams) (SkillChangeRequest, error) {
+	row := q.db.QueryRow(ctx, getSkillChangeRequestForUpdate, arg.ProjectID, arg.SkillID, arg.ID)
+	var i SkillChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SkillID,
+		&i.BaseVersionID,
+		&i.Revision,
+		&i.Title,
+		&i.Description,
+		&i.Content,
+		&i.CanonicalSha256,
+		&i.RawSha256,
+		&i.Status,
+		&i.CreatedByUserID,
+		&i.ResolvedByUserID,
+		&i.ResolvedAt,
+		&i.MergedVersionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -3203,6 +3455,33 @@ func (q *Queries) HasPublishedPluginDistributionForSkills(ctx context.Context, a
 	var published bool
 	err := row.Scan(&published)
 	return published, err
+}
+
+const hasSkillChangeRequestWithDigest = `-- name: HasSkillChangeRequestWithDigest :one
+SELECT EXISTS (
+  SELECT 1
+  FROM skill_change_requests
+  WHERE project_id = $1
+    AND skill_id = $2
+    AND canonical_sha256 = $3
+    AND status IN ('open', 'closed')
+)
+`
+
+type HasSkillChangeRequestWithDigestParams struct {
+	ProjectID       uuid.UUID
+	SkillID         uuid.UUID
+	CanonicalSha256 string
+}
+
+// Reports whether this exact content was already proposed for the skill and
+// not merged, so a device capture does not propose it again. A closed change
+// request counts: closing it was a decision about that content.
+func (q *Queries) HasSkillChangeRequestWithDigest(ctx context.Context, arg HasSkillChangeRequestWithDigestParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSkillChangeRequestWithDigest, arg.ProjectID, arg.SkillID, arg.CanonicalSha256)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertCapturedSkillVersionOrigin = `-- name: InsertCapturedSkillVersionOrigin :exec
@@ -4587,6 +4866,177 @@ func (q *Queries) ListRecentlyActiveSkills(ctx context.Context, arg ListRecently
 			&i.LastSeenAt,
 			&i.SeenCount,
 			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillChangeRequestFileMetadata = `-- name: ListSkillChangeRequestFileMetadata :many
+SELECT change_request_id, path, sha256, size_bytes, content_type
+FROM skill_change_request_files
+WHERE project_id = $1
+  AND change_request_id = ANY($2::uuid[])
+ORDER BY change_request_id, path
+`
+
+type ListSkillChangeRequestFileMetadataParams struct {
+	ProjectID        uuid.UUID
+	ChangeRequestIds []uuid.UUID
+}
+
+type ListSkillChangeRequestFileMetadataRow struct {
+	ChangeRequestID uuid.UUID
+	Path            string
+	Sha256          string
+	SizeBytes       int64
+	ContentType     string
+}
+
+// Lists the supporting files of several change requests without their
+// content.
+func (q *Queries) ListSkillChangeRequestFileMetadata(ctx context.Context, arg ListSkillChangeRequestFileMetadataParams) ([]ListSkillChangeRequestFileMetadataRow, error) {
+	rows, err := q.db.Query(ctx, listSkillChangeRequestFileMetadata, arg.ProjectID, arg.ChangeRequestIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillChangeRequestFileMetadataRow
+	for rows.Next() {
+		var i ListSkillChangeRequestFileMetadataRow
+		if err := rows.Scan(
+			&i.ChangeRequestID,
+			&i.Path,
+			&i.Sha256,
+			&i.SizeBytes,
+			&i.ContentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillChangeRequestFiles = `-- name: ListSkillChangeRequestFiles :many
+SELECT path, content, sha256, size_bytes, content_type
+FROM skill_change_request_files
+WHERE project_id = $1
+  AND change_request_id = $2
+ORDER BY path
+`
+
+type ListSkillChangeRequestFilesParams struct {
+	ProjectID       uuid.UUID
+	ChangeRequestID uuid.UUID
+}
+
+type ListSkillChangeRequestFilesRow struct {
+	Path        string
+	Content     []byte
+	Sha256      string
+	SizeBytes   int64
+	ContentType string
+}
+
+// Lists one change request's supporting files with their content.
+func (q *Queries) ListSkillChangeRequestFiles(ctx context.Context, arg ListSkillChangeRequestFilesParams) ([]ListSkillChangeRequestFilesRow, error) {
+	rows, err := q.db.Query(ctx, listSkillChangeRequestFiles, arg.ProjectID, arg.ChangeRequestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSkillChangeRequestFilesRow
+	for rows.Next() {
+		var i ListSkillChangeRequestFilesRow
+		if err := rows.Scan(
+			&i.Path,
+			&i.Content,
+			&i.Sha256,
+			&i.SizeBytes,
+			&i.ContentType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSkillChangeRequests = `-- name: ListSkillChangeRequests :many
+SELECT cr.id, cr.project_id, cr.skill_id, cr.base_version_id, cr.revision, cr.title, cr.description, cr.content, cr.canonical_sha256, cr.raw_sha256, cr.status, cr.created_by_user_id, cr.resolved_by_user_id, cr.resolved_at, cr.merged_version_id, cr.created_at, cr.updated_at
+FROM skill_change_requests cr
+JOIN skills s ON s.project_id = cr.project_id AND s.id = cr.skill_id
+WHERE cr.project_id = $1
+  AND cr.skill_id = $2
+  AND cr.status = $3
+  AND s.archived_at IS NULL
+  AND (
+    $4::timestamptz IS NULL
+    OR (cr.created_at, cr.id) < (
+      $4::timestamptz,
+      $5::uuid
+    )
+  )
+ORDER BY cr.created_at DESC, cr.id DESC
+LIMIT $6
+`
+
+type ListSkillChangeRequestsParams struct {
+	ProjectID       uuid.UUID
+	SkillID         uuid.UUID
+	Status          string
+	CursorCreatedAt pgtype.Timestamptz
+	CursorID        uuid.NullUUID
+	PageLimit       int32
+}
+
+// A skill's change requests in one status, newest first.
+func (q *Queries) ListSkillChangeRequests(ctx context.Context, arg ListSkillChangeRequestsParams) ([]SkillChangeRequest, error) {
+	rows, err := q.db.Query(ctx, listSkillChangeRequests,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.Status,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SkillChangeRequest
+	for rows.Next() {
+		var i SkillChangeRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SkillID,
+			&i.BaseVersionID,
+			&i.Revision,
+			&i.Title,
+			&i.Description,
+			&i.Content,
+			&i.CanonicalSha256,
+			&i.RawSha256,
+			&i.Status,
+			&i.CreatedByUserID,
+			&i.ResolvedByUserID,
+			&i.ResolvedAt,
+			&i.MergedVersionID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -6523,6 +6973,62 @@ func (q *Queries) ReserveSkillEfficacyEvaluations(ctx context.Context, arg Reser
 	return result.RowsAffected(), nil
 }
 
+const resolveSkillChangeRequest = `-- name: ResolveSkillChangeRequest :one
+UPDATE skill_change_requests
+SET status = $1,
+    resolved_by_user_id = $2,
+    resolved_at = clock_timestamp(),
+    merged_version_id = $3,
+    updated_at = clock_timestamp()
+WHERE project_id = $4
+  AND skill_id = $5
+  AND id = $6
+  AND status = 'open'
+RETURNING id, project_id, skill_id, base_version_id, revision, title, description, content, canonical_sha256, raw_sha256, status, created_by_user_id, resolved_by_user_id, resolved_at, merged_version_id, created_at, updated_at
+`
+
+type ResolveSkillChangeRequestParams struct {
+	Status           string
+	ResolvedByUserID pgtype.Text
+	MergedVersionID  uuid.NullUUID
+	ProjectID        uuid.UUID
+	SkillID          uuid.UUID
+	ID               uuid.UUID
+}
+
+// Merges or closes an open change request.
+func (q *Queries) ResolveSkillChangeRequest(ctx context.Context, arg ResolveSkillChangeRequestParams) (SkillChangeRequest, error) {
+	row := q.db.QueryRow(ctx, resolveSkillChangeRequest,
+		arg.Status,
+		arg.ResolvedByUserID,
+		arg.MergedVersionID,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.ID,
+	)
+	var i SkillChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SkillID,
+		&i.BaseVersionID,
+		&i.Revision,
+		&i.Title,
+		&i.Description,
+		&i.Content,
+		&i.CanonicalSha256,
+		&i.RawSha256,
+		&i.Status,
+		&i.CreatedByUserID,
+		&i.ResolvedByUserID,
+		&i.ResolvedAt,
+		&i.MergedVersionID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const resolveSkillObservationVersions = `-- name: ResolveSkillObservationVersions :many
 SELECT srh.raw_sha256, candidate.skill_id, candidate.skill_version_id
 FROM skill_raw_hashes srh
@@ -7204,6 +7710,72 @@ func (q *Queries) UpdateOpenSkillEditSuggestion(ctx context.Context, arg UpdateO
 		&i.ScoredSessionCount,
 		&i.ApprovedByUserID,
 		&i.ApprovedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateSkillChangeRequest = `-- name: UpdateSkillChangeRequest :one
+UPDATE skill_change_requests
+SET title = $1,
+    description = $2,
+    content = $3,
+    canonical_sha256 = $4,
+    raw_sha256 = $5,
+    base_version_id = $6,
+    revision = revision + 1,
+    updated_at = clock_timestamp()
+WHERE project_id = $7
+  AND skill_id = $8
+  AND id = $9
+  AND status = 'open'
+RETURNING id, project_id, skill_id, base_version_id, revision, title, description, content, canonical_sha256, raw_sha256, status, created_by_user_id, resolved_by_user_id, resolved_at, merged_version_id, created_at, updated_at
+`
+
+type UpdateSkillChangeRequestParams struct {
+	Title           string
+	Description     pgtype.Text
+	Content         string
+	CanonicalSha256 string
+	RawSha256       string
+	BaseVersionID   uuid.UUID
+	ProjectID       uuid.UUID
+	SkillID         uuid.UUID
+	ID              uuid.UUID
+}
+
+// Replaces what an open change request proposes, sets its base to the version
+// the content is written against, and moves it to its next revision.
+func (q *Queries) UpdateSkillChangeRequest(ctx context.Context, arg UpdateSkillChangeRequestParams) (SkillChangeRequest, error) {
+	row := q.db.QueryRow(ctx, updateSkillChangeRequest,
+		arg.Title,
+		arg.Description,
+		arg.Content,
+		arg.CanonicalSha256,
+		arg.RawSha256,
+		arg.BaseVersionID,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.ID,
+	)
+	var i SkillChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SkillID,
+		&i.BaseVersionID,
+		&i.Revision,
+		&i.Title,
+		&i.Description,
+		&i.Content,
+		&i.CanonicalSha256,
+		&i.RawSha256,
+		&i.Status,
+		&i.CreatedByUserID,
+		&i.ResolvedByUserID,
+		&i.ResolvedAt,
+		&i.MergedVersionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

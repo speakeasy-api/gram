@@ -531,7 +531,7 @@ func TestSuggestionEngineSupersedesStaleOpenBeforeInsert(t *testing.T) {
 		SkillID:            skillID,
 	})
 	require.NoError(t, err)
-	newBase, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	newBase, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               created.Skill.ID,
 		Content:          skillManifest(created.Skill.Name, "Current.", "current base"),
 		SessionToken:     nil,
@@ -584,7 +584,7 @@ func TestSuggestionEngineBaseRaceReenqueuesAndConsumesNothing(t *testing.T) {
 			if call != 0 {
 				return
 			}
-			_, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+			_, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 				ID:               created.Skill.ID,
 				Content:          skillManifest(created.Skill.Name, "Moved.", "moved base"),
 				SessionToken:     nil,
@@ -764,7 +764,7 @@ func TestSuggestionEngineReplaysOpenSuggestionOntoNewerVersion(t *testing.T) {
 	require.NoError(t, err)
 
 	// A later version edits a line the suggestion does not touch.
-	moved, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	moved, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               created.Skill.ID,
 		Content:          replayableSkill(name, "Base.", "Line one, revised.", "Line ten."),
 		SessionToken:     nil,
@@ -818,7 +818,7 @@ func TestSuggestionEngineRetiresOpenSuggestionThatNoLongerApplies(t *testing.T) 
 	require.NoError(t, err)
 
 	// A later version rewrites the very line the suggestion edits.
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:               created.Skill.ID,
 		Content:          replayableSkill(name, "Base.", "Line one.", "Line ten, rewritten by hand."),
 		SessionToken:     nil,

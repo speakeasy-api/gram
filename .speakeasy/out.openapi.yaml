@@ -69876,111 +69876,6 @@ paths:
       x-speakeasy-name-override: upsertSettings
       x-speakeasy-react-hook:
         name: UpsertSkillEfficacySettings
-  /rpc/skills.addVersion:
-    post:
-      description: Record an uploaded SKILL.md as a version of an existing skill. The implementation requires the skills product feature and skill write scope, and returns the existing canonical version as a no-op when appropriate.
-      operationId: addSkillVersion
-      parameters:
-        - allowEmptyValue: true
-          description: Session header
-          in: header
-          name: Gram-Session
-          schema:
-            description: Session header
-            type: string
-        - allowEmptyValue: true
-          description: API Key header
-          in: header
-          name: Gram-Key
-          schema:
-            description: API Key header
-            type: string
-        - allowEmptyValue: true
-          description: project header
-          in: header
-          name: Gram-Project
-          schema:
-            description: project header
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AddSkillVersionRequestBody'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RecordSkillResult'
-          description: OK response.
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'bad_request: request is invalid'
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unauthorized: unauthorized access'
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'forbidden: permission denied'
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'not_found: resource not found'
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'conflict: resource already exists'
-        "415":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unsupported_media: unsupported media type'
-        "422":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'invalid: request contains one or more invalidation fields'
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'unexpected: an unexpected error occurred'
-        "502":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-          description: 'gateway_error: an unexpected error occurred'
-      security:
-        - project_slug_header_Gram-Project: []
-          session_header_Gram-Session: []
-        - apikey_header_Gram-Key: []
-          project_slug_header_Gram-Project: []
-        - {}
-      summary: addVersion skills
-      tags:
-        - skills
-      x-speakeasy-name-override: addVersion
-      x-speakeasy-react-hook:
-        name: AddSkillVersion
   /rpc/skills.approveAllSuggestions:
     post:
       description: Snapshot and independently process selected skill edit suggestions, or every open suggestion when no IDs are supplied. One conflict or failure does not stop the remaining approvals.
@@ -70292,9 +70187,114 @@ paths:
       x-speakeasy-name-override: archive
       x-speakeasy-react-hook:
         name: ArchiveSkill
+  /rpc/skills.closeChangeRequest:
+    post:
+      description: Close an open change request without merging it. Requires the skill write scope.
+      operationId: closeSkillChangeRequest
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveSkillChangeRequestRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillChangeRequest'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: closeChangeRequest skills
+      tags:
+        - skills
+      x-speakeasy-name-override: closeChangeRequest
+      x-speakeasy-react-hook:
+        name: CloseSkillChangeRequest
   /rpc/skills.create:
     post:
-      description: Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and may create a skill, add a version to an existing skill, or return an existing canonical version as a no-op.
+      description: 'Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and creates the skill the manifest names. A manifest that names an existing skill is a no-op when the skill already holds that content and a conflict otherwise: an existing skill changes only through a change request.'
       operationId: createSkill
       parameters:
         - allowEmptyValue: true
@@ -70397,6 +70397,111 @@ paths:
       x-speakeasy-name-override: create
       x-speakeasy-react-hook:
         name: CreateSkill
+  /rpc/skills.createChangeRequest:
+    post:
+      description: 'Propose an edit to a skill without changing it: the complete SKILL.md and supporting files the author wants as the next version. The skill keeps serving its current version until the change request is merged. Several change requests can be open on one skill. Requires the skill write scope. A proposal identical to the current version is refused.'
+      operationId: createSkillChangeRequest
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSkillChangeRequestRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillChangeRequest'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: createChangeRequest skills
+      tags:
+        - skills
+      x-speakeasy-name-override: createChangeRequest
+      x-speakeasy-react-hook:
+        name: CreateSkillChangeRequest
   /rpc/skills.dismissSuggestion:
     post:
       description: Idempotently dismiss an open skill edit suggestion. Approved and superseded suggestions conflict.
@@ -70718,6 +70823,133 @@ paths:
       x-speakeasy-name-override: get
       x-speakeasy-react-hook:
         name: Skill
+  /rpc/skills.getChangeRequestFile:
+    get:
+      description: 'Fetch the bytes of one supporting file an open or closed change request proposes. A merged change request keeps no files of its own: read them from the version it recorded. Requires the skill read scope.'
+      operationId: getSkillChangeRequestFile
+      parameters:
+        - allowEmptyValue: true
+          description: The skill ID.
+          in: query
+          name: skill_id
+          required: true
+          schema:
+            description: The skill ID.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: The change request ID.
+          in: query
+          name: change_request_id
+          required: true
+          schema:
+            description: The change request ID.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: The file path relative to the skill root.
+          in: query
+          name: path
+          required: true
+          schema:
+            description: The file path relative to the skill root.
+            maxLength: 512
+            minLength: 1
+            type: string
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillVersionFileContent'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: getChangeRequestFile skills
+      tags:
+        - skills
+      x-speakeasy-name-override: getChangeRequestFile
+      x-speakeasy-react-hook:
+        name: SkillChangeRequestFile
   /rpc/skills.getShared:
     get:
       description: Fetch the publicly shared view of a skill by its share token. This endpoint is unauthenticated and only ever exposes the skill name, display name, summary, and latest content.
@@ -71237,6 +71469,152 @@ paths:
         type: cursor
       x-speakeasy-react-hook:
         name: Skills
+  /rpc/skills.listChangeRequests:
+    get:
+      description: List a skill's change requests in one status, newest first. Requires the skill read scope.
+      operationId: listSkillChangeRequests
+      parameters:
+        - allowEmptyValue: true
+          description: The skill ID.
+          in: query
+          name: id
+          required: true
+          schema:
+            description: The skill ID.
+            format: uuid
+            type: string
+        - allowEmptyValue: true
+          description: The status to list.
+          in: query
+          name: status
+          schema:
+            default: open
+            description: The status to list.
+            enum:
+              - open
+              - merged
+              - closed
+            type: string
+        - allowEmptyValue: true
+          description: Cursor for the next page of change requests.
+          in: query
+          name: cursor
+          schema:
+            description: Cursor for the next page of change requests.
+            type: string
+        - allowEmptyValue: true
+          description: The number of change requests to return per page.
+          in: query
+          name: limit
+          schema:
+            default: 20
+            description: The number of change requests to return per page.
+            format: int64
+            maximum: 50
+            minimum: 1
+            type: integer
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListSkillChangeRequestsResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: listChangeRequests skills
+      tags:
+        - skills
+      x-speakeasy-name-override: listChangeRequests
+      x-speakeasy-pagination:
+        inputs:
+          - in: parameters
+            name: cursor
+            type: cursor
+        outputs:
+          nextCursor: $.next_cursor
+        type: cursor
+      x-speakeasy-react-hook:
+        name: SkillChangeRequests
   /rpc/skills.listDistributions:
     get:
       description: List active plugin skill distributions for the current project.
@@ -72282,6 +72660,111 @@ paths:
         type: cursor
       x-speakeasy-react-hook:
         name: SkillVersions
+  /rpc/skills.mergeChangeRequest:
+    post:
+      description: Record an open change request as the skill's next version, which distribution then serves. Refused as a conflict when the skill has moved past the version the change was written against (update the change request first), or when revision is not the change request's latest, so a reviewer never merges a draft they have not seen. Requires the skill write scope. The author may merge their own change request.
+      operationId: mergeSkillChangeRequest
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MergeSkillChangeRequestRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MergeSkillChangeRequestResult'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: mergeChangeRequest skills
+      tags:
+        - skills
+      x-speakeasy-name-override: mergeChangeRequest
+      x-speakeasy-react-hook:
+        name: MergeSkillChangeRequest
   /rpc/skills.restoreVersion:
     post:
       description: Restore a historical valid version as the skill's current version without changing the immutable version record or explicit distribution pins.
@@ -73007,6 +73490,111 @@ paths:
       x-speakeasy-name-override: update
       x-speakeasy-react-hook:
         name: UpdateSkill
+  /rpc/skills.updateChangeRequest:
+    post:
+      description: Replace what an open change request proposes. The draft keeps the version it was written against unless base_version_id marks it as written against the skill's current version, which makes an out-of-date change request mergeable again. Refused as a conflict when revision is not the change request's latest. Requires the skill write scope.
+      operationId: updateSkillChangeRequest
+      parameters:
+        - allowEmptyValue: true
+          description: Session header
+          in: header
+          name: Gram-Session
+          schema:
+            description: Session header
+            type: string
+        - allowEmptyValue: true
+          description: API Key header
+          in: header
+          name: Gram-Key
+          schema:
+            description: API Key header
+            type: string
+        - allowEmptyValue: true
+          description: project header
+          in: header
+          name: Gram-Project
+          schema:
+            description: project header
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSkillChangeRequestRequestBody'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillChangeRequest'
+          description: OK response.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'bad_request: request is invalid'
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unauthorized: unauthorized access'
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'forbidden: permission denied'
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'not_found: resource not found'
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'conflict: resource already exists'
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unsupported_media: unsupported media type'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'invalid: request contains one or more invalidation fields'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'unexpected: an unexpected error occurred'
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'gateway_error: an unexpected error occurred'
+      security:
+        - project_slug_header_Gram-Project: []
+          session_header_Gram-Session: []
+        - apikey_header_Gram-Key: []
+          project_slug_header_Gram-Project: []
+        - {}
+      summary: updateChangeRequest skills
+      tags:
+        - skills
+      x-speakeasy-name-override: updateChangeRequest
+      x-speakeasy-react-hook:
+        name: UpdateSkillChangeRequest
   /rpc/slackDirectoryConnections.begin:
     post:
       operationId: beginSlackDirectoryConnection
@@ -91512,32 +92100,6 @@ components:
           format: uuid
       required:
         - plugin_id
-    AddSkillVersionRequestBody:
-      type: object
-      properties:
-        content:
-          type: string
-          description: The complete uploaded SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.
-        derived_from_version_id:
-          type: string
-          description: The optional source version this new version was derived from.
-          format: uuid
-        expected_latest_version_id:
-          type: string
-          description: The version the caller believes is current. When set, the write is rejected as a conflict if the skill has moved on.
-          format: uuid
-        files:
-          type: array
-          items:
-            $ref: '#/components/schemas/SkillFileInput'
-          description: Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. Omit to keep the supporting files of the current version, send an empty list to remove them all, or send the complete new set. A SKILL.md and file set identical to an existing version, including an older one, returns that version unchanged without making it current; call restoreVersion to make an older version current again. At most 100 files, 5 MiB per file and 10 MiB in total.
-        id:
-          type: string
-          description: The skill ID.
-          format: uuid
-      required:
-        - id
-        - content
     AddToolMetadataBatchResult:
       type: object
       properties:
@@ -99193,6 +99755,38 @@ components:
       required:
         - url
         - expires_at
+    CreateSkillChangeRequestRequestBody:
+      type: object
+      properties:
+        base_version_id:
+          type: string
+          description: The version the change was written against. When set, the request is refused as a conflict unless it is still the skill's current version.
+          format: uuid
+        content:
+          type: string
+          description: The complete proposed SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.
+        description:
+          type: string
+          description: Why the change is proposed.
+          maxLength: 4000
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkillFileInput'
+          description: The complete set of supporting files the change proposes, such as scripts/, references/ and assets/ entries. Omit to keep the supporting files of the skill's current version, or send an empty list to remove them all. At most 100 files, 5 MiB per file and 10 MiB in total.
+        id:
+          type: string
+          description: The skill ID.
+          format: uuid
+        title:
+          type: string
+          description: A short summary of the change.
+          minLength: 1
+          maxLength: 200
+      required:
+        - id
+        - title
+        - content
     CreateSkillRequestBody:
       type: object
       properties:
@@ -99203,7 +99797,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SkillFileInput'
-          description: Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. When the manifest names an existing skill, omit to keep the supporting files of its current version, send an empty list to remove them all, or send the complete new set. A SKILL.md and file set identical to an existing version, including an older one, returns that version unchanged without making it current; call restoreVersion to make an older version current again. At most 100 files, 5 MiB per file and 10 MiB in total.
+          description: Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. A SKILL.md and file set identical to an existing version, including an older one, returns that version unchanged without making it current; call restoreVersion to make an older version current again. At most 100 files, 5 MiB per file and 10 MiB in total.
       required:
         - content
     CreateSpendRuleRequestBody:
@@ -109340,6 +109934,19 @@ components:
           description: Signals in this page
       required:
         - signals
+    ListSkillChangeRequestsResult:
+      type: object
+      properties:
+        change_requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkillChangeRequest'
+          description: The page of change requests.
+        next_cursor:
+          type: string
+          description: Cursor for the next page of change requests.
+      required:
+        - change_requests
     ListSkillDistributionsResult:
       type: object
       properties:
@@ -111269,6 +111876,38 @@ components:
         - connection_count
         - client_names
         - shared_sign_in
+    MergeSkillChangeRequestRequestBody:
+      type: object
+      properties:
+        change_request_id:
+          type: string
+          description: The change request ID.
+          format: uuid
+        id:
+          type: string
+          description: The skill ID.
+          format: uuid
+        revision:
+          type: integer
+          description: The change request's revision the caller last read. Refused as a conflict when the change request has been edited since.
+          format: int64
+      required:
+        - id
+        - change_request_id
+        - revision
+    MergeSkillChangeRequestResult:
+      type: object
+      properties:
+        change_request:
+          $ref: '#/components/schemas/SkillChangeRequest'
+        skill:
+          $ref: '#/components/schemas/Skill'
+        version:
+          $ref: '#/components/schemas/SkillVersion'
+      required:
+        - change_request
+        - skill
+        - version
     MetaMcpDiscoveryFunnel:
       type: object
       properties:
@@ -117191,6 +117830,20 @@ components:
         - project_id
         - server_url
         - decision
+    ResolveSkillChangeRequestRequestBody:
+      type: object
+      properties:
+        change_request_id:
+          type: string
+          description: The change request ID.
+          format: uuid
+        id:
+          type: string
+          description: The skill ID.
+          format: uuid
+      required:
+        - id
+        - change_request_id
     Resource:
       type: object
       properties:
@@ -122275,6 +122928,85 @@ components:
         - skill_name
         - user_email
         - use_count
+    SkillChangeRequest:
+      type: object
+      properties:
+        base_version_id:
+          type: string
+          description: 'The version the change is written against: the skill''s current version when it was proposed, or the version an update last marked it as written against.'
+          format: uuid
+        content:
+          type: string
+          description: The complete proposed SKILL.md content.
+        created_at:
+          type: string
+          description: When the change was proposed.
+          format: date-time
+        created_by_user_id:
+          type: string
+          description: The user that proposed the change.
+        description:
+          type: string
+          description: Why the change is proposed.
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkillFile'
+          description: 'The complete set of supporting files the change proposes, sorted by path. Fetch a file''s bytes with getChangeRequestFile. Empty once merged: the recorded version holds the files.'
+        id:
+          type: string
+          description: The change request ID.
+          format: uuid
+        merged_version_id:
+          type: string
+          description: The skill version a merge recorded.
+          format: uuid
+        out_of_date:
+          type: boolean
+          description: Whether the skill has moved past base_version_id. An open change request that is out of date cannot be merged until it is updated.
+        resolved_at:
+          type: string
+          description: When the change request was merged or closed.
+          format: date-time
+        resolved_by_user_id:
+          type: string
+          description: The user that merged or closed the change request.
+        revision:
+          type: integer
+          description: Starts at 1 and goes up with every edit. Pass it to updateChangeRequest and mergeChangeRequest to act on the draft you read.
+          format: int64
+        skill_id:
+          type: string
+          description: The skill the change is proposed for.
+          format: uuid
+        status:
+          type: string
+          description: Whether the change request is open, was merged into a version, or was closed without merging.
+          enum:
+            - open
+            - merged
+            - closed
+        title:
+          type: string
+          description: A short summary of the change.
+        updated_at:
+          type: string
+          description: When the change request last changed.
+          format: date-time
+      description: A proposed edit to a skill. It holds the complete SKILL.md and supporting files its author wants as the skill's next version, and changes nothing until it is merged.
+      required:
+        - id
+        - skill_id
+        - base_version_id
+        - revision
+        - title
+        - content
+        - files
+        - status
+        - out_of_date
+        - created_by_user_id
+        - created_at
+        - updated_at
     SkillDistribution:
       type: object
       properties:
@@ -129363,6 +130095,48 @@ components:
           maxLength: 40
       required:
         - id
+    UpdateSkillChangeRequestRequestBody:
+      type: object
+      properties:
+        base_version_id:
+          type: string
+          description: Marks the draft as written against this version, which makes an out-of-date change request mergeable again. Refused as a conflict unless it is the skill's current version. Without it the draft keeps its base.
+          format: uuid
+        change_request_id:
+          type: string
+          description: The change request ID.
+          format: uuid
+        content:
+          type: string
+          description: The complete proposed SKILL.md content. Handlers enforce a maximum size of 65,536 UTF-8 bytes.
+        description:
+          type: string
+          description: Why the change is proposed.
+          maxLength: 4000
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkillFileInput'
+          description: The complete set of supporting files the change proposes, such as scripts/, references/ and assets/ entries. Omit to keep the supporting files the change request already proposes, or send an empty list to remove them all. At most 100 files, 5 MiB per file and 10 MiB in total.
+        id:
+          type: string
+          description: The skill ID.
+          format: uuid
+        revision:
+          type: integer
+          description: The change request's revision the caller last read. Refused as a conflict when the change request has been edited since.
+          format: int64
+        title:
+          type: string
+          description: A short summary of the change.
+          minLength: 1
+          maxLength: 200
+      required:
+        - id
+        - change_request_id
+        - title
+        - content
+        - revision
     UpdateSkillRequestBody:
       type: object
       properties:

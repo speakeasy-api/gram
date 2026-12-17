@@ -63,7 +63,7 @@ func TestRepairCapturedSkillSummariesRestoresAuthoredSummary(t *testing.T) {
 	// have written the summary that matches it.
 	older, err := skills.CaptureSkillContent(ctx, ti.conn, ti.projectID, capturedManifest("repair-older-capture", "Older capture.", "# Captured"))
 	require.NoError(t, err)
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: older.SkillID.String(), Content: skillManifest("repair-older-capture", "Newer authored.", "# Authored"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})

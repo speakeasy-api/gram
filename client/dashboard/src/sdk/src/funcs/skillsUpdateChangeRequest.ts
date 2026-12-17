@@ -13,9 +13,9 @@ import { RequestOptions } from "../lib/sdks.js";
 import { resolveSecurity } from "../lib/security.js";
 import { pathToFunc } from "../lib/url.js";
 import {
-  RecordSkillResult,
-  RecordSkillResult$inboundSchema,
-} from "../models/components/recordskillresult.js";
+  SkillChangeRequest,
+  SkillChangeRequest$inboundSchema,
+} from "../models/components/skillchangerequest.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
   ConnectionError,
@@ -31,27 +31,27 @@ import {
   ServiceError$inboundSchema,
 } from "../models/errors/serviceerror.js";
 import {
-  AddSkillVersionRequest,
-  AddSkillVersionRequest$outboundSchema,
-  AddSkillVersionSecurity,
-} from "../models/operations/addskillversion.js";
+  UpdateSkillChangeRequestRequest,
+  UpdateSkillChangeRequestRequest$outboundSchema,
+  UpdateSkillChangeRequestSecurity,
+} from "../models/operations/updateskillchangerequest.js";
 import { APICall, APIPromise } from "../types/async.js";
 import { Result } from "../types/fp.js";
 
 /**
- * addVersion skills
+ * updateChangeRequest skills
  *
  * @remarks
- * Record an uploaded SKILL.md as a version of an existing skill. The implementation requires the skills product feature and skill write scope, and returns the existing canonical version as a no-op when appropriate.
+ * Replace what an open change request proposes. The draft keeps the version it was written against unless base_version_id marks it as written against the skill's current version, which makes an out-of-date change request mergeable again. Refused as a conflict when revision is not the change request's latest. Requires the skill write scope.
  */
-export function skillsAddVersion(
+export function skillsUpdateChangeRequest(
   client: GramCore,
-  request: AddSkillVersionRequest,
-  security?: AddSkillVersionSecurity | undefined,
+  request: UpdateSkillChangeRequestRequest,
+  security?: UpdateSkillChangeRequestSecurity | undefined,
   options?: RequestOptions,
 ): APIPromise<
   Result<
-    RecordSkillResult,
+    SkillChangeRequest,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -73,13 +73,13 @@ export function skillsAddVersion(
 
 async function $do(
   client: GramCore,
-  request: AddSkillVersionRequest,
-  security?: AddSkillVersionSecurity | undefined,
+  request: UpdateSkillChangeRequestRequest,
+  security?: UpdateSkillChangeRequestSecurity | undefined,
   options?: RequestOptions,
 ): Promise<
   [
     Result<
-      RecordSkillResult,
+      SkillChangeRequest,
       | ServiceError
       | GramError
       | ResponseValidationError
@@ -95,18 +95,18 @@ async function $do(
 > {
   const parsed = safeParse(
     request,
-    (value) => z.parse(AddSkillVersionRequest$outboundSchema, value),
+    (value) => z.parse(UpdateSkillChangeRequestRequest$outboundSchema, value),
     "Input validation failed",
   );
   if (!parsed.ok) {
     return [parsed, { status: "invalid" }];
   }
   const payload = parsed.value;
-  const body = encodeJSON("body", payload.AddSkillVersionRequestBody, {
+  const body = encodeJSON("body", payload.UpdateSkillChangeRequestRequestBody, {
     explode: true,
   });
 
-  const path = pathToFunc("/rpc/skills.addVersion")();
+  const path = pathToFunc("/rpc/skills.updateChangeRequest")();
 
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
@@ -155,7 +155,7 @@ async function $do(
   const context = {
     options: client._options,
     baseURL: options?.serverURL ?? client._baseURL ?? "",
-    operationID: "addSkillVersion",
+    operationID: "updateSkillChangeRequest",
     oAuth2Scopes: null,
 
     resolvedSecurity: requestSecurity,
@@ -199,7 +199,7 @@ async function $do(
   };
 
   const [result] = await M.match<
-    RecordSkillResult,
+    SkillChangeRequest,
     | ServiceError
     | GramError
     | ResponseValidationError
@@ -210,7 +210,7 @@ async function $do(
     | UnexpectedClientError
     | SDKValidationError
   >(
-    M.json(200, RecordSkillResult$inboundSchema),
+    M.json(200, SkillChangeRequest$inboundSchema),
     M.jsonErr([400, 401, 403, 404, 409, 415, 422], ServiceError$inboundSchema),
     M.jsonErr([500, 502], ServiceError$inboundSchema),
     M.fail("4XX"),

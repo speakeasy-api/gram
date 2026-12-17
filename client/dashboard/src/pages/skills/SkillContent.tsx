@@ -90,8 +90,8 @@ export default function SkillContent(): JSX.Element {
         <Button
           size="sm"
           variant="tertiary"
-          tooltip="Edit skill"
-          aria-label="Edit skill"
+          tooltip="Propose a change"
+          aria-label="Propose a change"
           onClick={() => setEditOpen(true)}
         >
           <Button.LeftIcon>
@@ -262,7 +262,7 @@ export default function SkillContent(): JSX.Element {
       {currentVersion && (
         <SkillManifestDialog
           key={editOpen ? "edit" : "closed"}
-          mode="edit"
+          mode="propose"
           open={editOpen}
           onOpenChange={setEditOpen}
           skillId={skillId}

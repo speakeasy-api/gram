@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
+	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
 type concurrentCreateResult struct {
@@ -157,7 +158,7 @@ func TestSkillsConcurrentSameNameAndHashCreatesOneVersion(t *testing.T) {
 	require.Len(t, versions.Versions, 1)
 }
 
-func TestSkillsConcurrentSameNameDistinctHashesCreateEveryVersion(t *testing.T) {
+func TestSkillsConcurrentSameNameDistinctHashesCreateOneSkill(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
@@ -175,26 +176,22 @@ func TestSkillsConcurrentSameNameDistinctHashesCreateEveryVersion(t *testing.T) 
 	}
 	close(start)
 
-	skillIDs := make(map[string]struct{}, uploads)
-	versionIDs := make(map[string]struct{}, uploads)
-	hashes := make(map[string]struct{}, uploads)
+	// One upload creates the skill. The others name a skill that now exists
+	// with other content, which only a change request may change.
+	var created *gen.RecordSkillResult
 	for range uploads {
 		call := <-results
-		require.NoError(t, call.err)
-		require.NotNil(t, call.result)
-		skillIDs[call.result.Skill.ID] = struct{}{}
-		versionIDs[call.result.Version.ID] = struct{}{}
-		hashes[call.result.Version.CanonicalSha256] = struct{}{}
+		if call.err != nil {
+			requireOopsCode(t, call.err, oops.CodeConflict)
+			continue
+		}
+		require.Nil(t, created, "only one upload creates the skill")
+		created = call.result
 	}
-	require.Len(t, skillIDs, 1)
-	require.Len(t, versionIDs, uploads)
-	require.Len(t, hashes, uploads)
+	require.NotNil(t, created)
+	require.True(t, created.CreatedSkill)
 
-	var skillID string
-	for id := range skillIDs {
-		skillID = id
-	}
-	versions, err := ti.service.ListVersions(ctx, &gen.ListVersionsPayload{ID: skillID, Cursor: nil, Limit: uploads + 1, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	versions, err := ti.service.ListVersions(ctx, &gen.ListVersionsPayload{ID: created.Skill.ID, Cursor: nil, Limit: uploads + 1, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	require.Len(t, versions.Versions, uploads)
+	require.Len(t, versions.Versions, 1)
 }

@@ -10,7 +10,7 @@ vi.mock("@/contexts/Sdk", () => ({
 afterEach(cleanup);
 
 describe("RegressionWarning", () => {
-  it("shows server score context and links to version history", () => {
+  it("shows server score context and links to the version to restore", () => {
     render(
       <RegressionWarning
         skillId="skill_a"
@@ -37,6 +37,8 @@ describe("RegressionWarning", () => {
       screen
         .getByRole("link", { name: "Review version to restore" })
         .getAttribute("href"),
-    ).toBe("/org/projects/project/skills/skill_a/versions/version_previous");
+    ).toBe(
+      "/org/projects/project/skills/skill_a/content?version=version_previous",
+    );
   });
 });

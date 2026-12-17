@@ -731,18 +731,21 @@ trackedFiles:
   src/funcs/skillEfficacyGetSettings.ts: {}
   src/funcs/skillEfficacyQueryInsights.ts: {}
   src/funcs/skillEfficacyUpsertSettings.ts: {}
-  src/funcs/skillsAddVersion.ts: {}
   src/funcs/skillsApproveAllSuggestions.ts: {}
   src/funcs/skillsApproveSuggestion.ts: {}
   src/funcs/skillsArchive.ts: {}
+  src/funcs/skillsCloseChangeRequest.ts: {}
   src/funcs/skillsCreate.ts: {}
+  src/funcs/skillsCreateChangeRequest.ts: {}
   src/funcs/skillsDismissSuggestion.ts: {}
   src/funcs/skillsDistribute.ts: {}
   src/funcs/skillsGet.ts: {}
+  src/funcs/skillsGetChangeRequestFile.ts: {}
   src/funcs/skillsGetShared.ts: {}
   src/funcs/skillsGetVersionFile.ts: {}
   src/funcs/skillsLink.ts: {}
   src/funcs/skillsList.ts: {}
+  src/funcs/skillsListChangeRequests.ts: {}
   src/funcs/skillsListDistributions.ts: {}
   src/funcs/skillsListFeedback.ts: {}
   src/funcs/skillsListLinks.ts: {}
@@ -751,6 +754,7 @@ trackedFiles:
   src/funcs/skillsListTags.ts: {}
   src/funcs/skillsListUnknownActivations.ts: {}
   src/funcs/skillsListVersions.ts: {}
+  src/funcs/skillsMergeChangeRequest.ts: {}
   src/funcs/skillsRestoreVersion.ts: {}
   src/funcs/skillsShare.ts: {}
   src/funcs/skillsTriggerSuggestion.ts: {}
@@ -758,6 +762,7 @@ trackedFiles:
   src/funcs/skillsUnlink.ts: {}
   src/funcs/skillsUnshare.ts: {}
   src/funcs/skillsUpdate.ts: {}
+  src/funcs/skillsUpdateChangeRequest.ts: {}
   src/funcs/slackDirectoryConnectionsBegin.ts: {}
   src/funcs/slackDirectoryConnectionsDisconnect.ts: {}
   src/funcs/slackDirectoryConnectionsGetMember.ts: {}
@@ -958,7 +963,6 @@ trackedFiles:
   src/models/components/addmetamcpmemberform.ts: {}
   src/models/components/addopenapiv3deploymentassetform.ts: {}
   src/models/components/addpluginserverform.ts: {}
-  src/models/components/addskillversionrequestbody.ts: {}
   src/models/components/addtoolmetadatabatchresult.ts: {}
   src/models/components/adminopenrouterkey.ts: {}
   src/models/components/admittedworkloadsubjectpolicy.ts: {}
@@ -1227,6 +1231,7 @@ trackedFiles:
   src/models/components/createsigintsignalform.ts: {}
   src/models/components/createsignedchatattachmenturlform2.ts: {}
   src/models/components/createsignedchatattachmenturlresult.ts: {}
+  src/models/components/createskillchangerequestrequestbody.ts: {}
   src/models/components/createskillrequestbody.ts: {}
   src/models/components/createspendrulerequestbody.ts: {}
   src/models/components/createtemporarygrantform.ts: {}
@@ -1673,6 +1678,7 @@ trackedFiles:
   src/models/components/listshadowmcpinventoryusersresult.ts: {}
   src/models/components/listsigintsensorsresult.ts: {}
   src/models/components/listsigintsignalsresult.ts: {}
+  src/models/components/listskillchangerequestsresult.ts: {}
   src/models/components/listskilldistributionsresult.ts: {}
   src/models/components/listskillfeedbackresult.ts: {}
   src/models/components/listskilllinksresult.ts: {}
@@ -1750,6 +1756,8 @@ trackedFiles:
   src/models/components/mcpserverusagesubject.ts: {}
   src/models/components/mcpsetupguide.ts: {}
   src/models/components/mcpsetupguideremote.ts: {}
+  src/models/components/mergeskillchangerequestrequestbody.ts: {}
+  src/models/components/mergeskillchangerequestresult.ts: {}
   src/models/components/metamcpdiscoveryfunnel.ts: {}
   src/models/components/metamcpmember.ts: {}
   src/models/components/metamcpmemberusage.ts: {}
@@ -1937,6 +1945,7 @@ trackedFiles:
   src/models/components/resolvedirectoryreviewitemform.ts: {}
   src/models/components/resolvedirectoryreviewitemresult.ts: {}
   src/models/components/resolveshadowmcpinventoryrequestform.ts: {}
+  src/models/components/resolveskillchangerequestrequestbody.ts: {}
   src/models/components/resource.ts: {}
   src/models/components/resourceaudiencecreatorblocks.ts: {}
   src/models/components/resourceaudienceentry.ts: {}
@@ -2108,6 +2117,7 @@ trackedFiles:
   src/models/components/skill.ts: {}
   src/models/components/skilladoption.ts: {}
   src/models/components/skillbreakdownrow.ts: {}
+  src/models/components/skillchangerequest.ts: {}
   src/models/components/skilldistribution.ts: {}
   src/models/components/skilldrift.ts: {}
   src/models/components/skilleditsuggestion.ts: {}
@@ -2328,6 +2338,7 @@ trackedFiles:
   src/models/components/updateshadowmcpinventoryservernameform.ts: {}
   src/models/components/updatesigintsensorform.ts: {}
   src/models/components/updatesigintsignalform.ts: {}
+  src/models/components/updateskillchangerequestrequestbody.ts: {}
   src/models/components/updateskillrequestbody.ts: {}
   src/models/components/updatespendrulerequestbody.ts: {}
   src/models/components/updatetoolsetrequestbody.ts: {}
@@ -2431,7 +2442,6 @@ trackedFiles:
   src/models/operations/addmcpservertoolmetadatabatch.ts: {}
   src/models/operations/addmetamcpmember.ts: {}
   src/models/operations/addpluginserver.ts: {}
-  src/models/operations/addskillversion.ts: {}
   src/models/operations/admitworkloadsubject.ts: {}
   src/models/operations/agentrequestaccess.ts: {}
   src/models/operations/analyticsdescribe.ts: {}
@@ -2469,6 +2479,7 @@ trackedFiles:
   src/models/operations/cliauthauthorize.ts: {}
   src/models/operations/cloneenvironment.ts: {}
   src/models/operations/clonetoolset.ts: {}
+  src/models/operations/closeskillchangerequest.ts: {}
   src/models/operations/commitserveridentityconfiguration.ts: {}
   src/models/operations/compileexpr.ts: {}
   src/models/operations/completebindingrefresh.ts: {}
@@ -2529,6 +2540,7 @@ trackedFiles:
   src/models/operations/createsigintsignal.ts: {}
   src/models/operations/createsignedchatattachmenturl.ts: {}
   src/models/operations/createskill.ts: {}
+  src/models/operations/createskillchangerequest.ts: {}
   src/models/operations/createspendrule.ts: {}
   src/models/operations/createstripecheckout.ts: {}
   src/models/operations/createstripeportalsession.ts: {}
@@ -2778,6 +2790,7 @@ trackedFiles:
   src/models/operations/getsigintsensor.ts: {}
   src/models/operations/getsigintsignal.ts: {}
   src/models/operations/getskill.ts: {}
+  src/models/operations/getskillchangerequestfile.ts: {}
   src/models/operations/getskillefficacysettings.ts: {}
   src/models/operations/getskillversionfile.ts: {}
   src/models/operations/getslackdirectorymember.ts: {}
@@ -2985,6 +2998,7 @@ trackedFiles:
   src/models/operations/listshadowmcpinventoryusers.ts: {}
   src/models/operations/listsigintsensors.ts: {}
   src/models/operations/listsigintsignals.ts: {}
+  src/models/operations/listskillchangerequests.ts: {}
   src/models/operations/listskilldistributions.ts: {}
   src/models/operations/listskillfeedback.ts: {}
   src/models/operations/listskilllinks.ts: {}
@@ -3031,6 +3045,7 @@ trackedFiles:
   src/models/operations/logout.ts: {}
   src/models/operations/logouteverywhere.ts: {}
   src/models/operations/markriskresultsfalsepositive.ts: {}
+  src/models/operations/mergeskillchangerequest.ts: {}
   src/models/operations/migrateorganizationremotesessionissuer.ts: {}
   src/models/operations/migrateorganizationusersessionissuer.ts: {}
   src/models/operations/migratetoglobalremotesessionissuer.ts: {}
@@ -3270,6 +3285,7 @@ trackedFiles:
   src/models/operations/updatesigintsensor.ts: {}
   src/models/operations/updatesigintsignal.ts: {}
   src/models/operations/updateskill.ts: {}
+  src/models/operations/updateskillchangerequest.ts: {}
   src/models/operations/updatespendrule.ts: {}
   src/models/operations/updatetemplate.ts: {}
   src/models/operations/updatetoolset.ts: {}
@@ -3327,7 +3343,6 @@ trackedFiles:
   src/react-query/addMcpServerToolMetadataBatch.ts: {}
   src/react-query/addMetaMcpMember.ts: {}
   src/react-query/addPluginServer.ts: {}
-  src/react-query/addSkillVersion.ts: {}
   src/react-query/adminOpenRouterKeyUsage.core.ts: {}
   src/react-query/adminOpenRouterKeyUsage.ts: {}
   src/react-query/adminOpenRouterKeys.core.ts: {}
@@ -3454,6 +3469,7 @@ trackedFiles:
   src/react-query/cliAuthRedeem.ts: {}
   src/react-query/cloneEnvironment.ts: {}
   src/react-query/cloneToolset.ts: {}
+  src/react-query/closeSkillChangeRequest.ts: {}
   src/react-query/commitServerIdentityConfiguration.ts: {}
   src/react-query/completeOrgEncryptionKeySwitch.ts: {}
   src/react-query/confirmOktaResourceConnections.ts: {}
@@ -3505,6 +3521,7 @@ trackedFiles:
   src/react-query/createSigintSignal.ts: {}
   src/react-query/createSignedChatAttachmentURL.ts: {}
   src/react-query/createSkill.ts: {}
+  src/react-query/createSkillChangeRequest.ts: {}
   src/react-query/createStripeCheckout.ts: {}
   src/react-query/createStripePortalSession.ts: {}
   src/react-query/createTemplate.ts: {}
@@ -3988,6 +4005,7 @@ trackedFiles:
   src/react-query/mcpSuspectedProblems.ts: {}
   src/react-query/members.core.ts: {}
   src/react-query/members.ts: {}
+  src/react-query/mergeSkillChangeRequest.ts: {}
   src/react-query/metaMcpMembers.core.ts: {}
   src/react-query/metaMcpMembers.ts: {}
   src/react-query/metaMcpServers.core.ts: {}
@@ -4376,6 +4394,10 @@ trackedFiles:
   src/react-query/sigintSignals.ts: {}
   src/react-query/skill.core.ts: {}
   src/react-query/skill.ts: {}
+  src/react-query/skillChangeRequestFile.core.ts: {}
+  src/react-query/skillChangeRequestFile.ts: {}
+  src/react-query/skillChangeRequests.core.ts: {}
+  src/react-query/skillChangeRequests.ts: {}
   src/react-query/skillDistributions.core.ts: {}
   src/react-query/skillDistributions.ts: {}
   src/react-query/skillEfficacyInsights.core.ts: {}
@@ -4517,6 +4539,7 @@ trackedFiles:
   src/react-query/updateSigintSensor.ts: {}
   src/react-query/updateSigintSignal.ts: {}
   src/react-query/updateSkill.ts: {}
+  src/react-query/updateSkillChangeRequest.ts: {}
   src/react-query/updateTemplate.ts: {}
   src/react-query/updateToolset.ts: {}
   src/react-query/updateTrigger.ts: {}
@@ -5367,6 +5390,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+  closeSkillChangeRequest:
+    speakeasy-default-close-skill-change-request:
+      requestBody:
+        application/json: {"change_request_id": "0ab36149-f6a5-4009-842a-a66bf83fb258", "id": "968d8b06-c63f-4f7f-b176-d89e133f37e2"}
+      responses:
+        "200":
+          application/json: {"base_version_id": "3300712f-e6b4-4a92-9027-f00203ebd8f4", "content": "<value>", "created_at": "2025-05-25T15:29:28.864Z", "created_by_user_id": "<id>", "files": [], "id": "c190046e-6a0d-469f-94b3-b0901db690e1", "out_of_date": true, "revision": 54905, "skill_id": "60e4c45e-ce92-45fa-b9f2-279cea356f9e", "status": "open", "title": "<value>", "updated_at": "2026-09-18T15:38:33.089Z"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   commitServerIdentityConfiguration:
     speakeasy-default-commit-server-identity-configuration:
       requestBody:
@@ -6144,6 +6178,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  createSkillChangeRequest:
+    speakeasy-default-create-skill-change-request:
+      requestBody:
+        application/json: {"content": "<value>", "id": "abeb4eee-6adc-418a-ac03-cb9db134460f", "title": "<value>"}
+      responses:
+        "200":
+          application/json: {"base_version_id": "f68aebc6-28a2-46d1-a07b-6a7e4d63d376", "content": "<value>", "created_at": "2025-04-09T04:48:31.576Z", "created_by_user_id": "<id>", "files": [], "id": "3151cd34-a4b9-414d-a02f-682ed639adb7", "out_of_date": false, "revision": 659326, "skill_id": "8509bd5b-651b-42a4-8398-4d8858d5f1b7", "status": "merged", "title": "<value>", "updated_at": "2025-07-26T02:14:09.205Z"}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
   createSlackApp:
     speakeasy-default-create-slack-app:
       requestBody:
@@ -9244,6 +9289,20 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  getSkillChangeRequestFile:
+    speakeasy-default-get-skill-change-request-file:
+      parameters:
+        query:
+          skill_id: "d848d08f-76c6-49ba-addc-f81fd3326cdc"
+          change_request_id: "ba7ce3a9-9bb4-4f61-a4e3-da11b0bfdb9a"
+          path: "/etc/periodic"
+      responses:
+        "200":
+          application/json: {"content": "0xAEaB7b4A1a", "content_type": "<value>", "path": "/Network", "sha256": "<value>", "size_bytes": 947109}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   getSkillEfficacySettings:
     speakeasy-default-get-skill-efficacy-settings:
       responses:
@@ -11845,6 +11904,20 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  listSkillChangeRequests:
+    speakeasy-default-list-skill-change-requests:
+      parameters:
+        query:
+          id: "be832234-4e69-4f49-a120-91592c157517"
+          status: "open"
+          limit: 20
+      responses:
+        "200":
+          application/json: {"change_requests": [{"base_version_id": "ba47219d-7d95-46cb-806a-f62c00396540", "content": "<value>", "created_at": "2026-04-16T06:23:56.742Z", "created_by_user_id": "<id>", "files": [{"content_type": "<value>", "path": "/usr/bin", "sha256": "<value>", "size_bytes": 581319}], "id": "6fe464aa-74c3-4365-876f-707233919b85", "out_of_date": true, "revision": 700658, "skill_id": "d0788e87-f41b-4de6-a8df-28331ac4f053", "status": "closed", "title": "<value>", "updated_at": "2025-03-31T21:29:24.370Z"}]}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   listSkillDistributions:
     speakeasy-default-list-skill-distributions:
       parameters:
@@ -12371,6 +12444,17 @@ examples:
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
         "500":
           application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+  mergeSkillChangeRequest:
+    speakeasy-default-merge-skill-change-request:
+      requestBody:
+        application/json: {"change_request_id": "6c3f2bd7-2174-4deb-867b-40f180d7b932", "id": "27da4075-4364-421a-8ac3-d80b2cc02544", "revision": 420457}
+      responses:
+        "200":
+          application/json: {"change_request": {"base_version_id": "414da8d7-06d2-45fe-bb83-d72a93ccb138", "content": "<value>", "created_at": "2025-07-21T09:40:55.655Z", "created_by_user_id": "<id>", "files": [], "id": "cb30311a-dfc6-4bb0-86fc-b643a690076f", "out_of_date": true, "revision": 760736, "skill_id": "999f8c5f-91de-48bf-9bbb-62d54a80dc5d", "status": "open", "title": "<value>", "updated_at": "2025-02-03T21:49:18.123Z"}, "skill": {"classification": "<value>", "created_at": "2024-05-08T15:39:10.634Z", "display_name": "Jessyca.Hilpert", "has_valid_version": true, "id": "d4d7c6e6-165d-42b1-a50e-613880cbca65", "name": "<value>", "project_id": "b457a3c0-da5f-48f3-9c59-112a95b3e91a", "seen_count": 513958, "source_kind": "<value>", "tags": ["<value 1>"], "updated_at": "2024-09-02T20:26:44.446Z", "version_count": 875397}, "version": {"canonical_sha256": "<value>", "content": "<value>", "created_at": "2026-01-07T14:56:14.765Z", "created_by_user_id": "<id>", "files": [], "frontmatter": {"key": "<value>"}, "id": "c86dd2fb-8faf-408e-bad1-9b1459859d87", "metadata": {"key": "<value>", "key1": "<value>", "key2": "<value>"}, "raw_sha256": "<value>", "seen_count": 149393, "skill_id": "fa6caca0-d31e-4c9a-8ace-47cdd74b32ac", "spec_valid": true, "validation_errors": []}}
+        "400":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+        "500":
+          application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
   migrateLegacyGramRegistrations:
     speakeasy-default-migrate-legacy-gram-registrations:
       requestBody:
@@ -15371,6 +15455,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": false}
+  updateSkillChangeRequest:
+    speakeasy-default-update-skill-change-request:
+      requestBody:
+        application/json: {"change_request_id": "6e64bc12-6421-4a7c-aa41-3f6991f9ccb0", "content": "<value>", "id": "2e6df81d-a95f-4a84-a8d4-ecb7baf615fd", "revision": 423757, "title": "<value>"}
+      responses:
+        "200":
+          application/json: {"base_version_id": "f9c9474b-a0bb-46fb-b7a6-32e3290c90e5", "content": "<value>", "created_at": "2025-03-25T18:39:44.645Z", "created_by_user_id": "<id>", "files": [], "id": "177e9011-735c-4fe3-baed-5e43f95d3d85", "out_of_date": true, "revision": 914768, "skill_id": "81c9a74e-f29e-4fc0-80f3-7f12a8c74531", "status": "closed", "title": "<value>", "updated_at": "2026-03-31T02:21:06.773Z"}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": true}
   updateSlackApp:
     speakeasy-default-update-slack-app:
       requestBody:

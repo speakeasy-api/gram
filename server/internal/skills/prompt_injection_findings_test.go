@@ -63,7 +63,7 @@ func TestGetSkillReturnsPromptInjectionFindingsForCurrentVersion(t *testing.T) {
 		RuleID: "prompt_injection", Description: "Detected by the updated policy.", Confidence: 0.99,
 	}}, got.PromptInjectionFindings)
 
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID:      created.Skill.ID,
 		Content: skillManifest("risky-skill", "Second version.", "safe replacement"),
 	})

@@ -55,7 +55,7 @@ func TestSkillDistributionFullLifecycle(t *testing.T) {
 	require.Equal(t, distribution.ID, listed.Distributions[0].ID)
 	require.Equal(t, plugin.ID.String(), listed.Distributions[0].PluginID)
 
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: created.Skill.ID, Content: skillManifest("distributed-skill", "Second valid version.", "second"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -94,7 +94,7 @@ func TestSkillDistributionMultiPluginEdges(t *testing.T) {
 
 	ctx, ti := newTestService(t)
 	created := createSkill(t, ctx, ti, "multi-plugin-skill", "First valid version.")
-	second, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: created.Skill.ID, Content: skillManifest("multi-plugin-skill", "Second valid version.", "second"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -212,7 +212,7 @@ func TestSkillDistributionVersionValidation(t *testing.T) {
 
 	valid := createSkill(t, ctx, ti, "pin-target", "Valid target.")
 	other := createSkill(t, ctx, ti, "other-pin-target", "Other valid target.")
-	newerInvalid, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	newerInvalid, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: valid.Skill.ID, Content: skillManifest("Pin_Target", "Newer invalid version.", "newer"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -616,7 +616,7 @@ func TestAssistantSkillDistributionLifecycle(t *testing.T) {
 	require.Empty(t, listed.Distributions)
 
 	writeCtx := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeSkillWrite, ti.projectID.String()))
-	second, err := ti.service.AddVersion(writeCtx, &gen.AddVersionPayload{ID: created.Skill.ID, Content: skillManifest("assistant-skill", "Second version.", "second"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	second, err := recordNextVersion(writeCtx, ti.service, &nextVersionPayload{ID: created.Skill.ID, Content: skillManifest("assistant-skill", "Second version.", "second"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
 	tracked, err := ti.service.Distribute(ctx, &gen.DistributePayload{ID: created.Skill.ID, AssistantID: new(assistant.ID.String()), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
@@ -760,11 +760,11 @@ func TestSupportSkillDistributionDoesNotPublishMarketplace(t *testing.T) {
 	_, err = ti.service.Distribute(support, distribute)
 	require.ErrorAs(t, err, &refusal)
 	require.Equal(t, oops.CodeForbidden, refusal.Code)
-	_, err = ti.service.AddVersion(support, &gen.AddVersionPayload{ID: created.Skill.ID, Content: skillManifest("local-skill", "Version two.", "Version two.")})
+	_, err = recordNextVersion(support, ti.service, &nextVersionPayload{ID: created.Skill.ID, Content: skillManifest("local-skill", "Version two.", "Version two.")})
 	require.ErrorAs(t, err, &refusal)
 	require.Equal(t, oops.CodeForbidden, refusal.Code)
 	local := createSkill(t, ctx, ti, "undistributed-skill", "Version one.")
-	_, err = ti.service.AddVersion(support, &gen.AddVersionPayload{ID: local.Skill.ID, Content: skillManifest("undistributed-skill", "Version two.", "Version two.")})
+	_, err = recordNextVersion(support, ti.service, &nextVersionPayload{ID: local.Skill.ID, Content: skillManifest("undistributed-skill", "Version two.", "Version two.")})
 	require.NoError(t, err, "an undistributed skill can still be edited")
 	require.Empty(t, ti.publisher.recorded())
 }
@@ -1064,7 +1064,7 @@ func TestSkillWithAuthoredVersionDoesNotDistributeCapturedVersion(t *testing.T) 
 	require.Equal(t, pinnedID, pinned.ResolvedVersionID)
 
 	// A spec-valid authored version is distributable.
-	authored, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	authored, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: created.Skill.ID, Content: skillManifest("authored-invalid", "Authored fix.", "# Authored fix"),
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -1129,7 +1129,7 @@ func TestDistributionWithoutServableVersionStaysManageable(t *testing.T) {
 
 	// An authored version that is not spec-valid leaves the unpinned
 	// distributions with nothing to serve; the pin still serves its version.
-	authored, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	authored, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: skillID, Content: "---\nname: unservable-skill\ndescription: Authored summary.\ncompatibility: \"\"\n---\n\n# Authored body\n",
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -1203,7 +1203,7 @@ func TestPluginRevocationReturnsDistributionWithoutServableVersion(t *testing.T)
 	plugin := createPlugin(t, ctx, ti, ti.projectID, "unservable-revoked-plugin")
 	_, err = ti.service.Distribute(ctx, &gen.DistributePayload{ID: captured.SkillID.String(), PluginID: new(plugin.ID.String()), PinnedVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: captured.SkillID.String(), Content: "---\nname: unservable-plugin-skill\ndescription: Authored.\ncompatibility: \"\"\n---\n\n# Authored\n",
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})

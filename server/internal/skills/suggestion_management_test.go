@@ -180,9 +180,9 @@ func TestSkillsApproveSuggestionStaleAndHistoricalDuplicate(t *testing.T) {
 	ctx, ti := newTestService(t)
 
 	staleSkill := createSkill(t, ctx, ti, "suggestion-approve-stale", "First.")
-	_, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: staleSkill.Skill.ID, Content: skillManifest(staleSkill.Skill.Name, "Second.", "second"),
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 	stale, err := seedSuggestion(t, ctx, ti, seedSuggestionParams{
@@ -201,9 +201,9 @@ func TestSkillsApproveSuggestionStaleAndHistoricalDuplicate(t *testing.T) {
 
 	duplicateSkill := createSkill(t, ctx, ti, "suggestion-approve-duplicate", "First.")
 	firstContent := duplicateSkill.Version.Content
-	current, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	current, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: duplicateSkill.Skill.ID, Content: skillManifest(duplicateSkill.Skill.Name, "Current.", "current"),
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 	duplicate := createSuggestion(t, ti, current, firstContent, "duplicate rationale")
@@ -308,9 +308,9 @@ func TestSkillsDismissSuggestionIdempotentAndConflicts(t *testing.T) {
 
 	supersededSkill := createSkill(t, ctx, ti, "suggestion-dismiss-superseded", "Base.")
 	supersededSuggestion := createSuggestion(t, ti, supersededSkill, skillManifest(supersededSkill.Skill.Name, "Proposed.", "proposal"), "rationale")
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: supersededSkill.Skill.ID, Content: skillManifest(supersededSkill.Skill.Name, "Moved.", "moved"),
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 	_, err = ti.service.DismissSuggestion(ctx, &gen.DismissSuggestionPayload{
@@ -326,9 +326,9 @@ func TestSkillsApproveAllSuggestionsContinuesThroughMixedOutcomes(t *testing.T) 
 	applied := createSuggestion(t, ti, appliedSkill, skillManifest(appliedSkill.Skill.Name, "Proposed.", "proposal"), "rationale")
 
 	staleSkill := createSkill(t, ctx, ti, "suggestion-bulk-stale", "First.")
-	_, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: staleSkill.Skill.ID, Content: skillManifest(staleSkill.Skill.Name, "Second.", "second"),
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 	stale, err := seedSuggestion(t, ctx, ti, seedSuggestionParams{
@@ -340,9 +340,9 @@ func TestSkillsApproveAllSuggestionsContinuesThroughMixedOutcomes(t *testing.T) 
 
 	conflictSkill := createSkill(t, ctx, ti, "suggestion-bulk-conflict", "First.")
 	firstContent := conflictSkill.Version.Content
-	current, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	current, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: conflictSkill.Skill.ID, Content: skillManifest(conflictSkill.Skill.Name, "Current.", "current"),
-		DerivedFromVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
 	conflict := createSuggestion(t, ti, current, firstContent, "rationale")

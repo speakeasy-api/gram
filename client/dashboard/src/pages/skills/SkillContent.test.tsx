@@ -128,7 +128,9 @@ describe("SkillContent", () => {
     expect(
       screen.getByRole("status", { name: "Loading this version" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Edit skill" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Propose a change" }),
+    ).toBeNull();
     expect(screen.queryByText(/Current manifest body/)).toBeNull();
     expect(screen.queryByTestId("picker")).toBeNull();
     // It asks for the next page without cancelling a fetch already running.
@@ -143,7 +145,9 @@ describe("SkillContent", () => {
 
     expect(screen.getByText(/Older manifest body/)).toBeTruthy();
     expect(screen.getByTestId("picker").textContent).toBe(older.id);
-    expect(screen.queryByRole("button", { name: "Edit skill" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Propose a change" }),
+    ).toBeNull();
     expect(testState.fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
@@ -155,7 +159,9 @@ describe("SkillContent", () => {
     expect(
       screen.getByRole("status", { name: "Loading this version" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Edit skill" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Propose a change" }),
+    ).toBeNull();
     expect(testState.fetchNextPage).not.toHaveBeenCalled();
   });
 
@@ -171,7 +177,9 @@ describe("SkillContent", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText(/Current manifest body/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Edit skill" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Propose a change" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(testState.fetchNextPage).not.toHaveBeenCalled();
   });
@@ -202,7 +210,9 @@ describe("SkillContent", () => {
 
     expect(screen.getByText("Couldn't load this version")).toBeTruthy();
     // The current version must not stand in for the linked one.
-    expect(screen.queryByRole("button", { name: "Edit skill" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Propose a change" }),
+    ).toBeNull();
     expect(screen.queryByText(/Current manifest body/)).toBeNull();
     expect(screen.queryByTestId("picker")).toBeNull();
     expect(screen.queryByText(/Showing the current version/)).toBeNull();
@@ -234,7 +244,9 @@ describe("SkillContent", () => {
 
     expect(screen.getByText(/Older manifest body/)).toBeTruthy();
     expect(screen.queryByText("Couldn't load this version")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit skill" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Propose a change" }),
+    ).toBeNull();
   });
 
   it("reloads the list when the first page fails", () => {
@@ -244,7 +256,9 @@ describe("SkillContent", () => {
     render(content());
 
     expect(screen.getByText("Couldn't load this version")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Edit skill" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Propose a change" }),
+    ).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -267,13 +281,15 @@ describe("SkillContent", () => {
     expect(testState.setParam).toHaveBeenCalledWith("file", null);
   });
 
-  it("shows the current version with its edit action when no version is linked", () => {
+  it("shows the current version with its propose action when no version is linked", () => {
     testState.pages = [[current, older]];
 
     render(content());
 
     expect(screen.getByText(/Current manifest body/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Edit skill" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Propose a change" }),
+    ).toBeTruthy();
     expect(screen.queryByText(/could not be loaded/)).toBeNull();
   });
 });

@@ -33,7 +33,7 @@ const (
 
 type recordingSkillsManagement struct {
 	created                   *genskills.CreatePayload
-	addedVersion              *genskills.AddVersionPayload
+	proposedChange            *genskills.CreateChangeRequestPayload
 	updated                   *genskills.UpdatePayload
 	distributed               *genskills.DistributePayload
 	undistributed             []*genskills.UndistributePayload
@@ -72,12 +72,17 @@ func (s *recordingSkillsManagement) Create(_ context.Context, payload *genskills
 	return s.recordResult, nil
 }
 
-func (s *recordingSkillsManagement) AddVersion(_ context.Context, payload *genskills.AddVersionPayload) (*genskills.RecordSkillResult, error) {
-	s.addedVersion = payload
+func (s *recordingSkillsManagement) CreateChangeRequest(_ context.Context, payload *genskills.CreateChangeRequestPayload) (*types.SkillChangeRequest, error) {
+	s.proposedChange = payload
 	if s.err != nil {
 		return nil, s.err
 	}
-	return s.recordResult, nil
+	return &types.SkillChangeRequest{
+		ID: "44444444-4444-4444-8444-444444444444", SkillID: payload.ID, BaseVersionID: testSkillVersionID,
+		Title: payload.Title, Description: payload.Description, Content: payload.Content, Status: "open",
+		OutOfDate: false, Revision: 1, CreatedByUserID: "user_1", ResolvedByUserID: nil, ResolvedAt: nil, MergedVersionID: nil,
+		Files: nil, CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z",
+	}, nil
 }
 
 func (s *recordingSkillsManagement) Update(_ context.Context, payload *genskills.UpdatePayload) (*types.Skill, error) {
@@ -450,36 +455,6 @@ func TestCreateSkillRefusesContentOverTheManifestCeiling(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrSkillContentTooLarge)
 	require.Nil(t, skills.created, "an oversized manifest never reaches the skills service")
-}
-
-func TestAddSkillVersionForwardsTheExpectedVersionToken(t *testing.T) {
-	t.Parallel()
-
-	skills := &recordingSkillsManagement{
-		skill:         testSkill(),
-		latestVersion: testSkillVersion("---\nname: add-mcp\n---\n"),
-		recordResult: &genskills.RecordSkillResult{
-			Skill:          testSkill(),
-			Version:        testSkillVersion("---\nname: add-mcp\n---\n"),
-			CreatedSkill:   false,
-			CreatedVersion: true,
-		},
-	}
-	service := testSkillsService(t, skills)
-
-	_, err := service.AddSkillVersion(t.Context(), testPrincipal(), AddSkillVersionInput{
-		ProjectSlug:             testSkillProjectSlug,
-		SkillID:                 testSkillID,
-		Content:                 "---\nname: add-mcp\n---\n",
-		ExpectedLatestVersionID: testSkillVersionID,
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, skills.addedVersion)
-	require.NotNil(t, skills.addedVersion.ExpectedLatestVersionID)
-	require.Equal(t, testSkillVersionID, *skills.addedVersion.ExpectedLatestVersionID)
-	require.NotNil(t, skills.addedVersion.DerivedFromVersionID)
-	require.Equal(t, testSkillVersionID, *skills.addedVersion.DerivedFromVersionID)
 }
 
 func TestUpdateSkillMetadataLeavesUnspecifiedFieldsAndTagsUntouched(t *testing.T) {
@@ -872,7 +847,7 @@ func TestSkillsToolResultLeavesUnexpectedFailuresAsErrors(t *testing.T) {
 func TestSkillsToolsAreDeclaredWithAndWithoutTheirDependencies(t *testing.T) {
 	t.Parallel()
 
-	wanted := []string{"list_skills", "get_skill", "list_skill_versions", "create_skill", "add_skill_version", "update_skill_metadata", "distribute_skill", "list_skill_distributions", "undistribute_skill", "link_skill_to_mcp", "unlink_skill_from_mcp", "list_skill_insights", "compare_skill_versions"}
+	wanted := []string{"list_skills", "get_skill", "list_skill_versions", "create_skill", "propose_skill_change", "update_skill_metadata", "distribute_skill", "list_skill_distributions", "undistribute_skill", "link_skill_to_mcp", "unlink_skill_from_mcp", "list_skill_insights", "compare_skill_versions"}
 
 	for _, test := range []struct {
 		name  string
@@ -1431,39 +1406,6 @@ func TestCreateSkillRefusesAmbiguousOrInvalidFileContent(t *testing.T) {
 	require.Nil(t, skills.created, "a malformed file never reaches the skills service")
 }
 
-func TestAddSkillVersionKeepsOmittedFilesDistinctFromEmpty(t *testing.T) {
-	t.Parallel()
-
-	skills := &recordingSkillsManagement{
-		skill:         testSkill(),
-		latestVersion: testSkillVersion("---\nname: add-mcp\n---\n"),
-		recordResult: &genskills.RecordSkillResult{
-			Skill:          testSkill(),
-			Version:        testSkillVersion("---\nname: add-mcp\n---\n"),
-			CreatedSkill:   false,
-			CreatedVersion: true,
-		},
-	}
-	service := testSkillsService(t, skills)
-	input := AddSkillVersionInput{
-		ProjectSlug:             testSkillProjectSlug,
-		SkillID:                 testSkillID,
-		Content:                 "---\nname: add-mcp\n---\n",
-		ExpectedLatestVersionID: testSkillVersionID,
-		Files:                   nil,
-	}
-
-	_, err := service.AddSkillVersion(t.Context(), testPrincipal(), input)
-	require.NoError(t, err)
-	require.Nil(t, skills.addedVersion.Files, "omitted files keep the current version's files")
-
-	input.Files = []SkillFileToolInput{}
-	_, err = service.AddSkillVersion(t.Context(), testPrincipal(), input)
-	require.NoError(t, err)
-	require.NotNil(t, skills.addedVersion.Files, "an empty list removes every supporting file")
-	require.Empty(t, skills.addedVersion.Files)
-}
-
 func TestApproveSkillSuggestionKeepsOmittedFilesDistinctFromEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -1744,4 +1686,49 @@ func TestGetSkillFileToolIsAReadForMembers(t *testing.T) {
 		return
 	}
 	t.Fatal("get_skill_file is not registered")
+}
+
+func TestProposeSkillChangeOpensAChangeRequestAndSaysNothingChanged(t *testing.T) {
+	t.Parallel()
+
+	skills := &recordingSkillsManagement{skill: testSkill(), latestVersion: testSkillVersion("---\nname: add-mcp\n---\n")}
+	service := testSkillsService(t, skills)
+	input := ProposeSkillChangeInput{
+		ProjectSlug: testSkillProjectSlug,
+		SkillID:     testSkillID,
+		Title:       "Add a rollback step",
+		Description: "  ",
+		Content:     "---\nname: add-mcp\n---\nRoll back.\n",
+		Files:       nil,
+	}
+
+	proposal, err := service.ProposeSkillChange(t.Context(), testPrincipal(), input)
+	require.NoError(t, err)
+	require.Equal(t, "open", proposal.Status)
+	require.Equal(t, testSkillID, proposal.SkillID)
+	require.NotEmpty(t, proposal.ChangeRequestID)
+	require.Contains(t, proposal.PendingMessage, "unchanged")
+	require.Nil(t, skills.proposedChange.Description, "a blank description is not sent")
+	require.Nil(t, skills.proposedChange.Files, "omitted files keep the current version's files")
+	require.Nil(t, skills.proposedChange.BaseVersionID, "an omitted base is not sent")
+
+	input.ExpectedLatestVersionID = testSkillVersionID
+	_, err = service.ProposeSkillChange(t.Context(), testPrincipal(), input)
+	require.NoError(t, err)
+	require.NotNil(t, skills.proposedChange.BaseVersionID)
+	require.Equal(t, testSkillVersionID, *skills.proposedChange.BaseVersionID, "the version the change was written against is sent as its base")
+	input.ExpectedLatestVersionID = ""
+
+	input.Files = []SkillFileToolInput{}
+	_, err = service.ProposeSkillChange(t.Context(), testPrincipal(), input)
+	require.NoError(t, err)
+	require.NotNil(t, skills.proposedChange.Files, "an empty list removes every supporting file")
+	require.Empty(t, skills.proposedChange.Files)
+
+	input.Title = "  "
+	_, err = service.ProposeSkillChange(t.Context(), testPrincipal(), input)
+	code, message, ok := skillsRefusalCode(err)
+	require.True(t, ok, "a blank title is a refusal the caller can act on")
+	require.Equal(t, "invalid_request", code)
+	require.Contains(t, message, "needs a title")
 }

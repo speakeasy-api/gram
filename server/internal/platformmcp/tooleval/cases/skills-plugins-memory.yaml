@@ -141,9 +141,9 @@
   args:
     project_slug: default
     content: post a summary in the incident channel
-- id: skill-add-version-group-by-component
+- id: skill-propose-change-group-by-component
   prompt: Change release-notes in Default so the agent groups every change by component before writing the summary.
-  expect: [add_skill_version]
+  expect: [propose_skill_change]
   allow: [list_skills, get_skill, list_skill_versions]
   args:
     project_slug: default

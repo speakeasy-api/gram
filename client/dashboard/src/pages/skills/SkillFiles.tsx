@@ -90,21 +90,44 @@ function countTreeRows(paths: readonly string[]): number {
   return paths.length + folders.size;
 }
 
-/** The navigable tree of a skill version's files, SKILL.md first. */
+// The marks compare skill content, so the tooltips say so, not "git". Only a
+// review of a change marks its files; a version's own tree carries no marks.
+const STATE_TITLES = {
+  gitStatusTitles: {
+    added: "Added by this change",
+    modified: "Changed by this change",
+    deleted: "Removed by this change",
+  },
+  containsGitStatusTitle: "Holds files this change touches",
+};
+
+/**
+ * The navigable tree of a skill's files, SKILL.md first. It lists a whole
+ * version by default; a review of a change lists only the files that differ.
+ */
 export function SkillFileList({
   files,
   selectedPath,
   onSelect,
   states,
+  manifest = true,
+  label = "Skill files",
 }: {
-  files: SkillFile[];
+  files: readonly { path: string }[];
   selectedPath: string;
   onSelect: (path: string) => void;
-  /** Files added or modified since the version before, marked at the row end. */
+  /** Files a change adds, modifies or removes, marked at the row end. */
   states?: ReadonlyMap<string, SkillFileState>;
+  /** Whether SKILL.md is listed. Off when the list holds only changed files and SKILL.md is not one. */
+  manifest?: boolean;
+  /** Names the tree for assistive technology. */
+  label?: string;
 }): JSX.Element {
   const { theme } = useConfig();
-  const paths = useMemo(() => skillTreePaths(files), [files]);
+  const paths = useMemo(
+    () => (manifest ? skillTreePaths(files) : files.map((file) => file.path)),
+    [files, manifest],
+  );
   const known = useMemo(() => new Set(paths), [paths]);
 
   // The model is created once, so its callbacks read the latest props here.
@@ -118,14 +141,7 @@ export function SkillFileList({
     initialSelectedPaths: [selectedPath],
     itemHeight: TREE_ROW_HEIGHT,
     unsafeCSS: TREE_FOLDER_CSS,
-    // The marks compare skill versions, so the tooltips say so, not "git".
-    labels: {
-      gitStatusTitles: {
-        added: "Added in this version",
-        modified: "Changed in this version",
-      },
-      containsGitStatusTitle: "Holds files changed in this version",
-    },
+    labels: STATE_TITLES,
     onSelectionChange: (selected) => {
       const path = selected.length === 1 ? selected[0] : undefined;
       if (
@@ -164,7 +180,7 @@ export function SkillFileList({
 
   const rows = Math.min(countTreeRows(paths), TREE_MAX_ROWS);
   return (
-    <nav aria-label="Skill files">
+    <nav aria-label={label}>
       <FileTree
         model={model}
         style={

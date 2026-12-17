@@ -3,6 +3,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
   buildSkillArchive,
+  compareSkillPaths,
+  countChangedFiles,
   diffSkillFiles,
   isLikelyTextFile,
   isMediaTypeOnlyChange,
@@ -662,6 +664,55 @@ describe("skillFileStates", () => {
       ["SKILL.md", "modified"],
       ["b.sh", "modified"],
       ["c.md", "added"],
+    ]);
+  });
+});
+
+describe("countChangedFiles", () => {
+  const meta = (path: string, sha256: string) => ({
+    path,
+    sha256,
+    sizeBytes: 1,
+    contentType: "text/plain",
+  });
+
+  it("counts added, removed and changed files, and SKILL.md when it differs", () => {
+    const before = {
+      content: "old",
+      files: [meta("a.md", "1"), meta("b.sh", "1"), meta("gone.md", "1")],
+    };
+    const after = {
+      content: "new",
+      files: [meta("a.md", "1"), meta("b.sh", "2"), meta("c.md", "1")],
+    };
+    // b.sh changed, gone.md removed, c.md added, and SKILL.md.
+    expect(countChangedFiles(before, after)).toBe(4);
+    expect(countChangedFiles(before, { ...after, content: "old" })).toBe(3);
+  });
+
+  it("is zero when both sides hold the same files", () => {
+    const side = { content: "same", files: [meta("a.md", "1")] };
+    expect(countChangedFiles(side, { ...side })).toBe(0);
+  });
+});
+
+describe("compareSkillPaths", () => {
+  it("orders paths as the file tree does", () => {
+    const paths = [
+      "zeta.md",
+      "scripts/run.sh",
+      "alpha.md",
+      "SKILL.md",
+      "references/deep/note.md",
+      "references/a.md",
+    ];
+    expect([...paths].sort(compareSkillPaths)).toEqual([
+      "SKILL.md",
+      "references/deep/note.md",
+      "references/a.md",
+      "scripts/run.sh",
+      "alpha.md",
+      "zeta.md",
     ]);
   });
 });

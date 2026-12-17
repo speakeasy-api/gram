@@ -1,4 +1,5 @@
 import { invalidateAllSkill } from "@gram/client/react-query/skill.js";
+import { invalidateAllSkillChangeRequests } from "@gram/client/react-query/skillChangeRequests.js";
 import { invalidateAllSkillDistributions } from "@gram/client/react-query/skillDistributions.js";
 import { invalidateAllSkillEfficacyInsights } from "@gram/client/react-query/skillEfficacyInsights.js";
 import { invalidateAllSkillFeedback } from "@gram/client/react-query/skillFeedback.js";
@@ -16,6 +17,7 @@ export async function invalidateSkillQueries(
     invalidateAllSkill(queryClient),
     invalidateAllSkillDistributions(queryClient),
     invalidateAllSkillVersions(queryClient),
+    invalidateAllSkillChangeRequests(queryClient),
     invalidateAllSkillSuggestions(queryClient),
     invalidateAllSkillFeedback(queryClient),
     invalidateAllSkillEfficacyInsights(queryClient),

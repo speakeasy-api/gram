@@ -12,11 +12,6 @@ func CreateSkillsPath() string {
 	return "/rpc/skills.create"
 }
 
-// AddVersionSkillsPath returns the URL path to the skills service addVersion HTTP endpoint.
-func AddVersionSkillsPath() string {
-	return "/rpc/skills.addVersion"
-}
-
 // RestoreVersionSkillsPath returns the URL path to the skills service restoreVersion HTTP endpoint.
 func RestoreVersionSkillsPath() string {
 	return "/rpc/skills.restoreVersion"
@@ -85,6 +80,36 @@ func ListUnknownActivationsSkillsPath() string {
 // ListVersionsSkillsPath returns the URL path to the skills service listVersions HTTP endpoint.
 func ListVersionsSkillsPath() string {
 	return "/rpc/skills.listVersions"
+}
+
+// CreateChangeRequestSkillsPath returns the URL path to the skills service createChangeRequest HTTP endpoint.
+func CreateChangeRequestSkillsPath() string {
+	return "/rpc/skills.createChangeRequest"
+}
+
+// UpdateChangeRequestSkillsPath returns the URL path to the skills service updateChangeRequest HTTP endpoint.
+func UpdateChangeRequestSkillsPath() string {
+	return "/rpc/skills.updateChangeRequest"
+}
+
+// MergeChangeRequestSkillsPath returns the URL path to the skills service mergeChangeRequest HTTP endpoint.
+func MergeChangeRequestSkillsPath() string {
+	return "/rpc/skills.mergeChangeRequest"
+}
+
+// CloseChangeRequestSkillsPath returns the URL path to the skills service closeChangeRequest HTTP endpoint.
+func CloseChangeRequestSkillsPath() string {
+	return "/rpc/skills.closeChangeRequest"
+}
+
+// ListChangeRequestsSkillsPath returns the URL path to the skills service listChangeRequests HTTP endpoint.
+func ListChangeRequestsSkillsPath() string {
+	return "/rpc/skills.listChangeRequests"
+}
+
+// GetChangeRequestFileSkillsPath returns the URL path to the skills service getChangeRequestFile HTTP endpoint.
+func GetChangeRequestFileSkillsPath() string {
+	return "/rpc/skills.getChangeRequestFile"
 }
 
 // GetVersionFileSkillsPath returns the URL path to the skills service getVersionFile HTTP endpoint.

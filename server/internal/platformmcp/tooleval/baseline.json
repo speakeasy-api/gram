@@ -1369,12 +1369,6 @@
         "runs": 3
       }
     },
-    "skill-add-version-group-by-component": {
-      "progressive": {
-        "passes": 3,
-        "runs": 3
-      }
-    },
     "skill-compare-versions": {
       "progressive": {
         "passes": 3,

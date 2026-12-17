@@ -88,7 +88,7 @@ var cardTools = map[string]cardSpec{
 	"list_skill_suggestions":   {kind: cardKindList, route: "P/skills", label: "Open skills"},
 	"list_skill_distributions": {kind: cardKindList, route: "P/skills/{skill}", label: "Open skill"},
 	"create_skill":             {kind: cardKindReceipt, route: "P/skills/{skill}", label: "Open skill"},
-	"add_skill_version":        {kind: cardKindReceipt, route: "P/skills/{skill}", label: "Open skill"},
+	"propose_skill_change":     {kind: cardKindReceipt, route: "P/skills/{skill}/changes", label: "Open change requests"},
 	"update_skill_metadata":    {kind: cardKindReceipt, route: "P/skills/{skill}/settings", label: "Open skill settings"},
 	"distribute_skill":         {kind: cardKindReceipt, route: "P/skills/{skill}", label: "Open skill"},
 	"undistribute_skill":       {kind: cardKindReceipt, route: "P/skills/{skill}", label: "Open skill"},

@@ -45,6 +45,9 @@ vi.mock("@gram/client/react-query/skill.js", () => ({
 vi.mock("@gram/client/react-query/skillDistributions.js", () => ({
   invalidateAllSkillDistributions: testState.invalidateDistributions,
 }));
+vi.mock("@gram/client/react-query/skillChangeRequests.js", () => ({
+  invalidateAllSkillChangeRequests: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@gram/client/react-query/skillVersions.js", () => ({
   invalidateAllSkillVersions: testState.invalidateVersions,
 }));

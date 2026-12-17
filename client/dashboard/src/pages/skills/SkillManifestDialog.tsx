@@ -2,6 +2,7 @@ import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Dialog } from "@/components/ui/Dialog";
+import { Input } from "@/components/moon/input";
 import { Textarea } from "@/components/moon/textarea";
 import { Text } from "@/components/ui/Text";
 import { useQueryState } from "nuqs";
@@ -12,9 +13,11 @@ import type { SkillFile } from "@gram/client/models/components/skillfile.js";
 import type { SkillFileInput } from "@gram/client/models/components/skillfileinput.js";
 import { useGramContext } from "@gram/client/react-query/_context.js";
 import { buildSkillVersionFileQuery } from "@gram/client/react-query/skillVersionFile.core.js";
-import { useAddSkillVersionMutation } from "@gram/client/react-query/addSkillVersion.js";
 import { useApproveSkillSuggestionMutation } from "@gram/client/react-query/approveSkillSuggestion.js";
 import { useCreateSkillMutation } from "@gram/client/react-query/createSkill.js";
+import { useCreateSkillChangeRequestMutation } from "@gram/client/react-query/createSkillChangeRequest.js";
+import { buildSkillChangeRequestFileQuery } from "@gram/client/react-query/skillChangeRequestFile.core.js";
+import { useUpdateSkillChangeRequestMutation } from "@gram/client/react-query/updateSkillChangeRequest.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -42,7 +45,15 @@ import {
 } from "./skill-files";
 import { SkillValidationErrors } from "./SkillValidationErrors";
 
-export type SkillManifestDialogMode = "create" | "edit" | "approve-suggestion";
+export type SkillManifestDialogMode =
+  | "create"
+  | "propose"
+  | "edit-proposal"
+  | "approve-suggestion";
+
+/** The server's limits on a change request's title and description. */
+const MAX_PROPOSAL_TITLE_LENGTH = 200;
+const MAX_PROPOSAL_DESCRIPTION_LENGTH = 4000;
 
 const MODE_COPY: Record<
   SkillManifestDialogMode,
@@ -54,11 +65,17 @@ const MODE_COPY: Record<
       "Paste a SKILL.md manifest, or upload a skill folder or .zip to include its scripts, references, and assets.",
     submit: "Add skill",
   },
-  edit: {
-    title: "Edit skill",
+  propose: {
+    title: "Propose a change",
     description:
-      "Edit SKILL.md or its supporting files. Saving records your changes as a new immutable version.",
-    submit: "Save new version",
+      "Edit SKILL.md or its supporting files. Nothing changes for agents until someone merges your change on the Change Requests tab.",
+    submit: "Propose change",
+  },
+  "edit-proposal": {
+    title: "Edit proposed change",
+    description:
+      "Change what this proposal contains. Nothing changes for agents until someone merges it.",
+    submit: "Save change",
   },
   "approve-suggestion": {
     title: "Edit and approve suggestion",
@@ -76,6 +93,7 @@ export function SkillManifestDialog({
   derivedFromVersionId,
   suggestionId,
   onSuggestionApproved,
+  changeRequest,
   initialContent = "",
   existingFiles = [],
   supportingFileChanges = [],
@@ -88,6 +106,16 @@ export function SkillManifestDialog({
   derivedFromVersionId?: string;
   suggestionId?: string;
   onSuggestionApproved?: (outcome: ApproveSkillSuggestionResultOutcome) => void;
+  /** The change request being edited, in edit-proposal mode. */
+  changeRequest?: {
+    id: string;
+    title: string;
+    description?: string;
+    /** The revision the editor opened, which a save must still match. */
+    revision: number;
+    /** True when the skill has moved past the version it was written against. */
+    outOfDate?: boolean;
+  };
   initialContent?: string;
   /** Supporting files of the version being edited, kept unless the user changes them. */
   existingFiles?: SkillFile[];
@@ -112,6 +140,24 @@ export function SkillManifestDialog({
   // An edited approval does not upload files: the version keeps the base
   // files, with whichever suggested file changes the reviewer keeps.
   const managesFiles = mode !== "approve-suggestion";
+  // A proposal is saved as a change request, not as a version.
+  const proposes = mode === "propose" || mode === "edit-proposal";
+  const [proposalTitle, setProposalTitle] = useState(
+    changeRequest?.title ?? "",
+  );
+  const [proposalDescription, setProposalDescription] = useState(
+    changeRequest?.description ?? "",
+  );
+  const [proposalError, setProposalError] = useState<string | null>(null);
+  // An out-of-date proposal stays written against its old base unless its
+  // editor says it now holds the current version's edits.
+  const [markCurrent, setMarkCurrent] = useState(false);
+  // The revision the editor opened with. A refetch can replace the prop while
+  // the draft on screen is still the one that was opened, so a save names
+  // this one and the server refuses it if someone saved in between.
+  const [openedRevision, setOpenedRevision] = useState(changeRequest?.revision);
+  const offersMarkCurrent =
+    mode === "edit-proposal" && changeRequest?.outOfDate === true;
   const initialDraftFiles = (): DraftSkillFile[] =>
     existingFiles.map((file) => ({
       kind: "existing",
@@ -141,13 +187,6 @@ export function SkillManifestDialog({
   );
   const [continuing, setContinuing] = useState(false);
   const [persistedSkillId, setPersistedSkillId] = useState<string | null>(null);
-  const [parentVersionId, setParentVersionId] = useState(derivedFromVersionId);
-  // The version the dialog believes is current, sent as the precondition for
-  // a file-set replacement. Kept apart from parentVersionId (lineage): a save
-  // that matches a historical version returns that version without making
-  // it current, so only a newly created version moves this forward.
-  const [expectedLatestId, setExpectedLatestId] =
-    useState(derivedFromVersionId);
   // The version that seeded the draft's kept files. Pinned so their bytes are
   // read from that version even if a newer one arrives while editing.
   const [baseVersionId, setBaseVersionId] = useState(derivedFromVersionId);
@@ -173,11 +212,13 @@ export function SkillManifestDialog({
     null,
   );
   const createMutation = useCreateSkillMutation();
-  const addVersionMutation = useAddSkillVersionMutation();
   const approveSuggestionMutation = useApproveSkillSuggestionMutation();
+  const createChangeRequestMutation = useCreateSkillChangeRequestMutation();
+  const updateChangeRequestMutation = useUpdateSkillChangeRequestMutation();
   const isPending =
+    createChangeRequestMutation.isPending ||
+    updateChangeRequestMutation.isPending ||
     createMutation.isPending ||
-    addVersionMutation.isPending ||
     approveSuggestionMutation.isPending;
   const isBusy = isPending || reconcilingApproval || preparingSave;
   // A folder, .zip or SKILL.md being read replaces the draft when it lands,
@@ -190,10 +231,15 @@ export function SkillManifestDialog({
     noOpContent === content && noOpFilesRevision === filesRevision;
   const filesChanged = filesRevision > 0;
   const nameWarning = rootNameWarning(content, uploadRootDir);
-  const submitLabel = persistedSkillId ? "Add version" : copy.submit;
+  const submitLabel = persistedSkillId ? "Propose fix" : copy.submit;
 
   const reset = (): void => {
     setContent(initialContent);
+    setProposalTitle(changeRequest?.title ?? "");
+    setProposalDescription(changeRequest?.description ?? "");
+    setProposalError(null);
+    setMarkCurrent(false);
+    setOpenedRevision(changeRequest?.revision);
     setFieldError(null);
     setMutationError(null);
     setReconcilingApproval(false);
@@ -201,8 +247,6 @@ export function SkillManifestDialog({
     setSavedResult(null);
     setContinuing(false);
     setPersistedSkillId(null);
-    setParentVersionId(derivedFromVersionId);
-    setExpectedLatestId(derivedFromVersionId);
     setBaseVersionId(derivedFromVersionId);
     setNoOpContent(null);
     setNoOpFilesRevision(null);
@@ -214,7 +258,6 @@ export function SkillManifestDialog({
     fileReadSeq.current += 1;
     setReadingFile(false);
     createMutation.reset();
-    addVersionMutation.reset();
     approveSuggestionMutation.reset();
   };
 
@@ -241,7 +284,25 @@ export function SkillManifestDialog({
           return { path: file.path, content };
         }
         // A kept file's bytes live on the server; fetch them so the request
-        // can carry the complete new set.
+        // can carry the complete new set. A proposal being edited holds its
+        // own copy of every file.
+        if (mode === "edit-proposal") {
+          if (!skillId || !changeRequest) {
+            throw new Error(`Unable to keep ${file.path}.`);
+          }
+          const proposed = await queryClient.fetchQuery(
+            buildSkillChangeRequestFileQuery(client, {
+              skillId,
+              changeRequestId: changeRequest.id,
+              path: file.path,
+            }),
+          );
+          return {
+            path: file.path,
+            content: proposed.content,
+            contentType: file.contentType,
+          };
+        }
         if (!fileSkillId || !baseVersionId) {
           throw new Error(`Unable to keep ${file.path}.`);
         }
@@ -283,7 +344,11 @@ export function SkillManifestDialog({
     const fileErrors =
       managesFiles && filesChanged ? validateSkillFiles(draftFiles) : [];
     setFilesErrors(fileErrors);
-    if (validationError || fileErrors.length > 0) return;
+    const title = proposalTitle.trim();
+    const titleError =
+      proposes && !title ? "Give the change a short title." : null;
+    setProposalError(titleError);
+    if (validationError || fileErrors.length > 0 || titleError) return;
 
     try {
       if (mode === "approve-suggestion") {
@@ -347,45 +412,83 @@ export function SkillManifestDialog({
         return;
       }
 
-      let result: RecordSkillResult;
-      const versionSkillId = persistedSkillId ?? skillId;
-      const files = await resolveFileInputs();
-      if (mode === "create" && !versionSkillId) {
-        result = await createMutation.mutateAsync({
-          request: { createSkillRequestBody: { content, files } },
-        });
-      } else {
-        if (!versionSkillId) {
-          setMutationError("A skill ID is required to add a version.");
+      if (proposes) {
+        if (!skillId) {
+          setMutationError("A skill ID is required to propose a change.");
           return;
         }
-        result = await addVersionMutation.mutateAsync({
+        const proposal = {
+          id: skillId,
+          title,
+          description: proposalDescription.trim() || undefined,
+          content,
+          files: await resolveFileInputs(),
+        };
+        if (mode === "edit-proposal") {
+          if (!changeRequest || openedRevision === undefined) {
+            setMutationError("A change request is required to save this.");
+            return;
+          }
+          await updateChangeRequestMutation.mutateAsync({
+            request: {
+              updateSkillChangeRequestRequestBody: {
+                ...proposal,
+                changeRequestId: changeRequest.id,
+                revision: openedRevision,
+                // Without it the draft keeps its base, so a stale draft stays
+                // out of date and cannot be merged over newer edits.
+                baseVersionId:
+                  offersMarkCurrent && markCurrent ? baseVersionId : undefined,
+              },
+            },
+          });
+          toast.success("Change saved");
+        } else {
+          await createChangeRequestMutation.mutateAsync({
+            request: {
+              // The version the draft was written against. The server
+              // refuses it once the skill has moved past that version.
+              createSkillChangeRequestRequestBody: {
+                ...proposal,
+                baseVersionId,
+              },
+            },
+          });
+          toast.success(
+            "Change proposed. Review it on the Change Requests tab.",
+          );
+        }
+        await invalidateSkillQueries(queryClient);
+        handleOpenChange(false);
+        return;
+      }
+
+      const files = await resolveFileInputs();
+      if (persistedSkillId) {
+        // The skill already exists, so a further edit is proposed like any
+        // other change to it.
+        await createChangeRequestMutation.mutateAsync({
           request: {
-            addSkillVersionRequestBody: {
-              id: versionSkillId,
+            createSkillChangeRequestRequestBody: {
+              id: persistedSkillId,
+              title: "Fix SKILL.md",
               content,
-              derivedFromVersionId: parentVersionId,
-              // A replacement file set is built from the draft's view of the
-              // files, so reject it if another edit landed in the meantime
-              // rather than silently drop that edit's files.
-              expectedLatestVersionId:
-                files === undefined ? undefined : expectedLatestId,
               files,
             },
           },
         });
+        toast.success("Change proposed. Review it on the Change Requests tab.");
+        await invalidateSkillQueries(queryClient);
+        handleOpenChange(false);
+        void setSelectedSkillId(persistedSkillId);
+        return;
       }
+      const result: RecordSkillResult = await createMutation.mutateAsync({
+        request: { createSkillRequestBody: { content, files } },
+      });
 
       if (!result.createdVersion) {
         setPersistedSkillId(result.skill.id);
-        setParentVersionId(result.version.id);
-        // Add skill starts without a precondition. A duplicate match may be
-        // a historical version, so guard later replacements with the
-        // skill's current version rather than the matched one. A token
-        // already pinned in edit mode is kept.
-        if (!expectedLatestId && result.skill.latestVersionId) {
-          setExpectedLatestId(result.skill.latestVersionId);
-        }
         setNoOpContent(content);
         setNoOpFilesRevision(filesRevision);
         setSavedResult(result);
@@ -395,24 +498,6 @@ export function SkillManifestDialog({
       await invalidateSkillQueries(queryClient);
       if (!result.version.specValid) {
         setPersistedSkillId(result.skill.id);
-        setParentVersionId(result.version.id);
-        // A newly created version is now the current one.
-        setExpectedLatestId(result.version.id);
-        // A manifest-only save inherited the current files, which may
-        // include ones another editor added while the draft was open. Seed
-        // the draft from what was saved, so a later replacement that passes
-        // the new precondition does not drop them.
-        if (files === undefined) {
-          setDraftFiles(
-            result.version.files.map((file) => ({
-              kind: "existing",
-              path: file.path,
-              sizeBytes: file.sizeBytes,
-              contentType: file.contentType,
-            })),
-          );
-          setBaseVersionId(result.version.id);
-        }
         setNoOpContent(null);
         setSavedResult(result);
         return;
@@ -535,9 +620,80 @@ export function SkillManifestDialog({
 
           {continuing && (
             <Text small muted role="status">
-              Future saves add versions to this saved skill. Change the manifest
-              before saving again.
+              This skill is saved. A further save proposes your edit as a change
+              request on it. Change the manifest before saving again.
             </Text>
+          )}
+
+          {proposes && (
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <label
+                  htmlFor={`${fieldId}-title`}
+                  className="text-sm font-medium"
+                >
+                  Title
+                </label>
+                <Input
+                  id={`${fieldId}-title`}
+                  value={proposalTitle}
+                  maxLength={MAX_PROPOSAL_TITLE_LENGTH}
+                  disabled={isBusy}
+                  placeholder="What does this change do?"
+                  aria-invalid={proposalError !== null}
+                  onChange={(event) => {
+                    setProposalTitle(event.target.value);
+                    setProposalError(null);
+                  }}
+                />
+                {proposalError && (
+                  <Text small role="alert" className="text-destructive">
+                    {proposalError}
+                  </Text>
+                )}
+              </div>
+              <div className="space-y-2">
+                <label
+                  htmlFor={`${fieldId}-description`}
+                  className="text-sm font-medium"
+                >
+                  Description (optional)
+                </label>
+                <Textarea
+                  id={`${fieldId}-description`}
+                  value={proposalDescription}
+                  rows={2}
+                  maxLength={MAX_PROPOSAL_DESCRIPTION_LENGTH}
+                  disabled={isBusy}
+                  placeholder="Why is it needed?"
+                  onChange={(event) =>
+                    setProposalDescription(event.target.value)
+                  }
+                />
+              </div>
+              {offersMarkCurrent && (
+                <label className="flex items-start gap-2 text-sm">
+                  <Checkbox
+                    className="mt-0.5"
+                    checked={markCurrent}
+                    disabled={isBusy}
+                    onCheckedChange={(checked) =>
+                      setMarkCurrent(checked === true)
+                    }
+                  />
+                  <span className="space-y-1">
+                    <span className="block font-medium">
+                      Mark as written against the current version
+                    </span>
+                    <Text as="span" small muted className="block">
+                      The skill changed after this was proposed. Merging
+                      replaces the current version with this proposal, so check
+                      that it keeps the newer edits first.
+                    </Text>
+                  </span>
+                </label>
+              )}
+            </div>
           )}
 
           <div className="space-y-2">
@@ -689,7 +845,7 @@ export function SkillManifestDialog({
               files={draftFiles}
               errors={filesErrors}
               nameWarning={nameWarning}
-              replacesOnUpload={mode === "edit"}
+              replacesOnUpload={proposes}
               disabled={draftLocked || savedInvalid}
               onRemove={removeFile}
             />
@@ -963,8 +1119,8 @@ function SavedManifestResult({
         <SkillValidationErrors errors={result.version.validationErrors} />
       )}
       <Text small muted>
-        Continue editing keeps this saved skill selected. Future saves create
-        immutable versions of it.
+        Continue editing keeps this saved skill selected. A further save
+        proposes your edit as a change request on it.
       </Text>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={onView}>

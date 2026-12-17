@@ -533,7 +533,14 @@ func (s *seeder) postflightCore(ctx context.Context) error {
 		{
 			what:  "skill version files",
 			count: byProject(s.q.PostflightCountSkillVersionFiles),
-			fail:  postflightMustEqual(int64(len(skillRunbookV2Files)), fmt.Sprintf("expected %d skill version files, found %%d", len(skillRunbookV2Files))),
+			// Only runbook v2 stores supporting files.
+			fail: postflightMustEqual(int64(len(skillRunbookV2Files)), fmt.Sprintf("expected %d skill version files, found %%d", len(skillRunbookV2Files))),
+		},
+		{
+			what:  "skill change requests",
+			count: byProject(s.q.PostflightCountSkillChangeRequests),
+			// Two open, one merged and one closed, all on the runbook.
+			fail: postflightMustEqual(4, "expected 4 skill change requests, found %d"),
 		},
 		{
 			what:  "hosted toolset wrappers",

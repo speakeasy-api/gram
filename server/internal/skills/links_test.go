@@ -427,7 +427,7 @@ func TestSkillLinkFollowingLatestNeedsServableVersion(t *testing.T) {
 	link, err := ti.service.Link(ctx, linkToServer(skillID, server.id, &pinned))
 	require.NoError(t, err)
 
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: skillID, Content: "---\nname: servable-link\ndescription: Authored.\ncompatibility: \"\"\n---\n\n# Authored\n",
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
@@ -453,7 +453,7 @@ func TestSkillLinkFollowingLatestNeedsServableVersion(t *testing.T) {
 
 	// An authored version that is not valid leaves the tracking link with
 	// nothing to serve, and the listing reports it before a load fails.
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: captureOnlyID, Content: "---\nname: servable-link-captured\ndescription: Authored.\ncompatibility: \"\"\n---\n\n# Authored\n",
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})

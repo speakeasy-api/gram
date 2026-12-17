@@ -477,7 +477,7 @@ var knownPlatformMCPToolNames = map[string]struct{}{
 	"approve_skill_suggestion":              {},
 	"dismiss_skill_suggestion":              {},
 	"create_skill":                          {},
-	"add_skill_version":                     {},
+	"propose_skill_change":                  {},
 	"update_skill_metadata":                 {},
 	"distribute_skill":                      {},
 	"list_skill_insights":                   {},

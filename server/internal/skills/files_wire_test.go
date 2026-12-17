@@ -37,11 +37,11 @@ func TestGeneratedClientKeepsOmittedFilesDistinctFromEmpty(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			addVersion := encodeThenDecode(t, srv.AddVersionSkillsPath(), cli.EncodeAddVersionRequest(goahttp.RequestEncoder), &gen.AddVersionPayload{
-				ID: skillID, Content: "---\nname: x\n---\n", Files: test.files,
-				DerivedFromVersionID: nil, ExpectedLatestVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+			proposed := encodeThenDecode(t, srv.CreateChangeRequestSkillsPath(), cli.EncodeCreateChangeRequestRequest(goahttp.RequestEncoder), &gen.CreateChangeRequestPayload{
+				ID: skillID, Title: "Change", Description: nil, Content: "---\nname: x\n---\n", Files: test.files, BaseVersionID: nil,
+				SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 			}, func(r *http.Request) (any, error) {
-				payload, err := srv.DecodeAddVersionRequest(nil, skillsRequestDecoder)(r)
+				payload, err := srv.DecodeCreateChangeRequestRequest(nil, skillsRequestDecoder)(r)
 				if err != nil {
 					return nil, err
 				}
@@ -66,7 +66,7 @@ func TestGeneratedClientKeepsOmittedFilesDistinctFromEmpty(t *testing.T) {
 				return payload.Files, nil
 			})
 
-			for _, decoded := range []any{addVersion, approve, create} {
+			for _, decoded := range []any{proposed, approve, create} {
 				files, ok := decoded.([]*types.SkillFileInput)
 				require.True(t, ok)
 				if test.wantIn {

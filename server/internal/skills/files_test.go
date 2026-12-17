@@ -47,9 +47,8 @@ func createSkillWithFiles(t *testing.T, ctx context.Context, ti *testInstance, c
 func addVersion(t *testing.T, ctx context.Context, ti *testInstance, skillID, content string, files []*types.SkillFileInput) *gen.RecordSkillResult {
 	t.Helper()
 
-	result, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+	result, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 		ID: skillID, Content: content, Files: files,
-		DerivedFromVersionID: nil, ExpectedLatestVersionID: nil,
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
@@ -164,17 +163,19 @@ func TestSkillsAddVersionFilesCarryForwardReplaceAndClear(t *testing.T) {
 	require.Equal(t, []string{"scripts/new.py"}, filePaths(afterRestore.Version.Files))
 }
 
-func TestSkillsAddVersionCarryForwardIdenticalIsNoOp(t *testing.T) {
+func TestSkillsProposingTheCurrentTreeIsRefused(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
 	content := skillManifest("files-noop", "Same.", "# Same")
 	created := createSkillWithFiles(t, ctx, ti, content, []*types.SkillFileInput{fileInput("references/a.md", "a")})
 
-	again := addVersion(t, ctx, ti, created.Skill.ID, content, nil)
-	require.False(t, again.CreatedVersion)
-	require.Equal(t, created.Version.ID, again.Version.ID)
-	require.Equal(t, created.Version.Files, again.Version.Files)
+	// Omitted files stand for the current ones, so this proposes nothing.
+	_, err := ti.service.CreateChangeRequest(ctx, &gen.CreateChangeRequestPayload{
+		ID: created.Skill.ID, Title: "Same", Description: nil, Content: content, Files: nil, BaseVersionID: nil,
+		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeBadRequest)
 }
 
 func TestSkillsSkillManifestOnlyDigestUnchanged(t *testing.T) {
@@ -223,9 +224,8 @@ func TestSkillsWriteRejectsInvalidFiles(t *testing.T) {
 			requireOopsCode(t, err, oops.CodeBadRequest)
 			require.Contains(t, err.Error(), tc.message)
 
-			_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-				ID: created.Skill.ID, Content: skillManifest("files-invalid", "X.", "body"), Files: tc.files,
-				DerivedFromVersionID: nil, ExpectedLatestVersionID: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
+			_, err = recordNextVersion(ctx, ti.service, &nextVersionPayload{
+				ID: created.Skill.ID, Content: skillManifest("files-invalid", "X.", "body"), Files: tc.files, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 			})
 			requireOopsCode(t, err, oops.CodeBadRequest)
 		})
@@ -363,7 +363,7 @@ func TestSkillsGetVersionFileUpToLoadsContentOnlyWithinTheLimit(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeForbidden)
 }
 
-func TestSkillsCreateOnAnExistingSkillCarriesItsFilesForward(t *testing.T) {
+func TestSkillsCreateOnAnExistingSkillNeverChangesIt(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestService(t)
@@ -374,48 +374,12 @@ func TestSkillsCreateOnAnExistingSkillCarriesItsFilesForward(t *testing.T) {
 	require.False(t, reuploaded.CreatedVersion, "re-uploading the same SKILL.md is a no-op")
 	require.Equal(t, original.Version.ID, reuploaded.Version.ID)
 
-	edited := createSkillWithFiles(t, ctx, ti, skillManifest("files-reupload", "Reupload.", "# V2"), nil)
-	require.True(t, edited.CreatedVersion)
-	require.Equal(t, filePaths(original.Version.Files), filePaths(edited.Version.Files), "omitted files carry forward")
-
-	cleared := createSkillWithFiles(t, ctx, ti, skillManifest("files-reupload", "Reupload.", "# V3"), []*types.SkillFileInput{})
-	require.True(t, cleared.CreatedVersion)
-	require.Empty(t, cleared.Version.Files, "an empty list removes them")
-}
-
-func TestSkillsAddVersionStaleReplayResolvesOmittedFilesFromTheExpectedVersion(t *testing.T) {
-	t.Parallel()
-
-	ctx, ti := newTestService(t)
-	v1 := createSkillWithFiles(t, ctx, ti, skillManifest("files-stale", "Stale.", "# A"), []*types.SkillFileInput{fileInput("references/a.md", "a")})
-	manifestB := skillManifest("files-stale", "Stale.", "# B")
-	v2 := addVersion(t, ctx, ti, v1.Skill.ID, manifestB, []*types.SkillFileInput{fileInput("references/b.md", "b")})
-
-	// A stale caller that read v1 and sends manifest B without files would
-	// have kept v1's files, so v2 is not its replay.
-	_, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID: v1.Skill.ID, Content: manifestB, Files: nil,
-		DerivedFromVersionID: nil, ExpectedLatestVersionID: &v1.Version.ID,
+	// Anything else would change the skill, which create never does.
+	_, err := ti.service.Create(ctx, &gen.CreatePayload{
+		Content: skillManifest("files-reupload", "Reupload.", "# V2"), Files: nil,
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	requireOopsCode(t, err, oops.CodeConflict)
-
-	// A genuine replay of a write based on v1 that kept v1's files is
-	// still a no-op.
-	v3, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID: v1.Skill.ID, Content: skillManifest("files-stale", "Stale.", "# C"), Files: []*types.SkillFileInput{fileInput("references/a.md", "a")},
-		DerivedFromVersionID: nil, ExpectedLatestVersionID: &v2.Version.ID,
-		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
-	})
-	require.NoError(t, err)
-	replayed, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID: v1.Skill.ID, Content: skillManifest("files-stale", "Stale.", "# C"), Files: []*types.SkillFileInput{fileInput("references/a.md", "a")},
-		DerivedFromVersionID: nil, ExpectedLatestVersionID: &v2.Version.ID,
-		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
-	})
-	require.NoError(t, err)
-	require.False(t, replayed.CreatedVersion)
-	require.Equal(t, v3.Version.ID, replayed.Version.ID)
 }
 
 func TestCaptureOfAManifestWithKnownFilesKeepsTheKnownVersion(t *testing.T) {

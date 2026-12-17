@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/skills"
 	"github.com/speakeasy-api/gram/server/internal/skills/skilltree"
@@ -34,8 +35,111 @@ var skillRunbookV2Files = []skilltree.File{
 	},
 }
 
+// skillRunbookProposedFiles are the supporting files an open change request
+// proposes for the runbook: v2's reference document and a changed script.
+var skillRunbookProposedFiles = []skilltree.File{
+	skillRunbookV2Files[0],
+	{
+		Path:        "scripts/failover-check.sh",
+		Content:     []byte("#!/bin/sh\n# Confirms the standby region is healthy, then starts the failover.\nset -eu\necho \"checking standby health\"\necho \"promoting standby\"\n"),
+		ContentType: "",
+	},
+}
+
+// demoChangeRequest is one change request the seed writes for the runbook.
+type demoChangeRequest struct {
+	id          uuid.UUID
+	title       string
+	description string
+	// status is open, merged or closed.
+	status string
+	// base is the version the change was proposed against.
+	base    uuid.UUID
+	content string
+	files   []skilltree.File
+	author  string
+	// hoursAgo is how long ago the change was proposed.
+	hoursAgo int32
+	// resolvedBy and resolvedHoursAgo say who merged or closed the change and
+	// how long ago. Both are unset while it is open.
+	resolvedBy       string
+	resolvedHoursAgo int32
+	// mergedVersion is the version a merged change became.
+	mergedVersion uuid.NullUUID
+}
+
+// demoRunbookChangeRequests lists the runbook's change requests. runbookV2 is
+// the runbook's latest version, written three days before the seed runs, so
+// the merged change is resolved at that same moment.
+func demoRunbookChangeRequests(s *seeder, runbookV2 uuid.UUID) []demoChangeRequest {
+	amara, lucas := s.userID("amara"), s.userID("lucas")
+	// An open or closed change became no version.
+	var noVersion uuid.NullUUID
+	return []demoChangeRequest{
+		{
+			id:          s.fixed("0000-4000-a000-0000000052c2"),
+			title:       "Fail over automatically when the standby is healthy",
+			description: "The health check already knows when a failover is safe, so let it start one.",
+			status:      "open",
+			base:        runbookV2,
+			content:     skillContentRunbookV2,
+			files:       skillRunbookProposedFiles,
+			author:      amara,
+			hoursAgo:    6,
+
+			resolvedBy:       "",
+			resolvedHoursAgo: 0,
+			mergedVersion:    noVersion,
+		},
+		{
+			id:          s.fixed("0000-4000-a000-0000000052c1"),
+			title:       "Add a rollback step",
+			description: "Failovers went wrong twice last month because nobody knew when to roll back.",
+			status:      "open",
+			base:        runbookV2,
+			content:     skillContentRunbookV2 + "- roll back when check_health fails twice after a failover.\n",
+			files:       skillRunbookV2Files,
+			author:      lucas,
+			hoursAgo:    24,
+
+			resolvedBy:       "",
+			resolvedHoursAgo: 0,
+			mergedVersion:    noVersion,
+		},
+		{
+			id:               s.fixed("0000-4000-a000-0000000052c3"),
+			title:            "Page the on-call before a manual failover",
+			description:      "On-call asked for one place that says who to page, and a check to run first.",
+			status:           "merged",
+			base:             s.skillVersionID(3),
+			content:          skillContentRunbookV2,
+			files:            skillRunbookV2Files,
+			author:           amara,
+			hoursAgo:         80,
+			resolvedBy:       lucas,
+			resolvedHoursAgo: 72,
+			mergedVersion:    conv.ToNullUUID(runbookV2),
+		},
+		{
+			id:               s.fixed("0000-4000-a000-0000000052c4"),
+			title:            "Skip the health check on small rollouts",
+			description:      "Rollouts under five nodes rarely fail.",
+			status:           "closed",
+			base:             runbookV2,
+			content:          skillContentRunbookV2 + "- skip check_health on rollouts under five nodes.\n",
+			files:            skillRunbookV2Files,
+			author:           amara,
+			hoursAgo:         50,
+			resolvedBy:       lucas,
+			resolvedHoursAgo: 44,
+			mergedVersion:    noVersion,
+		},
+	}
+}
+
 // skillsRunbookV2 is the runbook's second version, which the drift split and
-// the recent runbook activations point at.
+// the recent runbook activations point at. It is the runbook's latest
+// version, so it is the one distributions serve.
 func (s *seeder) skillsRunbookV2() uuid.UUID { return s.fixed("0000-4000-a000-0000000052b3") }
 
 // skillsManual is the per-skill data of the three manual skills, in
@@ -165,6 +269,53 @@ func (s *seeder) seedSkills(ctx context.Context) error {
 		DerivedFromVersionID: s.skillVersionID(3),
 	}); err != nil {
 		return fmt.Errorf("insert demo runbook v2 lineage: %w", err)
+	}
+
+	// The runbook's change requests, one of each kind the Change Requests tab
+	// lists. Two are open against the latest version: one changes its script,
+	// the other adds a line to SKILL.md. One was merged, and is how v1 became
+	// v2. One was closed without being merged.
+	for _, proposal := range demoRunbookChangeRequests(s, runbookV2) {
+		digest, files, err := skills.CanonicalTreeSHA256(proposal.content, proposal.files)
+		if err != nil {
+			return fmt.Errorf("digest demo runbook change request %q: %w", proposal.title, err)
+		}
+		resolved := proposal.status != "open"
+		if err := s.q.SkillsInsertChangeRequest(ctx, repo.SkillsInsertChangeRequestParams{
+			ID:               proposal.id,
+			ProjectID:        proj,
+			SkillID:          s.skillID(3),
+			BaseVersionID:    proposal.base,
+			Title:            proposal.title,
+			Description:      proposal.description,
+			Content:          proposal.content,
+			CanonicalSha256:  digest,
+			Status:           proposal.status,
+			CreatedByUserID:  proposal.author,
+			ResolvedByUserID: conv.ToPGTextEmpty(proposal.resolvedBy),
+			ResolvedHoursAgo: pgtype.Int4{Int32: proposal.resolvedHoursAgo, Valid: resolved},
+			MergedVersionID:  proposal.mergedVersion,
+			HoursAgo:         proposal.hoursAgo,
+		}); err != nil {
+			return fmt.Errorf("insert demo runbook change request %q: %w", proposal.title, err)
+		}
+		// A merged change request keeps no files: the version it became has them.
+		if proposal.status == "merged" {
+			continue
+		}
+		for _, file := range files {
+			if err := s.q.SkillsInsertChangeRequestFile(ctx, repo.SkillsInsertChangeRequestFileParams{
+				ChangeRequestID: proposal.id,
+				ProjectID:       proj,
+				Path:            file.Path,
+				Content:         file.Content,
+				Sha256:          file.SHA256,
+				SizeBytes:       file.Size,
+				ContentType:     file.ContentType,
+			}); err != nil {
+				return fmt.Errorf("insert demo runbook change request file %q: %w", file.Path, err)
+			}
+		}
 	}
 
 	if err := s.q.SkillsInsertDistributions(ctx, repo.SkillsInsertDistributionsParams{

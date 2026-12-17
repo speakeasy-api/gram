@@ -14,6 +14,10 @@ import { SkillFileList, SkillFileViewer } from "./SkillFiles";
 type TreeOptions = {
   paths: string[];
   initialSelectedPaths: string[];
+  labels: {
+    gitStatusTitles: Record<string, string>;
+    containsGitStatusTitle: string;
+  };
   onSelectionChange: (paths: string[]) => void;
 };
 
@@ -181,6 +185,43 @@ describe("SkillFileList", () => {
     testState.treeOptions?.onSelectionChange(["SKILL.md"]);
     testState.treeOptions?.onSelectionChange(["SKILL.md", "scripts/run.sh"]);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("names a version's tree, and words its marks as the work of a change", () => {
+    render(
+      <SkillFileList
+        files={files}
+        selectedPath="SKILL.md"
+        onSelect={() => undefined}
+      />,
+    );
+    expect(
+      screen.getByRole("navigation", { name: "Skill files" }),
+    ).toBeTruthy();
+    expect(testState.treeOptions?.labels).toEqual({
+      gitStatusTitles: {
+        added: "Added by this change",
+        modified: "Changed by this change",
+        deleted: "Removed by this change",
+      },
+      containsGitStatusTitle: "Holds files this change touches",
+    });
+  });
+
+  it("lists only the given files, under the caller's name, when SKILL.md is left out", () => {
+    render(
+      <SkillFileList
+        files={[{ path: "scripts/run.sh" }]}
+        manifest={false}
+        selectedPath="scripts/run.sh"
+        onSelect={() => undefined}
+        label="Changed files"
+      />,
+    );
+    expect(
+      screen.getByRole("navigation", { name: "Changed files" }),
+    ).toBeTruthy();
+    expect(testState.treeOptions?.paths).toEqual(["scripts/run.sh"]);
   });
 });
 

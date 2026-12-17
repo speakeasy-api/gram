@@ -66,7 +66,7 @@ type ApproveSkillSuggestionToolInput struct {
 	SuggestionID          string               `json:"suggestion_id" jsonschema:"suggestion ID returned by list_skill_suggestions"`
 	ChangeIDs             []string             `json:"change_ids,omitempty" jsonschema:"IDs of the reviewed changes to take, from list_skill_suggestions; name every change to take the whole suggestion. With content, name only the reviewed changes to supporting files to apply on top of it. One of change_ids or content is required"`
 	Content               string               `json:"content,omitempty" jsonschema:"complete edited SKILL.md to record instead of the proposed changes, at most 65536 UTF-8 bytes; use when the user corrected the suggestion. When the suggestion also changes supporting files, name the ones to take in change_ids. One of change_ids or content is required"`
-	Files                 []SkillFileToolInput `json:"files,omitempty" jsonschema:"supporting files of the new version besides SKILL.md. Omit to keep the files of the version the suggestion was written against with any taken changes to them applied, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion. Refused when change_ids takes a change to a supporting file"`
+	Files                 []SkillFileToolInput `json:"files,omitempty" jsonschema:"supporting files of the new version besides SKILL.md. Omit to keep the files of the version the suggestion was written against with any taken changes to them applied, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API method skills.approveSuggestion or the dashboard. Refused when change_ids takes a change to a supporting file"`
 	ExpectedBaseVersionID string               `json:"expected_base_version_id,omitempty" jsonschema:"the suggestion's base_version_id from the list_skill_suggestions result the user reviewed. If another approval has since rebased the suggestion onto a newer version, nothing is recorded and you must review it again"`
 	Confirmed             bool                 `json:"confirmed" jsonschema:"set true only after the user explicitly confirms recording this new version of this exact skill"`
 }
@@ -123,15 +123,17 @@ func (f SkillFileToolInput) hasContentBase64() bool {
 type CreateSkillToolInput struct {
 	ProjectSlug string               `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
 	Content     string               `json:"content" jsonschema:"the complete SKILL.md, including YAML frontmatter and instructions; at most 65536 UTF-8 bytes"`
-	Files       []SkillFileToolInput `json:"files,omitempty" jsonschema:"optional supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. When the SKILL.md names an existing skill, omit to keep its current version's files and pass an empty list to remove them; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion"`
+	Files       []SkillFileToolInput `json:"files,omitempty" jsonschema:"optional supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API method skills.create or the dashboard"`
 }
 
-type AddSkillVersionToolInput struct {
+type ProposeSkillChangeToolInput struct {
 	ProjectSlug             string               `json:"project_slug" jsonschema:"the project's slug, as list_projects returns it"`
 	SkillID                 string               `json:"skill_id" jsonschema:"skill ID returned by list_skills"`
-	Content                 string               `json:"content" jsonschema:"the complete replacement SKILL.md; versions are immutable, so a correction is a new version rather than an edit"`
-	ExpectedLatestVersionID string               `json:"expected_latest_version_id" jsonschema:"the version the caller read before writing, from get_skill; the write is refused as a conflict if the skill has moved on"`
-	Files                   []SkillFileToolInput `json:"files,omitempty" jsonschema:"supporting files of the new version besides SKILL.md. Omit to keep the current version's files, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API methods skills.create, skills.addVersion and skills.approveSuggestion"`
+	Title                   string               `json:"title" jsonschema:"short summary of the change for the person who reviews it, at most 200 characters"`
+	Description             string               `json:"description,omitempty" jsonschema:"why the change is proposed, at most 4000 characters"`
+	Content                 string               `json:"content" jsonschema:"the complete replacement SKILL.md the change proposes, including YAML frontmatter; at most 65536 UTF-8 bytes"`
+	Files                   []SkillFileToolInput `json:"files,omitempty" jsonschema:"the supporting files the change proposes besides SKILL.md. Omit to keep the current version's files, pass an empty list to remove them all, or pass the complete new set; at most 100 files. Through this tool the whole call, SKILL.md included, must fit in 64 KiB, so send larger files or binary assets through the skills management API or the dashboard"`
+	ExpectedLatestVersionID string               `json:"expected_latest_version_id,omitempty" jsonschema:"the version the change was written against, from get_skill; the proposal is refused as a conflict if the skill has moved on"`
 }
 
 type UpdateSkillMetadataToolInput struct {
@@ -216,9 +218,9 @@ func dismissSkillSuggestionAnnotations() *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)}
 }
 
-// skillWriteAnnotations are for create_skill and add_skill_version. Each adds
-// a skill or a version and does not remove one. A repeat with identical
-// content returns the existing version.
+// skillWriteAnnotations are for create_skill and the unavailable skill write
+// tools. create_skill adds a skill and does not remove one. A repeat with
+// identical content returns the existing version.
 func skillWriteAnnotations() *mcp.ToolAnnotations {
 	return writeAnnotations(false, true, false)
 }
@@ -350,7 +352,7 @@ func registerSkillsTools(reg *Registrar, skills *SkillsService) {
 	addTool(reg, &mcp.Tool{
 		Name:        "list_skill_versions",
 		Title:       "List Skill Versions",
-		Description: "List a skill's versions, newest first. A version is a fixed snapshot of the instructions: it is never edited in place, so a correction is recorded as a new version with add_skill_version.",
+		Description: "List a skill's versions, newest first. A version is a fixed snapshot of the instructions: it is never edited in place, so a correction is a new version, which propose_skill_change proposes and a merge records.",
 		Annotations: readOnlyAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationMember, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit, DiscoveryScopes: discoverySkillRead}, func(ctx context.Context, _ *mcp.CallToolRequest, input ListSkillVersionsToolInput) (*mcp.CallToolResult, ListSkillVersionsOutput, error) {
 		return skillsToolCall(ctx, func(principal Principal) (ListSkillVersionsOutput, error) {
@@ -432,7 +434,7 @@ func registerSkillsTools(reg *Registrar, skills *SkillsService) {
 	addTool(reg, &mcp.Tool{
 		Name:        "create_skill",
 		Title:       "Create a Skill",
-		Description: "Write a new skill in a named project — a set of instructions an agent loads when it applies — from complete SKILL.md content, plus optional supporting files such as scripts/, references/ and assets/ entries. Writing it alone does nothing: no agent loads it until distribute_skill gives it to a plugin or an assistant, or link_skill_to_mcp serves it from an MCP server or gateway. Constraints: an existing active skill with the same normalized name records a new version instead, and identical content and files return the existing version unchanged.",
+		Description: "Write a new skill in a named project — a set of instructions an agent loads when it applies — from complete SKILL.md content, plus optional supporting files such as scripts/, references/ and assets/ entries. Writing it alone does nothing: no agent loads it until distribute_skill gives it to a plugin or an assistant, or link_skill_to_mcp serves it from an MCP server or gateway. Constraints: an existing active skill with the same normalized name is not changed — identical content and files return its existing version unchanged, and anything else is refused; change an existing skill with propose_skill_change.",
 		Annotations: skillWriteAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationMember, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit, DiscoveryScopes: discoverySkillWrite}, func(ctx context.Context, _ *mcp.CallToolRequest, input CreateSkillToolInput) (*mcp.CallToolResult, SkillAuthoringResult, error) {
 		return skillsToolCall(ctx, func(principal Principal) (SkillAuthoringResult, error) {
@@ -441,13 +443,13 @@ func registerSkillsTools(reg *Registrar, skills *SkillsService) {
 	})
 
 	addTool(reg, &mcp.Tool{
-		Name:        "add_skill_version",
-		Title:       "Record a New Skill Version",
-		Description: "Change what a skill tells an agent, by recording a new version from complete replacement SKILL.md content. Versions are fixed snapshots, so a correction is a new one rather than an edit. Supporting files (scripts/, references/, assets/) carry over from the current version unless files is passed; an empty files list removes them. Constraints: pass the version you read as expected_latest_version_id — if the skill has moved on since, the write is refused rather than overwriting someone else's version. Identical content and files return the existing version unchanged. Recording a version gives it to nobody new; the plugins, assistants, and MCP servers or gateways that already carry the skill and track its latest version pick it up. To take a change proposed by list_skill_suggestions, use approve_skill_suggestion where it is offered, or have the user approve it in the AI Control Plane dashboard; either closes the suggestion, which a new version recorded here does not.",
-		Annotations: skillWriteAnnotations(),
-	}, ToolMeta{Authorization: ExternalAuthorizationMember, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit, DiscoveryScopes: discoverySkillWrite}, func(ctx context.Context, _ *mcp.CallToolRequest, input AddSkillVersionToolInput) (*mcp.CallToolResult, SkillAuthoringResult, error) {
-		return skillsToolCall(ctx, func(principal Principal) (SkillAuthoringResult, error) {
-			return skills.AddSkillVersion(ctx, principal, AddSkillVersionInput(input))
+		Name:        "propose_skill_change",
+		Title:       "Propose a Change to a Skill",
+		Description: "Propose a change to what a skill tells an agent, as a change request holding the complete replacement SKILL.md and supporting files. Proposing changes nothing: the skill keeps its current version, and every plugin, assistant and MCP server keeps serving it, until a person merges the change request on the skill's Change Requests tab in the AI Control Plane dashboard. No tool merges a change request. Supporting files (scripts/, references/, assets/) carry over from the current version unless files is passed; an empty files list removes them. Constraints: content and files identical to the skill's current version are refused, since there is nothing to propose. Each call opens another change request, so do not repeat a call that succeeded. Pass the version you read as expected_latest_version_id, so a change written against an older version is refused instead of proposed over newer edits. To take a change proposed by list_skill_suggestions, use approve_skill_suggestion where it is offered instead.",
+		Annotations: writeAnnotations(false, false, false),
+	}, ToolMeta{Authorization: ExternalAuthorizationMember, Audiences: bothAudiences, ProjectScope: ProjectScopeExplicit, DiscoveryScopes: discoverySkillWrite}, func(ctx context.Context, _ *mcp.CallToolRequest, input ProposeSkillChangeToolInput) (*mcp.CallToolResult, SkillChangeProposal, error) {
+		return skillsToolCall(ctx, func(principal Principal) (SkillChangeProposal, error) {
+			return skills.ProposeSkillChange(ctx, principal, ProposeSkillChangeInput(input))
 		})
 	})
 
@@ -572,7 +574,7 @@ func registerUnavailableSkillsTools(reg *Registrar) {
 		{"approve_skill_suggestion", "Approve a Skill Suggestion", "Take a proposed skill improvement as a new version. This is not switched on for your organization yet.", false, ExternalAuthorizationMember, externalOnly},
 		{"dismiss_skill_suggestion", "Dismiss a Skill Suggestion", "Discard a proposed skill improvement. This is not switched on for your organization yet.", false, ExternalAuthorizationMember, externalOnly},
 		{"create_skill", "Create a Skill", "Write a new skill from complete SKILL.md content. This is not switched on for your organization yet.", false, ExternalAuthorizationMember, bothAudiences},
-		{"add_skill_version", "Record a New Skill Version", "Change what a skill tells an agent, by recording a new version. This is not switched on for your organization yet.", false, ExternalAuthorizationMember, bothAudiences},
+		{"propose_skill_change", "Propose a Change to a Skill", "Propose a change to what a skill tells an agent. This is not switched on for your organization yet.", false, ExternalAuthorizationMember, bothAudiences},
 		{"update_skill_metadata", "Rename a Skill", "Rename a skill, or change how it is described. This is not switched on for your organization yet.", false, ExternalAuthorizationMember, bothAudiences},
 		{"distribute_skill", "Add a Skill to a Plugin or Assistant", "Give a skill to one plugin or assistant. This is not switched on for your organization yet.", false, ExternalAuthorizationOrgAdmin, bothAudiences},
 		{"list_skill_distributions", "List Where Skills Are Shared", "List which plugins carry which skills in a project. This is not switched on for your organization yet.", true, ExternalAuthorizationMember, bothAudiences},
@@ -608,7 +610,7 @@ func registerUnavailableSkillsTools(reg *Registrar) {
 		var discoveryScopes []authz.Scope
 		if tool.authority == ExternalAuthorizationMember {
 			discoveryScopes = discoverySkillRead
-			if tool.name == "create_skill" || tool.name == "add_skill_version" || tool.name == "update_skill_metadata" || tool.name == "approve_skill_suggestion" || tool.name == "dismiss_skill_suggestion" {
+			if tool.name == "create_skill" || tool.name == "propose_skill_change" || tool.name == "update_skill_metadata" || tool.name == "approve_skill_suggestion" || tool.name == "dismiss_skill_suggestion" {
 				discoveryScopes = discoverySkillWrite
 			}
 		}
@@ -645,7 +647,7 @@ func skillsToolResult(err error) (*mcp.CallToolResult, bool) {
 	case errors.Is(err, ErrSkillsUnavailable):
 		result = skillsRefusalResult{Code: unavailableCode, Message: "Skills are not switched on for your organization yet."}
 	case errors.Is(err, ErrSkillTargetNotFound):
-		result = skillsRefusalResult{Code: "not_found", Message: "No plugin or assistant in this project has that exact name. Name one of the targets returned by create_skill or add_skill_version, or a plugin returned by list_skill_distributions; nothing is picked by default."}
+		result = skillsRefusalResult{Code: "not_found", Message: "No plugin or assistant in this project has that exact name. Name one of the targets returned by create_skill, or a plugin returned by list_skill_distributions; nothing is picked by default."}
 	case errors.Is(err, ErrSkillTargetAmbiguous):
 		result = skillsRefusalResult{Code: "ambiguous_target", Message: "More than one plugin or assistant in this project has that name. Name it by its ID instead."}
 	case errors.Is(err, ErrSkillContentTooLarge):

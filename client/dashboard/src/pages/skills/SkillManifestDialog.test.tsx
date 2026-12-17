@@ -25,12 +25,17 @@ const testState = vi.hoisted(() => ({
     reset: vi.fn(),
     isPending: false,
   },
-  addVersion: {
+  approveSuggestion: {
     mutateAsync: vi.fn(),
     reset: vi.fn(),
     isPending: false,
   },
-  approveSuggestion: {
+  createChangeRequest: {
+    mutateAsync: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+  },
+  updateChangeRequest: {
     mutateAsync: vi.fn(),
     reset: vi.fn(),
     isPending: false,
@@ -51,11 +56,23 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@gram/client/react-query/createSkill.js", () => ({
   useCreateSkillMutation: () => testState.create,
 }));
-vi.mock("@gram/client/react-query/addSkillVersion.js", () => ({
-  useAddSkillVersionMutation: () => testState.addVersion,
-}));
 vi.mock("@gram/client/react-query/approveSkillSuggestion.js", () => ({
   useApproveSkillSuggestionMutation: () => testState.approveSuggestion,
+}));
+vi.mock("@gram/client/react-query/createSkillChangeRequest.js", () => ({
+  useCreateSkillChangeRequestMutation: () => testState.createChangeRequest,
+}));
+vi.mock("@gram/client/react-query/updateSkillChangeRequest.js", () => ({
+  useUpdateSkillChangeRequestMutation: () => testState.updateChangeRequest,
+}));
+vi.mock("@gram/client/react-query/skillChangeRequests.js", () => ({
+  invalidateAllSkillChangeRequests: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@gram/client/react-query/skillChangeRequestFile.core.js", () => ({
+  buildSkillChangeRequestFileQuery: (
+    _client: unknown,
+    request: { changeRequestId: string; path: string },
+  ) => ({ queryKey: ["change-request-file", request] }),
 }));
 vi.mock("@gram/client/react-query/skills.js", () => ({
   invalidateAllSkills: testState.invalidateSkills,
@@ -143,12 +160,11 @@ function ApprovalHarness(): JSX.Element {
 
 beforeEach(() => {
   testState.create.isPending = false;
-  testState.addVersion.isPending = false;
   testState.create.mutateAsync.mockReset();
   testState.create.reset.mockReset();
-  testState.addVersion.mutateAsync.mockReset();
-  testState.addVersion.reset.mockReset();
   testState.approveSuggestion.isPending = false;
+  testState.createChangeRequest.mutateAsync.mockReset();
+  testState.updateChangeRequest.mutateAsync.mockReset();
   testState.approveSuggestion.mutateAsync.mockReset();
   testState.approveSuggestion.reset.mockReset();
   testState.invalidateSkills.mockReset().mockResolvedValue(undefined);
@@ -212,11 +228,21 @@ async function deferredZip(
   };
 }
 
-function lastAddVersionBody(): Record<string, unknown> {
-  const call = testState.addVersion.mutateAsync.mock.calls.at(-1)?.[0] as {
-    request: { addSkillVersionRequestBody: Record<string, unknown> };
+function lastProposalBody(): Record<string, unknown> {
+  const call = testState.createChangeRequest.mutateAsync.mock.calls.at(
+    -1,
+  )?.[0] as {
+    request: { createSkillChangeRequestRequestBody: Record<string, unknown> };
   };
-  return call.request.addSkillVersionRequestBody;
+  return call.request.createSkillChangeRequestRequestBody;
+}
+
+/** Fills the title a proposal needs, then submits it. */
+function proposeChange(): void {
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Change" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Propose change" }));
 }
 
 afterEach(cleanup);
@@ -265,31 +291,176 @@ describe("SkillManifestDialog", () => {
     });
   });
 
-  it("uses the exact add-version wrapper", async () => {
-    testState.addVersion.mutateAsync.mockResolvedValue(validResult);
+  it("proposes an edit as a change request instead of adding a version", async () => {
+    testState.createChangeRequest.mutateAsync.mockResolvedValue({ id: "cr_a" });
+    const onOpenChange = vi.fn<(open: boolean) => void>();
     render(
       <SkillManifestDialog
-        mode="edit"
+        mode="propose"
         open
-        onOpenChange={() => {}}
+        onOpenChange={onOpenChange}
         skillId="skill_a"
         derivedFromVersionId="version_source"
         initialContent={UPDATED_MANIFEST}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
+
+    // A proposal needs a title before anything is sent.
+    fireEvent.click(screen.getByRole("button", { name: "Propose change" }));
+    expect(
+      await screen.findByText("Give the change a short title."),
+    ).toBeTruthy();
+    expect(testState.createChangeRequest.mutateAsync).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "  Clarify the steps  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Propose change" }));
 
     await waitFor(() => {
-      expect(testState.addVersion.mutateAsync).toHaveBeenCalledWith({
+      expect(testState.createChangeRequest.mutateAsync).toHaveBeenCalledWith({
         request: {
-          addSkillVersionRequestBody: {
+          createSkillChangeRequestRequestBody: {
             id: "skill_a",
+            title: "Clarify the steps",
+            description: undefined,
             content: UPDATED_MANIFEST,
-            derivedFromVersionId: "version_source",
+            files: undefined,
+            baseVersionId: "version_source",
           },
         },
       });
     });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it("saves an edited proposal to the revision it opened and keeps its base", async () => {
+    testState.updateChangeRequest.mutateAsync.mockResolvedValue({ id: "cr_a" });
+    render(
+      <SkillManifestDialog
+        mode="edit-proposal"
+        open
+        onOpenChange={() => {}}
+        skillId="skill_a"
+        changeRequest={{ id: "cr_a", title: "Clarify the steps", revision: 3 }}
+        derivedFromVersionId="version_current"
+        initialContent={UPDATED_MANIFEST}
+      />,
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe(
+      "Clarify the steps",
+    );
+    // A current proposal has nothing to mark.
+    expect(
+      screen.queryByText("Mark as written against the current version"),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+
+    await waitFor(() => {
+      expect(testState.updateChangeRequest.mutateAsync).toHaveBeenCalledWith({
+        request: {
+          updateSkillChangeRequestRequestBody: {
+            id: "skill_a",
+            changeRequestId: "cr_a",
+            title: "Clarify the steps",
+            description: undefined,
+            content: UPDATED_MANIFEST,
+            files: undefined,
+            revision: 3,
+            baseVersionId: undefined,
+          },
+        },
+      });
+    });
+    expect(testState.createChangeRequest.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("saves to the revision the editor opened, even after a refetch", async () => {
+    testState.updateChangeRequest.mutateAsync.mockResolvedValue({ id: "cr_a" });
+    const editorFor = (revision: number) => (
+      <SkillManifestDialog
+        mode="edit-proposal"
+        open
+        onOpenChange={() => {}}
+        skillId="skill_a"
+        changeRequest={{ id: "cr_a", title: "Clarify the steps", revision }}
+        derivedFromVersionId="version_current"
+        initialContent={UPDATED_MANIFEST}
+      />
+    );
+    const { rerender } = render(editorFor(3));
+    // Someone else saved revision 4 while this draft of revision 3 is open.
+    rerender(editorFor(4));
+    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+
+    await waitFor(() =>
+      expect(testState.updateChangeRequest.mutateAsync).toHaveBeenCalledTimes(
+        1,
+      ),
+    );
+    const variables = testState.updateChangeRequest.mutateAsync.mock
+      .calls[0]?.[0] as {
+      request: { updateSkillChangeRequestRequestBody: { revision: number } };
+    };
+    expect(variables.request.updateSkillChangeRequestRequestBody.revision).toBe(
+      3,
+    );
+  });
+
+  it("moves an out-of-date proposal to the current version only when asked", async () => {
+    testState.updateChangeRequest.mutateAsync.mockResolvedValue({ id: "cr_a" });
+    const dialog = (
+      <SkillManifestDialog
+        mode="edit-proposal"
+        open
+        onOpenChange={() => {}}
+        skillId="skill_a"
+        changeRequest={{
+          id: "cr_a",
+          title: "Clarify the steps",
+          revision: 3,
+          outOfDate: true,
+        }}
+        derivedFromVersionId="version_current"
+        initialContent={UPDATED_MANIFEST}
+      />
+    );
+    const savedBase = (call: number): unknown => {
+      const args = testState.updateChangeRequest.mutateAsync.mock.calls[call];
+      if (!args) throw new Error(`no save number ${call}`);
+      const variables = args[0] as {
+        request: {
+          updateSkillChangeRequestRequestBody: { baseVersionId?: string };
+        };
+      };
+      return variables.request.updateSkillChangeRequestRequestBody
+        .baseVersionId;
+    };
+
+    // Saving a stale proposal as it is keeps it out of date.
+    const { unmount } = render(dialog);
+    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+    await waitFor(() =>
+      expect(testState.updateChangeRequest.mutateAsync).toHaveBeenCalledTimes(
+        1,
+      ),
+    );
+    expect(savedBase(0)).toBeUndefined();
+    unmount();
+
+    render(dialog);
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Mark as written against the current version/,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+    await waitFor(() =>
+      expect(testState.updateChangeRequest.mutateAsync).toHaveBeenCalledTimes(
+        2,
+      ),
+    );
+    expect(savedBase(1)).toBe("version_current");
   });
 
   it("submits edited suggestion content through approve instead of add version", async () => {
@@ -325,7 +496,6 @@ describe("SkillManifestDialog", () => {
         },
       });
     });
-    expect(testState.addVersion.mutateAsync).not.toHaveBeenCalled();
     expect(onSuggestionApproved).toHaveBeenCalledWith("applied");
     expect(testState.invalidateSuggestions).toHaveBeenCalledWith(
       testState.queryClient,
@@ -623,7 +793,7 @@ describe("SkillManifestDialog", () => {
   });
 
   it("keeps a persisted invalid version in the dialog and disables repeat submission", async () => {
-    testState.addVersion.mutateAsync.mockResolvedValue(validResult);
+    testState.createChangeRequest.mutateAsync.mockResolvedValue(validResult);
     testState.create.mutateAsync.mockResolvedValue({
       ...validResult,
       version: {
@@ -649,7 +819,7 @@ describe("SkillManifestDialog", () => {
     expect(screen.getByText(/Use lowercase/)).toBeTruthy();
     expect(
       screen
-        .getByRole("button", { name: "Add version" })
+        .getByRole("button", { name: "Propose fix" })
         .hasAttribute("disabled"),
     ).toBe(true);
     expect(screen.getByRole("button", { name: "View skill" })).toBeTruthy();
@@ -657,23 +827,24 @@ describe("SkillManifestDialog", () => {
     expect(
       screen.queryByText(/saving again will create another version/i),
     ).toBeNull();
-    expect(screen.getByText(/Future saves add versions/i)).toBeTruthy();
+    expect(screen.getByText(/A further save proposes your edit/i)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("SKILL.md content"), {
       target: { value: UPDATED_MANIFEST },
     });
     expect(
       screen
-        .getByRole("button", { name: "Add version" })
+        .getByRole("button", { name: "Propose fix" })
         .hasAttribute("disabled"),
     ).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Add version" }));
+    fireEvent.click(screen.getByRole("button", { name: "Propose fix" }));
     await waitFor(() => {
-      expect(testState.addVersion.mutateAsync).toHaveBeenCalledWith({
+      expect(testState.createChangeRequest.mutateAsync).toHaveBeenCalledWith({
         request: {
-          addSkillVersionRequestBody: {
+          createSkillChangeRequestRequestBody: {
             id: "skill_result",
+            title: "Fix SKILL.md",
             content: UPDATED_MANIFEST,
-            derivedFromVersionId: "version_result",
+            files: undefined,
           },
         },
       });
@@ -681,8 +852,8 @@ describe("SkillManifestDialog", () => {
     expect(testState.create.mutateAsync).toHaveBeenCalledTimes(1);
   });
 
-  it("skips invalidation for a no-op and requires an edit before adding a version", async () => {
-    testState.addVersion.mutateAsync.mockResolvedValue(validResult);
+  it("skips invalidation for a no-op and requires an edit before proposing a fix", async () => {
+    testState.createChangeRequest.mutateAsync.mockResolvedValue(validResult);
     testState.create.mutateAsync.mockResolvedValue({
       ...validResult,
       createdSkill: false,
@@ -703,20 +874,21 @@ describe("SkillManifestDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue editing" }));
     expect(
       screen
-        .getByRole("button", { name: "Add version" })
+        .getByRole("button", { name: "Propose fix" })
         .hasAttribute("disabled"),
     ).toBe(true);
     fireEvent.change(screen.getByLabelText("SKILL.md content"), {
       target: { value: UPDATED_MANIFEST },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add version" }));
+    fireEvent.click(screen.getByRole("button", { name: "Propose fix" }));
     await waitFor(() => {
-      expect(testState.addVersion.mutateAsync).toHaveBeenCalledWith({
+      expect(testState.createChangeRequest.mutateAsync).toHaveBeenCalledWith({
         request: {
-          addSkillVersionRequestBody: {
+          createSkillChangeRequestRequestBody: {
             id: "skill_result",
+            title: "Fix SKILL.md",
             content: UPDATED_MANIFEST,
-            derivedFromVersionId: "version_result",
+            files: undefined,
           },
         },
       });
@@ -740,7 +912,7 @@ describe("SkillManifestDialog", () => {
   it("hides the template button outside create mode", () => {
     render(
       <SkillManifestDialog
-        mode="edit"
+        mode="propose"
         open
         onOpenChange={() => {}}
         skillId="skill_a"
@@ -789,10 +961,10 @@ describe("SkillManifestDialog", () => {
 
   describe("supporting files", () => {
     it("keeps existing files by omitting them when only SKILL.md changes", async () => {
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
+      testState.createChangeRequest.mutateAsync.mockResolvedValue(validResult);
       render(
         <SkillManifestDialog
-          mode="edit"
+          mode="propose"
           open
           onOpenChange={() => {}}
           skillId="skill_a"
@@ -808,24 +980,26 @@ describe("SkillManifestDialog", () => {
       fireEvent.change(screen.getByLabelText("SKILL.md content"), {
         target: { value: UPDATED_MANIFEST },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
+      proposeChange();
 
       await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
+        expect(
+          testState.createChangeRequest.mutateAsync,
+        ).toHaveBeenCalledOnce(),
       );
-      const body = lastAddVersionBody();
+      const body = lastProposalBody();
       expect(body.content).toBe(UPDATED_MANIFEST);
       expect(body.files).toBeUndefined();
       expect(testState.queryClient.fetchQuery).not.toHaveBeenCalled();
     });
 
     it("sends the kept files' stored bytes after a file is removed", async () => {
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
+      testState.createChangeRequest.mutateAsync.mockResolvedValue(validResult);
       const stored = strToU8("# Ref");
       testState.queryClient.fetchQuery.mockResolvedValue({ content: stored });
       render(
         <SkillManifestDialog
-          mode="edit"
+          mode="propose"
           open
           onOpenChange={() => {}}
           skillId="skill_a"
@@ -839,10 +1013,12 @@ describe("SkillManifestDialog", () => {
         screen.getByRole("button", { name: "Remove scripts/run.sh" }),
       );
       expect(screen.queryByText("scripts/run.sh")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
+      proposeChange();
 
       await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
+        expect(
+          testState.createChangeRequest.mutateAsync,
+        ).toHaveBeenCalledOnce(),
       );
       expect(testState.queryClient.fetchQuery).toHaveBeenCalledOnce();
       expect(testState.queryClient.fetchQuery).toHaveBeenCalledWith(
@@ -856,7 +1032,7 @@ describe("SkillManifestDialog", () => {
           ]),
         }),
       );
-      expect(lastAddVersionBody().files).toEqual([
+      expect(lastProposalBody().files).toEqual([
         {
           path: "references/REFERENCE.md",
           content: stored,
@@ -865,366 +1041,8 @@ describe("SkillManifestDialog", () => {
       ]);
     });
 
-    it("pins kept files and the save precondition to the draft's base version", async () => {
-      const stored = strToU8("# Ref");
-      testState.queryClient.fetchQuery.mockResolvedValue({ content: stored });
-      testState.addVersion.mutateAsync.mockRejectedValue(
-        new Error("The skill has a newer version."),
-      );
-      const onOpenChange = vi.fn<(open: boolean) => void>();
-      const dialog = (versionId: string) => (
-        <SkillManifestDialog
-          mode="edit"
-          open
-          onOpenChange={onOpenChange}
-          skillId="skill_a"
-          derivedFromVersionId={versionId}
-          initialContent={VALID_MANIFEST}
-          existingFiles={existingFiles}
-        />
-      );
-      const { rerender } = render(dialog("version_source"));
-      fireEvent.click(
-        screen.getByRole("button", { name: "Remove scripts/run.sh" }),
-      );
-      // A newer version arrives while the draft is open.
-      rerender(dialog("version_newer"));
-      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
-
-      expect(
-        await screen.findByText("The skill has a newer version."),
-      ).toBeTruthy();
-      expect(testState.queryClient.fetchQuery).toHaveBeenCalledWith(
-        expect.objectContaining({
-          queryKey: expect.arrayContaining([
-            expect.objectContaining({ versionId: "version_source" }),
-          ]),
-        }),
-      );
-      expect(lastAddVersionBody()).toMatchObject({
-        derivedFromVersionId: "version_source",
-        expectedLatestVersionId: "version_source",
-      });
-      // The draft stays open with the removal intact.
-      expect(onOpenChange).not.toHaveBeenCalledWith(false);
-      expect(screen.queryByText("scripts/run.sh")).toBeNull();
-      expect(screen.getByText("references/REFERENCE.md")).toBeTruthy();
-    });
-
-    it("keeps the current version as the precondition after a historical match", async () => {
-      testState.queryClient.fetchQuery.mockResolvedValue({
-        content: strToU8("# Ref"),
-      });
-      // The first save matches an older version, which stays non-current.
-      testState.addVersion.mutateAsync.mockResolvedValueOnce({
-        ...validResult,
-        createdSkill: false,
-        createdVersion: false,
-        skill: { id: "skill_a" },
-        version: { ...validResult.version, id: "version_historical" },
-      });
-      render(
-        <SkillManifestDialog
-          mode="edit"
-          open
-          onOpenChange={() => {}}
-          skillId="skill_a"
-          derivedFromVersionId="version_current"
-          initialContent={VALID_MANIFEST}
-          existingFiles={existingFiles}
-        />,
-      );
-      fireEvent.click(
-        screen.getByRole("button", { name: "Remove scripts/run.sh" }),
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Continue editing" }),
-      );
-
-      testState.addVersion.mutateAsync.mockResolvedValueOnce(validResult);
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: UPDATED_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add version" }));
-      await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledTimes(2),
-      );
-      expect(lastAddVersionBody()).toMatchObject({
-        derivedFromVersionId: "version_historical",
-        expectedLatestVersionId: "version_current",
-      });
-    });
-
-    it("rebases the draft files on what an invalid manifest-only save inherited", async () => {
-      const added = {
-        path: "references/new.txt",
-        sha256: "c".repeat(64),
-        sizeBytes: 3,
-        contentType: "text/plain; charset=utf-8",
-      };
-      testState.addVersion.mutateAsync.mockResolvedValueOnce({
-        ...validResult,
-        createdSkill: false,
-        skill: { id: "skill_a" },
-        version: {
-          ...validResult.version,
-          id: "version_saved",
-          content: INVALID_MANIFEST,
-          specValid: false,
-          validationErrors: [
-            { code: "invalid-name", field: "name", message: "Use lowercase." },
-          ],
-          // Another editor added new.txt; the save inherited it.
-          files: [...existingFiles, added],
-        },
-      });
-      testState.queryClient.fetchQuery.mockResolvedValue({
-        content: strToU8("kept"),
-      });
-      render(
-        <SkillManifestDialog
-          mode="edit"
-          open
-          onOpenChange={() => {}}
-          skillId="skill_a"
-          derivedFromVersionId="version_opened"
-          initialContent={VALID_MANIFEST}
-          existingFiles={existingFiles}
-        />,
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: INVALID_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Continue editing" }),
-      );
-
-      testState.addVersion.mutateAsync.mockResolvedValueOnce(validResult);
-      fireEvent.click(
-        screen.getByRole("button", { name: "Remove scripts/run.sh" }),
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: UPDATED_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add version" }));
-      await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledTimes(2),
-      );
-      const body = lastAddVersionBody();
-      expect(body.expectedLatestVersionId).toBe("version_saved");
-      expect(
-        (body.files as Array<{ path: string }>).map((file) => file.path),
-      ).toEqual(["references/REFERENCE.md", "references/new.txt"]);
-      for (const call of testState.queryClient.fetchQuery.mock.calls) {
-        expect(JSON.stringify(call[0].queryKey)).toContain("version_saved");
-      }
-    });
-
-    it("reads kept files from the skill an invalid Add skill save landed on", async () => {
-      testState.create.mutateAsync.mockResolvedValueOnce({
-        ...validResult,
-        createdSkill: false,
-        skill: { id: "skill_existing" },
-        version: {
-          ...validResult.version,
-          id: "version_saved",
-          content: INVALID_MANIFEST,
-          specValid: false,
-          validationErrors: [
-            { code: "invalid-name", field: "name", message: "Use lowercase." },
-          ],
-          files: existingFiles,
-        },
-      });
-      testState.queryClient.fetchQuery.mockResolvedValue({
-        content: strToU8("kept"),
-      });
-      render(
-        <SkillManifestDialog mode="create" open onOpenChange={() => {}} />,
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: INVALID_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add skill" }));
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Continue editing" }),
-      );
-
-      testState.addVersion.mutateAsync.mockResolvedValueOnce(validResult);
-      fireEvent.click(
-        screen.getByRole("button", { name: "Remove scripts/run.sh" }),
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: UPDATED_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add version" }));
-      await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
-      );
-      const body = lastAddVersionBody();
-      expect(body.id).toBe("skill_existing");
-      expect(
-        (body.files as Array<{ path: string }>).map((file) => file.path),
-      ).toEqual(["references/REFERENCE.md"]);
-      expect(testState.queryClient.fetchQuery).toHaveBeenCalledOnce();
-      const queryKey = JSON.stringify(
-        testState.queryClient.fetchQuery.mock.calls[0]?.[0].queryKey,
-      );
-      expect(queryKey).toContain("skill_existing");
-      expect(queryKey).toContain("version_saved");
-      expect(queryKey).toContain("references/REFERENCE.md");
-    });
-
-    it("guards replacements after Add skill matches an existing version", async () => {
-      testState.create.mutateAsync.mockResolvedValueOnce({
-        ...validResult,
-        createdSkill: false,
-        createdVersion: false,
-        skill: { id: "skill_a", latestVersionId: "version_current" },
-        version: { ...validResult.version, id: "version_historical" },
-      });
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
-      render(
-        <SkillManifestDialog mode="create" open onOpenChange={() => {}} />,
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: VALID_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add skill" }));
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Continue editing" }),
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: UPDATED_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add version" }));
-      await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
-      );
-      expect(lastAddVersionBody()).toMatchObject({
-        derivedFromVersionId: "version_historical",
-      });
-      // No file set was replaced, so no precondition is sent here; the
-      // token is pinned for a later replacement.
-      expect(lastAddVersionBody().expectedLatestVersionId).toBeUndefined();
-    });
-
-    it("pins the current version for a file replacement after a historical match", async () => {
-      testState.create.mutateAsync.mockResolvedValueOnce({
-        ...validResult,
-        createdSkill: false,
-        createdVersion: false,
-        skill: { id: "skill_a", latestVersionId: "version_current" },
-        version: { ...validResult.version, id: "version_historical" },
-      });
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
-      render(
-        <SkillManifestDialog mode="create" open onOpenChange={() => {}} />,
-      );
-      fireEvent.change(screen.getByLabelText("Upload skill .zip"), {
-        target: {
-          files: [zipFile({ "SKILL.md": VALID_MANIFEST, "notes.md": "Notes" })],
-        },
-      });
-      expect(await screen.findByText("notes.md")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Add skill" }));
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Continue editing" }),
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: UPDATED_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add version" }));
-      await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
-      );
-      // The save replaces the file set, so it carries the skill's current
-      // version as its precondition and the historical match as lineage.
-      expect(lastAddVersionBody()).toMatchObject({
-        derivedFromVersionId: "version_historical",
-        expectedLatestVersionId: "version_current",
-        files: [expect.objectContaining({ path: "notes.md" })],
-      });
-    });
-
-    it("keeps a valid draft savable after a SKILL.md upload fails", async () => {
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
-      const stored = strToU8("# Ref");
-      testState.queryClient.fetchQuery.mockResolvedValue({ content: stored });
-      render(
-        <SkillManifestDialog
-          mode="edit"
-          open
-          onOpenChange={() => {}}
-          skillId="skill_a"
-          derivedFromVersionId="version_source"
-          initialContent={VALID_MANIFEST}
-          existingFiles={existingFiles}
-        />,
-      );
-      fireEvent.click(
-        screen.getByRole("button", { name: "Remove scripts/run.sh" }),
-      );
-      fireEvent.change(screen.getByLabelText("Upload SKILL.md"), {
-        target: {
-          files: [
-            new File(
-              [new Uint8Array(MAX_SKILL_MANIFEST_BYTES + 1)],
-              "SKILL.md",
-              { type: "text/markdown" },
-            ),
-          ],
-        },
-      });
-      const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain("65,536 bytes or fewer");
-      fireEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
-
-      const save = screen.getByRole("button", { name: "Save new version" });
-      expect(save.hasAttribute("disabled")).toBe(false);
-      fireEvent.click(save);
-      await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
-      );
-      expect(lastAddVersionBody()).toMatchObject({
-        content: VALID_MANIFEST,
-        files: [expect.objectContaining({ path: "references/REFERENCE.md" })],
-      });
-    });
-
-    it("does not validate stored files on a manifest-only save", async () => {
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
-      const sigmaFiles = ["ΟΣ.txt", "ος.txt"].map((path) => ({
-        path,
-        sha256: "d".repeat(64),
-        sizeBytes: 1,
-        contentType: "text/plain",
-      }));
-      render(
-        <SkillManifestDialog
-          mode="edit"
-          open
-          onOpenChange={() => {}}
-          skillId="skill_a"
-          derivedFromVersionId="version_source"
-          initialContent={VALID_MANIFEST}
-          existingFiles={sigmaFiles}
-        />,
-      );
-      fireEvent.change(screen.getByLabelText("SKILL.md content"), {
-        target: { value: UPDATED_MANIFEST },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
-      await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
-      );
-      expect(lastAddVersionBody().files).toBeUndefined();
-    });
-
     it("blocks cancelling or saving again while kept files are read", async () => {
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
+      testState.createChangeRequest.mutateAsync.mockResolvedValue(validResult);
       let finishRead: (value: { content: Uint8Array }) => void = () => {};
       testState.queryClient.fetchQuery.mockReturnValue(
         new Promise((resolve) => {
@@ -1234,7 +1052,7 @@ describe("SkillManifestDialog", () => {
       const onOpenChange = vi.fn<(open: boolean) => void>();
       render(
         <SkillManifestDialog
-          mode="edit"
+          mode="propose"
           open
           onOpenChange={onOpenChange}
           skillId="skill_a"
@@ -1246,8 +1064,7 @@ describe("SkillManifestDialog", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Remove scripts/run.sh" }),
       );
-      const save = screen.getByRole("button", { name: "Save new version" });
-      fireEvent.click(save);
+      proposeChange();
 
       const cancel = await screen.findByRole("button", { name: "Cancel" });
       await waitFor(() => expect(cancel.hasAttribute("disabled")).toBe(true));
@@ -1260,16 +1077,18 @@ describe("SkillManifestDialog", () => {
         await Promise.resolve();
       });
       await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
+        expect(
+          testState.createChangeRequest.mutateAsync,
+        ).toHaveBeenCalledOnce(),
       );
       expect(testState.queryClient.fetchQuery).toHaveBeenCalledOnce();
     });
 
     it("sends an empty list when every file is removed", async () => {
-      testState.addVersion.mutateAsync.mockResolvedValue(validResult);
+      testState.createChangeRequest.mutateAsync.mockResolvedValue(validResult);
       render(
         <SkillManifestDialog
-          mode="edit"
+          mode="propose"
           open
           onOpenChange={() => {}}
           skillId="skill_a"
@@ -1281,12 +1100,14 @@ describe("SkillManifestDialog", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Remove references/REFERENCE.md" }),
       );
-      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
+      proposeChange();
 
       await waitFor(() =>
-        expect(testState.addVersion.mutateAsync).toHaveBeenCalledOnce(),
+        expect(
+          testState.createChangeRequest.mutateAsync,
+        ).toHaveBeenCalledOnce(),
       );
-      expect(lastAddVersionBody().files).toEqual([]);
+      expect(lastProposalBody().files).toEqual([]);
     });
 
     it("creates a skill from a zip and warns when the folder name differs", async () => {
@@ -1500,7 +1321,7 @@ describe("SkillManifestDialog", () => {
       });
       render(
         <SkillManifestDialog
-          mode="edit"
+          mode="propose"
           open
           onOpenChange={() => {}}
           skillId="skill_a"

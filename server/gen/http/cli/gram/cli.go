@@ -194,7 +194,7 @@ func UsageCommands() []string {
 		"risk (create-risk-policy|list-risk-policies|list-mcp-platform-toolsets|list-risk-policies-for-mcp-server|list-builtin-exclusions|get-risk-policy|update-risk-policy|delete-risk-policy|list-session-quarantines|release-session-quarantine|list-risk-results|list-risk-results-for-agent|unmask-risk-result|reveal-risk-result-payload|list-risk-results-by-chat|mark-risk-results-false-positive|unmark-risk-results-false-positive|list-dismissed-risk-results|get-risk-overview|list-risk-categories|list-risk-presets|suggest-risk-policy|compile-expr|get-risk-user-breakdown|get-risk-signals|get-risk-mcp-server-counts|get-risk-analysis-status|create-risk-policy-bypass-request|get-risk-policy-bypass-request-target|acknowledge-risk-policy-challenge|get-risk-policy-challenge|decline-risk-policy-challenge|get-risk-block|submit-risk-block-feedback|list-risk-policy-bypass-requests|approve-risk-policy-bypass-request|deny-risk-policy-bypass-request|revoke-risk-policy-bypass-request|list-risk-policy-approvals|get-risk-policy-approval|decide-risk-policy-approval|trigger-risk-analysis|create-custom-detection-rule|list-custom-detection-rules|get-custom-detection-rule|update-custom-detection-rule|delete-custom-detection-rule|list-risk-exclusions|create-risk-exclusion|update-risk-exclusion|delete-risk-exclusion|suggest-custom-detection-rule|suggest-exclusion|test-detection-rule|evaluate-prompt-guardrail|save-risk-eval-review|list-risk-eval-reviews|delete-risk-eval-review)",
 		"sigint (create-signal|get-signal|list-signals|update-signal|delete-signal|create-sensor|get-sensor|list-sensors|update-sensor|delete-sensor)",
 		"skill-efficacy (get-settings|upsert-settings|query-insights)",
-		"skills (create|add-version|restore-version|update|list|list-tags|list-suggestions|list-feedback|trigger-suggestion|approve-suggestion|dismiss-suggestion|list-suggestion-feedback|approve-all-suggestions|get|list-unknown-activations|list-versions|get-version-file|archive|distribute|undistribute|share|unshare|get-shared|list-distributions|link|unlink|list-links)",
+		"skills (create|restore-version|update|list|list-tags|list-suggestions|list-feedback|trigger-suggestion|approve-suggestion|dismiss-suggestion|list-suggestion-feedback|approve-all-suggestions|get|list-unknown-activations|list-versions|create-change-request|update-change-request|merge-change-request|close-change-request|list-change-requests|get-change-request-file|get-version-file|archive|distribute|undistribute|share|unshare|get-shared|list-distributions|link|unlink|list-links)",
 		"slack-directory-connections (list|sync|list-members|list-person-accounts|get-member|set-mapping|begin|set-default-project|disconnect)",
 		"spend-rules (create-spend-rule|list-spend-rules|get-spend-rule|update-spend-rule|archive-spend-rule|preview-spend-rule|list-spend-rule-events|get-spend-rules-overview|list-actor-attributes)",
 		"telemetry (search-logs|search-tool-calls|search-chats|search-users|capture-event|get-project-metrics-summary|get-user-metrics-summary|get-employee-data-flow-graph|get-observability-overview|get-mcp-network-traffic|get-meta-mcp-server-usage|get-project-gateway-overview|get-project-gateway-usage|get-project-overview|get-unproxied-mcp-server-usage|get-unproxied-mcp-server-tool-usage|get-unproxied-mcp-server-user-usage|get-unproxied-mcp-server-client-usage|query|query-tum-details|list-sessions|list-filter-options|list-attribute-keys|get-hooks-summary|get-tool-usage-summary|get-tool-usage-totals|get-tool-usage-targets|get-tool-usage-users|get-tool-usage-clients|get-tool-usage-client-tool-breakdown|get-tool-usage-target-time-series|get-tool-usage-user-time-series|get-tool-usage-users-by-target|get-tool-usage-target-tool-breakdown|list-tool-usage-traces|get-tool-usage-filter-options|get-mcp-server-activity|get-org-mcp-server-activity|list-hooks-traces)",
@@ -3733,12 +3733,6 @@ func ParseEndpoint(
 		skillsCreateApikeyTokenFlag      = skillsCreateFlags.String("apikey-token", "", "")
 		skillsCreateProjectSlugInputFlag = skillsCreateFlags.String("project-slug-input", "", "")
 
-		skillsAddVersionFlags                = flag.NewFlagSet("add-version", flag.ExitOnError)
-		skillsAddVersionBodyFlag             = skillsAddVersionFlags.String("body", "REQUIRED", "")
-		skillsAddVersionSessionTokenFlag     = skillsAddVersionFlags.String("session-token", "", "")
-		skillsAddVersionApikeyTokenFlag      = skillsAddVersionFlags.String("apikey-token", "", "")
-		skillsAddVersionProjectSlugInputFlag = skillsAddVersionFlags.String("project-slug-input", "", "")
-
 		skillsRestoreVersionFlags                = flag.NewFlagSet("restore-version", flag.ExitOnError)
 		skillsRestoreVersionBodyFlag             = skillsRestoreVersionFlags.String("body", "REQUIRED", "")
 		skillsRestoreVersionSessionTokenFlag     = skillsRestoreVersionFlags.String("session-token", "", "")
@@ -3836,6 +3830,47 @@ func ParseEndpoint(
 		skillsListVersionsSessionTokenFlag     = skillsListVersionsFlags.String("session-token", "", "")
 		skillsListVersionsApikeyTokenFlag      = skillsListVersionsFlags.String("apikey-token", "", "")
 		skillsListVersionsProjectSlugInputFlag = skillsListVersionsFlags.String("project-slug-input", "", "")
+
+		skillsCreateChangeRequestFlags                = flag.NewFlagSet("create-change-request", flag.ExitOnError)
+		skillsCreateChangeRequestBodyFlag             = skillsCreateChangeRequestFlags.String("body", "REQUIRED", "")
+		skillsCreateChangeRequestSessionTokenFlag     = skillsCreateChangeRequestFlags.String("session-token", "", "")
+		skillsCreateChangeRequestApikeyTokenFlag      = skillsCreateChangeRequestFlags.String("apikey-token", "", "")
+		skillsCreateChangeRequestProjectSlugInputFlag = skillsCreateChangeRequestFlags.String("project-slug-input", "", "")
+
+		skillsUpdateChangeRequestFlags                = flag.NewFlagSet("update-change-request", flag.ExitOnError)
+		skillsUpdateChangeRequestBodyFlag             = skillsUpdateChangeRequestFlags.String("body", "REQUIRED", "")
+		skillsUpdateChangeRequestSessionTokenFlag     = skillsUpdateChangeRequestFlags.String("session-token", "", "")
+		skillsUpdateChangeRequestApikeyTokenFlag      = skillsUpdateChangeRequestFlags.String("apikey-token", "", "")
+		skillsUpdateChangeRequestProjectSlugInputFlag = skillsUpdateChangeRequestFlags.String("project-slug-input", "", "")
+
+		skillsMergeChangeRequestFlags                = flag.NewFlagSet("merge-change-request", flag.ExitOnError)
+		skillsMergeChangeRequestBodyFlag             = skillsMergeChangeRequestFlags.String("body", "REQUIRED", "")
+		skillsMergeChangeRequestSessionTokenFlag     = skillsMergeChangeRequestFlags.String("session-token", "", "")
+		skillsMergeChangeRequestApikeyTokenFlag      = skillsMergeChangeRequestFlags.String("apikey-token", "", "")
+		skillsMergeChangeRequestProjectSlugInputFlag = skillsMergeChangeRequestFlags.String("project-slug-input", "", "")
+
+		skillsCloseChangeRequestFlags                = flag.NewFlagSet("close-change-request", flag.ExitOnError)
+		skillsCloseChangeRequestBodyFlag             = skillsCloseChangeRequestFlags.String("body", "REQUIRED", "")
+		skillsCloseChangeRequestSessionTokenFlag     = skillsCloseChangeRequestFlags.String("session-token", "", "")
+		skillsCloseChangeRequestApikeyTokenFlag      = skillsCloseChangeRequestFlags.String("apikey-token", "", "")
+		skillsCloseChangeRequestProjectSlugInputFlag = skillsCloseChangeRequestFlags.String("project-slug-input", "", "")
+
+		skillsListChangeRequestsFlags                = flag.NewFlagSet("list-change-requests", flag.ExitOnError)
+		skillsListChangeRequestsIDFlag               = skillsListChangeRequestsFlags.String("id", "REQUIRED", "")
+		skillsListChangeRequestsStatusFlag           = skillsListChangeRequestsFlags.String("status", "open", "")
+		skillsListChangeRequestsCursorFlag           = skillsListChangeRequestsFlags.String("cursor", "", "")
+		skillsListChangeRequestsLimitFlag            = skillsListChangeRequestsFlags.String("limit", "20", "")
+		skillsListChangeRequestsSessionTokenFlag     = skillsListChangeRequestsFlags.String("session-token", "", "")
+		skillsListChangeRequestsApikeyTokenFlag      = skillsListChangeRequestsFlags.String("apikey-token", "", "")
+		skillsListChangeRequestsProjectSlugInputFlag = skillsListChangeRequestsFlags.String("project-slug-input", "", "")
+
+		skillsGetChangeRequestFileFlags                = flag.NewFlagSet("get-change-request-file", flag.ExitOnError)
+		skillsGetChangeRequestFileSkillIDFlag          = skillsGetChangeRequestFileFlags.String("skill-id", "REQUIRED", "")
+		skillsGetChangeRequestFileChangeRequestIDFlag  = skillsGetChangeRequestFileFlags.String("change-request-id", "REQUIRED", "")
+		skillsGetChangeRequestFilePathFlag             = skillsGetChangeRequestFileFlags.String("path", "REQUIRED", "")
+		skillsGetChangeRequestFileSessionTokenFlag     = skillsGetChangeRequestFileFlags.String("session-token", "", "")
+		skillsGetChangeRequestFileApikeyTokenFlag      = skillsGetChangeRequestFileFlags.String("apikey-token", "", "")
+		skillsGetChangeRequestFileProjectSlugInputFlag = skillsGetChangeRequestFileFlags.String("project-slug-input", "", "")
 
 		skillsGetVersionFileFlags                = flag.NewFlagSet("get-version-file", flag.ExitOnError)
 		skillsGetVersionFileSkillIDFlag          = skillsGetVersionFileFlags.String("skill-id", "REQUIRED", "")
@@ -6727,7 +6762,6 @@ func ParseEndpoint(
 
 	skillsFlags.Usage = skillsUsage
 	skillsCreateFlags.Usage = skillsCreateUsage
-	skillsAddVersionFlags.Usage = skillsAddVersionUsage
 	skillsRestoreVersionFlags.Usage = skillsRestoreVersionUsage
 	skillsUpdateFlags.Usage = skillsUpdateUsage
 	skillsListFlags.Usage = skillsListUsage
@@ -6742,6 +6776,12 @@ func ParseEndpoint(
 	skillsGetFlags.Usage = skillsGetUsage
 	skillsListUnknownActivationsFlags.Usage = skillsListUnknownActivationsUsage
 	skillsListVersionsFlags.Usage = skillsListVersionsUsage
+	skillsCreateChangeRequestFlags.Usage = skillsCreateChangeRequestUsage
+	skillsUpdateChangeRequestFlags.Usage = skillsUpdateChangeRequestUsage
+	skillsMergeChangeRequestFlags.Usage = skillsMergeChangeRequestUsage
+	skillsCloseChangeRequestFlags.Usage = skillsCloseChangeRequestUsage
+	skillsListChangeRequestsFlags.Usage = skillsListChangeRequestsUsage
+	skillsGetChangeRequestFileFlags.Usage = skillsGetChangeRequestFileUsage
 	skillsGetVersionFileFlags.Usage = skillsGetVersionFileUsage
 	skillsArchiveFlags.Usage = skillsArchiveUsage
 	skillsDistributeFlags.Usage = skillsDistributeUsage
@@ -9619,9 +9659,6 @@ func ParseEndpoint(
 			case "create":
 				epf = skillsCreateFlags
 
-			case "add-version":
-				epf = skillsAddVersionFlags
-
 			case "restore-version":
 				epf = skillsRestoreVersionFlags
 
@@ -9663,6 +9700,24 @@ func ParseEndpoint(
 
 			case "list-versions":
 				epf = skillsListVersionsFlags
+
+			case "create-change-request":
+				epf = skillsCreateChangeRequestFlags
+
+			case "update-change-request":
+				epf = skillsUpdateChangeRequestFlags
+
+			case "merge-change-request":
+				epf = skillsMergeChangeRequestFlags
+
+			case "close-change-request":
+				epf = skillsCloseChangeRequestFlags
+
+			case "list-change-requests":
+				epf = skillsListChangeRequestsFlags
+
+			case "get-change-request-file":
+				epf = skillsGetChangeRequestFileFlags
 
 			case "get-version-file":
 				epf = skillsGetVersionFileFlags
@@ -13241,9 +13296,6 @@ func ParseEndpoint(
 			case "create":
 				endpoint = c.Create()
 				data, err = skillsc.BuildCreatePayload(*skillsCreateBodyFlag, *skillsCreateSessionTokenFlag, *skillsCreateApikeyTokenFlag, *skillsCreateProjectSlugInputFlag)
-			case "add-version":
-				endpoint = c.AddVersion()
-				data, err = skillsc.BuildAddVersionPayload(*skillsAddVersionBodyFlag, *skillsAddVersionSessionTokenFlag, *skillsAddVersionApikeyTokenFlag, *skillsAddVersionProjectSlugInputFlag)
 			case "restore-version":
 				endpoint = c.RestoreVersion()
 				data, err = skillsc.BuildRestoreVersionPayload(*skillsRestoreVersionBodyFlag, *skillsRestoreVersionSessionTokenFlag, *skillsRestoreVersionApikeyTokenFlag, *skillsRestoreVersionProjectSlugInputFlag)
@@ -13286,6 +13338,24 @@ func ParseEndpoint(
 			case "list-versions":
 				endpoint = c.ListVersions()
 				data, err = skillsc.BuildListVersionsPayload(*skillsListVersionsIDFlag, *skillsListVersionsCursorFlag, *skillsListVersionsLimitFlag, *skillsListVersionsSessionTokenFlag, *skillsListVersionsApikeyTokenFlag, *skillsListVersionsProjectSlugInputFlag)
+			case "create-change-request":
+				endpoint = c.CreateChangeRequest()
+				data, err = skillsc.BuildCreateChangeRequestPayload(*skillsCreateChangeRequestBodyFlag, *skillsCreateChangeRequestSessionTokenFlag, *skillsCreateChangeRequestApikeyTokenFlag, *skillsCreateChangeRequestProjectSlugInputFlag)
+			case "update-change-request":
+				endpoint = c.UpdateChangeRequest()
+				data, err = skillsc.BuildUpdateChangeRequestPayload(*skillsUpdateChangeRequestBodyFlag, *skillsUpdateChangeRequestSessionTokenFlag, *skillsUpdateChangeRequestApikeyTokenFlag, *skillsUpdateChangeRequestProjectSlugInputFlag)
+			case "merge-change-request":
+				endpoint = c.MergeChangeRequest()
+				data, err = skillsc.BuildMergeChangeRequestPayload(*skillsMergeChangeRequestBodyFlag, *skillsMergeChangeRequestSessionTokenFlag, *skillsMergeChangeRequestApikeyTokenFlag, *skillsMergeChangeRequestProjectSlugInputFlag)
+			case "close-change-request":
+				endpoint = c.CloseChangeRequest()
+				data, err = skillsc.BuildCloseChangeRequestPayload(*skillsCloseChangeRequestBodyFlag, *skillsCloseChangeRequestSessionTokenFlag, *skillsCloseChangeRequestApikeyTokenFlag, *skillsCloseChangeRequestProjectSlugInputFlag)
+			case "list-change-requests":
+				endpoint = c.ListChangeRequests()
+				data, err = skillsc.BuildListChangeRequestsPayload(*skillsListChangeRequestsIDFlag, *skillsListChangeRequestsStatusFlag, *skillsListChangeRequestsCursorFlag, *skillsListChangeRequestsLimitFlag, *skillsListChangeRequestsSessionTokenFlag, *skillsListChangeRequestsApikeyTokenFlag, *skillsListChangeRequestsProjectSlugInputFlag)
+			case "get-change-request-file":
+				endpoint = c.GetChangeRequestFile()
+				data, err = skillsc.BuildGetChangeRequestFilePayload(*skillsGetChangeRequestFileSkillIDFlag, *skillsGetChangeRequestFileChangeRequestIDFlag, *skillsGetChangeRequestFilePathFlag, *skillsGetChangeRequestFileSessionTokenFlag, *skillsGetChangeRequestFileApikeyTokenFlag, *skillsGetChangeRequestFileProjectSlugInputFlag)
 			case "get-version-file":
 				endpoint = c.GetVersionFile()
 				data, err = skillsc.BuildGetVersionFilePayload(*skillsGetVersionFileSkillIDFlag, *skillsGetVersionFileVersionIDFlag, *skillsGetVersionFilePathFlag, *skillsGetVersionFileSessionTokenFlag, *skillsGetVersionFileApikeyTokenFlag, *skillsGetVersionFileProjectSlugInputFlag)
@@ -30256,8 +30326,7 @@ func skillsUsage() {
 	fmt.Fprintln(os.Stderr, `Manage project skills and their immutable versions. Methods are gated by the skills product feature and skill read or write scopes.`)
 	fmt.Fprintf(os.Stderr, "Usage:\n    %s [globalflags] skills COMMAND [flags]\n\n", os.Args[0])
 	fmt.Fprintln(os.Stderr, "COMMAND:")
-	fmt.Fprintln(os.Stderr, `    create: Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and may create a skill, add a version to an existing skill, or return an existing canonical version as a no-op.`)
-	fmt.Fprintln(os.Stderr, `    add-version: Record an uploaded SKILL.md as a version of an existing skill. The implementation requires the skills product feature and skill write scope, and returns the existing canonical version as a no-op when appropriate.`)
+	fmt.Fprintln(os.Stderr, `    create: Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and creates the skill the manifest names. A manifest that names an existing skill is a no-op when the skill already holds that content and a conflict otherwise: an existing skill changes only through a change request.`)
 	fmt.Fprintln(os.Stderr, `    restore-version: Restore a historical valid version as the skill's current version without changing the immutable version record or explicit distribution pins.`)
 	fmt.Fprintln(os.Stderr, `    update: Rename an active skill or update its display name, summary, and tags. The implementation requires the skills product feature and skill write scope.`)
 	fmt.Fprintln(os.Stderr, `    list: List active skills in the project. The implementation requires the skills product feature and skill read scope.`)
@@ -30272,6 +30341,12 @@ func skillsUsage() {
 	fmt.Fprintln(os.Stderr, `    get: Get an active skill and its latest version. The implementation requires the skills product feature and skill read scope.`)
 	fmt.Fprintln(os.Stderr, `    list-unknown-activations: List terminal skill activations that could not be attributed to a skill version.`)
 	fmt.Fprintln(os.Stderr, `    list-versions: List immutable versions of an active skill, newest first. The implementation requires the skills product feature and skill read scope.`)
+	fmt.Fprintln(os.Stderr, `    create-change-request: Propose an edit to a skill without changing it: the complete SKILL.md and supporting files the author wants as the next version. The skill keeps serving its current version until the change request is merged. Several change requests can be open on one skill. Requires the skill write scope. A proposal identical to the current version is refused.`)
+	fmt.Fprintln(os.Stderr, `    update-change-request: Replace what an open change request proposes. The draft keeps the version it was written against unless base_version_id marks it as written against the skill's current version, which makes an out-of-date change request mergeable again. Refused as a conflict when revision is not the change request's latest. Requires the skill write scope.`)
+	fmt.Fprintln(os.Stderr, `    merge-change-request: Record an open change request as the skill's next version, which distribution then serves. Refused as a conflict when the skill has moved past the version the change was written against (update the change request first), or when revision is not the change request's latest, so a reviewer never merges a draft they have not seen. Requires the skill write scope. The author may merge their own change request.`)
+	fmt.Fprintln(os.Stderr, `    close-change-request: Close an open change request without merging it. Requires the skill write scope.`)
+	fmt.Fprintln(os.Stderr, `    list-change-requests: List a skill's change requests in one status, newest first. Requires the skill read scope.`)
+	fmt.Fprintln(os.Stderr, `    get-change-request-file: Fetch the bytes of one supporting file an open or closed change request proposes. A merged change request keeps no files of its own: read them from the version it recorded. Requires the skill read scope.`)
 	fmt.Fprintln(os.Stderr, `    get-version-file: Get one supporting file of a skill version, including its bytes. The implementation requires the skills product feature and skill read scope.`)
 	fmt.Fprintln(os.Stderr, `    archive: Idempotently archive a skill. The implementation requires the skills product feature and skill write scope. Repeated requests for the same skill succeed without creating another state transition.`)
 	fmt.Fprintln(os.Stderr, `    distribute: Create or update the active distribution of a skill to exactly one plugin or assistant. Repeating the request for the same target updates the version pin or is a no-op.`)
@@ -30298,7 +30373,7 @@ func skillsCreateUsage() {
 
 	// Description
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and may create a skill, add a version to an existing skill, or return an existing canonical version as a no-op.`)
+	fmt.Fprintln(os.Stderr, `Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and creates the skill the manifest names. A manifest that names an existing skill is a no-op when the skill already holds that content and a conflict otherwise: an existing skill changes only through a change request.`)
 
 	// Flags list
 	fmt.Fprintln(os.Stderr, `    -body JSON: `)
@@ -30309,30 +30384,6 @@ func skillsCreateUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills create --body '{\n      \"content\": \"abc123\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ]\n   }' --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
-}
-
-func skillsAddVersionUsage() {
-	// Header with flags
-	fmt.Fprintf(os.Stderr, "%s [flags] skills add-version", os.Args[0])
-	fmt.Fprint(os.Stderr, " -body JSON")
-	fmt.Fprint(os.Stderr, " -session-token STRING")
-	fmt.Fprint(os.Stderr, " -apikey-token STRING")
-	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
-	fmt.Fprintln(os.Stderr)
-
-	// Description
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, `Record an uploaded SKILL.md as a version of an existing skill. The implementation requires the skills product feature and skill write scope, and returns the existing canonical version as a no-op when appropriate.`)
-
-	// Flags list
-	fmt.Fprintln(os.Stderr, `    -body JSON: `)
-	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
-	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "Example:")
-	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills add-version --body '{\n      \"content\": \"abc123\",\n      \"derived_from_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"expected_latest_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }' --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
 }
 
 func skillsRestoreVersionUsage() {
@@ -30697,6 +30748,160 @@ func skillsListVersionsUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills list-versions --id \"550e8400-e29b-41d4-a716-446655440000\" --cursor \"abc123\" --limit 2 --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
+}
+
+func skillsCreateChangeRequestUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] skills create-change-request", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Propose an edit to a skill without changing it: the complete SKILL.md and supporting files the author wants as the next version. The skill keeps serving its current version until the change request is merged. Several change requests can be open on one skill. Requires the skill write scope. A proposal identical to the current version is refused.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills create-change-request --body '{\n      \"base_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"content\": \"abc123\",\n      \"description\": \"aaa\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"title\": \"aa\"\n   }' --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
+}
+
+func skillsUpdateChangeRequestUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] skills update-change-request", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Replace what an open change request proposes. The draft keeps the version it was written against unless base_version_id marks it as written against the skill's current version, which makes an out-of-date change request mergeable again. Refused as a conflict when revision is not the change request's latest. Requires the skill write scope.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills update-change-request --body '{\n      \"base_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"change_request_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"content\": \"abc123\",\n      \"description\": \"aaa\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"revision\": 1,\n      \"title\": \"aa\"\n   }' --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
+}
+
+func skillsMergeChangeRequestUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] skills merge-change-request", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Record an open change request as the skill's next version, which distribution then serves. Refused as a conflict when the skill has moved past the version the change was written against (update the change request first), or when revision is not the change request's latest, so a reviewer never merges a draft they have not seen. Requires the skill write scope. The author may merge their own change request.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills merge-change-request --body '{\n      \"change_request_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"revision\": 1\n   }' --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
+}
+
+func skillsCloseChangeRequestUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] skills close-change-request", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Close an open change request without merging it. Requires the skill write scope.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills close-change-request --body '{\n      \"change_request_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }' --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
+}
+
+func skillsListChangeRequestsUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] skills list-change-requests", os.Args[0])
+	fmt.Fprint(os.Stderr, " -id STRING")
+	fmt.Fprint(os.Stderr, " -status STRING")
+	fmt.Fprint(os.Stderr, " -cursor STRING")
+	fmt.Fprint(os.Stderr, " -limit INT")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `List a skill's change requests in one status, newest first. Requires the skill read scope.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -status STRING: `)
+	fmt.Fprintln(os.Stderr, `    -cursor STRING: `)
+	fmt.Fprintln(os.Stderr, `    -limit INT: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills list-change-requests --id \"550e8400-e29b-41d4-a716-446655440000\" --status \"merged\" --cursor \"abc123\" --limit 2 --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
+}
+
+func skillsGetChangeRequestFileUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] skills get-change-request-file", os.Args[0])
+	fmt.Fprint(os.Stderr, " -skill-id STRING")
+	fmt.Fprint(os.Stderr, " -change-request-id STRING")
+	fmt.Fprint(os.Stderr, " -path STRING")
+	fmt.Fprint(os.Stderr, " -session-token STRING")
+	fmt.Fprint(os.Stderr, " -apikey-token STRING")
+	fmt.Fprint(os.Stderr, " -project-slug-input STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Fetch the bytes of one supporting file an open or closed change request proposes. A merged change request keeps no files of its own: read them from the version it recorded. Requires the skill read scope.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -skill-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -change-request-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -path STRING: `)
+	fmt.Fprintln(os.Stderr, `    -session-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -apikey-token STRING: `)
+	fmt.Fprintln(os.Stderr, `    -project-slug-input STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "skills get-change-request-file --skill-id \"550e8400-e29b-41d4-a716-446655440000\" --change-request-id \"550e8400-e29b-41d4-a716-446655440000\" --path \"aa\" --session-token \"abc123\" --apikey-token \"abc123\" --project-slug-input \"abc123\"")
 }
 
 func skillsGetVersionFileUsage() {

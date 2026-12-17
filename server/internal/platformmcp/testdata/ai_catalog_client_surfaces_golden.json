@@ -2,7 +2,6 @@
   {
     "client_id": "https://chatgpt.com/oauth/connector-id/client.json",
     "tools": [
-      "add_skill_version",
       "add_tools_to_mcp",
       "approve_skill_suggestion",
       "assign_mcp_access_role",
@@ -141,6 +140,7 @@
       "offer_mcp_upstream_credential",
       "pause_data_export",
       "preview_sensor_match",
+      "propose_skill_change",
       "query_mcp_events",
       "query_mcp_metrics",
       "query_mcp_traces",
@@ -205,7 +205,6 @@
   {
     "client_id": "https://chatgpt.com/oauth/codex/client.json",
     "tools": [
-      "add_skill_version",
       "add_tools_to_mcp",
       "approve_skill_suggestion",
       "assign_mcp_access_role",
@@ -344,6 +343,7 @@
       "offer_mcp_upstream_credential",
       "pause_data_export",
       "preview_sensor_match",
+      "propose_skill_change",
       "query_mcp_events",
       "query_mcp_metrics",
       "query_mcp_traces",
@@ -408,7 +408,6 @@
   {
     "client_id": "https://client.example/oauth/client.json",
     "tools": [
-      "add_skill_version",
       "add_tools_to_mcp",
       "approve_skill_suggestion",
       "assign_mcp_access_role",
@@ -547,6 +546,7 @@
       "offer_mcp_upstream_credential",
       "pause_data_export",
       "preview_sensor_match",
+      "propose_skill_change",
       "query_mcp_events",
       "query_mcp_metrics",
       "query_mcp_traces",

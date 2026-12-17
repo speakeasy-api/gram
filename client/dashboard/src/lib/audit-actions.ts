@@ -335,6 +335,10 @@ export const AUDIT_ACTIONS = [
   "sigint-signal:update",
   "skill:add_version",
   "skill:archive",
+  "skill:change_request_close",
+  "skill:change_request_merge",
+  "skill:change_request_open",
+  "skill:change_request_update",
   "skill:create",
   "skill:distribute",
   "skill:link",
@@ -1130,6 +1134,14 @@ export function staticActionPhrase(action: AuditAction): string {
       return "updated a link for skill";
     case "skill:unlink":
       return "unlinked skill";
+    case "skill:change_request_open":
+      return "proposed a change to";
+    case "skill:change_request_update":
+      return "edited a proposed change to";
+    case "skill:change_request_merge":
+      return "merged a proposed change to";
+    case "skill:change_request_close":
+      return "closed a proposed change to";
     case "skill:share_link_create":
       return "created a share link for";
     case "skill:share_link_revoke":

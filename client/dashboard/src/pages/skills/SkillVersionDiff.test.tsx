@@ -21,6 +21,14 @@ const stored = vi.hoisted(
 );
 const fetched = vi.hoisted(() => new Set<string>());
 
+vi.mock("@gram/client/react-query/skillChangeRequestFile.js", () => ({
+  // No test here compares a change request, so this side never loads.
+  useSkillChangeRequestFile: () => ({
+    data: undefined,
+    isPending: false,
+    error: null,
+  }),
+}));
 vi.mock("@gram/client/react-query/skillVersionFile.js", () => ({
   useSkillVersionFile: (
     request: { skillId: string; versionId: string; path: string },

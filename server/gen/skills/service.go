@@ -19,13 +19,11 @@ import (
 // skills product feature and skill read or write scopes.
 type Service interface {
 	// Record an uploaded SKILL.md. The implementation requires the skills product
-	// feature and skill write scope, and may create a skill, add a version to an
-	// existing skill, or return an existing canonical version as a no-op.
+	// feature and skill write scope, and creates the skill the manifest names. A
+	// manifest that names an existing skill is a no-op when the skill already
+	// holds that content and a conflict otherwise: an existing skill changes only
+	// through a change request.
 	Create(context.Context, *CreatePayload) (res *RecordSkillResult, err error)
-	// Record an uploaded SKILL.md as a version of an existing skill. The
-	// implementation requires the skills product feature and skill write scope,
-	// and returns the existing canonical version as a no-op when appropriate.
-	AddVersion(context.Context, *AddVersionPayload) (res *RecordSkillResult, err error)
 	// Restore a historical valid version as the skill's current version without
 	// changing the immutable version record or explicit distribution pins.
 	RestoreVersion(context.Context, *RestoreVersionPayload) (res *RecordSkillResult, err error)
@@ -70,6 +68,35 @@ type Service interface {
 	// List immutable versions of an active skill, newest first. The implementation
 	// requires the skills product feature and skill read scope.
 	ListVersions(context.Context, *ListVersionsPayload) (res *ListSkillVersionsResult, err error)
+	// Propose an edit to a skill without changing it: the complete SKILL.md and
+	// supporting files the author wants as the next version. The skill keeps
+	// serving its current version until the change request is merged. Several
+	// change requests can be open on one skill. Requires the skill write scope. A
+	// proposal identical to the current version is refused.
+	CreateChangeRequest(context.Context, *CreateChangeRequestPayload) (res *types.SkillChangeRequest, err error)
+	// Replace what an open change request proposes. The draft keeps the version it
+	// was written against unless base_version_id marks it as written against the
+	// skill's current version, which makes an out-of-date change request mergeable
+	// again. Refused as a conflict when revision is not the change request's
+	// latest. Requires the skill write scope.
+	UpdateChangeRequest(context.Context, *UpdateChangeRequestPayload) (res *types.SkillChangeRequest, err error)
+	// Record an open change request as the skill's next version, which
+	// distribution then serves. Refused as a conflict when the skill has moved
+	// past the version the change was written against (update the change request
+	// first), or when revision is not the change request's latest, so a reviewer
+	// never merges a draft they have not seen. Requires the skill write scope. The
+	// author may merge their own change request.
+	MergeChangeRequest(context.Context, *MergeChangeRequestPayload) (res *MergeSkillChangeRequestResult, err error)
+	// Close an open change request without merging it. Requires the skill write
+	// scope.
+	CloseChangeRequest(context.Context, *CloseChangeRequestPayload) (res *types.SkillChangeRequest, err error)
+	// List a skill's change requests in one status, newest first. Requires the
+	// skill read scope.
+	ListChangeRequests(context.Context, *ListChangeRequestsPayload) (res *ListSkillChangeRequestsResult, err error)
+	// Fetch the bytes of one supporting file an open or closed change request
+	// proposes. A merged change request keeps no files of its own: read them from
+	// the version it recorded. Requires the skill read scope.
+	GetChangeRequestFile(context.Context, *GetChangeRequestFilePayload) (res *types.SkillVersionFileContent, err error)
 	// Get one supporting file of a skill version, including its bytes. The
 	// implementation requires the skills product feature and skill read scope.
 	GetVersionFile(context.Context, *GetVersionFilePayload) (res *types.SkillVersionFileContent, err error)
@@ -128,33 +155,7 @@ const ServiceName = "skills"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [27]string{"create", "addVersion", "restoreVersion", "update", "list", "listTags", "listSuggestions", "listFeedback", "triggerSuggestion", "approveSuggestion", "dismissSuggestion", "listSuggestionFeedback", "approveAllSuggestions", "get", "listUnknownActivations", "listVersions", "getVersionFile", "archive", "distribute", "undistribute", "share", "unshare", "getShared", "listDistributions", "link", "unlink", "listLinks"}
-
-// AddVersionPayload is the payload type of the skills service addVersion
-// method.
-type AddVersionPayload struct {
-	// The skill ID.
-	ID string
-	// The complete uploaded SKILL.md content. Handlers enforce a maximum size of
-	// 65,536 UTF-8 bytes.
-	Content string
-	// The optional source version this new version was derived from.
-	DerivedFromVersionID *string
-	// The version the caller believes is current. When set, the write is rejected
-	// as a conflict if the skill has moved on.
-	ExpectedLatestVersionID *string
-	// Supporting files stored with SKILL.md, such as scripts/, references/ and
-	// assets/ entries. Omit to keep the supporting files of the current version,
-	// send an empty list to remove them all, or send the complete new set. A
-	// SKILL.md and file set identical to an existing version, including an older
-	// one, returns that version unchanged without making it current; call
-	// restoreVersion to make an older version current again. At most 100 files, 5
-	// MiB per file and 10 MiB in total.
-	Files            []*types.SkillFileInput `json:"files"`
-	SessionToken     *string
-	ApikeyToken      *string
-	ProjectSlugInput *string
-}
+var MethodNames = [32]string{"create", "restoreVersion", "update", "list", "listTags", "listSuggestions", "listFeedback", "triggerSuggestion", "approveSuggestion", "dismissSuggestion", "listSuggestionFeedback", "approveAllSuggestions", "get", "listUnknownActivations", "listVersions", "createChangeRequest", "updateChangeRequest", "mergeChangeRequest", "closeChangeRequest", "listChangeRequests", "getChangeRequestFile", "getVersionFile", "archive", "distribute", "undistribute", "share", "unshare", "getShared", "listDistributions", "link", "unlink", "listLinks"}
 
 // ApproveAllSkillSuggestionsResult is the result type of the skills service
 // approveAllSuggestions method.
@@ -226,17 +227,52 @@ type ArchivePayload struct {
 	ProjectSlugInput *string
 }
 
+// CloseChangeRequestPayload is the payload type of the skills service
+// closeChangeRequest method.
+type CloseChangeRequestPayload struct {
+	// The skill ID.
+	ID string
+	// The change request ID.
+	ChangeRequestID  string
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
+// CreateChangeRequestPayload is the payload type of the skills service
+// createChangeRequest method.
+type CreateChangeRequestPayload struct {
+	// The skill ID.
+	ID string
+	// A short summary of the change.
+	Title string
+	// Why the change is proposed.
+	Description *string
+	// The complete proposed SKILL.md content. Handlers enforce a maximum size of
+	// 65,536 UTF-8 bytes.
+	Content string
+	// The complete set of supporting files the change proposes, such as scripts/,
+	// references/ and assets/ entries. Omit to keep the supporting files of the
+	// skill's current version, or send an empty list to remove them all. At most
+	// 100 files, 5 MiB per file and 10 MiB in total.
+	Files []*types.SkillFileInput `json:"files"`
+	// The version the change was written against. When set, the request is refused
+	// as a conflict unless it is still the skill's current version.
+	BaseVersionID    *string
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
 // CreatePayload is the payload type of the skills service create method.
 type CreatePayload struct {
 	// The complete uploaded SKILL.md content. Handlers enforce a maximum size of
 	// 65,536 UTF-8 bytes.
 	Content string
 	// Supporting files stored with SKILL.md, such as scripts/, references/ and
-	// assets/ entries. For a new skill, omit for a SKILL.md-only skill. When the
-	// manifest names an existing skill, omit to keep the supporting files of its
-	// current version, send an empty list to remove them all, or send the complete
-	// new set. A SKILL.md and file set identical to an existing version, including
-	// an older one, returns that version unchanged without making it current; call
+	// assets/ entries. For a new skill, omit for a SKILL.md-only skill. A SKILL.md
+	// and file set identical to an existing version, including an older one,
+	// returns that version unchanged without making it current; call
 	// restoreVersion to make an older version current again. At most 100 files, 5
 	// MiB per file and 10 MiB in total.
 	Files            []*types.SkillFileInput `json:"files"`
@@ -267,6 +303,20 @@ type DistributePayload struct {
 	// An optional valid version to pin instead of tracking the latest valid
 	// version.
 	PinnedVersionID  *string
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
+// GetChangeRequestFilePayload is the payload type of the skills service
+// getChangeRequestFile method.
+type GetChangeRequestFilePayload struct {
+	// The skill ID.
+	SkillID string
+	// The change request ID.
+	ChangeRequestID string
+	// The file path relative to the skill root.
+	Path             string
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string
@@ -334,6 +384,22 @@ type LinkPayload struct {
 	MetaMcpServerID *string
 	// An optional valid version to pin instead of serving the latest valid version.
 	PinnedVersionID  *string
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
+// ListChangeRequestsPayload is the payload type of the skills service
+// listChangeRequests method.
+type ListChangeRequestsPayload struct {
+	// The skill ID.
+	ID string
+	// The status to list.
+	Status string
+	// Cursor for the next page of change requests.
+	Cursor *string
+	// The number of change requests to return per page.
+	Limit            int
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string
@@ -412,6 +478,15 @@ type ListPayload struct {
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string
+}
+
+// ListSkillChangeRequestsResult is the result type of the skills service
+// listChangeRequests method.
+type ListSkillChangeRequestsResult struct {
+	// The page of change requests.
+	ChangeRequests []*types.SkillChangeRequest
+	// Cursor for the next page of change requests.
+	NextCursor *string
 }
 
 // ListSkillDistributionsResult is the result type of the skills service
@@ -552,6 +627,32 @@ type ListVersionsPayload struct {
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string
+}
+
+// MergeChangeRequestPayload is the payload type of the skills service
+// mergeChangeRequest method.
+type MergeChangeRequestPayload struct {
+	// The skill ID.
+	ID string
+	// The change request ID.
+	ChangeRequestID string
+	// The change request's revision the caller last read. Refused as a conflict
+	// when the change request has been edited since.
+	Revision         int64
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
+// MergeSkillChangeRequestResult is the result type of the skills service
+// mergeChangeRequest method.
+type MergeSkillChangeRequestResult struct {
+	// The merged change request.
+	ChangeRequest *types.SkillChangeRequest
+	// The skill after the merge.
+	Skill *types.Skill
+	// The version the merge recorded.
+	Version *types.SkillVersion
 }
 
 // RecordSkillResult is the result type of the skills service create method.
@@ -796,6 +897,37 @@ type UnlinkPayload struct {
 type UnsharePayload struct {
 	// The skill ID.
 	SkillID          string
+	SessionToken     *string
+	ApikeyToken      *string
+	ProjectSlugInput *string
+}
+
+// UpdateChangeRequestPayload is the payload type of the skills service
+// updateChangeRequest method.
+type UpdateChangeRequestPayload struct {
+	// The skill ID.
+	ID string
+	// The change request ID.
+	ChangeRequestID string
+	// A short summary of the change.
+	Title string
+	// Why the change is proposed.
+	Description *string
+	// The complete proposed SKILL.md content. Handlers enforce a maximum size of
+	// 65,536 UTF-8 bytes.
+	Content string
+	// The complete set of supporting files the change proposes, such as scripts/,
+	// references/ and assets/ entries. Omit to keep the supporting files the
+	// change request already proposes, or send an empty list to remove them all.
+	// At most 100 files, 5 MiB per file and 10 MiB in total.
+	Files []*types.SkillFileInput `json:"files"`
+	// The change request's revision the caller last read. Refused as a conflict
+	// when the change request has been edited since.
+	Revision int64
+	// Marks the draft as written against this version, which makes an out-of-date
+	// change request mergeable again. Refused as a conflict unless it is the
+	// skill's current version. Without it the draft keeps its base.
+	BaseVersionID    *string
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string

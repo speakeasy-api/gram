@@ -17,7 +17,6 @@ import (
 // Client is the "skills" service client.
 type Client struct {
 	CreateEndpoint                 goa.Endpoint
-	AddVersionEndpoint             goa.Endpoint
 	RestoreVersionEndpoint         goa.Endpoint
 	UpdateEndpoint                 goa.Endpoint
 	ListEndpoint                   goa.Endpoint
@@ -32,6 +31,12 @@ type Client struct {
 	GetEndpoint                    goa.Endpoint
 	ListUnknownActivationsEndpoint goa.Endpoint
 	ListVersionsEndpoint           goa.Endpoint
+	CreateChangeRequestEndpoint    goa.Endpoint
+	UpdateChangeRequestEndpoint    goa.Endpoint
+	MergeChangeRequestEndpoint     goa.Endpoint
+	CloseChangeRequestEndpoint     goa.Endpoint
+	ListChangeRequestsEndpoint     goa.Endpoint
+	GetChangeRequestFileEndpoint   goa.Endpoint
 	GetVersionFileEndpoint         goa.Endpoint
 	ArchiveEndpoint                goa.Endpoint
 	DistributeEndpoint             goa.Endpoint
@@ -46,10 +51,9 @@ type Client struct {
 }
 
 // NewClient initializes a "skills" service client given the endpoints.
-func NewClient(create, addVersion, restoreVersion, update, list, listTags, listSuggestions, listFeedback, triggerSuggestion, approveSuggestion, dismissSuggestion, listSuggestionFeedback, approveAllSuggestions, get, listUnknownActivations, listVersions, getVersionFile, archive, distribute, undistribute, share, unshare, getShared, listDistributions, link, unlink, listLinks goa.Endpoint) *Client {
+func NewClient(create, restoreVersion, update, list, listTags, listSuggestions, listFeedback, triggerSuggestion, approveSuggestion, dismissSuggestion, listSuggestionFeedback, approveAllSuggestions, get, listUnknownActivations, listVersions, createChangeRequest, updateChangeRequest, mergeChangeRequest, closeChangeRequest, listChangeRequests, getChangeRequestFile, getVersionFile, archive, distribute, undistribute, share, unshare, getShared, listDistributions, link, unlink, listLinks goa.Endpoint) *Client {
 	return &Client{
 		CreateEndpoint:                 create,
-		AddVersionEndpoint:             addVersion,
 		RestoreVersionEndpoint:         restoreVersion,
 		UpdateEndpoint:                 update,
 		ListEndpoint:                   list,
@@ -64,6 +68,12 @@ func NewClient(create, addVersion, restoreVersion, update, list, listTags, listS
 		GetEndpoint:                    get,
 		ListUnknownActivationsEndpoint: listUnknownActivations,
 		ListVersionsEndpoint:           listVersions,
+		CreateChangeRequestEndpoint:    createChangeRequest,
+		UpdateChangeRequestEndpoint:    updateChangeRequest,
+		MergeChangeRequestEndpoint:     mergeChangeRequest,
+		CloseChangeRequestEndpoint:     closeChangeRequest,
+		ListChangeRequestsEndpoint:     listChangeRequests,
+		GetChangeRequestFileEndpoint:   getChangeRequestFile,
 		GetVersionFileEndpoint:         getVersionFile,
 		ArchiveEndpoint:                archive,
 		DistributeEndpoint:             distribute,
@@ -94,28 +104,6 @@ func NewClient(create, addVersion, restoreVersion, update, list, listTags, listS
 func (c *Client) Create(ctx context.Context, p *CreatePayload) (res *RecordSkillResult, err error) {
 	var ires any
 	ires, err = c.CreateEndpoint(ctx, p)
-	if err != nil {
-		return
-	}
-	return ires.(*RecordSkillResult), nil
-}
-
-// AddVersion calls the "addVersion" endpoint of the "skills" service.
-// AddVersion may return the following errors:
-//   - "unauthorized" (type *goa.ServiceError): unauthorized access
-//   - "forbidden" (type *goa.ServiceError): permission denied
-//   - "bad_request" (type *goa.ServiceError): request is invalid
-//   - "not_found" (type *goa.ServiceError): resource not found
-//   - "conflict" (type *goa.ServiceError): resource already exists
-//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
-//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
-//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
-//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
-//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
-//   - error: internal error
-func (c *Client) AddVersion(ctx context.Context, p *AddVersionPayload) (res *RecordSkillResult, err error) {
-	var ires any
-	ires, err = c.AddVersionEndpoint(ctx, p)
 	if err != nil {
 		return
 	}
@@ -430,6 +418,144 @@ func (c *Client) ListVersions(ctx context.Context, p *ListVersionsPayload) (res 
 		return
 	}
 	return ires.(*ListSkillVersionsResult), nil
+}
+
+// CreateChangeRequest calls the "createChangeRequest" endpoint of the "skills"
+// service.
+// CreateChangeRequest may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) CreateChangeRequest(ctx context.Context, p *CreateChangeRequestPayload) (res *types.SkillChangeRequest, err error) {
+	var ires any
+	ires, err = c.CreateChangeRequestEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*types.SkillChangeRequest), nil
+}
+
+// UpdateChangeRequest calls the "updateChangeRequest" endpoint of the "skills"
+// service.
+// UpdateChangeRequest may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) UpdateChangeRequest(ctx context.Context, p *UpdateChangeRequestPayload) (res *types.SkillChangeRequest, err error) {
+	var ires any
+	ires, err = c.UpdateChangeRequestEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*types.SkillChangeRequest), nil
+}
+
+// MergeChangeRequest calls the "mergeChangeRequest" endpoint of the "skills"
+// service.
+// MergeChangeRequest may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) MergeChangeRequest(ctx context.Context, p *MergeChangeRequestPayload) (res *MergeSkillChangeRequestResult, err error) {
+	var ires any
+	ires, err = c.MergeChangeRequestEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*MergeSkillChangeRequestResult), nil
+}
+
+// CloseChangeRequest calls the "closeChangeRequest" endpoint of the "skills"
+// service.
+// CloseChangeRequest may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) CloseChangeRequest(ctx context.Context, p *CloseChangeRequestPayload) (res *types.SkillChangeRequest, err error) {
+	var ires any
+	ires, err = c.CloseChangeRequestEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*types.SkillChangeRequest), nil
+}
+
+// ListChangeRequests calls the "listChangeRequests" endpoint of the "skills"
+// service.
+// ListChangeRequests may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) ListChangeRequests(ctx context.Context, p *ListChangeRequestsPayload) (res *ListSkillChangeRequestsResult, err error) {
+	var ires any
+	ires, err = c.ListChangeRequestsEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*ListSkillChangeRequestsResult), nil
+}
+
+// GetChangeRequestFile calls the "getChangeRequestFile" endpoint of the
+// "skills" service.
+// GetChangeRequestFile may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): unauthorized access
+//   - "forbidden" (type *goa.ServiceError): permission denied
+//   - "bad_request" (type *goa.ServiceError): request is invalid
+//   - "not_found" (type *goa.ServiceError): resource not found
+//   - "conflict" (type *goa.ServiceError): resource already exists
+//   - "unsupported_media" (type *goa.ServiceError): unsupported media type
+//   - "invalid" (type *goa.ServiceError): request contains one or more invalidation fields
+//   - "invariant_violation" (type *goa.ServiceError): an unexpected error occurred
+//   - "unexpected" (type *goa.ServiceError): an unexpected error occurred
+//   - "gateway_error" (type *goa.ServiceError): an unexpected error occurred
+//   - error: internal error
+func (c *Client) GetChangeRequestFile(ctx context.Context, p *GetChangeRequestFilePayload) (res *types.SkillVersionFileContent, err error) {
+	var ires any
+	ires, err = c.GetChangeRequestFileEndpoint(ctx, p)
+	if err != nil {
+		return
+	}
+	return ires.(*types.SkillVersionFileContent), nil
 }
 
 // GetVersionFile calls the "getVersionFile" endpoint of the "skills" service.

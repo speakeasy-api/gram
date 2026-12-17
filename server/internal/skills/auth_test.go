@@ -9,6 +9,7 @@ import (
 	"goa.design/goa/v3/security"
 
 	gen "github.com/speakeasy-api/gram/server/gen/skills"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/constants"
@@ -169,4 +170,33 @@ func TestSkillsAuthoringAPIKeyAuthRetainsProjectRead(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestSkillsAPIKeyAuthDelegatesChangeRequestReadsToScopedHandlers(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	created := createSkill(t, ctx, ti, "scoped-change-reader", "Scoped reads.")
+	other := createSkill(t, ctx, ti, "scoped-change-other", "Other skill.")
+	draft := proposeChange(t, ctx, ti, created.Skill.ID, "Add a reference",
+		skillManifest("scoped-change-reader", "Scoped reads.", "body"),
+		[]*types.SkillFileInput{fileInput("references/a.md", "# A\n")})
+
+	// Read access to this one skill, and no project read.
+	scoped := authztest.WithExactGrants(t, ctx, authz.NewGrant(authz.ScopeSkillRead, created.Skill.ID))
+	authorize := func(method string) context.Context {
+		t.Helper()
+		authenticated, err := ti.service.APIKeyAuth(context.WithValue(scoped, goa.MethodKey, method), *ti.authContext.ProjectSlug, &security.APIKeyScheme{Name: constants.ProjectSlugSecuritySchema})
+		require.NoError(t, err, "authentication must reach the scoped handler")
+		return authenticated
+	}
+	listed, err := ti.service.ListChangeRequests(authorize("listChangeRequests"), &gen.ListChangeRequestsPayload{ID: created.Skill.ID, Status: "open", Cursor: nil, Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, listed.ChangeRequests, 1)
+	file, err := ti.service.GetChangeRequestFile(authorize("getChangeRequestFile"), &gen.GetChangeRequestFilePayload{SkillID: created.Skill.ID, ChangeRequestID: draft.ID, Path: "references/a.md"})
+	require.NoError(t, err)
+	require.Equal(t, "references/a.md", file.Path)
+
+	// The grant does not reach another skill's change requests.
+	_, err = ti.service.ListChangeRequests(authorize("listChangeRequests"), &gen.ListChangeRequestsPayload{ID: other.Skill.ID, Status: "open", Cursor: nil, Limit: 20})
+	requireOopsCode(t, err, oops.CodeForbidden)
 }

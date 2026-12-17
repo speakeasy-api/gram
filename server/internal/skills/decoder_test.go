@@ -55,7 +55,7 @@ func TestSkillsRequestDecoderAllowsBodyAtLimit(t *testing.T) {
 func TestSkillsRequestDecoderAllowsFileUploadsOnFileMethods(t *testing.T) {
 	t.Parallel()
 
-	for _, path := range []string{"/rpc/skills.create", "/rpc/skills.addVersion", "/rpc/skills.approveSuggestion"} {
+	for _, path := range []string{"/rpc/skills.create", "/rpc/skills.createChangeRequest", "/rpc/skills.updateChangeRequest", "/rpc/skills.approveSuggestion"} {
 		// A body over the default skills limit but under the file limit is
 		// read in full.
 		accepted := bytes.Repeat([]byte("a"), maxSkillsRequestBodyBytes*4)

@@ -68,6 +68,92 @@ func (q *Queries) SkillsInsertActivation(ctx context.Context, arg SkillsInsertAc
 	return err
 }
 
+const skillsInsertChangeRequest = `-- name: SkillsInsertChangeRequest :exec
+INSERT INTO skill_change_requests (id, project_id, skill_id, base_version_id,
+                                   title, description, content, canonical_sha256, raw_sha256, status,
+                                   created_by_user_id, resolved_by_user_id, resolved_at, merged_version_id,
+                                   created_at, updated_at)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid,
+        $5::text, $6::text,
+        $7::text, $8::text,
+        encode(sha256(convert_to($7::text, 'UTF8')), 'hex'), $9::text, $10::text,
+        $11::text,
+        now() - make_interval(hours => $12::int),
+        $13::uuid,
+        now() - make_interval(hours => $14::int),
+        now() - make_interval(hours => COALESCE($12::int, $14::int)))
+`
+
+type SkillsInsertChangeRequestParams struct {
+	ID               uuid.UUID
+	ProjectID        uuid.UUID
+	SkillID          uuid.UUID
+	BaseVersionID    uuid.UUID
+	Title            string
+	Description      string
+	Content          string
+	CanonicalSha256  string
+	Status           string
+	CreatedByUserID  string
+	ResolvedByUserID pgtype.Text
+	ResolvedHoursAgo pgtype.Int4
+	MergedVersionID  uuid.NullUUID
+	HoursAgo         int32
+}
+
+// A change request on the runbook, for the skill's Change Requests tab. An
+// open one leaves the resolved_* and merged_version_id arguments NULL; a
+// merged or closed one was last updated when it was resolved.
+func (q *Queries) SkillsInsertChangeRequest(ctx context.Context, arg SkillsInsertChangeRequestParams) error {
+	_, err := q.db.Exec(ctx, skillsInsertChangeRequest,
+		arg.ID,
+		arg.ProjectID,
+		arg.SkillID,
+		arg.BaseVersionID,
+		arg.Title,
+		arg.Description,
+		arg.Content,
+		arg.CanonicalSha256,
+		arg.Status,
+		arg.CreatedByUserID,
+		arg.ResolvedByUserID,
+		arg.ResolvedHoursAgo,
+		arg.MergedVersionID,
+		arg.HoursAgo,
+	)
+	return err
+}
+
+const skillsInsertChangeRequestFile = `-- name: SkillsInsertChangeRequestFile :exec
+INSERT INTO skill_change_request_files (change_request_id, project_id, path,
+                                        content, sha256, size_bytes, content_type)
+VALUES ($1::uuid, $2::uuid, $3::text,
+        $4::bytea, $5::text, $6::bigint, $7::text)
+`
+
+type SkillsInsertChangeRequestFileParams struct {
+	ChangeRequestID uuid.UUID
+	ProjectID       uuid.UUID
+	Path            string
+	Content         []byte
+	Sha256          string
+	SizeBytes       int64
+	ContentType     string
+}
+
+func (q *Queries) SkillsInsertChangeRequestFile(ctx context.Context, arg SkillsInsertChangeRequestFileParams) error {
+	_, err := q.db.Exec(ctx, skillsInsertChangeRequestFile,
+		arg.ChangeRequestID,
+		arg.ProjectID,
+		arg.Path,
+		arg.Content,
+		arg.Sha256,
+		arg.SizeBytes,
+		arg.ContentType,
+	)
+	return err
+}
+
 const skillsInsertDistributions = `-- name: SkillsInsertDistributions :exec
 INSERT INTO skill_distributions (id, project_id, skill_id, channel, created_by_user_id, created_at)
 VALUES

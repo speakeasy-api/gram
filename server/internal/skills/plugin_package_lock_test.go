@@ -30,7 +30,7 @@ func TestSkillVersionCommitWaitsForPluginPauseCheck(t *testing.T) {
 
 	result := make(chan error, 1)
 	go func() {
-		_, addErr := ti.service.AddVersion(ctx, &gen.AddVersionPayload{ID: created.Skill.ID, Content: skillManifest("pause-race", "Second version.", "Second version.")})
+		_, addErr := recordNextVersion(ctx, ti.service, &nextVersionPayload{ID: created.Skill.ID, Content: skillManifest("pause-race", "Second version.", "Second version.")})
 		result <- addErr
 	}()
 

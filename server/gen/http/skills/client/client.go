@@ -20,10 +20,6 @@ type Client struct {
 	// Create Doer is the HTTP client used to make requests to the create endpoint.
 	CreateDoer goahttp.Doer
 
-	// AddVersion Doer is the HTTP client used to make requests to the addVersion
-	// endpoint.
-	AddVersionDoer goahttp.Doer
-
 	// RestoreVersion Doer is the HTTP client used to make requests to the
 	// restoreVersion endpoint.
 	RestoreVersionDoer goahttp.Doer
@@ -76,6 +72,30 @@ type Client struct {
 	// ListVersions Doer is the HTTP client used to make requests to the
 	// listVersions endpoint.
 	ListVersionsDoer goahttp.Doer
+
+	// CreateChangeRequest Doer is the HTTP client used to make requests to the
+	// createChangeRequest endpoint.
+	CreateChangeRequestDoer goahttp.Doer
+
+	// UpdateChangeRequest Doer is the HTTP client used to make requests to the
+	// updateChangeRequest endpoint.
+	UpdateChangeRequestDoer goahttp.Doer
+
+	// MergeChangeRequest Doer is the HTTP client used to make requests to the
+	// mergeChangeRequest endpoint.
+	MergeChangeRequestDoer goahttp.Doer
+
+	// CloseChangeRequest Doer is the HTTP client used to make requests to the
+	// closeChangeRequest endpoint.
+	CloseChangeRequestDoer goahttp.Doer
+
+	// ListChangeRequests Doer is the HTTP client used to make requests to the
+	// listChangeRequests endpoint.
+	ListChangeRequestsDoer goahttp.Doer
+
+	// GetChangeRequestFile Doer is the HTTP client used to make requests to the
+	// getChangeRequestFile endpoint.
+	GetChangeRequestFileDoer goahttp.Doer
 
 	// GetVersionFile Doer is the HTTP client used to make requests to the
 	// getVersionFile endpoint.
@@ -139,7 +159,6 @@ func NewClient(
 ) *Client {
 	return &Client{
 		CreateDoer:                 doer,
-		AddVersionDoer:             doer,
 		RestoreVersionDoer:         doer,
 		UpdateDoer:                 doer,
 		ListDoer:                   doer,
@@ -154,6 +173,12 @@ func NewClient(
 		GetDoer:                    doer,
 		ListUnknownActivationsDoer: doer,
 		ListVersionsDoer:           doer,
+		CreateChangeRequestDoer:    doer,
+		UpdateChangeRequestDoer:    doer,
+		MergeChangeRequestDoer:     doer,
+		CloseChangeRequestDoer:     doer,
+		ListChangeRequestsDoer:     doer,
+		GetChangeRequestFileDoer:   doer,
 		GetVersionFileDoer:         doer,
 		ArchiveDoer:                doer,
 		DistributeDoer:             doer,
@@ -192,30 +217,6 @@ func (c *Client) Create() goa.Endpoint {
 		resp, err := c.CreateDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("skills", "create", err)
-		}
-		return decodeResponse(resp)
-	}
-}
-
-// AddVersion returns an endpoint that makes HTTP requests to the skills
-// service addVersion server.
-func (c *Client) AddVersion() goa.Endpoint {
-	var (
-		encodeRequest  = EncodeAddVersionRequest(c.encoder)
-		decodeResponse = DecodeAddVersionResponse(c.decoder, c.RestoreResponseBody)
-	)
-	return func(ctx context.Context, v any) (any, error) {
-		req, err := c.BuildAddVersionRequest(ctx, v)
-		if err != nil {
-			return nil, err
-		}
-		err = encodeRequest(req, v)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.AddVersionDoer.Do(req)
-		if err != nil {
-			return nil, goahttp.ErrRequestError("skills", "addVersion", err)
 		}
 		return decodeResponse(resp)
 	}
@@ -552,6 +553,150 @@ func (c *Client) ListVersions() goa.Endpoint {
 		resp, err := c.ListVersionsDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("skills", "listVersions", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// CreateChangeRequest returns an endpoint that makes HTTP requests to the
+// skills service createChangeRequest server.
+func (c *Client) CreateChangeRequest() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCreateChangeRequestRequest(c.encoder)
+		decodeResponse = DecodeCreateChangeRequestResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCreateChangeRequestRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CreateChangeRequestDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("skills", "createChangeRequest", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// UpdateChangeRequest returns an endpoint that makes HTTP requests to the
+// skills service updateChangeRequest server.
+func (c *Client) UpdateChangeRequest() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeUpdateChangeRequestRequest(c.encoder)
+		decodeResponse = DecodeUpdateChangeRequestResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildUpdateChangeRequestRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.UpdateChangeRequestDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("skills", "updateChangeRequest", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// MergeChangeRequest returns an endpoint that makes HTTP requests to the
+// skills service mergeChangeRequest server.
+func (c *Client) MergeChangeRequest() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeMergeChangeRequestRequest(c.encoder)
+		decodeResponse = DecodeMergeChangeRequestResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildMergeChangeRequestRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.MergeChangeRequestDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("skills", "mergeChangeRequest", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// CloseChangeRequest returns an endpoint that makes HTTP requests to the
+// skills service closeChangeRequest server.
+func (c *Client) CloseChangeRequest() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeCloseChangeRequestRequest(c.encoder)
+		decodeResponse = DecodeCloseChangeRequestResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildCloseChangeRequestRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.CloseChangeRequestDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("skills", "closeChangeRequest", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListChangeRequests returns an endpoint that makes HTTP requests to the
+// skills service listChangeRequests server.
+func (c *Client) ListChangeRequests() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListChangeRequestsRequest(c.encoder)
+		decodeResponse = DecodeListChangeRequestsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListChangeRequestsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListChangeRequestsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("skills", "listChangeRequests", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// GetChangeRequestFile returns an endpoint that makes HTTP requests to the
+// skills service getChangeRequestFile server.
+func (c *Client) GetChangeRequestFile() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeGetChangeRequestFileRequest(c.encoder)
+		decodeResponse = DecodeGetChangeRequestFileResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildGetChangeRequestFileRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.GetChangeRequestFileDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("skills", "getChangeRequestFile", err)
 		}
 		return decodeResponse(resp)
 	}

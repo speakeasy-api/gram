@@ -1113,6 +1113,19 @@ func (q *Queries) PostflightCountShadowPolicyGrants(ctx context.Context, arg Pos
 	return count, err
 }
 
+const postflightCountSkillChangeRequests = `-- name: PostflightCountSkillChangeRequests :one
+SELECT count(*)
+FROM skill_change_requests
+WHERE project_id = $1::uuid
+`
+
+func (q *Queries) PostflightCountSkillChangeRequests(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightCountSkillChangeRequests, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const postflightCountSkillFeedback = `-- name: PostflightCountSkillFeedback :one
 SELECT count(*) FROM skill_feedback WHERE project_id = $1::uuid
 `

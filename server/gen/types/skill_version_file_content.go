@@ -8,7 +8,7 @@
 package types
 
 // SkillVersionFileContent is the result type of the skills service
-// getVersionFile method.
+// getChangeRequestFile method.
 type SkillVersionFileContent struct {
 	// The slash-separated path relative to the skill root.
 	Path string

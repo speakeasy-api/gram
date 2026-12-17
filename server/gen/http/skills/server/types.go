@@ -22,34 +22,9 @@ type CreateRequestBody struct {
 	// 65,536 UTF-8 bytes.
 	Content *string `form:"content,omitempty" json:"content,omitempty" xml:"content,omitempty"`
 	// Supporting files stored with SKILL.md, such as scripts/, references/ and
-	// assets/ entries. For a new skill, omit for a SKILL.md-only skill. When the
-	// manifest names an existing skill, omit to keep the supporting files of its
-	// current version, send an empty list to remove them all, or send the complete
-	// new set. A SKILL.md and file set identical to an existing version, including
-	// an older one, returns that version unchanged without making it current; call
-	// restoreVersion to make an older version current again. At most 100 files, 5
-	// MiB per file and 10 MiB in total.
-	Files []*SkillFileInputRequestBodyRequestBody `json:"files"`
-}
-
-// AddVersionRequestBody is the type of the "skills" service "addVersion"
-// endpoint HTTP request body.
-type AddVersionRequestBody struct {
-	// The skill ID.
-	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
-	// The complete uploaded SKILL.md content. Handlers enforce a maximum size of
-	// 65,536 UTF-8 bytes.
-	Content *string `form:"content,omitempty" json:"content,omitempty" xml:"content,omitempty"`
-	// The optional source version this new version was derived from.
-	DerivedFromVersionID *string `form:"derived_from_version_id,omitempty" json:"derived_from_version_id,omitempty" xml:"derived_from_version_id,omitempty"`
-	// The version the caller believes is current. When set, the write is rejected
-	// as a conflict if the skill has moved on.
-	ExpectedLatestVersionID *string `form:"expected_latest_version_id,omitempty" json:"expected_latest_version_id,omitempty" xml:"expected_latest_version_id,omitempty"`
-	// Supporting files stored with SKILL.md, such as scripts/, references/ and
-	// assets/ entries. Omit to keep the supporting files of the current version,
-	// send an empty list to remove them all, or send the complete new set. A
-	// SKILL.md and file set identical to an existing version, including an older
-	// one, returns that version unchanged without making it current; call
+	// assets/ entries. For a new skill, omit for a SKILL.md-only skill. A SKILL.md
+	// and file set identical to an existing version, including an older one,
+	// returns that version unchanged without making it current; call
 	// restoreVersion to make an older version current again. At most 100 files, 5
 	// MiB per file and 10 MiB in total.
 	Files []*SkillFileInputRequestBodyRequestBody `json:"files"`
@@ -132,6 +107,77 @@ type ApproveAllSuggestionsRequestBody struct {
 	SuggestionIds []string `form:"suggestion_ids,omitempty" json:"suggestion_ids,omitempty" xml:"suggestion_ids,omitempty"`
 }
 
+// CreateChangeRequestRequestBody is the type of the "skills" service
+// "createChangeRequest" endpoint HTTP request body.
+type CreateChangeRequestRequestBody struct {
+	// The skill ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// A short summary of the change.
+	Title *string `form:"title,omitempty" json:"title,omitempty" xml:"title,omitempty"`
+	// Why the change is proposed.
+	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
+	// The complete proposed SKILL.md content. Handlers enforce a maximum size of
+	// 65,536 UTF-8 bytes.
+	Content *string `form:"content,omitempty" json:"content,omitempty" xml:"content,omitempty"`
+	// The complete set of supporting files the change proposes, such as scripts/,
+	// references/ and assets/ entries. Omit to keep the supporting files of the
+	// skill's current version, or send an empty list to remove them all. At most
+	// 100 files, 5 MiB per file and 10 MiB in total.
+	Files []*SkillFileInputRequestBodyRequestBody `json:"files"`
+	// The version the change was written against. When set, the request is refused
+	// as a conflict unless it is still the skill's current version.
+	BaseVersionID *string `form:"base_version_id,omitempty" json:"base_version_id,omitempty" xml:"base_version_id,omitempty"`
+}
+
+// UpdateChangeRequestRequestBody is the type of the "skills" service
+// "updateChangeRequest" endpoint HTTP request body.
+type UpdateChangeRequestRequestBody struct {
+	// The skill ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The change request ID.
+	ChangeRequestID *string `form:"change_request_id,omitempty" json:"change_request_id,omitempty" xml:"change_request_id,omitempty"`
+	// A short summary of the change.
+	Title *string `form:"title,omitempty" json:"title,omitempty" xml:"title,omitempty"`
+	// Why the change is proposed.
+	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
+	// The complete proposed SKILL.md content. Handlers enforce a maximum size of
+	// 65,536 UTF-8 bytes.
+	Content *string `form:"content,omitempty" json:"content,omitempty" xml:"content,omitempty"`
+	// The complete set of supporting files the change proposes, such as scripts/,
+	// references/ and assets/ entries. Omit to keep the supporting files the
+	// change request already proposes, or send an empty list to remove them all.
+	// At most 100 files, 5 MiB per file and 10 MiB in total.
+	Files []*SkillFileInputRequestBodyRequestBody `json:"files"`
+	// The change request's revision the caller last read. Refused as a conflict
+	// when the change request has been edited since.
+	Revision *int64 `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+	// Marks the draft as written against this version, which makes an out-of-date
+	// change request mergeable again. Refused as a conflict unless it is the
+	// skill's current version. Without it the draft keeps its base.
+	BaseVersionID *string `form:"base_version_id,omitempty" json:"base_version_id,omitempty" xml:"base_version_id,omitempty"`
+}
+
+// MergeChangeRequestRequestBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP request body.
+type MergeChangeRequestRequestBody struct {
+	// The skill ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The change request ID.
+	ChangeRequestID *string `form:"change_request_id,omitempty" json:"change_request_id,omitempty" xml:"change_request_id,omitempty"`
+	// The change request's revision the caller last read. Refused as a conflict
+	// when the change request has been edited since.
+	Revision *int64 `form:"revision,omitempty" json:"revision,omitempty" xml:"revision,omitempty"`
+}
+
+// CloseChangeRequestRequestBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP request body.
+type CloseChangeRequestRequestBody struct {
+	// The skill ID.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The change request ID.
+	ChangeRequestID *string `form:"change_request_id,omitempty" json:"change_request_id,omitempty" xml:"change_request_id,omitempty"`
+}
+
 // ArchiveRequestBody is the type of the "skills" service "archive" endpoint
 // HTTP request body.
 type ArchiveRequestBody struct {
@@ -205,20 +251,6 @@ type UnlinkRequestBody struct {
 // CreateResponseBody is the type of the "skills" service "create" endpoint
 // HTTP response body.
 type CreateResponseBody struct {
-	// The recorded skill.
-	Skill *SkillResponseBody `form:"skill" json:"skill" xml:"skill"`
-	// The resulting immutable skill version.
-	Version *SkillVersionResponseBody `form:"version" json:"version" xml:"version"`
-	// Whether this request created the skill.
-	CreatedSkill bool `form:"created_skill" json:"created_skill" xml:"created_skill"`
-	// Whether this request created a new immutable version rather than resolving
-	// to an existing canonical version.
-	CreatedVersion bool `form:"created_version" json:"created_version" xml:"created_version"`
-}
-
-// AddVersionResponseBody is the type of the "skills" service "addVersion"
-// endpoint HTTP response body.
-type AddVersionResponseBody struct {
 	// The recorded skill.
 	Skill *SkillResponseBody `form:"skill" json:"skill" xml:"skill"`
 	// The resulting immutable skill version.
@@ -431,6 +463,170 @@ type ListVersionsResponseBody struct {
 	Versions []*SkillVersionResponseBody `form:"versions" json:"versions" xml:"versions"`
 	// Cursor for the next page; absent when exhausted.
 	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// CreateChangeRequestResponseBody is the type of the "skills" service
+// "createChangeRequest" endpoint HTTP response body.
+type CreateChangeRequestResponseBody struct {
+	// The change request ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The skill the change is proposed for.
+	SkillID string `form:"skill_id" json:"skill_id" xml:"skill_id"`
+	// The version the change is written against: the skill's current version when
+	// it was proposed, or the version an update last marked it as written against.
+	BaseVersionID string `form:"base_version_id" json:"base_version_id" xml:"base_version_id"`
+	// Starts at 1 and goes up with every edit. Pass it to updateChangeRequest and
+	// mergeChangeRequest to act on the draft you read.
+	Revision int64 `form:"revision" json:"revision" xml:"revision"`
+	// A short summary of the change.
+	Title string `form:"title" json:"title" xml:"title"`
+	// Why the change is proposed.
+	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
+	// The complete proposed SKILL.md content.
+	Content string `form:"content" json:"content" xml:"content"`
+	// The complete set of supporting files the change proposes, sorted by path.
+	// Fetch a file's bytes with getChangeRequestFile. Empty once merged: the
+	// recorded version holds the files.
+	Files []*SkillFileResponseBody `form:"files" json:"files" xml:"files"`
+	// Whether the change request is open, was merged into a version, or was closed
+	// without merging.
+	Status string `form:"status" json:"status" xml:"status"`
+	// Whether the skill has moved past base_version_id. An open change request
+	// that is out of date cannot be merged until it is updated.
+	OutOfDate bool `form:"out_of_date" json:"out_of_date" xml:"out_of_date"`
+	// The user that proposed the change.
+	CreatedByUserID string `form:"created_by_user_id" json:"created_by_user_id" xml:"created_by_user_id"`
+	// When the change was proposed.
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// When the change request last changed.
+	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The user that merged or closed the change request.
+	ResolvedByUserID *string `form:"resolved_by_user_id,omitempty" json:"resolved_by_user_id,omitempty" xml:"resolved_by_user_id,omitempty"`
+	// When the change request was merged or closed.
+	ResolvedAt *string `form:"resolved_at,omitempty" json:"resolved_at,omitempty" xml:"resolved_at,omitempty"`
+	// The skill version a merge recorded.
+	MergedVersionID *string `form:"merged_version_id,omitempty" json:"merged_version_id,omitempty" xml:"merged_version_id,omitempty"`
+}
+
+// UpdateChangeRequestResponseBody is the type of the "skills" service
+// "updateChangeRequest" endpoint HTTP response body.
+type UpdateChangeRequestResponseBody struct {
+	// The change request ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The skill the change is proposed for.
+	SkillID string `form:"skill_id" json:"skill_id" xml:"skill_id"`
+	// The version the change is written against: the skill's current version when
+	// it was proposed, or the version an update last marked it as written against.
+	BaseVersionID string `form:"base_version_id" json:"base_version_id" xml:"base_version_id"`
+	// Starts at 1 and goes up with every edit. Pass it to updateChangeRequest and
+	// mergeChangeRequest to act on the draft you read.
+	Revision int64 `form:"revision" json:"revision" xml:"revision"`
+	// A short summary of the change.
+	Title string `form:"title" json:"title" xml:"title"`
+	// Why the change is proposed.
+	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
+	// The complete proposed SKILL.md content.
+	Content string `form:"content" json:"content" xml:"content"`
+	// The complete set of supporting files the change proposes, sorted by path.
+	// Fetch a file's bytes with getChangeRequestFile. Empty once merged: the
+	// recorded version holds the files.
+	Files []*SkillFileResponseBody `form:"files" json:"files" xml:"files"`
+	// Whether the change request is open, was merged into a version, or was closed
+	// without merging.
+	Status string `form:"status" json:"status" xml:"status"`
+	// Whether the skill has moved past base_version_id. An open change request
+	// that is out of date cannot be merged until it is updated.
+	OutOfDate bool `form:"out_of_date" json:"out_of_date" xml:"out_of_date"`
+	// The user that proposed the change.
+	CreatedByUserID string `form:"created_by_user_id" json:"created_by_user_id" xml:"created_by_user_id"`
+	// When the change was proposed.
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// When the change request last changed.
+	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The user that merged or closed the change request.
+	ResolvedByUserID *string `form:"resolved_by_user_id,omitempty" json:"resolved_by_user_id,omitempty" xml:"resolved_by_user_id,omitempty"`
+	// When the change request was merged or closed.
+	ResolvedAt *string `form:"resolved_at,omitempty" json:"resolved_at,omitempty" xml:"resolved_at,omitempty"`
+	// The skill version a merge recorded.
+	MergedVersionID *string `form:"merged_version_id,omitempty" json:"merged_version_id,omitempty" xml:"merged_version_id,omitempty"`
+}
+
+// MergeChangeRequestResponseBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP response body.
+type MergeChangeRequestResponseBody struct {
+	// The merged change request.
+	ChangeRequest *SkillChangeRequestResponseBody `form:"change_request" json:"change_request" xml:"change_request"`
+	// The skill after the merge.
+	Skill *SkillResponseBody `form:"skill" json:"skill" xml:"skill"`
+	// The version the merge recorded.
+	Version *SkillVersionResponseBody `form:"version" json:"version" xml:"version"`
+}
+
+// CloseChangeRequestResponseBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP response body.
+type CloseChangeRequestResponseBody struct {
+	// The change request ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The skill the change is proposed for.
+	SkillID string `form:"skill_id" json:"skill_id" xml:"skill_id"`
+	// The version the change is written against: the skill's current version when
+	// it was proposed, or the version an update last marked it as written against.
+	BaseVersionID string `form:"base_version_id" json:"base_version_id" xml:"base_version_id"`
+	// Starts at 1 and goes up with every edit. Pass it to updateChangeRequest and
+	// mergeChangeRequest to act on the draft you read.
+	Revision int64 `form:"revision" json:"revision" xml:"revision"`
+	// A short summary of the change.
+	Title string `form:"title" json:"title" xml:"title"`
+	// Why the change is proposed.
+	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
+	// The complete proposed SKILL.md content.
+	Content string `form:"content" json:"content" xml:"content"`
+	// The complete set of supporting files the change proposes, sorted by path.
+	// Fetch a file's bytes with getChangeRequestFile. Empty once merged: the
+	// recorded version holds the files.
+	Files []*SkillFileResponseBody `form:"files" json:"files" xml:"files"`
+	// Whether the change request is open, was merged into a version, or was closed
+	// without merging.
+	Status string `form:"status" json:"status" xml:"status"`
+	// Whether the skill has moved past base_version_id. An open change request
+	// that is out of date cannot be merged until it is updated.
+	OutOfDate bool `form:"out_of_date" json:"out_of_date" xml:"out_of_date"`
+	// The user that proposed the change.
+	CreatedByUserID string `form:"created_by_user_id" json:"created_by_user_id" xml:"created_by_user_id"`
+	// When the change was proposed.
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// When the change request last changed.
+	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The user that merged or closed the change request.
+	ResolvedByUserID *string `form:"resolved_by_user_id,omitempty" json:"resolved_by_user_id,omitempty" xml:"resolved_by_user_id,omitempty"`
+	// When the change request was merged or closed.
+	ResolvedAt *string `form:"resolved_at,omitempty" json:"resolved_at,omitempty" xml:"resolved_at,omitempty"`
+	// The skill version a merge recorded.
+	MergedVersionID *string `form:"merged_version_id,omitempty" json:"merged_version_id,omitempty" xml:"merged_version_id,omitempty"`
+}
+
+// ListChangeRequestsResponseBody is the type of the "skills" service
+// "listChangeRequests" endpoint HTTP response body.
+type ListChangeRequestsResponseBody struct {
+	// The page of change requests.
+	ChangeRequests []*SkillChangeRequestResponseBody `form:"change_requests" json:"change_requests" xml:"change_requests"`
+	// Cursor for the next page of change requests.
+	NextCursor *string `form:"next_cursor,omitempty" json:"next_cursor,omitempty" xml:"next_cursor,omitempty"`
+}
+
+// GetChangeRequestFileResponseBody is the type of the "skills" service
+// "getChangeRequestFile" endpoint HTTP response body.
+type GetChangeRequestFileResponseBody struct {
+	// The slash-separated path relative to the skill root.
+	Path string `form:"path" json:"path" xml:"path"`
+	// The media type of the file.
+	ContentType string `form:"content_type" json:"content_type" xml:"content_type"`
+	// The lowercase hex SHA-256 of the file bytes.
+	Sha256 string `form:"sha256" json:"sha256" xml:"sha256"`
+	// The file size in bytes.
+	SizeBytes int64 `form:"size_bytes" json:"size_bytes" xml:"size_bytes"`
+	// The exact file bytes, base64-encoded in JSON.
+	Content []byte `form:"content" json:"content" xml:"content"`
 }
 
 // GetVersionFileResponseBody is the type of the "skills" service
@@ -724,186 +920,6 @@ type CreateUnexpectedResponseBody struct {
 // CreateGatewayErrorResponseBody is the type of the "skills" service "create"
 // endpoint HTTP response body for the "gateway_error" error.
 type CreateGatewayErrorResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionUnauthorizedResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "unauthorized" error.
-type AddVersionUnauthorizedResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionForbiddenResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "forbidden" error.
-type AddVersionForbiddenResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionBadRequestResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "bad_request" error.
-type AddVersionBadRequestResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionNotFoundResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "not_found" error.
-type AddVersionNotFoundResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionConflictResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "conflict" error.
-type AddVersionConflictResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionUnsupportedMediaResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "unsupported_media" error.
-type AddVersionUnsupportedMediaResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionInvalidResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "invalid" error.
-type AddVersionInvalidResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionInvariantViolationResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "invariant_violation" error.
-type AddVersionInvariantViolationResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionUnexpectedResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "unexpected" error.
-type AddVersionUnexpectedResponseBody struct {
-	// Name is the name of this class of errors.
-	Name string `form:"name" json:"name" xml:"name"`
-	// ID is a unique identifier for this particular occurrence of the problem.
-	ID string `form:"id" json:"id" xml:"id"`
-	// Message is a human-readable explanation specific to this occurrence of the
-	// problem.
-	Message string `form:"message" json:"message" xml:"message"`
-	// Is the error temporary?
-	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
-	// Is the error a timeout?
-	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
-	// Is the error a server-side fault?
-	Fault bool `form:"fault" json:"fault" xml:"fault"`
-}
-
-// AddVersionGatewayErrorResponseBody is the type of the "skills" service
-// "addVersion" endpoint HTTP response body for the "gateway_error" error.
-type AddVersionGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name string `form:"name" json:"name" xml:"name"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -3486,6 +3502,1117 @@ type ListVersionsGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// CreateChangeRequestUnauthorizedResponseBody is the type of the "skills"
+// service "createChangeRequest" endpoint HTTP response body for the
+// "unauthorized" error.
+type CreateChangeRequestUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestForbiddenResponseBody is the type of the "skills" service
+// "createChangeRequest" endpoint HTTP response body for the "forbidden" error.
+type CreateChangeRequestForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestBadRequestResponseBody is the type of the "skills"
+// service "createChangeRequest" endpoint HTTP response body for the
+// "bad_request" error.
+type CreateChangeRequestBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestNotFoundResponseBody is the type of the "skills" service
+// "createChangeRequest" endpoint HTTP response body for the "not_found" error.
+type CreateChangeRequestNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestConflictResponseBody is the type of the "skills" service
+// "createChangeRequest" endpoint HTTP response body for the "conflict" error.
+type CreateChangeRequestConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestUnsupportedMediaResponseBody is the type of the "skills"
+// service "createChangeRequest" endpoint HTTP response body for the
+// "unsupported_media" error.
+type CreateChangeRequestUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestInvalidResponseBody is the type of the "skills" service
+// "createChangeRequest" endpoint HTTP response body for the "invalid" error.
+type CreateChangeRequestInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestInvariantViolationResponseBody is the type of the
+// "skills" service "createChangeRequest" endpoint HTTP response body for the
+// "invariant_violation" error.
+type CreateChangeRequestInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestUnexpectedResponseBody is the type of the "skills"
+// service "createChangeRequest" endpoint HTTP response body for the
+// "unexpected" error.
+type CreateChangeRequestUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CreateChangeRequestGatewayErrorResponseBody is the type of the "skills"
+// service "createChangeRequest" endpoint HTTP response body for the
+// "gateway_error" error.
+type CreateChangeRequestGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestUnauthorizedResponseBody is the type of the "skills"
+// service "updateChangeRequest" endpoint HTTP response body for the
+// "unauthorized" error.
+type UpdateChangeRequestUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestForbiddenResponseBody is the type of the "skills" service
+// "updateChangeRequest" endpoint HTTP response body for the "forbidden" error.
+type UpdateChangeRequestForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestBadRequestResponseBody is the type of the "skills"
+// service "updateChangeRequest" endpoint HTTP response body for the
+// "bad_request" error.
+type UpdateChangeRequestBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestNotFoundResponseBody is the type of the "skills" service
+// "updateChangeRequest" endpoint HTTP response body for the "not_found" error.
+type UpdateChangeRequestNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestConflictResponseBody is the type of the "skills" service
+// "updateChangeRequest" endpoint HTTP response body for the "conflict" error.
+type UpdateChangeRequestConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestUnsupportedMediaResponseBody is the type of the "skills"
+// service "updateChangeRequest" endpoint HTTP response body for the
+// "unsupported_media" error.
+type UpdateChangeRequestUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestInvalidResponseBody is the type of the "skills" service
+// "updateChangeRequest" endpoint HTTP response body for the "invalid" error.
+type UpdateChangeRequestInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestInvariantViolationResponseBody is the type of the
+// "skills" service "updateChangeRequest" endpoint HTTP response body for the
+// "invariant_violation" error.
+type UpdateChangeRequestInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestUnexpectedResponseBody is the type of the "skills"
+// service "updateChangeRequest" endpoint HTTP response body for the
+// "unexpected" error.
+type UpdateChangeRequestUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// UpdateChangeRequestGatewayErrorResponseBody is the type of the "skills"
+// service "updateChangeRequest" endpoint HTTP response body for the
+// "gateway_error" error.
+type UpdateChangeRequestGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestUnauthorizedResponseBody is the type of the "skills"
+// service "mergeChangeRequest" endpoint HTTP response body for the
+// "unauthorized" error.
+type MergeChangeRequestUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestForbiddenResponseBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP response body for the "forbidden" error.
+type MergeChangeRequestForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestBadRequestResponseBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP response body for the "bad_request" error.
+type MergeChangeRequestBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestNotFoundResponseBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP response body for the "not_found" error.
+type MergeChangeRequestNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestConflictResponseBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP response body for the "conflict" error.
+type MergeChangeRequestConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestUnsupportedMediaResponseBody is the type of the "skills"
+// service "mergeChangeRequest" endpoint HTTP response body for the
+// "unsupported_media" error.
+type MergeChangeRequestUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestInvalidResponseBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP response body for the "invalid" error.
+type MergeChangeRequestInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestInvariantViolationResponseBody is the type of the "skills"
+// service "mergeChangeRequest" endpoint HTTP response body for the
+// "invariant_violation" error.
+type MergeChangeRequestInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestUnexpectedResponseBody is the type of the "skills" service
+// "mergeChangeRequest" endpoint HTTP response body for the "unexpected" error.
+type MergeChangeRequestUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// MergeChangeRequestGatewayErrorResponseBody is the type of the "skills"
+// service "mergeChangeRequest" endpoint HTTP response body for the
+// "gateway_error" error.
+type MergeChangeRequestGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestUnauthorizedResponseBody is the type of the "skills"
+// service "closeChangeRequest" endpoint HTTP response body for the
+// "unauthorized" error.
+type CloseChangeRequestUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestForbiddenResponseBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP response body for the "forbidden" error.
+type CloseChangeRequestForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestBadRequestResponseBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP response body for the "bad_request" error.
+type CloseChangeRequestBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestNotFoundResponseBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP response body for the "not_found" error.
+type CloseChangeRequestNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestConflictResponseBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP response body for the "conflict" error.
+type CloseChangeRequestConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestUnsupportedMediaResponseBody is the type of the "skills"
+// service "closeChangeRequest" endpoint HTTP response body for the
+// "unsupported_media" error.
+type CloseChangeRequestUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestInvalidResponseBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP response body for the "invalid" error.
+type CloseChangeRequestInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestInvariantViolationResponseBody is the type of the "skills"
+// service "closeChangeRequest" endpoint HTTP response body for the
+// "invariant_violation" error.
+type CloseChangeRequestInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestUnexpectedResponseBody is the type of the "skills" service
+// "closeChangeRequest" endpoint HTTP response body for the "unexpected" error.
+type CloseChangeRequestUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// CloseChangeRequestGatewayErrorResponseBody is the type of the "skills"
+// service "closeChangeRequest" endpoint HTTP response body for the
+// "gateway_error" error.
+type CloseChangeRequestGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsUnauthorizedResponseBody is the type of the "skills"
+// service "listChangeRequests" endpoint HTTP response body for the
+// "unauthorized" error.
+type ListChangeRequestsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsForbiddenResponseBody is the type of the "skills" service
+// "listChangeRequests" endpoint HTTP response body for the "forbidden" error.
+type ListChangeRequestsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsBadRequestResponseBody is the type of the "skills" service
+// "listChangeRequests" endpoint HTTP response body for the "bad_request" error.
+type ListChangeRequestsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsNotFoundResponseBody is the type of the "skills" service
+// "listChangeRequests" endpoint HTTP response body for the "not_found" error.
+type ListChangeRequestsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsConflictResponseBody is the type of the "skills" service
+// "listChangeRequests" endpoint HTTP response body for the "conflict" error.
+type ListChangeRequestsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsUnsupportedMediaResponseBody is the type of the "skills"
+// service "listChangeRequests" endpoint HTTP response body for the
+// "unsupported_media" error.
+type ListChangeRequestsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsInvalidResponseBody is the type of the "skills" service
+// "listChangeRequests" endpoint HTTP response body for the "invalid" error.
+type ListChangeRequestsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsInvariantViolationResponseBody is the type of the "skills"
+// service "listChangeRequests" endpoint HTTP response body for the
+// "invariant_violation" error.
+type ListChangeRequestsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsUnexpectedResponseBody is the type of the "skills" service
+// "listChangeRequests" endpoint HTTP response body for the "unexpected" error.
+type ListChangeRequestsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChangeRequestsGatewayErrorResponseBody is the type of the "skills"
+// service "listChangeRequests" endpoint HTTP response body for the
+// "gateway_error" error.
+type ListChangeRequestsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileUnauthorizedResponseBody is the type of the "skills"
+// service "getChangeRequestFile" endpoint HTTP response body for the
+// "unauthorized" error.
+type GetChangeRequestFileUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileForbiddenResponseBody is the type of the "skills"
+// service "getChangeRequestFile" endpoint HTTP response body for the
+// "forbidden" error.
+type GetChangeRequestFileForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileBadRequestResponseBody is the type of the "skills"
+// service "getChangeRequestFile" endpoint HTTP response body for the
+// "bad_request" error.
+type GetChangeRequestFileBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileNotFoundResponseBody is the type of the "skills" service
+// "getChangeRequestFile" endpoint HTTP response body for the "not_found" error.
+type GetChangeRequestFileNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileConflictResponseBody is the type of the "skills" service
+// "getChangeRequestFile" endpoint HTTP response body for the "conflict" error.
+type GetChangeRequestFileConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileUnsupportedMediaResponseBody is the type of the "skills"
+// service "getChangeRequestFile" endpoint HTTP response body for the
+// "unsupported_media" error.
+type GetChangeRequestFileUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileInvalidResponseBody is the type of the "skills" service
+// "getChangeRequestFile" endpoint HTTP response body for the "invalid" error.
+type GetChangeRequestFileInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileInvariantViolationResponseBody is the type of the
+// "skills" service "getChangeRequestFile" endpoint HTTP response body for the
+// "invariant_violation" error.
+type GetChangeRequestFileInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileUnexpectedResponseBody is the type of the "skills"
+// service "getChangeRequestFile" endpoint HTTP response body for the
+// "unexpected" error.
+type GetChangeRequestFileUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// GetChangeRequestFileGatewayErrorResponseBody is the type of the "skills"
+// service "getChangeRequestFile" endpoint HTTP response body for the
+// "gateway_error" error.
+type GetChangeRequestFileGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // GetVersionFileUnauthorizedResponseBody is the type of the "skills" service
 // "getVersionFile" endpoint HTTP response body for the "unauthorized" error.
 type GetVersionFileUnauthorizedResponseBody struct {
@@ -5798,6 +6925,49 @@ type UnknownSkillActivationResponseBody struct {
 	Reason string `form:"reason" json:"reason" xml:"reason"`
 }
 
+// SkillChangeRequestResponseBody is used to define fields on response body
+// types.
+type SkillChangeRequestResponseBody struct {
+	// The change request ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// The skill the change is proposed for.
+	SkillID string `form:"skill_id" json:"skill_id" xml:"skill_id"`
+	// The version the change is written against: the skill's current version when
+	// it was proposed, or the version an update last marked it as written against.
+	BaseVersionID string `form:"base_version_id" json:"base_version_id" xml:"base_version_id"`
+	// Starts at 1 and goes up with every edit. Pass it to updateChangeRequest and
+	// mergeChangeRequest to act on the draft you read.
+	Revision int64 `form:"revision" json:"revision" xml:"revision"`
+	// A short summary of the change.
+	Title string `form:"title" json:"title" xml:"title"`
+	// Why the change is proposed.
+	Description *string `form:"description,omitempty" json:"description,omitempty" xml:"description,omitempty"`
+	// The complete proposed SKILL.md content.
+	Content string `form:"content" json:"content" xml:"content"`
+	// The complete set of supporting files the change proposes, sorted by path.
+	// Fetch a file's bytes with getChangeRequestFile. Empty once merged: the
+	// recorded version holds the files.
+	Files []*SkillFileResponseBody `form:"files" json:"files" xml:"files"`
+	// Whether the change request is open, was merged into a version, or was closed
+	// without merging.
+	Status string `form:"status" json:"status" xml:"status"`
+	// Whether the skill has moved past base_version_id. An open change request
+	// that is out of date cannot be merged until it is updated.
+	OutOfDate bool `form:"out_of_date" json:"out_of_date" xml:"out_of_date"`
+	// The user that proposed the change.
+	CreatedByUserID string `form:"created_by_user_id" json:"created_by_user_id" xml:"created_by_user_id"`
+	// When the change was proposed.
+	CreatedAt string `form:"created_at" json:"created_at" xml:"created_at"`
+	// When the change request last changed.
+	UpdatedAt string `form:"updated_at" json:"updated_at" xml:"updated_at"`
+	// The user that merged or closed the change request.
+	ResolvedByUserID *string `form:"resolved_by_user_id,omitempty" json:"resolved_by_user_id,omitempty" xml:"resolved_by_user_id,omitempty"`
+	// When the change request was merged or closed.
+	ResolvedAt *string `form:"resolved_at,omitempty" json:"resolved_at,omitempty" xml:"resolved_at,omitempty"`
+	// The skill version a merge recorded.
+	MergedVersionID *string `form:"merged_version_id,omitempty" json:"merged_version_id,omitempty" xml:"merged_version_id,omitempty"`
+}
+
 // PluginSkillDistributionResponseBody is used to define fields on response
 // body types.
 type PluginSkillDistributionResponseBody struct {
@@ -5883,22 +7053,6 @@ type SkillFileInputRequestBodyRequestBody struct {
 // "create" endpoint of the "skills" service.
 func NewCreateResponseBody(res *skills.RecordSkillResult) *CreateResponseBody {
 	body := &CreateResponseBody{
-		CreatedSkill:   res.CreatedSkill,
-		CreatedVersion: res.CreatedVersion,
-	}
-	if res.Skill != nil {
-		body.Skill = marshalTypesSkillToSkillResponseBody(res.Skill)
-	}
-	if res.Version != nil {
-		body.Version = marshalTypesSkillVersionToSkillVersionResponseBody(res.Version)
-	}
-	return body
-}
-
-// NewAddVersionResponseBody builds the HTTP response body from the result of
-// the "addVersion" endpoint of the "skills" service.
-func NewAddVersionResponseBody(res *skills.RecordSkillResult) *AddVersionResponseBody {
-	body := &AddVersionResponseBody{
 		CreatedSkill:   res.CreatedSkill,
 		CreatedVersion: res.CreatedVersion,
 	}
@@ -6234,6 +7388,161 @@ func NewListVersionsResponseBody(res *skills.ListSkillVersionsResult) *ListVersi
 	return body
 }
 
+// NewCreateChangeRequestResponseBody builds the HTTP response body from the
+// result of the "createChangeRequest" endpoint of the "skills" service.
+func NewCreateChangeRequestResponseBody(res *types.SkillChangeRequest) *CreateChangeRequestResponseBody {
+	body := &CreateChangeRequestResponseBody{
+		ID:               res.ID,
+		SkillID:          res.SkillID,
+		BaseVersionID:    res.BaseVersionID,
+		Revision:         res.Revision,
+		Title:            res.Title,
+		Description:      res.Description,
+		Content:          res.Content,
+		Status:           res.Status,
+		OutOfDate:        res.OutOfDate,
+		CreatedByUserID:  res.CreatedByUserID,
+		CreatedAt:        res.CreatedAt,
+		UpdatedAt:        res.UpdatedAt,
+		ResolvedByUserID: res.ResolvedByUserID,
+		ResolvedAt:       res.ResolvedAt,
+		MergedVersionID:  res.MergedVersionID,
+	}
+	if res.Files != nil {
+		body.Files = make([]*SkillFileResponseBody, len(res.Files))
+		for i, val := range res.Files {
+			if val == nil {
+				body.Files[i] = nil
+				continue
+			}
+			body.Files[i] = marshalTypesSkillFileToSkillFileResponseBody(val)
+		}
+	} else {
+		body.Files = []*SkillFileResponseBody{}
+	}
+	return body
+}
+
+// NewUpdateChangeRequestResponseBody builds the HTTP response body from the
+// result of the "updateChangeRequest" endpoint of the "skills" service.
+func NewUpdateChangeRequestResponseBody(res *types.SkillChangeRequest) *UpdateChangeRequestResponseBody {
+	body := &UpdateChangeRequestResponseBody{
+		ID:               res.ID,
+		SkillID:          res.SkillID,
+		BaseVersionID:    res.BaseVersionID,
+		Revision:         res.Revision,
+		Title:            res.Title,
+		Description:      res.Description,
+		Content:          res.Content,
+		Status:           res.Status,
+		OutOfDate:        res.OutOfDate,
+		CreatedByUserID:  res.CreatedByUserID,
+		CreatedAt:        res.CreatedAt,
+		UpdatedAt:        res.UpdatedAt,
+		ResolvedByUserID: res.ResolvedByUserID,
+		ResolvedAt:       res.ResolvedAt,
+		MergedVersionID:  res.MergedVersionID,
+	}
+	if res.Files != nil {
+		body.Files = make([]*SkillFileResponseBody, len(res.Files))
+		for i, val := range res.Files {
+			if val == nil {
+				body.Files[i] = nil
+				continue
+			}
+			body.Files[i] = marshalTypesSkillFileToSkillFileResponseBody(val)
+		}
+	} else {
+		body.Files = []*SkillFileResponseBody{}
+	}
+	return body
+}
+
+// NewMergeChangeRequestResponseBody builds the HTTP response body from the
+// result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestResponseBody(res *skills.MergeSkillChangeRequestResult) *MergeChangeRequestResponseBody {
+	body := &MergeChangeRequestResponseBody{}
+	if res.ChangeRequest != nil {
+		body.ChangeRequest = marshalTypesSkillChangeRequestToSkillChangeRequestResponseBody(res.ChangeRequest)
+	}
+	if res.Skill != nil {
+		body.Skill = marshalTypesSkillToSkillResponseBody(res.Skill)
+	}
+	if res.Version != nil {
+		body.Version = marshalTypesSkillVersionToSkillVersionResponseBody(res.Version)
+	}
+	return body
+}
+
+// NewCloseChangeRequestResponseBody builds the HTTP response body from the
+// result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestResponseBody(res *types.SkillChangeRequest) *CloseChangeRequestResponseBody {
+	body := &CloseChangeRequestResponseBody{
+		ID:               res.ID,
+		SkillID:          res.SkillID,
+		BaseVersionID:    res.BaseVersionID,
+		Revision:         res.Revision,
+		Title:            res.Title,
+		Description:      res.Description,
+		Content:          res.Content,
+		Status:           res.Status,
+		OutOfDate:        res.OutOfDate,
+		CreatedByUserID:  res.CreatedByUserID,
+		CreatedAt:        res.CreatedAt,
+		UpdatedAt:        res.UpdatedAt,
+		ResolvedByUserID: res.ResolvedByUserID,
+		ResolvedAt:       res.ResolvedAt,
+		MergedVersionID:  res.MergedVersionID,
+	}
+	if res.Files != nil {
+		body.Files = make([]*SkillFileResponseBody, len(res.Files))
+		for i, val := range res.Files {
+			if val == nil {
+				body.Files[i] = nil
+				continue
+			}
+			body.Files[i] = marshalTypesSkillFileToSkillFileResponseBody(val)
+		}
+	} else {
+		body.Files = []*SkillFileResponseBody{}
+	}
+	return body
+}
+
+// NewListChangeRequestsResponseBody builds the HTTP response body from the
+// result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsResponseBody(res *skills.ListSkillChangeRequestsResult) *ListChangeRequestsResponseBody {
+	body := &ListChangeRequestsResponseBody{
+		NextCursor: res.NextCursor,
+	}
+	if res.ChangeRequests != nil {
+		body.ChangeRequests = make([]*SkillChangeRequestResponseBody, len(res.ChangeRequests))
+		for i, val := range res.ChangeRequests {
+			if val == nil {
+				body.ChangeRequests[i] = nil
+				continue
+			}
+			body.ChangeRequests[i] = marshalTypesSkillChangeRequestToSkillChangeRequestResponseBody(val)
+		}
+	} else {
+		body.ChangeRequests = []*SkillChangeRequestResponseBody{}
+	}
+	return body
+}
+
+// NewGetChangeRequestFileResponseBody builds the HTTP response body from the
+// result of the "getChangeRequestFile" endpoint of the "skills" service.
+func NewGetChangeRequestFileResponseBody(res *types.SkillVersionFileContent) *GetChangeRequestFileResponseBody {
+	body := &GetChangeRequestFileResponseBody{
+		Path:        res.Path,
+		ContentType: res.ContentType,
+		Sha256:      res.Sha256,
+		SizeBytes:   res.SizeBytes,
+		Content:     res.Content,
+	}
+	return body
+}
+
 // NewGetVersionFileResponseBody builds the HTTP response body from the result
 // of the "getVersionFile" endpoint of the "skills" service.
 func NewGetVersionFileResponseBody(res *types.SkillVersionFileContent) *GetVersionFileResponseBody {
@@ -6485,146 +7794,6 @@ func NewCreateUnexpectedResponseBody(res *goa.ServiceError) *CreateUnexpectedRes
 // result of the "create" endpoint of the "skills" service.
 func NewCreateGatewayErrorResponseBody(res *goa.ServiceError) *CreateGatewayErrorResponseBody {
 	body := &CreateGatewayErrorResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionUnauthorizedResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionUnauthorizedResponseBody(res *goa.ServiceError) *AddVersionUnauthorizedResponseBody {
-	body := &AddVersionUnauthorizedResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionForbiddenResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionForbiddenResponseBody(res *goa.ServiceError) *AddVersionForbiddenResponseBody {
-	body := &AddVersionForbiddenResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionBadRequestResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionBadRequestResponseBody(res *goa.ServiceError) *AddVersionBadRequestResponseBody {
-	body := &AddVersionBadRequestResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionNotFoundResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionNotFoundResponseBody(res *goa.ServiceError) *AddVersionNotFoundResponseBody {
-	body := &AddVersionNotFoundResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionConflictResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionConflictResponseBody(res *goa.ServiceError) *AddVersionConflictResponseBody {
-	body := &AddVersionConflictResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionUnsupportedMediaResponseBody builds the HTTP response body from
-// the result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionUnsupportedMediaResponseBody(res *goa.ServiceError) *AddVersionUnsupportedMediaResponseBody {
-	body := &AddVersionUnsupportedMediaResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionInvalidResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionInvalidResponseBody(res *goa.ServiceError) *AddVersionInvalidResponseBody {
-	body := &AddVersionInvalidResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionInvariantViolationResponseBody builds the HTTP response body
-// from the result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionInvariantViolationResponseBody(res *goa.ServiceError) *AddVersionInvariantViolationResponseBody {
-	body := &AddVersionInvariantViolationResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionUnexpectedResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionUnexpectedResponseBody(res *goa.ServiceError) *AddVersionUnexpectedResponseBody {
-	body := &AddVersionUnexpectedResponseBody{
-		Name:      res.Name,
-		ID:        res.ID,
-		Message:   res.Message,
-		Temporary: res.Temporary,
-		Timeout:   res.Timeout,
-		Fault:     res.Fault,
-	}
-	return body
-}
-
-// NewAddVersionGatewayErrorResponseBody builds the HTTP response body from the
-// result of the "addVersion" endpoint of the "skills" service.
-func NewAddVersionGatewayErrorResponseBody(res *goa.ServiceError) *AddVersionGatewayErrorResponseBody {
-	body := &AddVersionGatewayErrorResponseBody{
 		Name:      res.Name,
 		ID:        res.ID,
 		Message:   res.Message,
@@ -8633,6 +9802,880 @@ func NewListVersionsGatewayErrorResponseBody(res *goa.ServiceError) *ListVersion
 	return body
 }
 
+// NewCreateChangeRequestUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestUnauthorizedResponseBody(res *goa.ServiceError) *CreateChangeRequestUnauthorizedResponseBody {
+	body := &CreateChangeRequestUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestForbiddenResponseBody builds the HTTP response body
+// from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestForbiddenResponseBody(res *goa.ServiceError) *CreateChangeRequestForbiddenResponseBody {
+	body := &CreateChangeRequestForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestBadRequestResponseBody builds the HTTP response body
+// from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestBadRequestResponseBody(res *goa.ServiceError) *CreateChangeRequestBadRequestResponseBody {
+	body := &CreateChangeRequestBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestNotFoundResponseBody builds the HTTP response body
+// from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestNotFoundResponseBody(res *goa.ServiceError) *CreateChangeRequestNotFoundResponseBody {
+	body := &CreateChangeRequestNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestConflictResponseBody builds the HTTP response body
+// from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestConflictResponseBody(res *goa.ServiceError) *CreateChangeRequestConflictResponseBody {
+	body := &CreateChangeRequestConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestUnsupportedMediaResponseBody(res *goa.ServiceError) *CreateChangeRequestUnsupportedMediaResponseBody {
+	body := &CreateChangeRequestUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestInvalidResponseBody builds the HTTP response body from
+// the result of the "createChangeRequest" endpoint of the "skills" service.
+func NewCreateChangeRequestInvalidResponseBody(res *goa.ServiceError) *CreateChangeRequestInvalidResponseBody {
+	body := &CreateChangeRequestInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "createChangeRequest" endpoint of the
+// "skills" service.
+func NewCreateChangeRequestInvariantViolationResponseBody(res *goa.ServiceError) *CreateChangeRequestInvariantViolationResponseBody {
+	body := &CreateChangeRequestInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestUnexpectedResponseBody builds the HTTP response body
+// from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestUnexpectedResponseBody(res *goa.ServiceError) *CreateChangeRequestUnexpectedResponseBody {
+	body := &CreateChangeRequestUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCreateChangeRequestGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "createChangeRequest" endpoint of the "skills"
+// service.
+func NewCreateChangeRequestGatewayErrorResponseBody(res *goa.ServiceError) *CreateChangeRequestGatewayErrorResponseBody {
+	body := &CreateChangeRequestGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestUnauthorizedResponseBody(res *goa.ServiceError) *UpdateChangeRequestUnauthorizedResponseBody {
+	body := &UpdateChangeRequestUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestForbiddenResponseBody builds the HTTP response body
+// from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestForbiddenResponseBody(res *goa.ServiceError) *UpdateChangeRequestForbiddenResponseBody {
+	body := &UpdateChangeRequestForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestBadRequestResponseBody builds the HTTP response body
+// from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestBadRequestResponseBody(res *goa.ServiceError) *UpdateChangeRequestBadRequestResponseBody {
+	body := &UpdateChangeRequestBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestNotFoundResponseBody builds the HTTP response body
+// from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestNotFoundResponseBody(res *goa.ServiceError) *UpdateChangeRequestNotFoundResponseBody {
+	body := &UpdateChangeRequestNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestConflictResponseBody builds the HTTP response body
+// from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestConflictResponseBody(res *goa.ServiceError) *UpdateChangeRequestConflictResponseBody {
+	body := &UpdateChangeRequestConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestUnsupportedMediaResponseBody(res *goa.ServiceError) *UpdateChangeRequestUnsupportedMediaResponseBody {
+	body := &UpdateChangeRequestUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestInvalidResponseBody builds the HTTP response body from
+// the result of the "updateChangeRequest" endpoint of the "skills" service.
+func NewUpdateChangeRequestInvalidResponseBody(res *goa.ServiceError) *UpdateChangeRequestInvalidResponseBody {
+	body := &UpdateChangeRequestInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "updateChangeRequest" endpoint of the
+// "skills" service.
+func NewUpdateChangeRequestInvariantViolationResponseBody(res *goa.ServiceError) *UpdateChangeRequestInvariantViolationResponseBody {
+	body := &UpdateChangeRequestInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestUnexpectedResponseBody builds the HTTP response body
+// from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestUnexpectedResponseBody(res *goa.ServiceError) *UpdateChangeRequestUnexpectedResponseBody {
+	body := &UpdateChangeRequestUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewUpdateChangeRequestGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "updateChangeRequest" endpoint of the "skills"
+// service.
+func NewUpdateChangeRequestGatewayErrorResponseBody(res *goa.ServiceError) *UpdateChangeRequestGatewayErrorResponseBody {
+	body := &UpdateChangeRequestGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestUnauthorizedResponseBody(res *goa.ServiceError) *MergeChangeRequestUnauthorizedResponseBody {
+	body := &MergeChangeRequestUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestForbiddenResponseBody builds the HTTP response body
+// from the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestForbiddenResponseBody(res *goa.ServiceError) *MergeChangeRequestForbiddenResponseBody {
+	body := &MergeChangeRequestForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestBadRequestResponseBody builds the HTTP response body
+// from the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestBadRequestResponseBody(res *goa.ServiceError) *MergeChangeRequestBadRequestResponseBody {
+	body := &MergeChangeRequestBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestNotFoundResponseBody builds the HTTP response body from
+// the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestNotFoundResponseBody(res *goa.ServiceError) *MergeChangeRequestNotFoundResponseBody {
+	body := &MergeChangeRequestNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestConflictResponseBody builds the HTTP response body from
+// the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestConflictResponseBody(res *goa.ServiceError) *MergeChangeRequestConflictResponseBody {
+	body := &MergeChangeRequestConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "mergeChangeRequest" endpoint of the "skills"
+// service.
+func NewMergeChangeRequestUnsupportedMediaResponseBody(res *goa.ServiceError) *MergeChangeRequestUnsupportedMediaResponseBody {
+	body := &MergeChangeRequestUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestInvalidResponseBody builds the HTTP response body from
+// the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestInvalidResponseBody(res *goa.ServiceError) *MergeChangeRequestInvalidResponseBody {
+	body := &MergeChangeRequestInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "mergeChangeRequest" endpoint of the "skills"
+// service.
+func NewMergeChangeRequestInvariantViolationResponseBody(res *goa.ServiceError) *MergeChangeRequestInvariantViolationResponseBody {
+	body := &MergeChangeRequestInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestUnexpectedResponseBody builds the HTTP response body
+// from the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestUnexpectedResponseBody(res *goa.ServiceError) *MergeChangeRequestUnexpectedResponseBody {
+	body := &MergeChangeRequestUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewMergeChangeRequestGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "mergeChangeRequest" endpoint of the "skills" service.
+func NewMergeChangeRequestGatewayErrorResponseBody(res *goa.ServiceError) *MergeChangeRequestGatewayErrorResponseBody {
+	body := &MergeChangeRequestGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestUnauthorizedResponseBody(res *goa.ServiceError) *CloseChangeRequestUnauthorizedResponseBody {
+	body := &CloseChangeRequestUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestForbiddenResponseBody builds the HTTP response body
+// from the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestForbiddenResponseBody(res *goa.ServiceError) *CloseChangeRequestForbiddenResponseBody {
+	body := &CloseChangeRequestForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestBadRequestResponseBody builds the HTTP response body
+// from the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestBadRequestResponseBody(res *goa.ServiceError) *CloseChangeRequestBadRequestResponseBody {
+	body := &CloseChangeRequestBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestNotFoundResponseBody builds the HTTP response body from
+// the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestNotFoundResponseBody(res *goa.ServiceError) *CloseChangeRequestNotFoundResponseBody {
+	body := &CloseChangeRequestNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestConflictResponseBody builds the HTTP response body from
+// the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestConflictResponseBody(res *goa.ServiceError) *CloseChangeRequestConflictResponseBody {
+	body := &CloseChangeRequestConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "closeChangeRequest" endpoint of the "skills"
+// service.
+func NewCloseChangeRequestUnsupportedMediaResponseBody(res *goa.ServiceError) *CloseChangeRequestUnsupportedMediaResponseBody {
+	body := &CloseChangeRequestUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestInvalidResponseBody builds the HTTP response body from
+// the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestInvalidResponseBody(res *goa.ServiceError) *CloseChangeRequestInvalidResponseBody {
+	body := &CloseChangeRequestInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "closeChangeRequest" endpoint of the "skills"
+// service.
+func NewCloseChangeRequestInvariantViolationResponseBody(res *goa.ServiceError) *CloseChangeRequestInvariantViolationResponseBody {
+	body := &CloseChangeRequestInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestUnexpectedResponseBody builds the HTTP response body
+// from the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestUnexpectedResponseBody(res *goa.ServiceError) *CloseChangeRequestUnexpectedResponseBody {
+	body := &CloseChangeRequestUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewCloseChangeRequestGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "closeChangeRequest" endpoint of the "skills" service.
+func NewCloseChangeRequestGatewayErrorResponseBody(res *goa.ServiceError) *CloseChangeRequestGatewayErrorResponseBody {
+	body := &CloseChangeRequestGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsUnauthorizedResponseBody builds the HTTP response body
+// from the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsUnauthorizedResponseBody(res *goa.ServiceError) *ListChangeRequestsUnauthorizedResponseBody {
+	body := &ListChangeRequestsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsForbiddenResponseBody builds the HTTP response body
+// from the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsForbiddenResponseBody(res *goa.ServiceError) *ListChangeRequestsForbiddenResponseBody {
+	body := &ListChangeRequestsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsBadRequestResponseBody builds the HTTP response body
+// from the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsBadRequestResponseBody(res *goa.ServiceError) *ListChangeRequestsBadRequestResponseBody {
+	body := &ListChangeRequestsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsNotFoundResponseBody builds the HTTP response body from
+// the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsNotFoundResponseBody(res *goa.ServiceError) *ListChangeRequestsNotFoundResponseBody {
+	body := &ListChangeRequestsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsConflictResponseBody builds the HTTP response body from
+// the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsConflictResponseBody(res *goa.ServiceError) *ListChangeRequestsConflictResponseBody {
+	body := &ListChangeRequestsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "listChangeRequests" endpoint of the "skills"
+// service.
+func NewListChangeRequestsUnsupportedMediaResponseBody(res *goa.ServiceError) *ListChangeRequestsUnsupportedMediaResponseBody {
+	body := &ListChangeRequestsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsInvalidResponseBody builds the HTTP response body from
+// the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsInvalidResponseBody(res *goa.ServiceError) *ListChangeRequestsInvalidResponseBody {
+	body := &ListChangeRequestsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsInvariantViolationResponseBody builds the HTTP response
+// body from the result of the "listChangeRequests" endpoint of the "skills"
+// service.
+func NewListChangeRequestsInvariantViolationResponseBody(res *goa.ServiceError) *ListChangeRequestsInvariantViolationResponseBody {
+	body := &ListChangeRequestsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsUnexpectedResponseBody builds the HTTP response body
+// from the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsUnexpectedResponseBody(res *goa.ServiceError) *ListChangeRequestsUnexpectedResponseBody {
+	body := &ListChangeRequestsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChangeRequestsGatewayErrorResponseBody builds the HTTP response body
+// from the result of the "listChangeRequests" endpoint of the "skills" service.
+func NewListChangeRequestsGatewayErrorResponseBody(res *goa.ServiceError) *ListChangeRequestsGatewayErrorResponseBody {
+	body := &ListChangeRequestsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileUnauthorizedResponseBody(res *goa.ServiceError) *GetChangeRequestFileUnauthorizedResponseBody {
+	body := &GetChangeRequestFileUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileForbiddenResponseBody builds the HTTP response body
+// from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileForbiddenResponseBody(res *goa.ServiceError) *GetChangeRequestFileForbiddenResponseBody {
+	body := &GetChangeRequestFileForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileBadRequestResponseBody builds the HTTP response body
+// from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileBadRequestResponseBody(res *goa.ServiceError) *GetChangeRequestFileBadRequestResponseBody {
+	body := &GetChangeRequestFileBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileNotFoundResponseBody builds the HTTP response body
+// from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileNotFoundResponseBody(res *goa.ServiceError) *GetChangeRequestFileNotFoundResponseBody {
+	body := &GetChangeRequestFileNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileConflictResponseBody builds the HTTP response body
+// from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileConflictResponseBody(res *goa.ServiceError) *GetChangeRequestFileConflictResponseBody {
+	body := &GetChangeRequestFileConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileUnsupportedMediaResponseBody builds the HTTP response
+// body from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileUnsupportedMediaResponseBody(res *goa.ServiceError) *GetChangeRequestFileUnsupportedMediaResponseBody {
+	body := &GetChangeRequestFileUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileInvalidResponseBody builds the HTTP response body
+// from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileInvalidResponseBody(res *goa.ServiceError) *GetChangeRequestFileInvalidResponseBody {
+	body := &GetChangeRequestFileInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "getChangeRequestFile" endpoint of the
+// "skills" service.
+func NewGetChangeRequestFileInvariantViolationResponseBody(res *goa.ServiceError) *GetChangeRequestFileInvariantViolationResponseBody {
+	body := &GetChangeRequestFileInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileUnexpectedResponseBody builds the HTTP response body
+// from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileUnexpectedResponseBody(res *goa.ServiceError) *GetChangeRequestFileUnexpectedResponseBody {
+	body := &GetChangeRequestFileUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewGetChangeRequestFileGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "getChangeRequestFile" endpoint of the "skills"
+// service.
+func NewGetChangeRequestFileGatewayErrorResponseBody(res *goa.ServiceError) *GetChangeRequestFileGatewayErrorResponseBody {
+	body := &GetChangeRequestFileGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewGetVersionFileUnauthorizedResponseBody builds the HTTP response body from
 // the result of the "getVersionFile" endpoint of the "skills" service.
 func NewGetVersionFileUnauthorizedResponseBody(res *goa.ServiceError) *GetVersionFileUnauthorizedResponseBody {
@@ -10198,31 +12241,6 @@ func NewCreatePayload(body *CreateRequestBody, sessionToken *string, apikeyToken
 	return v
 }
 
-// NewAddVersionPayload builds a skills service addVersion endpoint payload.
-func NewAddVersionPayload(body *AddVersionRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.AddVersionPayload {
-	v := &skills.AddVersionPayload{
-		ID:                      *body.ID,
-		Content:                 *body.Content,
-		DerivedFromVersionID:    body.DerivedFromVersionID,
-		ExpectedLatestVersionID: body.ExpectedLatestVersionID,
-	}
-	if body.Files != nil {
-		v.Files = make([]*types.SkillFileInput, len(body.Files))
-		for i, val := range body.Files {
-			if val == nil {
-				v.Files[i] = nil
-				continue
-			}
-			v.Files[i] = unmarshalSkillFileInputRequestBodyRequestBodyToTypesSkillFileInput(val)
-		}
-	}
-	v.SessionToken = sessionToken
-	v.ApikeyToken = apikeyToken
-	v.ProjectSlugInput = projectSlugInput
-
-	return v
-}
-
 // NewRestoreVersionPayload builds a skills service restoreVersion endpoint
 // payload.
 func NewRestoreVersionPayload(body *RestoreVersionRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.RestoreVersionPayload {
@@ -10436,6 +12454,120 @@ func NewListVersionsPayload(id string, cursor *string, limit int, sessionToken *
 	return v
 }
 
+// NewCreateChangeRequestPayload builds a skills service createChangeRequest
+// endpoint payload.
+func NewCreateChangeRequestPayload(body *CreateChangeRequestRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.CreateChangeRequestPayload {
+	v := &skills.CreateChangeRequestPayload{
+		ID:            *body.ID,
+		Title:         *body.Title,
+		Description:   body.Description,
+		Content:       *body.Content,
+		BaseVersionID: body.BaseVersionID,
+	}
+	if body.Files != nil {
+		v.Files = make([]*types.SkillFileInput, len(body.Files))
+		for i, val := range body.Files {
+			if val == nil {
+				v.Files[i] = nil
+				continue
+			}
+			v.Files[i] = unmarshalSkillFileInputRequestBodyRequestBodyToTypesSkillFileInput(val)
+		}
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
+// NewUpdateChangeRequestPayload builds a skills service updateChangeRequest
+// endpoint payload.
+func NewUpdateChangeRequestPayload(body *UpdateChangeRequestRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.UpdateChangeRequestPayload {
+	v := &skills.UpdateChangeRequestPayload{
+		ID:              *body.ID,
+		ChangeRequestID: *body.ChangeRequestID,
+		Title:           *body.Title,
+		Description:     body.Description,
+		Content:         *body.Content,
+		Revision:        *body.Revision,
+		BaseVersionID:   body.BaseVersionID,
+	}
+	if body.Files != nil {
+		v.Files = make([]*types.SkillFileInput, len(body.Files))
+		for i, val := range body.Files {
+			if val == nil {
+				v.Files[i] = nil
+				continue
+			}
+			v.Files[i] = unmarshalSkillFileInputRequestBodyRequestBodyToTypesSkillFileInput(val)
+		}
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
+// NewMergeChangeRequestPayload builds a skills service mergeChangeRequest
+// endpoint payload.
+func NewMergeChangeRequestPayload(body *MergeChangeRequestRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.MergeChangeRequestPayload {
+	v := &skills.MergeChangeRequestPayload{
+		ID:              *body.ID,
+		ChangeRequestID: *body.ChangeRequestID,
+		Revision:        *body.Revision,
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
+// NewCloseChangeRequestPayload builds a skills service closeChangeRequest
+// endpoint payload.
+func NewCloseChangeRequestPayload(body *CloseChangeRequestRequestBody, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.CloseChangeRequestPayload {
+	v := &skills.CloseChangeRequestPayload{
+		ID:              *body.ID,
+		ChangeRequestID: *body.ChangeRequestID,
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
+// NewListChangeRequestsPayload builds a skills service listChangeRequests
+// endpoint payload.
+func NewListChangeRequestsPayload(id string, status string, cursor *string, limit int, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.ListChangeRequestsPayload {
+	v := &skills.ListChangeRequestsPayload{}
+	v.ID = id
+	v.Status = status
+	v.Cursor = cursor
+	v.Limit = limit
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
+// NewGetChangeRequestFilePayload builds a skills service getChangeRequestFile
+// endpoint payload.
+func NewGetChangeRequestFilePayload(skillID string, changeRequestID string, path string, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.GetChangeRequestFilePayload {
+	v := &skills.GetChangeRequestFilePayload{}
+	v.SkillID = skillID
+	v.ChangeRequestID = changeRequestID
+	v.Path = path
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v
+}
+
 // NewGetVersionFilePayload builds a skills service getVersionFile endpoint
 // payload.
 func NewGetVersionFilePayload(skillID string, versionID string, path string, sessionToken *string, apikeyToken *string, projectSlugInput *string) *skills.GetVersionFilePayload {
@@ -10597,34 +12729,6 @@ func ValidateCreateRequestBody(body *CreateRequestBody) (err error) {
 	return
 }
 
-// ValidateAddVersionRequestBody runs the validations defined on
-// AddVersionRequestBody
-func ValidateAddVersionRequestBody(body *AddVersionRequestBody) (err error) {
-	if body.ID == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
-	}
-	if body.Content == nil {
-		err = goa.MergeErrors(err, goa.MissingFieldError("content", "body"))
-	}
-	if body.ID != nil {
-		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
-	}
-	if body.DerivedFromVersionID != nil {
-		err = goa.MergeErrors(err, goa.ValidateFormat("body.derived_from_version_id", *body.DerivedFromVersionID, goa.FormatUUID))
-	}
-	if body.ExpectedLatestVersionID != nil {
-		err = goa.MergeErrors(err, goa.ValidateFormat("body.expected_latest_version_id", *body.ExpectedLatestVersionID, goa.FormatUUID))
-	}
-	for _, e := range body.Files {
-		if e != nil {
-			if err2 := ValidateSkillFileInputRequestBodyRequestBody(e); err2 != nil {
-				err = goa.MergeErrors(err, err2)
-			}
-		}
-	}
-	return
-}
-
 // ValidateRestoreVersionRequestBody runs the validations defined on
 // RestoreVersionRequestBody
 func ValidateRestoreVersionRequestBody(body *RestoreVersionRequestBody) (err error) {
@@ -10743,6 +12847,140 @@ func ValidateDismissSuggestionRequestBody(body *DismissSuggestionRequestBody) (e
 func ValidateApproveAllSuggestionsRequestBody(body *ApproveAllSuggestionsRequestBody) (err error) {
 	for _, e := range body.SuggestionIds {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.suggestion_ids[*]", e, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateCreateChangeRequestRequestBody runs the validations defined on
+// CreateChangeRequestRequestBody
+func ValidateCreateChangeRequestRequestBody(body *CreateChangeRequestRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Title == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("title", "body"))
+	}
+	if body.Content == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("content", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.Title != nil {
+		if utf8.RuneCountInString(*body.Title) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", *body.Title, utf8.RuneCountInString(*body.Title), 1, true))
+		}
+	}
+	if body.Title != nil {
+		if utf8.RuneCountInString(*body.Title) > 200 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", *body.Title, utf8.RuneCountInString(*body.Title), 200, false))
+		}
+	}
+	if body.Description != nil {
+		if utf8.RuneCountInString(*body.Description) > 4000 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.description", *body.Description, utf8.RuneCountInString(*body.Description), 4000, false))
+		}
+	}
+	for _, e := range body.Files {
+		if e != nil {
+			if err2 := ValidateSkillFileInputRequestBodyRequestBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.BaseVersionID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.base_version_id", *body.BaseVersionID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateUpdateChangeRequestRequestBody runs the validations defined on
+// UpdateChangeRequestRequestBody
+func ValidateUpdateChangeRequestRequestBody(body *UpdateChangeRequestRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ChangeRequestID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("change_request_id", "body"))
+	}
+	if body.Title == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("title", "body"))
+	}
+	if body.Content == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("content", "body"))
+	}
+	if body.Revision == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("revision", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.ChangeRequestID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.change_request_id", *body.ChangeRequestID, goa.FormatUUID))
+	}
+	if body.Title != nil {
+		if utf8.RuneCountInString(*body.Title) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", *body.Title, utf8.RuneCountInString(*body.Title), 1, true))
+		}
+	}
+	if body.Title != nil {
+		if utf8.RuneCountInString(*body.Title) > 200 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", *body.Title, utf8.RuneCountInString(*body.Title), 200, false))
+		}
+	}
+	if body.Description != nil {
+		if utf8.RuneCountInString(*body.Description) > 4000 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.description", *body.Description, utf8.RuneCountInString(*body.Description), 4000, false))
+		}
+	}
+	for _, e := range body.Files {
+		if e != nil {
+			if err2 := ValidateSkillFileInputRequestBodyRequestBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.BaseVersionID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.base_version_id", *body.BaseVersionID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateMergeChangeRequestRequestBody runs the validations defined on
+// MergeChangeRequestRequestBody
+func ValidateMergeChangeRequestRequestBody(body *MergeChangeRequestRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ChangeRequestID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("change_request_id", "body"))
+	}
+	if body.Revision == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("revision", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.ChangeRequestID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.change_request_id", *body.ChangeRequestID, goa.FormatUUID))
+	}
+	return
+}
+
+// ValidateCloseChangeRequestRequestBody runs the validations defined on
+// CloseChangeRequestRequestBody
+func ValidateCloseChangeRequestRequestBody(body *CloseChangeRequestRequestBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.ChangeRequestID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("change_request_id", "body"))
+	}
+	if body.ID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", *body.ID, goa.FormatUUID))
+	}
+	if body.ChangeRequestID != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.change_request_id", *body.ChangeRequestID, goa.FormatUUID))
 	}
 	return
 }

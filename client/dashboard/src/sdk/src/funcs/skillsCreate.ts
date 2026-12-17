@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * create skills
  *
  * @remarks
- * Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and may create a skill, add a version to an existing skill, or return an existing canonical version as a no-op.
+ * Record an uploaded SKILL.md. The implementation requires the skills product feature and skill write scope, and creates the skill the manifest names. A manifest that names an existing skill is a no-op when the skill already holds that content and a conflict otherwise: an existing skill changes only through a change request.
  */
 export function skillsCreate(
   client: GramCore,

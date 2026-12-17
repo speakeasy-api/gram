@@ -77,75 +77,6 @@ func BuildCreatePayload(skillsCreateBody string, skillsCreateSessionToken string
 	return v, nil
 }
 
-// BuildAddVersionPayload builds the payload for the skills addVersion endpoint
-// from CLI flags.
-func BuildAddVersionPayload(skillsAddVersionBody string, skillsAddVersionSessionToken string, skillsAddVersionApikeyToken string, skillsAddVersionProjectSlugInput string) (*skills.AddVersionPayload, error) {
-	var err error
-	var body AddVersionRequestBody
-	{
-		err = json.Unmarshal([]byte(skillsAddVersionBody), &body)
-		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"content\": \"abc123\",\n      \"derived_from_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"expected_latest_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
-		}
-		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
-		if body.DerivedFromVersionID != nil {
-			err = goa.MergeErrors(err, goa.ValidateFormat("body.derived_from_version_id", *body.DerivedFromVersionID, goa.FormatUUID))
-		}
-		if body.ExpectedLatestVersionID != nil {
-			err = goa.MergeErrors(err, goa.ValidateFormat("body.expected_latest_version_id", *body.ExpectedLatestVersionID, goa.FormatUUID))
-		}
-		for _, e := range body.Files {
-			if e != nil {
-				if err2 := ValidateSkillFileInputRequestBodyRequestBody(e); err2 != nil {
-					err = goa.MergeErrors(err, err2)
-				}
-			}
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	var sessionToken *string
-	{
-		if skillsAddVersionSessionToken != "" {
-			sessionToken = &skillsAddVersionSessionToken
-		}
-	}
-	var apikeyToken *string
-	{
-		if skillsAddVersionApikeyToken != "" {
-			apikeyToken = &skillsAddVersionApikeyToken
-		}
-	}
-	var projectSlugInput *string
-	{
-		if skillsAddVersionProjectSlugInput != "" {
-			projectSlugInput = &skillsAddVersionProjectSlugInput
-		}
-	}
-	v := &skills.AddVersionPayload{
-		ID:                      body.ID,
-		Content:                 body.Content,
-		DerivedFromVersionID:    body.DerivedFromVersionID,
-		ExpectedLatestVersionID: body.ExpectedLatestVersionID,
-	}
-	if body.Files != nil {
-		v.Files = make([]*types.SkillFileInput, len(body.Files))
-		for i, val := range body.Files {
-			if val == nil {
-				v.Files[i] = nil
-				continue
-			}
-			v.Files[i] = marshalSkillFileInputRequestBodyRequestBodyToTypesSkillFileInput(val)
-		}
-	}
-	v.SessionToken = sessionToken
-	v.ApikeyToken = apikeyToken
-	v.ProjectSlugInput = projectSlugInput
-
-	return v, nil
-}
-
 // BuildRestoreVersionPayload builds the payload for the skills restoreVersion
 // endpoint from CLI flags.
 func BuildRestoreVersionPayload(skillsRestoreVersionBody string, skillsRestoreVersionSessionToken string, skillsRestoreVersionApikeyToken string, skillsRestoreVersionProjectSlugInput string) (*skills.RestoreVersionPayload, error) {
@@ -1004,6 +935,398 @@ func BuildListVersionsPayload(skillsListVersionsID string, skillsListVersionsCur
 	v.ID = id
 	v.Cursor = cursor
 	v.Limit = limit
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildCreateChangeRequestPayload builds the payload for the skills
+// createChangeRequest endpoint from CLI flags.
+func BuildCreateChangeRequestPayload(skillsCreateChangeRequestBody string, skillsCreateChangeRequestSessionToken string, skillsCreateChangeRequestApikeyToken string, skillsCreateChangeRequestProjectSlugInput string) (*skills.CreateChangeRequestPayload, error) {
+	var err error
+	var body CreateChangeRequestRequestBody
+	{
+		err = json.Unmarshal([]byte(skillsCreateChangeRequestBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"base_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"content\": \"abc123\",\n      \"description\": \"aaa\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"title\": \"aa\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		if utf8.RuneCountInString(body.Title) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", body.Title, utf8.RuneCountInString(body.Title), 1, true))
+		}
+		if utf8.RuneCountInString(body.Title) > 200 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", body.Title, utf8.RuneCountInString(body.Title), 200, false))
+		}
+		if body.Description != nil {
+			if utf8.RuneCountInString(*body.Description) > 4000 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.description", *body.Description, utf8.RuneCountInString(*body.Description), 4000, false))
+			}
+		}
+		for _, e := range body.Files {
+			if e != nil {
+				if err2 := ValidateSkillFileInputRequestBodyRequestBody(e); err2 != nil {
+					err = goa.MergeErrors(err, err2)
+				}
+			}
+		}
+		if body.BaseVersionID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.base_version_id", *body.BaseVersionID, goa.FormatUUID))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if skillsCreateChangeRequestSessionToken != "" {
+			sessionToken = &skillsCreateChangeRequestSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if skillsCreateChangeRequestApikeyToken != "" {
+			apikeyToken = &skillsCreateChangeRequestApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if skillsCreateChangeRequestProjectSlugInput != "" {
+			projectSlugInput = &skillsCreateChangeRequestProjectSlugInput
+		}
+	}
+	v := &skills.CreateChangeRequestPayload{
+		ID:            body.ID,
+		Title:         body.Title,
+		Description:   body.Description,
+		Content:       body.Content,
+		BaseVersionID: body.BaseVersionID,
+	}
+	if body.Files != nil {
+		v.Files = make([]*types.SkillFileInput, len(body.Files))
+		for i, val := range body.Files {
+			if val == nil {
+				v.Files[i] = nil
+				continue
+			}
+			v.Files[i] = marshalSkillFileInputRequestBodyRequestBodyToTypesSkillFileInput(val)
+		}
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildUpdateChangeRequestPayload builds the payload for the skills
+// updateChangeRequest endpoint from CLI flags.
+func BuildUpdateChangeRequestPayload(skillsUpdateChangeRequestBody string, skillsUpdateChangeRequestSessionToken string, skillsUpdateChangeRequestApikeyToken string, skillsUpdateChangeRequestProjectSlugInput string) (*skills.UpdateChangeRequestPayload, error) {
+	var err error
+	var body UpdateChangeRequestRequestBody
+	{
+		err = json.Unmarshal([]byte(skillsUpdateChangeRequestBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"base_version_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"change_request_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"content\": \"abc123\",\n      \"description\": \"aaa\",\n      \"files\": [\n         {\n            \"content\": \"YWFh\",\n            \"content_type\": \"aaa\",\n            \"path\": \"aa\"\n         }\n      ],\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"revision\": 1,\n      \"title\": \"aa\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.change_request_id", body.ChangeRequestID, goa.FormatUUID))
+		if utf8.RuneCountInString(body.Title) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", body.Title, utf8.RuneCountInString(body.Title), 1, true))
+		}
+		if utf8.RuneCountInString(body.Title) > 200 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.title", body.Title, utf8.RuneCountInString(body.Title), 200, false))
+		}
+		if body.Description != nil {
+			if utf8.RuneCountInString(*body.Description) > 4000 {
+				err = goa.MergeErrors(err, goa.InvalidLengthError("body.description", *body.Description, utf8.RuneCountInString(*body.Description), 4000, false))
+			}
+		}
+		for _, e := range body.Files {
+			if e != nil {
+				if err2 := ValidateSkillFileInputRequestBodyRequestBody(e); err2 != nil {
+					err = goa.MergeErrors(err, err2)
+				}
+			}
+		}
+		if body.BaseVersionID != nil {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.base_version_id", *body.BaseVersionID, goa.FormatUUID))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if skillsUpdateChangeRequestSessionToken != "" {
+			sessionToken = &skillsUpdateChangeRequestSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if skillsUpdateChangeRequestApikeyToken != "" {
+			apikeyToken = &skillsUpdateChangeRequestApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if skillsUpdateChangeRequestProjectSlugInput != "" {
+			projectSlugInput = &skillsUpdateChangeRequestProjectSlugInput
+		}
+	}
+	v := &skills.UpdateChangeRequestPayload{
+		ID:              body.ID,
+		ChangeRequestID: body.ChangeRequestID,
+		Title:           body.Title,
+		Description:     body.Description,
+		Content:         body.Content,
+		Revision:        body.Revision,
+		BaseVersionID:   body.BaseVersionID,
+	}
+	if body.Files != nil {
+		v.Files = make([]*types.SkillFileInput, len(body.Files))
+		for i, val := range body.Files {
+			if val == nil {
+				v.Files[i] = nil
+				continue
+			}
+			v.Files[i] = marshalSkillFileInputRequestBodyRequestBodyToTypesSkillFileInput(val)
+		}
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildMergeChangeRequestPayload builds the payload for the skills
+// mergeChangeRequest endpoint from CLI flags.
+func BuildMergeChangeRequestPayload(skillsMergeChangeRequestBody string, skillsMergeChangeRequestSessionToken string, skillsMergeChangeRequestApikeyToken string, skillsMergeChangeRequestProjectSlugInput string) (*skills.MergeChangeRequestPayload, error) {
+	var err error
+	var body MergeChangeRequestRequestBody
+	{
+		err = json.Unmarshal([]byte(skillsMergeChangeRequestBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"change_request_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"revision\": 1\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.change_request_id", body.ChangeRequestID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if skillsMergeChangeRequestSessionToken != "" {
+			sessionToken = &skillsMergeChangeRequestSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if skillsMergeChangeRequestApikeyToken != "" {
+			apikeyToken = &skillsMergeChangeRequestApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if skillsMergeChangeRequestProjectSlugInput != "" {
+			projectSlugInput = &skillsMergeChangeRequestProjectSlugInput
+		}
+	}
+	v := &skills.MergeChangeRequestPayload{
+		ID:              body.ID,
+		ChangeRequestID: body.ChangeRequestID,
+		Revision:        body.Revision,
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildCloseChangeRequestPayload builds the payload for the skills
+// closeChangeRequest endpoint from CLI flags.
+func BuildCloseChangeRequestPayload(skillsCloseChangeRequestBody string, skillsCloseChangeRequestSessionToken string, skillsCloseChangeRequestApikeyToken string, skillsCloseChangeRequestProjectSlugInput string) (*skills.CloseChangeRequestPayload, error) {
+	var err error
+	var body CloseChangeRequestRequestBody
+	{
+		err = json.Unmarshal([]byte(skillsCloseChangeRequestBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"change_request_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\"\n   }'")
+		}
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.id", body.ID, goa.FormatUUID))
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.change_request_id", body.ChangeRequestID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if skillsCloseChangeRequestSessionToken != "" {
+			sessionToken = &skillsCloseChangeRequestSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if skillsCloseChangeRequestApikeyToken != "" {
+			apikeyToken = &skillsCloseChangeRequestApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if skillsCloseChangeRequestProjectSlugInput != "" {
+			projectSlugInput = &skillsCloseChangeRequestProjectSlugInput
+		}
+	}
+	v := &skills.CloseChangeRequestPayload{
+		ID:              body.ID,
+		ChangeRequestID: body.ChangeRequestID,
+	}
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildListChangeRequestsPayload builds the payload for the skills
+// listChangeRequests endpoint from CLI flags.
+func BuildListChangeRequestsPayload(skillsListChangeRequestsID string, skillsListChangeRequestsStatus string, skillsListChangeRequestsCursor string, skillsListChangeRequestsLimit string, skillsListChangeRequestsSessionToken string, skillsListChangeRequestsApikeyToken string, skillsListChangeRequestsProjectSlugInput string) (*skills.ListChangeRequestsPayload, error) {
+	var err error
+	var id string
+	{
+		id = skillsListChangeRequestsID
+		err = goa.MergeErrors(err, goa.ValidateFormat("id", id, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var status string
+	{
+		if skillsListChangeRequestsStatus != "" {
+			status = skillsListChangeRequestsStatus
+			if !(status == "open" || status == "merged" || status == "closed") {
+				err = goa.MergeErrors(err, goa.InvalidEnumValueError("status", status, []any{"open", "merged", "closed"}))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var cursor *string
+	{
+		if skillsListChangeRequestsCursor != "" {
+			cursor = &skillsListChangeRequestsCursor
+		}
+	}
+	var limit int
+	{
+		if skillsListChangeRequestsLimit != "" {
+			var v int64
+			v, err = strconv.ParseInt(skillsListChangeRequestsLimit, 10, strconv.IntSize)
+			limit = int(v)
+			if err != nil {
+				return nil, fmt.Errorf("invalid value for limit, must be INT")
+			}
+			if limit < 1 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("limit", limit, 1, true))
+			}
+			if limit > 50 {
+				err = goa.MergeErrors(err, goa.InvalidRangeError("limit", limit, 50, false))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	var sessionToken *string
+	{
+		if skillsListChangeRequestsSessionToken != "" {
+			sessionToken = &skillsListChangeRequestsSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if skillsListChangeRequestsApikeyToken != "" {
+			apikeyToken = &skillsListChangeRequestsApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if skillsListChangeRequestsProjectSlugInput != "" {
+			projectSlugInput = &skillsListChangeRequestsProjectSlugInput
+		}
+	}
+	v := &skills.ListChangeRequestsPayload{}
+	v.ID = id
+	v.Status = status
+	v.Cursor = cursor
+	v.Limit = limit
+	v.SessionToken = sessionToken
+	v.ApikeyToken = apikeyToken
+	v.ProjectSlugInput = projectSlugInput
+
+	return v, nil
+}
+
+// BuildGetChangeRequestFilePayload builds the payload for the skills
+// getChangeRequestFile endpoint from CLI flags.
+func BuildGetChangeRequestFilePayload(skillsGetChangeRequestFileSkillID string, skillsGetChangeRequestFileChangeRequestID string, skillsGetChangeRequestFilePath string, skillsGetChangeRequestFileSessionToken string, skillsGetChangeRequestFileApikeyToken string, skillsGetChangeRequestFileProjectSlugInput string) (*skills.GetChangeRequestFilePayload, error) {
+	var err error
+	var skillID string
+	{
+		skillID = skillsGetChangeRequestFileSkillID
+		err = goa.MergeErrors(err, goa.ValidateFormat("skill_id", skillID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var changeRequestID string
+	{
+		changeRequestID = skillsGetChangeRequestFileChangeRequestID
+		err = goa.MergeErrors(err, goa.ValidateFormat("change_request_id", changeRequestID, goa.FormatUUID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	var path string
+	{
+		path = skillsGetChangeRequestFilePath
+		if utf8.RuneCountInString(path) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("path", path, utf8.RuneCountInString(path), 1, true))
+		}
+		if utf8.RuneCountInString(path) > 512 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("path", path, utf8.RuneCountInString(path), 512, false))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var sessionToken *string
+	{
+		if skillsGetChangeRequestFileSessionToken != "" {
+			sessionToken = &skillsGetChangeRequestFileSessionToken
+		}
+	}
+	var apikeyToken *string
+	{
+		if skillsGetChangeRequestFileApikeyToken != "" {
+			apikeyToken = &skillsGetChangeRequestFileApikeyToken
+		}
+	}
+	var projectSlugInput *string
+	{
+		if skillsGetChangeRequestFileProjectSlugInput != "" {
+			projectSlugInput = &skillsGetChangeRequestFileProjectSlugInput
+		}
+	}
+	v := &skills.GetChangeRequestFilePayload{}
+	v.SkillID = skillID
+	v.ChangeRequestID = changeRequestID
+	v.Path = path
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken
 	v.ProjectSlugInput = projectSlugInput

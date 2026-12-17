@@ -130,7 +130,10 @@ func TestSkillsVersioningByNormalizedNameAndExplicitAdd(t *testing.T) {
 	addVersionBefore, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionSkillAddVersion)
 	require.NoError(t, err)
 	secondContent := skillManifest("my.skill", "Second summary.", "second body")
-	second, err := ti.service.Create(ctx, &gen.CreatePayload{Content: secondContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	// A manifest that names an existing skill does not change it.
+	_, err = ti.service.Create(ctx, &gen.CreatePayload{Content: secondContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	requireOopsCode(t, err, oops.CodeConflict)
+	second, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{ID: first.Skill.ID, Content: secondContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
 	require.False(t, second.CreatedSkill)
 	require.True(t, second.CreatedVersion)
@@ -150,7 +153,7 @@ func TestSkillsVersioningByNormalizedNameAndExplicitAdd(t *testing.T) {
 	require.Equal(t, addVersionBefore+1, addVersionAfter)
 
 	thirdContent := skillManifest("my_skill", "Third summary.", "third body")
-	third, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{ID: first.Skill.ID, Content: thirdContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	third, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{ID: first.Skill.ID, Content: thirdContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
 	require.False(t, third.CreatedSkill)
 	require.True(t, third.CreatedVersion)
@@ -159,15 +162,6 @@ func TestSkillsVersioningByNormalizedNameAndExplicitAdd(t *testing.T) {
 	require.NotNil(t, third.Skill.LatestVersionID)
 	require.Equal(t, third.Version.ID, *third.Skill.LatestVersionID)
 	require.Equal(t, "Third summary.", *third.Skill.Summary)
-
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID:               first.Skill.ID,
-		Content:          skillManifest("different-skill", "Mismatch.", "body"),
-		SessionToken:     nil,
-		ApikeyToken:      nil,
-		ProjectSlugInput: nil,
-	})
-	requireOopsCode(t, err, oops.CodeInvalid)
 	versions, err := ti.service.ListVersions(ctx, &gen.ListVersionsPayload{ID: first.Skill.ID, Cursor: nil, Limit: 10, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
 	require.Len(t, versions.Versions, 3)
@@ -211,9 +205,9 @@ func TestSkillsCurateCapturedSkillWithVersionLineage(t *testing.T) {
 	})
 	requireOopsCode(t, err, oops.CodeConflict)
 
-	derivedContent := skillManifest("captured-name", "Edited description.", "curated body")
-	derived, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID: updated.ID, Content: derivedContent, DerivedFromVersionID: conv.PtrEmpty(captured.SkillVersionID.String()),
+	derivedContent := skillManifest("curated-name", "Edited description.", "curated body")
+	derived, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
+		ID: updated.ID, Content: derivedContent,
 		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	require.NoError(t, err)
@@ -224,11 +218,6 @@ func TestSkillsCurateCapturedSkillWithVersionLineage(t *testing.T) {
 	require.Equal(t, "Edited description.", *derived.Skill.Summary)
 
 	other := createSkill(t, ctx, ti, "other-skill", "Other summary.")
-	_, err = ti.service.AddVersion(ctx, &gen.AddVersionPayload{
-		ID: updated.ID, Content: derivedContent, DerivedFromVersionID: conv.PtrEmpty(other.Version.ID),
-		SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
-	})
-	requireOopsCode(t, err, oops.CodeInvalid)
 	err = ti.repo.CreateSkillVersionLineage(ctx, repo.CreateSkillVersionLineageParams{
 		ProjectID:            ti.projectID,
 		SkillID:              uuid.MustParse(updated.ID),
@@ -306,7 +295,8 @@ func TestSkillsHistoricalDuplicateDoesNotMoveLatestBackward(t *testing.T) {
 	require.Empty(t, first.Version.Metadata)
 	require.NotNil(t, first.Version.ValidationErrors)
 	require.Empty(t, first.Version.ValidationErrors)
-	newer := createSkill(t, ctx, ti, "history", "Second.")
+	newer, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{ID: first.Skill.ID, Content: skillManifest("history", "Second.", "new"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	require.NoError(t, err)
 	require.NotEqual(t, first.Version.ID, newer.Version.ID)
 
 	duplicate, err := ti.service.Create(ctx, &gen.CreatePayload{Content: firstContent, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
@@ -381,17 +371,12 @@ func TestSkillsProjectIsolation(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeNotFound)
 	_, err = ti.service.ListVersions(otherCtx, &gen.ListVersionsPayload{ID: first.Skill.ID, Cursor: nil, Limit: 10, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	requireOopsCode(t, err, oops.CodeNotFound)
-	_, err = ti.service.AddVersion(otherCtx, &gen.AddVersionPayload{
+	_, err = recordNextVersion(otherCtx, ti.service, &nextVersionPayload{
 		ID:               first.Skill.ID,
 		Content:          skillManifest("shared-name", "Cross project.", "body"),
 		SessionToken:     nil,
 		ApikeyToken:      nil,
 		ProjectSlugInput: nil,
-	})
-	requireOopsCode(t, err, oops.CodeNotFound)
-	_, err = ti.service.AddVersion(otherCtx, &gen.AddVersionPayload{
-		ID: second.Skill.ID, Content: skillManifest("shared-name", "Cross-project parent.", "body"),
-		DerivedFromVersionID: conv.PtrEmpty(first.Version.ID), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil,
 	})
 	requireOopsCode(t, err, oops.CodeNotFound)
 	require.NoError(t, ti.service.Archive(otherCtx, &gen.ArchivePayload{ID: first.Skill.ID, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil}))
@@ -437,7 +422,7 @@ func TestSkillsPaginationAndInvalidCursors(t *testing.T) {
 
 	versioned := createSkill(t, ctx, ti, "versions", "one")
 	for _, description := range []string{"two", "three"} {
-		_, err := ti.service.AddVersion(ctx, &gen.AddVersionPayload{
+		_, err := recordNextVersion(ctx, ti.service, &nextVersionPayload{
 			ID:               versioned.Skill.ID,
 			Content:          skillManifest("versions", description, description),
 			SessionToken:     nil,
@@ -565,7 +550,7 @@ func TestSkillsReadAndWriteRBACExpansion(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ti.service.Create(readCtx, &gen.CreatePayload{Content: skillManifest("denied-create", "Denied.", "body"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	requireOopsCode(t, err, oops.CodeForbidden)
-	_, err = ti.service.AddVersion(readCtx, &gen.AddVersionPayload{ID: created.Skill.ID, Content: skillManifest("rbac-skill", "Denied.", "body"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	_, err = recordNextVersion(readCtx, ti.service, &nextVersionPayload{ID: created.Skill.ID, Content: skillManifest("rbac-skill", "Denied.", "body"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	requireOopsCode(t, err, oops.CodeForbidden)
 	_, err = ti.service.Update(readCtx, &gen.UpdatePayload{ID: created.Skill.ID, Name: "rbac-skill", DisplayName: "Denied", Summary: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	requireOopsCode(t, err, oops.CodeForbidden)
@@ -580,7 +565,7 @@ func TestSkillsReadAndWriteRBACExpansion(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ti.service.ListVersions(writeCtx, &gen.ListVersionsPayload{ID: writable.Skill.ID, Cursor: nil, Limit: 10, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
-	_, err = ti.service.AddVersion(writeCtx, &gen.AddVersionPayload{ID: writable.Skill.ID, Content: skillManifest("write-skill", "Two.", "two"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
+	_, err = recordNextVersion(writeCtx, ti.service, &nextVersionPayload{ID: writable.Skill.ID, Content: skillManifest("write-skill", "Two.", "two"), SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)
 	_, err = ti.service.Update(writeCtx, &gen.UpdatePayload{ID: writable.Skill.ID, Name: "renamed-write-skill", DisplayName: "Renamed write skill", Summary: nil, SessionToken: nil, ApikeyToken: nil, ProjectSlugInput: nil})
 	require.NoError(t, err)

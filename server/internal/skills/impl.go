@@ -144,7 +144,7 @@ func skillsRequestDecoder(r *http.Request) goahttp.Decoder {
 	if r.Body != nil {
 		limit := int64(maxSkillsRequestBodyBytes)
 		switch r.URL.Path {
-		case srv.CreateSkillsPath(), srv.AddVersionSkillsPath(), srv.ApproveSuggestionSkillsPath():
+		case srv.CreateSkillsPath(), srv.CreateChangeRequestSkillsPath(), srv.UpdateChangeRequestSkillsPath(), srv.ApproveSuggestionSkillsPath():
 			limit = maxSkillFilesRequestBodyBytes
 		}
 		r.Body = http.MaxBytesReader(nil, r.Body, limit)
@@ -159,7 +159,7 @@ func (s *Service) APIKeyAuth(ctx context.Context, key string, schema *security.A
 	switch ctx.Value(goa.MethodKey) {
 	case "list", "listTags", "listSuggestions", "listFeedback", "listSuggestionFeedback",
 		"get", "listUnknownActivations", "listVersions", "distribute", "undistribute", "listDistributions",
-		"link", "unlink", "listLinks", "getVersionFile":
+		"link", "unlink", "listLinks", "getVersionFile", "listChangeRequests", "getChangeRequestFile":
 		return s.auth.AuthorizeWithHandlerProjectAccess(ctx, key, schema)
 	default:
 		return s.auth.Authorize(ctx, key, schema)
@@ -327,27 +327,6 @@ func buildSkillDistributionAuditSnapshot(distribution repo.SkillDistribution, re
 	}
 }
 
-func resolveDerivedFromVersion(ctx context.Context, queries *repo.Queries, projectID uuid.UUID, value *string) (uuid.NullUUID, uuid.NullUUID, error) {
-	if value == nil {
-		return uuid.NullUUID{UUID: uuid.Nil, Valid: false}, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, nil
-	}
-	versionID, err := uuid.Parse(*value)
-	if err != nil {
-		return uuid.NullUUID{}, uuid.NullUUID{}, oops.E(oops.CodeBadRequest, err, "invalid derived-from version id")
-	}
-	version, err := queries.GetProjectSkillVersion(ctx, repo.GetProjectSkillVersionParams{
-		ProjectID:      projectID,
-		SkillVersionID: versionID,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.NullUUID{}, uuid.NullUUID{}, oops.E(oops.CodeNotFound, err, "derived-from version not found")
-		}
-		return uuid.NullUUID{}, uuid.NullUUID{}, oops.E(oops.CodeUnexpected, err, "resolve derived-from version")
-	}
-	return uuid.NullUUID{UUID: versionID, Valid: true}, uuid.NullUUID{UUID: version.SkillID, Valid: true}, nil
-}
-
 // parseExpectedLatestVersion validates a caller's optimistic concurrency token.
 //
 // Parsing is deliberately separate from comparing. Both write paths recover
@@ -492,6 +471,34 @@ func (s *Service) publishPluginPackages(ctx context.Context, authCtx *contextval
 // skill's latest version packages: true for a new version, and for a replay
 // that promotes an existing captured version to manual, since captured
 // versions rank below manual ones when a distribution resolves its content.
+// existingVersionResult reports a version the skill already holds, for a call
+// whose content matched it.
+func existingVersionResult(ctx context.Context, queries *repo.Queries, logger *slog.Logger, projectID uuid.UUID, skill repo.Skill, state repo.GetSkillStateRow, versionID uuid.UUID) (*gen.RecordSkillResult, error) {
+	details, err := queries.GetSkillVersionDetails(ctx, repo.GetSkillVersionDetailsParams{
+		ProjectID: projectID, SkillID: skill.ID, SkillVersionID: versionID,
+	})
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "load existing skill version details").LogError(ctx, logger)
+	}
+	files, err := listSkillFileViews(ctx, queries, projectID, skill.ID, versionID)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "load existing skill version files").LogError(ctx, logger)
+	}
+	view, err := mv.BuildSkillVersionView(details.SkillVersion, details.DerivedFromVersionID, manifestFrontmatter(details.SkillVersion.Content), mv.SkillVersionSightingStats{
+		FirstSeenAt: details.FirstSeenAt, LastSeenAt: details.LastSeenAt, SeenCount: details.SeenCount,
+	}, files)
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "build existing skill version").LogError(ctx, logger)
+	}
+
+	return &gen.RecordSkillResult{
+		Skill:          mv.BuildSkillView(skill, state.LatestVersionID, state.VersionCount, state.HasValidVersion, pgtype.Text{String: "", Valid: false}, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}),
+		Version:        view,
+		CreatedSkill:   false,
+		CreatedVersion: false,
+	}, nil
+}
+
 func (s *Service) recordVersion(
 	ctx context.Context,
 	dbtx pgx.Tx,
@@ -600,29 +607,11 @@ func (s *Service) recordVersion(
 				return nil, false, oops.E(oops.CodeUnexpected, auditErr, "log captured skill version promotion").LogError(ctx, logger)
 			}
 		}
-		matchedDetails, getErr := queries.GetSkillVersionDetails(ctx, repo.GetSkillVersionDetailsParams{
-			ProjectID: *authCtx.ProjectID, SkillID: skill.ID, SkillVersionID: matched.ID,
-		})
-		if getErr != nil {
-			return nil, false, oops.E(oops.CodeUnexpected, getErr, "load existing skill version details").LogError(ctx, logger)
+		result, err := existingVersionResult(ctx, queries, logger, *authCtx.ProjectID, skill, state, matched.ID)
+		if err != nil {
+			return nil, false, err
 		}
-		matchedFiles, filesErr := listSkillFileViews(ctx, queries, *authCtx.ProjectID, skill.ID, matched.ID)
-		if filesErr != nil {
-			return nil, false, oops.E(oops.CodeUnexpected, filesErr, "load existing skill version files").LogError(ctx, logger)
-		}
-		matchedView, viewErr := mv.BuildSkillVersionView(matchedDetails.SkillVersion, matchedDetails.DerivedFromVersionID, manifestFrontmatter(matchedDetails.SkillVersion.Content), mv.SkillVersionSightingStats{
-			FirstSeenAt: matchedDetails.FirstSeenAt, LastSeenAt: matchedDetails.LastSeenAt, SeenCount: matchedDetails.SeenCount,
-		}, matchedFiles)
-		if viewErr != nil {
-			return nil, false, oops.E(oops.CodeUnexpected, viewErr, "build existing skill version").LogError(ctx, logger)
-		}
-
-		return &gen.RecordSkillResult{
-			Skill:          mv.BuildSkillView(skill, state.LatestVersionID, state.VersionCount, state.HasValidVersion, pgtype.Text{String: "", Valid: false}, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}),
-			Version:        matchedView,
-			CreatedSkill:   false,
-			CreatedVersion: false,
-		}, promotedCaptured, nil
+		return result, promotedCaptured, nil
 	}
 	if err != nil {
 		return nil, false, oops.E(oops.CodeUnexpected, err, "create skill version").LogError(ctx, logger)
@@ -787,13 +776,14 @@ func (s *Service) Create(ctx context.Context, payload *gen.CreatePayload) (*gen.
 		}
 	}
 
-	// The manifest may name a skill that already exists, in which case this
-	// records a new version of it. Omitted files then carry its current
-	// version's files forward, as addVersion does, so re-uploading a SKILL.md
-	// never silently drops them; a new skill has no files to carry.
+	// The manifest may name a skill that already exists. Omitted files then
+	// stand for its current version's files, so re-uploading the SKILL.md of
+	// a skill with supporting files is recognised as the content it holds.
 	baseVersionID := uuid.NullUUID{UUID: uuid.Nil, Valid: false}
+	var current repo.GetSkillStateRow
 	if !createdSkill {
-		current, stateErr := loadDerivedSkillState(ctx, queries, *authCtx.ProjectID, skill.ID)
+		var stateErr error
+		current, stateErr = loadDerivedSkillState(ctx, queries, *authCtx.ProjectID, skill.ID)
 		if stateErr != nil && !errors.Is(stateErr, pgx.ErrNoRows) {
 			return nil, oops.E(oops.CodeUnexpected, stateErr, "load skill state before recording version").LogError(ctx, logger)
 		}
@@ -808,6 +798,23 @@ func (s *Service) Create(ctx context.Context, payload *gen.CreatePayload) (*gen.
 	parsed, err = parsed.withSupportingFiles(entries)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "digest skill files").LogError(ctx, logger)
+	}
+
+	if baseVersionID.Valid {
+		// A skill that already has content changes only through a change
+		// request. Re-uploading content it already holds reports that version
+		// and writes nothing: it neither adopts a captured version nor changes
+		// which version is served.
+		matched, hashErr := queries.GetSkillVersionByHash(ctx, repo.GetSkillVersionByHashParams{
+			ProjectID: *authCtx.ProjectID, SkillID: skill.ID, CanonicalSha256: parsed.CanonicalSHA256,
+		})
+		switch {
+		case errors.Is(hashErr, pgx.ErrNoRows):
+			return nil, oops.E(oops.CodeConflict, nil, "a skill named %q already exists; propose the edit as a change request on that skill", skill.Name)
+		case hashErr != nil:
+			return nil, oops.E(oops.CodeUnexpected, hashErr, "find existing skill version").LogError(ctx, logger)
+		}
+		return existingVersionResult(ctx, queries, logger, *authCtx.ProjectID, skill, current, matched.ID)
 	}
 
 	result, contentChanged, err := s.recordVersion(ctx, dbtx, queries, authCtx, logger, skill, parsed, createdSkill, createAudit, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
@@ -828,149 +835,6 @@ func (s *Service) Create(ctx context.Context, payload *gen.CreatePayload) (*gen.
 
 	// A skill created by this call has no distributions yet.
 	if contentChanged && !createdSkill {
-		s.signalPluginPublishForSkills(ctx, authCtx, []uuid.UUID{skill.ID}, true)
-	}
-
-	return result, nil
-}
-
-func (s *Service) AddVersion(ctx context.Context, payload *gen.AddVersionPayload) (*gen.RecordSkillResult, error) {
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	if !ok || authCtx == nil || authCtx.ProjectID == nil {
-		return nil, oops.C(oops.CodeUnauthorized)
-	}
-	logger := s.logger.With(
-		attr.SlogOrganizationID(authCtx.ActiveOrganizationID),
-		attr.SlogProjectID(authCtx.ProjectID.String()),
-	)
-	if err := s.requireAccess(ctx, authCtx, authz.SkillCollection.Write); err != nil {
-		return nil, err
-	}
-
-	skillID, err := uuid.Parse(payload.ID)
-	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "invalid skill id")
-	}
-	parsed, err := parseSkillManifest(payload.Content)
-	if err != nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "%s", manifestErrorMessage(err))
-	}
-	files, err := validateSupportingFiles(payload.Files)
-	if err != nil {
-		return nil, err
-	}
-
-	dbtx, err := s.db.Begin(ctx)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "begin add skill version transaction").LogError(ctx, logger)
-	}
-	defer o11y.NoLogDefer(func() error { return dbtx.Rollback(ctx) })
-	queries := repo.New(dbtx)
-	derivedFromVersionID, parentSkillID, err := resolveDerivedFromVersion(ctx, queries, *authCtx.ProjectID, payload.DerivedFromVersionID)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := queries.LockSkillName(ctx, repo.LockSkillNameParams{
-		ProjectID: *authCtx.ProjectID,
-		Name:      parsed.Name,
-	}); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "lock skill name").LogError(ctx, logger)
-	}
-
-	skill, err := queries.GetSkillForUpdate(ctx, repo.GetSkillForUpdateParams{
-		ProjectID: *authCtx.ProjectID,
-		ID:        skillID,
-	})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return nil, oops.E(oops.CodeNotFound, nil, "skill not found")
-	case err != nil:
-		return nil, oops.E(oops.CodeUnexpected, err, "get skill for version update").LogError(ctx, logger)
-	}
-	if parentSkillID.Valid && parentSkillID.UUID != skill.ID {
-		return nil, oops.E(oops.CodeInvalid, nil, "derived-from version must belong to the skill")
-	}
-	if skill.Name != parsed.Name && !parentSkillID.Valid {
-		return nil, oops.E(oops.CodeInvalid, nil, "manifest name does not match the skill")
-	}
-	expectedLatest, err := parseExpectedLatestVersion(payload.ExpectedLatestVersionID)
-	if err != nil {
-		return nil, err
-	}
-	state, err := loadDerivedSkillState(ctx, queries, *authCtx.ProjectID, skill.ID)
-	hasState := err == nil
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, oops.E(oops.CodeUnexpected, err, "load skill state before adding version").LogError(ctx, logger)
-	}
-	// Omitted files carry the current version's supporting files forward.
-	baseVersionID := uuid.NullUUID{UUID: state.LatestVersionID, Valid: hasState && state.LatestVersionID != uuid.Nil}
-	entries, err := files.resolve(ctx, queries, *authCtx.ProjectID, skill.ID, baseVersionID)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "resolve skill version files").LogError(ctx, logger)
-	}
-	parsed, err = parsed.withSupportingFiles(entries)
-	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "digest skill files").LogError(ctx, logger)
-	}
-	if expectedLatest.Valid {
-		if !hasState {
-			return nil, oops.E(oops.CodeUnexpected, pgx.ErrNoRows, "load skill state before adding version").LogError(ctx, logger)
-		}
-		if expectedLatestVersionStale(expectedLatest, state.LatestVersionID) {
-			// A retried write that already landed is stale by its own token,
-			// but it is not a lost update: the version it created is current
-			// and carries exactly this content, so it stays the same no-op an
-			// unconditional retry would get. The original write resolved
-			// omitted files from the version it expected, so the replay does
-			// too; inheriting from the current version instead would let a
-			// stale write match another writer's tree.
-			replayTree := parsed
-			if !files.explicit {
-				replayEntries, replayErr := files.resolve(ctx, queries, *authCtx.ProjectID, skill.ID, expectedLatest)
-				if replayErr != nil {
-					return nil, oops.E(oops.CodeUnexpected, replayErr, "resolve expected skill version files").LogError(ctx, logger)
-				}
-				replayTree, replayErr = parsed.withSupportingFiles(replayEntries)
-				if replayErr != nil {
-					return nil, oops.E(oops.CodeUnexpected, replayErr, "digest expected skill files").LogError(ctx, logger)
-				}
-			}
-			matched, hashErr := queries.GetSkillVersionByHash(ctx, repo.GetSkillVersionByHashParams{
-				ProjectID:       *authCtx.ProjectID,
-				SkillID:         skill.ID,
-				CanonicalSha256: replayTree.CanonicalSHA256,
-			})
-			switch {
-			case errors.Is(hashErr, pgx.ErrNoRows):
-				// The content is genuinely new, so the stale token is a real
-				// conflict rather than a replay.
-				return nil, errSkillVersionConflict()
-			case hashErr != nil:
-				return nil, oops.E(oops.CodeUnexpected, hashErr, "resolve skill version by hash for stale token recovery").LogError(ctx, logger)
-			case matched.ID != state.LatestVersionID:
-				return nil, errSkillVersionConflict()
-			}
-		}
-	}
-
-	result, contentChanged, err := s.recordVersion(ctx, dbtx, queries, authCtx, logger, skill, parsed, false, false, derivedFromVersionID)
-	if err != nil {
-		return nil, err
-	}
-	if contentChanged {
-		if err := guardSkillPackageContent(ctx, dbtx, *authCtx.ProjectID, skill.ID, true); err != nil {
-			return nil, err
-		}
-		if err := lockPluginPackageContent(ctx, dbtx, *authCtx.ProjectID); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "lock skill package content").LogError(ctx, logger)
-		}
-	}
-	if err := dbtx.Commit(ctx); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "commit add skill version transaction").LogError(ctx, logger)
-	}
-
-	if contentChanged {
 		s.signalPluginPublishForSkills(ctx, authCtx, []uuid.UUID{skill.ID}, true)
 	}
 

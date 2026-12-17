@@ -20,7 +20,6 @@ import (
 type Server struct {
 	Mounts                 []*MountPoint
 	Create                 http.Handler
-	AddVersion             http.Handler
 	RestoreVersion         http.Handler
 	Update                 http.Handler
 	List                   http.Handler
@@ -35,6 +34,12 @@ type Server struct {
 	Get                    http.Handler
 	ListUnknownActivations http.Handler
 	ListVersions           http.Handler
+	CreateChangeRequest    http.Handler
+	UpdateChangeRequest    http.Handler
+	MergeChangeRequest     http.Handler
+	CloseChangeRequest     http.Handler
+	ListChangeRequests     http.Handler
+	GetChangeRequestFile   http.Handler
 	GetVersionFile         http.Handler
 	Archive                http.Handler
 	Distribute             http.Handler
@@ -76,7 +81,6 @@ func New(
 	return &Server{
 		Mounts: []*MountPoint{
 			{"Create", "POST", "/rpc/skills.create"},
-			{"AddVersion", "POST", "/rpc/skills.addVersion"},
 			{"RestoreVersion", "POST", "/rpc/skills.restoreVersion"},
 			{"Update", "POST", "/rpc/skills.update"},
 			{"List", "GET", "/rpc/skills.list"},
@@ -91,6 +95,12 @@ func New(
 			{"Get", "GET", "/rpc/skills.get"},
 			{"ListUnknownActivations", "GET", "/rpc/skills.listUnknownActivations"},
 			{"ListVersions", "GET", "/rpc/skills.listVersions"},
+			{"CreateChangeRequest", "POST", "/rpc/skills.createChangeRequest"},
+			{"UpdateChangeRequest", "POST", "/rpc/skills.updateChangeRequest"},
+			{"MergeChangeRequest", "POST", "/rpc/skills.mergeChangeRequest"},
+			{"CloseChangeRequest", "POST", "/rpc/skills.closeChangeRequest"},
+			{"ListChangeRequests", "GET", "/rpc/skills.listChangeRequests"},
+			{"GetChangeRequestFile", "GET", "/rpc/skills.getChangeRequestFile"},
 			{"GetVersionFile", "GET", "/rpc/skills.getVersionFile"},
 			{"Archive", "POST", "/rpc/skills.archive"},
 			{"Distribute", "POST", "/rpc/skills.distribute"},
@@ -104,7 +114,6 @@ func New(
 			{"ListLinks", "GET", "/rpc/skills.listLinks"},
 		},
 		Create:                 NewCreateHandler(e.Create, mux, decoder, encoder, errhandler, formatter),
-		AddVersion:             NewAddVersionHandler(e.AddVersion, mux, decoder, encoder, errhandler, formatter),
 		RestoreVersion:         NewRestoreVersionHandler(e.RestoreVersion, mux, decoder, encoder, errhandler, formatter),
 		Update:                 NewUpdateHandler(e.Update, mux, decoder, encoder, errhandler, formatter),
 		List:                   NewListHandler(e.List, mux, decoder, encoder, errhandler, formatter),
@@ -119,6 +128,12 @@ func New(
 		Get:                    NewGetHandler(e.Get, mux, decoder, encoder, errhandler, formatter),
 		ListUnknownActivations: NewListUnknownActivationsHandler(e.ListUnknownActivations, mux, decoder, encoder, errhandler, formatter),
 		ListVersions:           NewListVersionsHandler(e.ListVersions, mux, decoder, encoder, errhandler, formatter),
+		CreateChangeRequest:    NewCreateChangeRequestHandler(e.CreateChangeRequest, mux, decoder, encoder, errhandler, formatter),
+		UpdateChangeRequest:    NewUpdateChangeRequestHandler(e.UpdateChangeRequest, mux, decoder, encoder, errhandler, formatter),
+		MergeChangeRequest:     NewMergeChangeRequestHandler(e.MergeChangeRequest, mux, decoder, encoder, errhandler, formatter),
+		CloseChangeRequest:     NewCloseChangeRequestHandler(e.CloseChangeRequest, mux, decoder, encoder, errhandler, formatter),
+		ListChangeRequests:     NewListChangeRequestsHandler(e.ListChangeRequests, mux, decoder, encoder, errhandler, formatter),
+		GetChangeRequestFile:   NewGetChangeRequestFileHandler(e.GetChangeRequestFile, mux, decoder, encoder, errhandler, formatter),
 		GetVersionFile:         NewGetVersionFileHandler(e.GetVersionFile, mux, decoder, encoder, errhandler, formatter),
 		Archive:                NewArchiveHandler(e.Archive, mux, decoder, encoder, errhandler, formatter),
 		Distribute:             NewDistributeHandler(e.Distribute, mux, decoder, encoder, errhandler, formatter),
@@ -139,7 +154,6 @@ func (s *Server) Service() string { return "skills" }
 // Use wraps the server handlers with the given middleware.
 func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.Create = m(s.Create)
-	s.AddVersion = m(s.AddVersion)
 	s.RestoreVersion = m(s.RestoreVersion)
 	s.Update = m(s.Update)
 	s.List = m(s.List)
@@ -154,6 +168,12 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.Get = m(s.Get)
 	s.ListUnknownActivations = m(s.ListUnknownActivations)
 	s.ListVersions = m(s.ListVersions)
+	s.CreateChangeRequest = m(s.CreateChangeRequest)
+	s.UpdateChangeRequest = m(s.UpdateChangeRequest)
+	s.MergeChangeRequest = m(s.MergeChangeRequest)
+	s.CloseChangeRequest = m(s.CloseChangeRequest)
+	s.ListChangeRequests = m(s.ListChangeRequests)
+	s.GetChangeRequestFile = m(s.GetChangeRequestFile)
 	s.GetVersionFile = m(s.GetVersionFile)
 	s.Archive = m(s.Archive)
 	s.Distribute = m(s.Distribute)
@@ -173,7 +193,6 @@ func (s *Server) MethodNames() []string { return skills.MethodNames[:] }
 // Mount configures the mux to serve the skills endpoints.
 func Mount(mux goahttp.Muxer, h *Server) {
 	MountCreateHandler(mux, h.Create)
-	MountAddVersionHandler(mux, h.AddVersion)
 	MountRestoreVersionHandler(mux, h.RestoreVersion)
 	MountUpdateHandler(mux, h.Update)
 	MountListHandler(mux, h.List)
@@ -188,6 +207,12 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountGetHandler(mux, h.Get)
 	MountListUnknownActivationsHandler(mux, h.ListUnknownActivations)
 	MountListVersionsHandler(mux, h.ListVersions)
+	MountCreateChangeRequestHandler(mux, h.CreateChangeRequest)
+	MountUpdateChangeRequestHandler(mux, h.UpdateChangeRequest)
+	MountMergeChangeRequestHandler(mux, h.MergeChangeRequest)
+	MountCloseChangeRequestHandler(mux, h.CloseChangeRequest)
+	MountListChangeRequestsHandler(mux, h.ListChangeRequests)
+	MountGetChangeRequestFileHandler(mux, h.GetChangeRequestFile)
 	MountGetVersionFileHandler(mux, h.GetVersionFile)
 	MountArchiveHandler(mux, h.Archive)
 	MountDistributeHandler(mux, h.Distribute)
@@ -236,59 +261,6 @@ func NewCreateHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "create")
-		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
-		payload, err := decodeRequest(r)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		res, err := endpoint(ctx, payload)
-		if err != nil {
-			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-			return
-		}
-		if err := encodeResponse(ctx, w, res); err != nil {
-			if errhandler != nil {
-				errhandler(ctx, w, err)
-			}
-		}
-	})
-}
-
-// MountAddVersionHandler configures the mux to serve the "skills" service
-// "addVersion" endpoint.
-func MountAddVersionHandler(mux goahttp.Muxer, h http.Handler) {
-	f, ok := h.(http.HandlerFunc)
-	if !ok {
-		f = func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-		}
-	}
-	mux.Handle("POST", "/rpc/skills.addVersion", f)
-}
-
-// NewAddVersionHandler creates a HTTP handler which loads the HTTP request and
-// calls the "skills" service "addVersion" endpoint.
-func NewAddVersionHandler(
-	endpoint goa.Endpoint,
-	mux goahttp.Muxer,
-	decoder func(*http.Request) goahttp.Decoder,
-	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
-	errhandler func(context.Context, http.ResponseWriter, error),
-	formatter func(ctx context.Context, err error) goahttp.Statuser,
-) http.Handler {
-	var (
-		decodeRequest  = DecodeAddVersionRequest(mux, decoder)
-		encodeResponse = EncodeAddVersionResponse(encoder)
-		encodeError    = EncodeAddVersionError(encoder, formatter)
-	)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
-		ctx = context.WithValue(ctx, goa.MethodKey, "addVersion")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
 		payload, err := decodeRequest(r)
 		if err != nil {
@@ -1031,6 +1003,324 @@ func NewListVersionsHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "listVersions")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountCreateChangeRequestHandler configures the mux to serve the "skills"
+// service "createChangeRequest" endpoint.
+func MountCreateChangeRequestHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/skills.createChangeRequest", f)
+}
+
+// NewCreateChangeRequestHandler creates a HTTP handler which loads the HTTP
+// request and calls the "skills" service "createChangeRequest" endpoint.
+func NewCreateChangeRequestHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeCreateChangeRequestRequest(mux, decoder)
+		encodeResponse = EncodeCreateChangeRequestResponse(encoder)
+		encodeError    = EncodeCreateChangeRequestError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "createChangeRequest")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountUpdateChangeRequestHandler configures the mux to serve the "skills"
+// service "updateChangeRequest" endpoint.
+func MountUpdateChangeRequestHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/skills.updateChangeRequest", f)
+}
+
+// NewUpdateChangeRequestHandler creates a HTTP handler which loads the HTTP
+// request and calls the "skills" service "updateChangeRequest" endpoint.
+func NewUpdateChangeRequestHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeUpdateChangeRequestRequest(mux, decoder)
+		encodeResponse = EncodeUpdateChangeRequestResponse(encoder)
+		encodeError    = EncodeUpdateChangeRequestError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "updateChangeRequest")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountMergeChangeRequestHandler configures the mux to serve the "skills"
+// service "mergeChangeRequest" endpoint.
+func MountMergeChangeRequestHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/skills.mergeChangeRequest", f)
+}
+
+// NewMergeChangeRequestHandler creates a HTTP handler which loads the HTTP
+// request and calls the "skills" service "mergeChangeRequest" endpoint.
+func NewMergeChangeRequestHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeMergeChangeRequestRequest(mux, decoder)
+		encodeResponse = EncodeMergeChangeRequestResponse(encoder)
+		encodeError    = EncodeMergeChangeRequestError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "mergeChangeRequest")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountCloseChangeRequestHandler configures the mux to serve the "skills"
+// service "closeChangeRequest" endpoint.
+func MountCloseChangeRequestHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/rpc/skills.closeChangeRequest", f)
+}
+
+// NewCloseChangeRequestHandler creates a HTTP handler which loads the HTTP
+// request and calls the "skills" service "closeChangeRequest" endpoint.
+func NewCloseChangeRequestHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeCloseChangeRequestRequest(mux, decoder)
+		encodeResponse = EncodeCloseChangeRequestResponse(encoder)
+		encodeError    = EncodeCloseChangeRequestError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "closeChangeRequest")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountListChangeRequestsHandler configures the mux to serve the "skills"
+// service "listChangeRequests" endpoint.
+func MountListChangeRequestsHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/rpc/skills.listChangeRequests", f)
+}
+
+// NewListChangeRequestsHandler creates a HTTP handler which loads the HTTP
+// request and calls the "skills" service "listChangeRequests" endpoint.
+func NewListChangeRequestsHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeListChangeRequestsRequest(mux, decoder)
+		encodeResponse = EncodeListChangeRequestsResponse(encoder)
+		encodeError    = EncodeListChangeRequestsError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "listChangeRequests")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountGetChangeRequestFileHandler configures the mux to serve the "skills"
+// service "getChangeRequestFile" endpoint.
+func MountGetChangeRequestFileHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("GET", "/rpc/skills.getChangeRequestFile", f)
+}
+
+// NewGetChangeRequestFileHandler creates a HTTP handler which loads the HTTP
+// request and calls the "skills" service "getChangeRequestFile" endpoint.
+func NewGetChangeRequestFileHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeGetChangeRequestFileRequest(mux, decoder)
+		encodeResponse = EncodeGetChangeRequestFileResponse(encoder)
+		encodeError    = EncodeGetChangeRequestFileError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "getChangeRequestFile")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "skills")
 		payload, err := decodeRequest(r)
 		if err != nil {

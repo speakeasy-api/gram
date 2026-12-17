@@ -3205,3 +3205,154 @@ WHERE s.project_id = @project_id
       )
   )
 RETURNING s.project_id, s.id;
+-- name: CreateSkillChangeRequest :one
+-- Opens a change request against a version of a live skill. Returns no row
+-- when the skill or the base version is not in the project.
+INSERT INTO skill_change_requests (
+  project_id,
+  skill_id,
+  base_version_id,
+  title,
+  description,
+  content,
+  canonical_sha256,
+  raw_sha256,
+  created_by_user_id
+)
+SELECT s.project_id, s.id, sv.id, @title, sqlc.narg(description), @content, @canonical_sha256, @raw_sha256, @created_by_user_id
+FROM skills s
+JOIN skill_versions sv ON sv.skill_id = s.id
+WHERE s.project_id = @project_id
+  AND s.id = @skill_id
+  AND s.archived_at IS NULL
+  AND sv.id = @base_version_id
+RETURNING *;
+
+-- name: CreateSkillChangeRequestFile :exec
+INSERT INTO skill_change_request_files (
+  change_request_id,
+  project_id,
+  path,
+  content,
+  sha256,
+  size_bytes,
+  content_type
+)
+SELECT cr.id, cr.project_id, @path, @content, @sha256, @size_bytes, @content_type
+FROM skill_change_requests cr
+WHERE cr.project_id = @project_id
+  AND cr.id = @change_request_id;
+
+-- name: DeleteSkillChangeRequestFiles :exec
+DELETE FROM skill_change_request_files
+WHERE project_id = @project_id
+  AND change_request_id = @change_request_id;
+
+-- name: GetSkillChangeRequest :one
+SELECT cr.*
+FROM skill_change_requests cr
+JOIN skills s ON s.project_id = cr.project_id AND s.id = cr.skill_id
+WHERE cr.project_id = @project_id
+  AND cr.skill_id = @skill_id
+  AND cr.id = @id
+  AND s.archived_at IS NULL;
+
+-- name: GetSkillChangeRequestForUpdate :one
+-- Callers lock the skill row first, so two writers of one change request
+-- take their locks in the same order.
+SELECT *
+FROM skill_change_requests
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND id = @id
+FOR UPDATE;
+
+-- name: ListSkillChangeRequests :many
+-- A skill's change requests in one status, newest first.
+SELECT cr.*
+FROM skill_change_requests cr
+JOIN skills s ON s.project_id = cr.project_id AND s.id = cr.skill_id
+WHERE cr.project_id = @project_id
+  AND cr.skill_id = @skill_id
+  AND cr.status = @status
+  AND s.archived_at IS NULL
+  AND (
+    sqlc.narg(cursor_created_at)::timestamptz IS NULL
+    OR (cr.created_at, cr.id) < (
+      sqlc.narg(cursor_created_at)::timestamptz,
+      sqlc.narg(cursor_id)::uuid
+    )
+  )
+ORDER BY cr.created_at DESC, cr.id DESC
+LIMIT @page_limit;
+
+-- name: ListSkillChangeRequestFileMetadata :many
+-- Lists the supporting files of several change requests without their
+-- content.
+SELECT change_request_id, path, sha256, size_bytes, content_type
+FROM skill_change_request_files
+WHERE project_id = @project_id
+  AND change_request_id = ANY(@change_request_ids::uuid[])
+ORDER BY change_request_id, path;
+
+-- name: ListSkillChangeRequestFiles :many
+-- Lists one change request's supporting files with their content.
+SELECT path, content, sha256, size_bytes, content_type
+FROM skill_change_request_files
+WHERE project_id = @project_id
+  AND change_request_id = @change_request_id
+ORDER BY path;
+
+-- name: GetSkillChangeRequestFile :one
+SELECT f.path, f.content, f.sha256, f.size_bytes, f.content_type
+FROM skill_change_request_files f
+JOIN skill_change_requests cr ON cr.project_id = f.project_id AND cr.id = f.change_request_id
+WHERE f.project_id = @project_id
+  AND cr.skill_id = @skill_id
+  AND f.change_request_id = @change_request_id
+  AND f.path = @path;
+
+-- name: UpdateSkillChangeRequest :one
+-- Replaces what an open change request proposes, sets its base to the version
+-- the content is written against, and moves it to its next revision.
+UPDATE skill_change_requests
+SET title = @title,
+    description = sqlc.narg(description),
+    content = @content,
+    canonical_sha256 = @canonical_sha256,
+    raw_sha256 = @raw_sha256,
+    base_version_id = @base_version_id,
+    revision = revision + 1,
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND id = @id
+  AND status = 'open'
+RETURNING *;
+
+-- name: ResolveSkillChangeRequest :one
+-- Merges or closes an open change request.
+UPDATE skill_change_requests
+SET status = @status,
+    resolved_by_user_id = @resolved_by_user_id,
+    resolved_at = clock_timestamp(),
+    merged_version_id = sqlc.narg(merged_version_id),
+    updated_at = clock_timestamp()
+WHERE project_id = @project_id
+  AND skill_id = @skill_id
+  AND id = @id
+  AND status = 'open'
+RETURNING *;
+
+-- name: HasSkillChangeRequestWithDigest :one
+-- Reports whether this exact content was already proposed for the skill and
+-- not merged, so a device capture does not propose it again. A closed change
+-- request counts: closing it was a decision about that content.
+SELECT EXISTS (
+  SELECT 1
+  FROM skill_change_requests
+  WHERE project_id = @project_id
+    AND skill_id = @skill_id
+    AND canonical_sha256 = @canonical_sha256
+    AND status IN ('open', 'closed')
+);

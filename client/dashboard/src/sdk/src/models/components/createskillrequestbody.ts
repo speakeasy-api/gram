@@ -15,7 +15,7 @@ export type CreateSkillRequestBody = {
    */
   content: string;
   /**
-   * Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. When the manifest names an existing skill, omit to keep the supporting files of its current version, send an empty list to remove them all, or send the complete new set. A SKILL.md and file set identical to an existing version, including an older one, returns that version unchanged without making it current; call restoreVersion to make an older version current again. At most 100 files, 5 MiB per file and 10 MiB in total.
+   * Supporting files stored with SKILL.md, such as scripts/, references/ and assets/ entries. For a new skill, omit for a SKILL.md-only skill. A SKILL.md and file set identical to an existing version, including an older one, returns that version unchanged without making it current; call restoreVersion to make an older version current again. At most 100 files, 5 MiB per file and 10 MiB in total.
    */
   files?: Array<SkillFileInput> | undefined;
 };

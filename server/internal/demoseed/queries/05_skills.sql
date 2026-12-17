@@ -74,6 +74,30 @@ VALUES (@skill_version_id::uuid, @skill_id::uuid, @project_id::uuid, @path::text
         @content::bytea, @sha256::text, @size_bytes::bigint, @content_type::text,
         now() - interval '3 days');
 
+-- A change request on the runbook, for the skill's Change Requests tab. An
+-- open one leaves the resolved_* and merged_version_id arguments NULL; a
+-- merged or closed one was last updated when it was resolved.
+-- name: SkillsInsertChangeRequest :exec
+INSERT INTO skill_change_requests (id, project_id, skill_id, base_version_id,
+                                   title, description, content, canonical_sha256, raw_sha256, status,
+                                   created_by_user_id, resolved_by_user_id, resolved_at, merged_version_id,
+                                   created_at, updated_at)
+VALUES (@id::uuid, @project_id::uuid, @skill_id::uuid, @base_version_id::uuid,
+        @title::text, @description::text,
+        @content::text, @canonical_sha256::text,
+        encode(sha256(convert_to(@content::text, 'UTF8')), 'hex'), @status::text, @created_by_user_id::text,
+        sqlc.narg(resolved_by_user_id)::text,
+        now() - make_interval(hours => sqlc.narg(resolved_hours_ago)::int),
+        sqlc.narg(merged_version_id)::uuid,
+        now() - make_interval(hours => @hours_ago::int),
+        now() - make_interval(hours => COALESCE(sqlc.narg(resolved_hours_ago)::int, @hours_ago::int)));
+
+-- name: SkillsInsertChangeRequestFile :exec
+INSERT INTO skill_change_request_files (change_request_id, project_id, path,
+                                        content, sha256, size_bytes, content_type)
+VALUES (@change_request_id::uuid, @project_id::uuid, @path::text,
+        @content::bytea, @sha256::text, @size_bytes::bigint, @content_type::text);
+
 -- name: SkillsInsertVersionLineage :exec
 INSERT INTO skill_version_lineages (skill_version_id, skill_id, derived_from_version_id)
 VALUES (@skill_version_id::uuid, @skill_id::uuid, @derived_from_version_id::uuid);

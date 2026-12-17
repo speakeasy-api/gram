@@ -71,4 +71,62 @@ describe("SkillTextDiff", () => {
       expect.objectContaining({ diffStyle: "unified" }),
     ]);
   });
+
+  it("keeps the file header unless the caller names the file itself", () => {
+    testState.mobile = false;
+    const { unmount } = render(
+      <SkillTextDiff
+        oldContent="old"
+        newContent="new"
+        oldLabel="a"
+        newLabel="b"
+      />,
+    );
+    expect(testState.options).toEqual([
+      expect.objectContaining({ disableFileHeader: false }),
+    ]);
+    unmount();
+    testState.options = [];
+
+    render(
+      <SkillTextDiff
+        oldContent="old"
+        newContent="new"
+        oldLabel="a"
+        newLabel="b"
+        embedded
+      />,
+    );
+    expect(testState.options).toEqual([
+      expect.objectContaining({ disableFileHeader: true }),
+    ]);
+  });
+
+  it("reports how many lines the diff adds and removes", () => {
+    const onStats =
+      vi.fn<(stats: { additions: number; deletions: number }) => void>();
+    const { rerender } = render(
+      <SkillTextDiff
+        oldContent={"one\ntwo\nthree\n"}
+        newContent={"one\n2\nthree\nfour\n"}
+        oldLabel="notes.md"
+        newLabel="notes.md"
+        onStats={onStats}
+      />,
+    );
+    expect(onStats).toHaveBeenCalledTimes(1);
+    expect(onStats).toHaveBeenCalledWith({ additions: 2, deletions: 1 });
+
+    // The same texts with a new callback are not a new result.
+    rerender(
+      <SkillTextDiff
+        oldContent={"one\ntwo\nthree\n"}
+        newContent={"one\n2\nthree\nfour\n"}
+        oldLabel="notes.md"
+        newLabel="notes.md"
+        onStats={(stats) => onStats(stats)}
+      />,
+    );
+    expect(onStats).toHaveBeenCalledTimes(1);
+  });
 });
