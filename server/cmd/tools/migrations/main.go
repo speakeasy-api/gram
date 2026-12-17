@@ -22,6 +22,8 @@
 //     REMOTE_SESSION_DEADLINES_BACKFILL.md. It defaults to a preview.
 //   - header-display-names: PostgreSQL application-data rewrite; see
 //     HEADER_DISPLAY_NAMES_MIGRATION.md. It defaults to a dry run.
+//   - keyed-fingerprints: PostgreSQL application-data backfill; see
+//     KEYED_FINGERPRINTS_BACKFILL.md. It defaults to a preview.
 //   - risk-finding-attribution: exports unattributed ClickHouse risk findings
 //     with their attribution resolved from PostgreSQL to a CSV, then applies
 //     it to ClickHouse; see RISK_FINDING_ATTRIBUTION_BACKFILL.md. The backfill
@@ -90,11 +92,13 @@ func run() int {
 		return runRemoteSessionDeadlines(args, os.Stdout, os.Getenv)
 	case headerDisplayNamesName:
 		return runHeaderDisplayNames(args, os.Stdout, os.Getenv)
+	case keyedFingerprintsName:
+		return runKeyedFingerprints(args, os.Stdout, os.Getenv)
 	case riskFindingAttributionName:
 		return runRiskFindingAttribution(args, os.Stdout, os.Getenv)
 	default:
 		// The unrecognized name is deliberately not echoed (log injection).
-		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, remote-mcp-catalogue-origin, mcp-sign-in-defaults, remote-session-deadlines, header-display-names, risk-finding-attribution)")
+		log.Printf("unknown migration subcommand (available: riskfindingscols, openrouter-disable-causes, pro-entitlements, assistant-role-grants, audit-kit-runtime-security, remote-sessions-organization, remote-mcp-catalogue-origin, mcp-sign-in-defaults, remote-session-deadlines, header-display-names, keyed-fingerprints, risk-finding-attribution)")
 		return 2
 	}
 }

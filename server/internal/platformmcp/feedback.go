@@ -135,7 +135,7 @@ func (s *FeedbackService) Submit(ctx context.Context, principal Principal, input
 	})
 	switch {
 	case err == nil:
-		if !slices.Contains(inputHashes, existing.InputHash) {
+		if !slices.Contains(inputHashes, existing.InputHash) && !storedFeedbackMatches(existing, input) {
 			return FeedbackResult{}, ErrFeedbackConflict
 		}
 		if err := tx.Commit(ctx); err != nil {
@@ -370,6 +370,28 @@ func (s *FeedbackService) feedbackInputHashes(organizationID string, input Feedb
 	}
 	digest := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return append(hashes, hex.EncodeToString(digest[:])), nil
+}
+
+// clearedFeedbackHashPrefix marks a row whose unkeyed input hash was cleared by
+// the keyed-fingerprints backfill. Such a row is matched on its stored fields.
+const clearedFeedbackHashPrefix = "cleared:"
+
+// storedFeedbackMatches reports whether a row with a cleared input hash holds
+// exactly input, so a retry of it still replays.
+func storedFeedbackMatches(row repo.GetPlatformMCPFeedbackByIdempotencyKeyRow, input FeedbackInput) bool {
+	if !strings.HasPrefix(row.InputHash, clearedFeedbackHashPrefix) {
+		return false
+	}
+	rating := ""
+	if row.Rating.Valid {
+		rating = fmt.Sprintf("%d", row.Rating.Int32)
+	}
+	success := ""
+	if row.Success.Valid {
+		success = fmt.Sprintf("%t", row.Success.Bool)
+	}
+	stored := []string{row.Category, rating, success, row.ToolName.String, row.FailureCategory.String, row.Note.String}
+	return slices.Equal(stored, feedbackInputParts(input))
 }
 
 func feedbackInputParts(input FeedbackInput) []string {

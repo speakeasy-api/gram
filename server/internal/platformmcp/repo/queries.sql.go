@@ -1898,7 +1898,7 @@ func (q *Queries) GetPlatformMCPDistributionTargetByServer(ctx context.Context, 
 }
 
 const getPlatformMCPFeedbackByIdempotencyKey = `-- name: GetPlatformMCPFeedbackByIdempotencyKey :one
-SELECT id, delivery_state, expires_at, input_hash
+SELECT id, delivery_state, expires_at, input_hash, category, rating, success, tool_name, failure_category, note
 FROM platform_mcp_feedback
 WHERE organization_id = $1
   AND subject_urn = $2
@@ -1912,10 +1912,16 @@ type GetPlatformMCPFeedbackByIdempotencyKeyParams struct {
 }
 
 type GetPlatformMCPFeedbackByIdempotencyKeyRow struct {
-	ID            uuid.UUID
-	DeliveryState string
-	ExpiresAt     pgtype.Timestamptz
-	InputHash     string
+	ID              uuid.UUID
+	DeliveryState   string
+	ExpiresAt       pgtype.Timestamptz
+	InputHash       string
+	Category        string
+	Rating          pgtype.Int4
+	Success         pgtype.Bool
+	ToolName        pgtype.Text
+	FailureCategory pgtype.Text
+	Note            pgtype.Text
 }
 
 func (q *Queries) GetPlatformMCPFeedbackByIdempotencyKey(ctx context.Context, arg GetPlatformMCPFeedbackByIdempotencyKeyParams) (GetPlatformMCPFeedbackByIdempotencyKeyRow, error) {
@@ -1926,6 +1932,12 @@ func (q *Queries) GetPlatformMCPFeedbackByIdempotencyKey(ctx context.Context, ar
 		&i.DeliveryState,
 		&i.ExpiresAt,
 		&i.InputHash,
+		&i.Category,
+		&i.Rating,
+		&i.Success,
+		&i.ToolName,
+		&i.FailureCategory,
+		&i.Note,
 	)
 	return i, err
 }

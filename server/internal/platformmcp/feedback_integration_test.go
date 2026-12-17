@@ -2,6 +2,7 @@ package platformmcp
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,36 +165,48 @@ func TestFeedbackServiceReplaysRowsStoredWithLegacyInputHash(t *testing.T) {
 	require.NoError(t, err)
 	principal, _ := seedRegistrationLifecycle(t, ctx, conn)
 	service := NewFeedbackService(conn, contentmactest.Keyring{})
-	input := FeedbackInput{Category: "other", Note: "Note", IdempotencyKey: "feedback-legacy-hash"}
 
-	hashes, err := service.feedbackInputHashes(principal.OrganizationID, input)
-	require.NoError(t, err)
-	connectionID, generation, err := parseOptionalConnection(principal)
-	require.NoError(t, err)
-	pair := principalConnectionPair(principal, connectionID, generation)
-	stored, err := platformrepo.New(conn).CreatePlatformMCPFeedback(ctx, platformrepo.CreatePlatformMCPFeedbackParams{
-		OrganizationID:       principal.OrganizationID,
-		SubjectUrn:           userSubjectURN(principal.UserID),
-		ConnectionID:         pair.id,
-		ConnectionGeneration: pair.generation,
-		Category:             input.Category,
-		Rating:               optionalFeedbackRating(input.Rating),
-		Success:              optionalFeedbackSuccess(input.Success),
-		ToolName:             optionalFeedbackText(input.ToolName),
-		FailureCategory:      optionalFeedbackText(input.FailureCategory),
-		Note:                 optionalFeedbackText(input.Note),
-		IdempotencyKey:       input.IdempotencyKey,
-		InputHash:            hashes[len(hashes)-1],
-		ExpiresAt:            pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
-	})
-	require.NoError(t, err)
+	// Rows written before keyed hashes carry the unkeyed digest until the
+	// keyed-fingerprints backfill replaces it with "cleared:<id>"; both replay.
+	for name, storedHash := range map[string]func(hashes []string) string{
+		"unkeyed digest": func(hashes []string) string { return hashes[len(hashes)-1] },
+		"cleared digest": func([]string) string { return "cleared:" + uuid.NewString() },
+	} {
+		rating := 4
+		success := true
+		input := FeedbackInput{Category: "success", Rating: &rating, Success: &success, ToolName: "get_platform_context", Note: "Note", IdempotencyKey: "feedback-" + strings.ReplaceAll(name, " ", "-")}
 
-	replayed, err := service.Submit(ctx, principal, input)
-	require.NoError(t, err)
-	require.True(t, replayed.Replayed, "a retry of feedback stored with the unkeyed hash still replays")
-	require.Equal(t, stored.ID.String(), replayed.TrackingID)
+		hashes, err := service.feedbackInputHashes(principal.OrganizationID, input)
+		require.NoError(t, err)
+		connectionID, generation, err := parseOptionalConnection(principal)
+		require.NoError(t, err)
+		pair := principalConnectionPair(principal, connectionID, generation)
+		stored, err := platformrepo.New(conn).CreatePlatformMCPFeedback(ctx, platformrepo.CreatePlatformMCPFeedbackParams{
+			OrganizationID:       principal.OrganizationID,
+			SubjectUrn:           userSubjectURN(principal.UserID),
+			ConnectionID:         pair.id,
+			ConnectionGeneration: pair.generation,
+			Category:             input.Category,
+			Rating:               optionalFeedbackRating(input.Rating),
+			Success:              optionalFeedbackSuccess(input.Success),
+			ToolName:             optionalFeedbackText(input.ToolName),
+			FailureCategory:      optionalFeedbackText(input.FailureCategory),
+			Note:                 optionalFeedbackText(input.Note),
+			IdempotencyKey:       input.IdempotencyKey,
+			InputHash:            storedHash(hashes),
+			ExpiresAt:            pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true},
+		})
+		require.NoError(t, err, name)
 
-	input.Note = "Different"
-	_, err = service.Submit(ctx, principal, input)
-	require.ErrorIs(t, err, ErrFeedbackConflict)
+		replayed, err := service.Submit(ctx, principal, input)
+		require.NoError(t, err, name)
+		require.True(t, replayed.Replayed, "a retry of feedback stored with the %s still replays", name)
+		require.Equal(t, stored.ID.String(), replayed.TrackingID, name)
+
+		changedRating := 2
+		changed := input
+		changed.Rating = &changedRating
+		_, err = service.Submit(ctx, principal, changed)
+		require.ErrorIs(t, err, ErrFeedbackConflict, name)
+	}
 }

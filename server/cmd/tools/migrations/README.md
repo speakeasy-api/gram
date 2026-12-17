@@ -33,6 +33,7 @@ guide documents the flags, output, and recovery.
 | Catalogue entry of remote MCP servers installed before it was recorded      | [REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md](./REMOTE_MCP_CATALOGUE_ORIGIN_BACKFILL.md)   |
 | `remote_sessions` stored deadlines from each client's session limits        | [REMOTE_SESSION_DEADLINES_BACKFILL.md](./REMOTE_SESSION_DEADLINES_BACKFILL.md)         |
 | Deprecated `mcp_metadata.header_display_names` labels checked against rules | [HEADER_DISPLAY_NAMES_MIGRATION.md](./HEADER_DISPLAY_NAMES_MIGRATION.md)               |
+| Unkeyed call fingerprints and feedback input hashes cleared once unused     | [KEYED_FINGERPRINTS_BACKFILL.md](./KEYED_FINGERPRINTS_BACKFILL.md)                     |
 
 ## ClickHouse data repairs
 

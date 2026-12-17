@@ -1438,7 +1438,7 @@ WHERE organization_id = @organization_id
   AND expires_at <= clock_timestamp();
 
 -- name: GetPlatformMCPFeedbackByIdempotencyKey :one
-SELECT id, delivery_state, expires_at, input_hash
+SELECT id, delivery_state, expires_at, input_hash, category, rating, success, tool_name, failure_category, note
 FROM platform_mcp_feedback
 WHERE organization_id = @organization_id
   AND subject_urn = @subject_urn
