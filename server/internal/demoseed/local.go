@@ -345,25 +345,38 @@ func bustLocalCaches(ctx context.Context, logger *slog.Logger, redisClient *redi
 		logger.WarnContext(ctx, "could not clear the local user info cache; restart the server if organizations look stale", attr.SlogError(err))
 	}
 
-	// Built through the owning packages' key functions rather than assembled
-	// by hand: redis.Del matches exactly, so a key that is even one character
-	// off deletes nothing and reports success.
-	keys := make([]string, 0, 8)
-	for _, feature := range []productfeatures.Feature{
-		productfeatures.FeatureLogs,
-		productfeatures.FeatureToolIOLogs,
-		productfeatures.FeatureSessionCapture,
-		productfeatures.FeatureSkills,
-		productfeatures.FeaturePlatformMCP,
-		productfeatures.FeatureCodeMode,
-		productfeatures.FeatureSSO,
-		productfeatures.FeatureSCIM,
-	} {
-		keys = append(keys, productfeatures.FeatureCacheKey(orgID, feature))
-	}
-	if err := redisClient.Del(ctx, keys...).Err(); err != nil {
+	// Feature flags go through the same typed cache the feature client writes
+	// with, so the delete uses its full key (including the suffix separator).
+	featureCache := cache.NewTypedObjectCache[productfeatures.FeatureCache](logger, cache.NewRedisCacheAdapter(redisClient), cache.SuffixNone)
+	if err := deleteFeatureEntries(ctx, featureCache.DeleteByKey, orgID, localCachedFeatures); err != nil {
 		logger.WarnContext(ctx, "could not clear the local feature cache; restart the server if entitlements look stale", attr.SlogError(err))
 	}
+}
+
+// deleteFeatureEntries deletes the cached entry for every feature, carrying on
+// past a failed delete so one Redis error does not leave the rest stale. It
+// returns every failure joined, or nil.
+func deleteFeatureEntries(ctx context.Context, deleteByKey func(context.Context, string) error, orgID string, features []productfeatures.Feature) error {
+	var errs []error
+	for _, feature := range features {
+		if err := deleteByKey(ctx, productfeatures.FeatureCacheKey(orgID, feature)); err != nil {
+			errs = append(errs, fmt.Errorf("feature %s: %w", feature, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// localCachedFeatures are the feature flags the local fixtures change, whose
+// cached entries bustLocalCaches drops.
+var localCachedFeatures = []productfeatures.Feature{
+	productfeatures.FeatureLogs,
+	productfeatures.FeatureToolIOLogs,
+	productfeatures.FeatureSessionCapture,
+	productfeatures.FeatureSkills,
+	productfeatures.FeaturePlatformMCP,
+	productfeatures.FeatureCodeMode,
+	productfeatures.FeatureSSO,
+	productfeatures.FeatureSCIM,
 }
 
 // Existing system-role grant sets are intentionally not backfilled. Give the
