@@ -283,6 +283,9 @@ func applyToolCall(data *components.HookIngestData, base *agenthooks.Event, tool
 	if mcp == nil && base.Provider == agenthooks.ProviderOpenClaw {
 		mcp = openclawResolveMCPCall(base, tool.Name, output, errOut)
 	}
+	if base.Provider == agenthooks.ProviderClaudeCode {
+		mcp = resolveClaudePluginMCP(mcp, base.Session.CWD)
+	}
 	if mcp != nil {
 		m := &components.HookMCPData{
 			ServerName:     optStr(mcp.Server),

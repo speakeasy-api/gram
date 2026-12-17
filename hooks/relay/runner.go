@@ -75,13 +75,23 @@ func (r *Relay) Login(ctx context.Context, force bool) error {
 // the credential ratchet governs the unauthenticated case.
 func NewRunner(cfg Config) *agenthooks.Runner {
 	r := NewRelay(cfg)
-	runner := agenthooks.New(agenthooks.WithPolicy(agenthooks.Policy{
+	opts := []agenthooks.Option{agenthooks.WithPolicy(agenthooks.Policy{
 		Fail:            agenthooks.FailOpen,
 		Unsupported:     agenthooks.Degrade,
 		AskFallback:     agenthooks.FallbackNoDecision,
 		ContinuationCap: 0,
 		Timeout:         0,
-	}))
+	})}
+	// `claude mcp list` refreshes every expired MCP OAuth token, and
+	// agenthooks SIGKILLs it at 15s. A kill right after a refresh loses the
+	// rotated token and signs the user out of that server (DNO-1720). The
+	// option is global in agenthooks, so Codex invocations keep their probe.
+	// Claude plugin servers resolve from disk instead (resolveClaudePluginMCP);
+	// claude.ai connectors lose their URL until probing is safe.
+	if !codexInvocation(os.Args[1:]) {
+		opts = append(opts, agenthooks.WithoutMCPListFallback())
+	}
+	runner := agenthooks.New(opts...)
 
 	// Inside Claude's Cowork VM, prompt, tool and permission events go to the
 	// server as they do in Claude Code, so policy is enforced in real time and
@@ -594,6 +604,11 @@ func (r *Relay) onSessionStart(ctx context.Context, e *agenthooks.SessionStartEv
 }
 
 func (r *Relay) onMCPInventory(ctx context.Context, e *agenthooks.MCPInventoryEvent) error {
+	// Without `claude mcp list` the snapshot is config files only, so plugin
+	// and claude.ai connector servers can be missing from it.
+	if e.Provider == agenthooks.ProviderClaudeCode {
+		e.Complete = false
+	}
 	res, state := r.deliver(ctx, e)
 	if state != stateReady || res.statusCode < 200 || res.statusCode >= 300 {
 		return fmt.Errorf("report MCP inventory: %s", httpMessage(res))
@@ -709,4 +724,16 @@ func shellQuoteArg(s string) string {
 		return `"` + s + `"`
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// codexInvocation reports whether this process handles a Codex hook or one of
+// agenthooks' internal Codex children.
+func codexInvocation(args []string) bool {
+	for _, a := range args {
+		switch a {
+		case "--provider=" + string(agenthooks.ProviderCodex), "--agenthooks-internal-codex-mcp-warm", "--agenthooks-internal-codex-launch-context":
+			return true
+		}
+	}
+	return false
 }
