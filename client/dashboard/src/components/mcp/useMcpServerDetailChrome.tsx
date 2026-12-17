@@ -616,6 +616,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   lattice: "Lattice",
   bamboohr: "BambooHR",
   netsuite: "NetSuite",
+  bigquery: "Google BigQuery",
 };
 
 /** Summarize the credentials offered by this proxied server. */

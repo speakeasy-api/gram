@@ -2,6 +2,29 @@
 import { describe, expect, it } from "vitest";
 import { initialState, reduce, ready, steps, validate } from "./state";
 
+describe("Google BigQuery setup state", () => {
+  it("uses cloud access, consent, client, credentials, and verification steps", () => {
+    const state = initialState("bigquery");
+    expect(steps(state)).toEqual([
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Prepare Google Cloud" },
+      { id: "consent", title: "Configure OAuth consent" },
+      { id: "app", title: "Create OAuth client" },
+      { id: "credentials", title: "Enter app credentials" },
+      { id: "test", title: "Connect and test" },
+    ]);
+  });
+
+  it("requires a Client ID and Client Secret", () => {
+    expect(
+      validate({ ...initialState("bigquery"), step: "credentials" }),
+    ).toEqual({
+      clientId: "Enter Client ID.",
+      clientSecret: "Enter Client Secret.",
+    });
+  });
+});
+
 describe("Slack setup state", () => {
   it.each(["slack", "github"] as const)(
     "clears both %s credentials and connection results when the app changes",

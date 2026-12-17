@@ -30,7 +30,8 @@ export type Provider =
   | "bamboohr"
   | "airtable"
   | "hackerrank"
-  | "omni";
+  | "omni"
+  | "bigquery";
 export const names = {
   slack: "Slack",
   github: "GitHub",
@@ -45,6 +46,7 @@ export const names = {
   airtable: "Airtable",
   hackerrank: "HackerRank",
   omni: "Omni",
+  bigquery: "Google BigQuery",
 };
 const defaultValues = {
   org: "",
@@ -115,6 +117,15 @@ export function initialState(provider: Provider): State {
   };
 }
 export function steps(s: State): { id: string; title: string }[] {
+  if (s.provider === "bigquery")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Prepare Google Cloud" },
+      { id: "consent", title: "Configure OAuth consent" },
+      { id: "app", title: "Create OAuth client" },
+      { id: "credentials", title: "Enter app credentials" },
+      { id: "test", title: "Connect and test" },
+    ];
   if (s.provider === "netsuite")
     return [
       { id: "begin", title: "Setup plan" },

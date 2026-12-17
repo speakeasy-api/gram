@@ -41,6 +41,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     airtable: ["com.airtable/mcp"],
     hackerrank: ["com.hackerrank/mcp"],
     omni: ["co.omni/mcp"],
+    bigquery: ["com.googleapis.bigquery/mcp"],
   };
 
 /** The guided setup that serves a catalogue entry, if any. */
@@ -103,6 +104,11 @@ export function setupProviderForUrl(
       return "github";
     if (url.origin === "https://mcp.airtable.com" && path === "/mcp")
       return "airtable";
+    if (
+      url.origin === "https://bigquery.googleapis.com" &&
+      url.pathname === "/mcp"
+    )
+      return "bigquery";
     if (url.origin === "https://www.hackerrank.com" && path === "/work/mcp")
       return "hackerrank";
     if (

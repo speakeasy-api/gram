@@ -7,6 +7,34 @@ import { ConnectionTask } from "./ConnectionTask";
 import { MemoryRouter } from "react-router";
 
 afterEach(cleanup);
+
+it("explains how to verify BigQuery project access after tool discovery", () => {
+  const dispatch = vi.fn<() => void>();
+  render(
+    <SetupContext
+      value={{
+        s: {
+          ...initialState("bigquery"),
+          step: "test",
+          saved: true,
+          authorized: true,
+          tested: true,
+        },
+        dispatch,
+        live: connectionFixture(dispatch, { toolCount: 2 }),
+      }}
+    >
+      <ConnectionTask />
+    </SetupContext>,
+  );
+  expect(screen.getByText(/does not verify access/)).toBeDefined();
+  expect(screen.getByText("list_dataset_ids")).toBeDefined();
+  expect(screen.getByText("projectId")).toBeDefined();
+  expect(
+    screen.getByText(/empty list, no datasets were visible/),
+  ).toBeDefined();
+  expect(screen.getByText(/known dataset/)).toBeDefined();
+});
 it("returns Okta connection failures to the selected correction step", async () => {
   const { default: userEvent } = await import("@testing-library/user-event");
   const user = userEvent.setup();

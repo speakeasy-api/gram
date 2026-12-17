@@ -12,6 +12,36 @@ import {
   guidedSetupStatus,
 } from "./provider-setup";
 
+describe("Google BigQuery setup routing", () => {
+  it("recognizes the catalogue identity and exact fixed endpoint", () => {
+    expect(setupProviderForEntry("com.googleapis.bigquery/mcp")).toBe(
+      "bigquery",
+    );
+    expect(setupProviderForUrl("https://bigquery.googleapis.com/mcp")).toBe(
+      "bigquery",
+    );
+    expect(
+      setupProviderFor({
+        catalogueEntry: "com.googleapis.bigquery/mcp",
+        url: "https://replacement.example/mcp",
+      }),
+    ).toBe("bigquery");
+  });
+
+  it.each([
+    "http://bigquery.googleapis.com/mcp",
+    "https://bigquery.googleapis.com.evil.test/mcp",
+    "https://bigquery.googleapis.com/other",
+    "https://bigquery.googleapis.com/mcp/",
+    "https://bigquery.googleapis.com/mcp//",
+    "https://bigquery.googleapis.com/mcp?project=example",
+    "https://user@bigquery.googleapis.com/mcp",
+    "https://bigquery.googleapis.com:444/mcp",
+  ])("rejects a non-official endpoint: %s", (url) => {
+    expect(setupProviderForUrl(url)).toBeNull();
+  });
+});
+
 describe("BambooHR source-bound progress", () => {
   const source = { url: "https://example.bamboohr.com/api/mcp" };
   const baseline = providerSourceFingerprint("upstream", source);

@@ -10,6 +10,14 @@ describe("guided setup titles", () => {
     );
   });
 
+  it.each([
+    ["access", "Prepare Google Cloud"],
+    ["consent", "Configure OAuth consent"],
+    ["app", "Create OAuth client"],
+  ])("uses the BigQuery title for %s", (step, title) => {
+    expect(taskTitle({ ...initialState("bigquery"), step })).toBe(title);
+  });
+
   it("uses the HackerRank access-step title", () => {
     const access = { ...initialState("hackerrank"), step: "access" };
     expect(taskTitle(access)).toBe("Confirm MCP access");

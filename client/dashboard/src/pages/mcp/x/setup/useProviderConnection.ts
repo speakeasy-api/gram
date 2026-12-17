@@ -26,6 +26,10 @@ import {
   SalesforceInstanceConfigurationError,
   salesforceSelectionForUrl,
 } from "@/pages/catalog/provider-setup/salesforce";
+import {
+  BIGQUERY_SCOPE,
+  bigQueryOAuth,
+} from "@/pages/catalog/provider-setup/bigquery";
 import { providerSourceFingerprint } from "./provider-setup";
 import { invalidateRemoteMcpSourceViews } from "../tabs/settings/sections/sourceInvalidation";
 import { invalidateAllRemoteMcpServerHeaders } from "@gram/client/react-query/remoteMcpServerHeaders";
@@ -101,6 +105,14 @@ function savedClientIsCompatible(
 ): boolean {
   if (provider === "snowflake")
     return sameScopes(client.scope, requestedScopes);
+  if (provider === "bigquery")
+    return (
+      sameScopes(client.scope, requestedScopes) &&
+      client.tokenEndpointAuthMethod !== undefined &&
+      ["client_secret_basic", "client_secret_post"].includes(
+        client.tokenEndpointAuthMethod,
+      )
+    );
   if (provider === "okta")
     return client.tokenEndpointAuthMethod === oktaAuthMethod;
   if (provider === "netsuite")
@@ -207,6 +219,7 @@ function selectedProviderConnection(
     case "clay":
     case "greenhouse":
     case "lattice":
+    case "bigquery":
       return null;
   }
 }
@@ -251,6 +264,8 @@ function providerOAuthConfig(
         authorizationEndpoint: "https://snowflake.invalid/oauth/authorize",
         tokenEndpoint: "https://snowflake.invalid/oauth/token-request",
       };
+    case "bigquery":
+      return bigQueryOAuth;
     case "airtable":
     case "hackerrank":
     case "omni":
@@ -289,6 +304,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return ["greenhouse:mcp_client"];
     case "lattice":
       return latticeScopes;
+    case "bigquery":
+      return [BIGQUERY_SCOPE];
   }
 }
 function providerTokenMethods(provider: State["provider"]): string[] {
@@ -313,6 +330,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "github":
     case "slack":
     case "snowflake":
+    case "bigquery":
       return ["client_secret_post"];
   }
 }
@@ -343,6 +361,7 @@ function sourceValues(
     case "clay":
     case "greenhouse":
     case "lattice":
+    case "bigquery":
       return {};
   }
 }
@@ -596,7 +615,9 @@ export function useProviderConnection(
           : !status.data
             ? { saved: false }
             : {}),
-        ...(["snowflake", "okta", "netsuite"].includes(providerKey) &&
+        ...(["snowflake", "okta", "netsuite", "bigquery"].includes(
+          providerKey,
+        ) &&
         status.data &&
         !savedClientIsCompatible(
           providerKey,
@@ -1287,7 +1308,7 @@ export function useProviderConnection(
                   authorizationEndpoint: config.authorizationEndpoint,
                   tokenEndpoint: config.tokenEndpoint,
                   authorizationResponseIssParameterSupported:
-                    providerKey === "github",
+                    providerKey === "github" || providerKey === "bigquery",
                   tokenEndpointAuthMethodsSupported:
                     providerTokenMethods(providerKey),
                   responseTypesSupported: ["code"],

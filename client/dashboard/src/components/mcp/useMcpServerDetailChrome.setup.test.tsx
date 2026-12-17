@@ -165,6 +165,26 @@ function Sidebar() {
     </MemoryRouter>
   );
 }
+
+function OverviewSetup() {
+  const chrome = useMcpServerDetailChrome();
+  return <>{chrome?.overviewSetup}</>;
+}
+function renderOverviewSetup() {
+  render(
+    <MemoryRouter
+      initialEntries={["/example/projects/default/mcp/bigquery/overview"]}
+    >
+      <Routes>
+        <Route
+          path="/example/projects/default/mcp/:mcpServerSlug/:tab"
+          element={<OverviewSetup />}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
 afterEach(cleanup);
 beforeEach(() => {
   state.canWrite = true;
@@ -186,6 +206,14 @@ it("offers Setup for a supported provider", () => {
     "/example/projects/default/mcp/slack/setup",
   );
 });
+
+it("uses the Google BigQuery display label for guided setup", () => {
+  state.url = "https://bigquery.googleapis.com/mcp";
+  state.server = { ...REMOTE_SERVER, slug: "bigquery" };
+  renderOverviewSetup();
+  expect(screen.getByText("Finish setting up Google BigQuery")).toBeDefined();
+});
+
 it("requires write permission to offer Setup", () => {
   state.canWrite = false;
   render(<Sidebar />);

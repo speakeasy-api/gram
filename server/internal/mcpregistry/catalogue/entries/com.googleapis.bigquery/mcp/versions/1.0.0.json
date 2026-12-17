@@ -1,0 +1,21 @@
+{
+  "server": {
+    "name": "com.googleapis.bigquery/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "Google's hosted MCP server for querying and managing BigQuery data.",
+    "remotes": [
+      {
+        "url": "https://bigquery.googleapis.com/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "BigQuery",
+    "version": "1.0.0",
+    "websiteUrl": "https://cloud.google.com/bigquery"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/google-big-query"
+    }
+  }
+}

@@ -344,13 +344,30 @@ export function ConnectionTask(): JSX.Element {
             );
           })}
           {live.toolCount != null && s.tested && (
-            <tr>
-              <td colSpan={2} className="pt-5 text-sm text-muted-foreground">
-                Connected · {live.toolCount}{" "}
-                {live.toolCount === 1 ? "tool" : "tools"} discovered. No tools
-                were run.
-              </td>
-            </tr>
+            <>
+              <tr>
+                <td colSpan={2} className="pt-5 text-sm text-muted-foreground">
+                  Connected · {live.toolCount}{" "}
+                  {live.toolCount === 1 ? "tool" : "tools"} discovered. No tools
+                  were run.
+                </td>
+              </tr>
+              {s.provider === "bigquery" && (
+                <tr>
+                  <td
+                    colSpan={2}
+                    className="pt-3 text-sm text-muted-foreground"
+                  >
+                    This test discovers tools but does not verify access to your
+                    Google Cloud project. In your connected MCP client, run{" "}
+                    <code>list_dataset_ids</code> with the intended project ID
+                    as <code>projectId</code>. If the call succeeds with an
+                    empty list, no datasets were visible. Check that a known
+                    dataset appears before relying on the IAM grants.
+                  </td>
+                </tr>
+              )}
+            </>
           )}
         </tbody>
       </table>

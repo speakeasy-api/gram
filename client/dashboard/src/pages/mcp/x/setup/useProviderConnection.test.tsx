@@ -18,6 +18,7 @@ import {
   latticeScopes,
   scopesFor,
 } from "@/pages/catalog/provider-setup/provider-data";
+import { BIGQUERY_SCOPE } from "@/pages/catalog/provider-setup/bigquery";
 import { useProviderConnection } from "./useProviderConnection";
 
 const mocks = vi.hoisted(() => ({
@@ -158,14 +159,19 @@ function mount(
     },
   );
 }
-function saved(provider: "slack" | "github", scopes: string[] = []) {
+function saved(
+  provider: "slack" | "github" | "bigquery",
+  scopes: string[] = [],
+) {
   mocks.associations.mockResolvedValue({
     associations: [
       {
         issuerUrl:
           provider === "github"
             ? "https://github.com/login/oauth"
-            : "https://mcp.slack.com",
+            : provider === "bigquery"
+              ? "https://accounts.google.com"
+              : "https://mcp.slack.com",
         remoteSessionClientId: "client",
         serverCount: 1,
       },
@@ -175,6 +181,8 @@ function saved(provider: "slack" | "github", scopes: string[] = []) {
     id: "client",
     scope: scopes,
     callbackUrl: "https://platform.example/callback",
+    tokenEndpointAuthMethod:
+      provider === "bigquery" ? "client_secret_post" : undefined,
   });
 }
 async function* pages(items: unknown[]) {
@@ -262,6 +270,86 @@ describe("live provider setup", () => {
       expect(result.current.state.authorized).toBe(false);
     },
   );
+
+  it("saves Google OAuth credentials with the exact issuer, endpoints, and BigQuery scope", async () => {
+    mocks.provider.mockRejectedValue({ statusCode: 404 });
+    const state = initialState("bigquery");
+    const { result } = mount("bigquery", {
+      step: "credentials",
+      values: {
+        ...state.values,
+        clientId: " google-client ",
+        clientSecret: " google-secret ",
+      },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(mocks.commit).toHaveBeenCalledWith({
+      commitServerIdentityConfigurationForm: expect.objectContaining({
+        mcpServerId: server.id,
+        targetServerOnly: true,
+        createProvider: expect.objectContaining({
+          name: "Google BigQuery",
+          issuer: "https://accounts.google.com",
+          authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenEndpoint: "https://oauth2.googleapis.com/token",
+          authorizationResponseIssParameterSupported: true,
+          tokenEndpointAuthMethodsSupported: ["client_secret_post"],
+        }),
+        clientMode: "manual",
+        clientConfiguration: {
+          clientId: "google-client",
+          clientSecret: "google-secret",
+          tokenEndpointAuthMethod: "client_secret_post",
+          scope: [BIGQUERY_SCOPE],
+        },
+      }),
+    });
+    expect(result.current.state.step).toBe("test");
+  });
+
+  it.each([undefined, "none"])(
+    "asks for BigQuery credentials again when the token auth method is %s",
+    async (tokenEndpointAuthMethod) => {
+      saved("bigquery", [BIGQUERY_SCOPE]);
+      mocks.client.mockResolvedValue({
+        id: "client",
+        scope: [BIGQUERY_SCOPE],
+        tokenEndpointAuthMethod,
+        callbackUrl: "https://platform.example/callback",
+      });
+      const { result } = mount("bigquery", { step: "test" });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.state.saved).toBe(false);
+      expect(result.current.state.configChanged).toBe(true);
+    },
+  );
+
+  it("signs in and verifies Google BigQuery through the shared connection flow", async () => {
+    saved("bigquery", [BIGQUERY_SCOPE]);
+    const popup = {
+      closed: true,
+      location: { href: "" },
+      focus: vi.fn(),
+      close: vi.fn(),
+    };
+    vi.mocked(window.open).mockReturnValue(popup as unknown as Window);
+    const { result } = mount("bigquery", { step: "test" });
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+    act(() => result.current.signIn());
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(result.current.state.authorized).toBe(true));
+    expect(result.current.state.tested).toBe(false);
+
+    act(() => result.current.testConnection());
+    await waitFor(() => expect(result.current.state.tested).toBe(true));
+    expect(result.current.toolCount).toBe(2);
+    expect(mocks.probe).toHaveBeenCalled();
+  });
 
   it("isolates an organization issuer and preserves the server references before binding the app", async () => {
     mocks.issuer.mockImplementation(async ({ slug }) => {

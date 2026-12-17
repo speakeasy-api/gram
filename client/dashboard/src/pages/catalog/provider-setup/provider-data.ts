@@ -1,5 +1,11 @@
 import { steps, type State } from "./state";
 export const setupPlanCopy = {
+  bigquery: {
+    introduction:
+      "We’ll prepare Google Cloud access, create an OAuth client, sign in, and test the BigQuery connection.",
+    requirements:
+      "You’ll need a Google Cloud project, permission to enable APIs and grant IAM roles, and access to configure the Google Auth platform. Each person signs in with their own Google Account and permissions.",
+  },
   omni: {
     introduction:
       "We’ll enable Omni’s AI and MCP settings, sign in, and test the connection.",
@@ -150,6 +156,7 @@ export function taskTitle(s: State): string {
       "hackerrank",
       "omni",
       "netsuite",
+      "bigquery",
     ].includes(s.provider)
   )
     return (
