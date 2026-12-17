@@ -16,7 +16,90 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	pinned "github.com/speakeasy-api/gram/server/internal/setupguides"
 )
+
+// modulePath and pinnedVersion identify the setup guides export this
+// checkout embeds, the one the dashboard serves.
+const (
+	modulePath    = pinned.ModulePath
+	pinnedVersion = pinned.PinnedVersion
+)
+
+// pinnedGuideSlugs returns the guides the pinned module resolves for an
+// entry the way the catalogue page asks the server for them
+// (server/internal/externalmcp/setupdocs.go): by the entry's one
+// dashboardURL, and by the entry's name as an alias. Other match kinds are
+// ignored there too.
+func pinnedGuideSlugs(e catalogueEntry) []string {
+	var out []string
+	add := func(matches []setupguides.Match, kind setupguides.MatchKind) {
+		for _, m := range matches {
+			if m.Kind == kind && !slices.Contains(out, string(m.Ref.Guide)) {
+				out = append(out, string(m.Ref.Guide))
+			}
+		}
+	}
+	if u := e.dashboardURL(); u != "" {
+		add(setupguides.ByURL(u), setupguides.MatchEndpoint)
+	}
+	add(setupguides.Resolve(e.Name), setupguides.MatchAlias)
+	return out
+}
+
+// dashboardURL is the one endpoint the catalogue page looks a guide up by:
+// the first HTTPS Streamable HTTP remote, else the first remote
+// (primaryRemoteUrl in client/dashboard/src/pages/catalog/CatalogDetail.tsx).
+// Entries built in tests without remote types fall back to the first URL.
+func (e catalogueEntry) dashboardURL() string {
+	if e.PrimaryURL != "" {
+		return e.PrimaryURL
+	}
+	if len(e.URLs) > 0 {
+		return e.URLs[0]
+	}
+	return ""
+}
+
+// findsOnDashboard reports whether the catalogue page would find this guide
+// for the entry once the pin includes it: the guide lists the entry's name
+// as an alias or documents its dashboardURL.
+func (g guide) findsOnDashboard(e catalogueEntry) bool {
+	if slices.Contains(g.Aliases, e.Name) {
+		return true
+	}
+	want := normalURL(e.dashboardURL())
+	for _, u := range g.literalURLs() {
+		if normalURL(u) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// guidedSetupEntries are the catalogue entries whose catalogue page shows
+// guided setup instead of the setup guide card, so no module bump makes a
+// guide appear there. Keep in sync with setupProviderEntries and
+// catalogServerHasGuidedSetup in
+// client/dashboard/src/pages/mcp/x/setup/provider-setup.ts; the templated
+// account providers are in guidedTemplates.
+var guidedSetupEntries = map[string]bool{
+	"com.slack/mcp":             true,
+	"com.github/mcp":            true,
+	"com.salesforce/hosted-mcp": true,
+	"com.clay/mcp":              true,
+	"com.greenhouse/mcp":        true,
+	"com.latticehq/mcp":         true,
+	"com.bamboohr/mcp":          true,
+	"com.netsuite/mcp":          true,
+	"com.airtable/mcp":          true,
+	"com.hackerrank/mcp":        true,
+	"co.omni/mcp":               true,
+}
+
+func hasGuidedSetup(name string) bool {
+	return guidedSetupEntries[name] || guidedTemplates[name] != ""
+}
 
 const (
 	guidesRepoURL    = "https://github.com/speakeasy-api/mcp-setup-docs"
@@ -247,7 +330,10 @@ type catalogueEntry struct {
 	URLs      []string
 	// Installable are the Streamable HTTP endpoints, the ones the dashboard
 	// installs. Other transports (SSE) are optional for a guide to document.
-	Installable      []string
+	Installable []string
+	// PrimaryURL is the endpoint the catalogue page looks guides up by; see
+	// dashboardURL.
+	PrimaryURL       string
 	DocumentationURL string
 	SupportsDCR      bool
 	// AuthDiscoveryStatus is "complete" only when catalogue:discover
@@ -326,12 +412,16 @@ func readEntryWithIcons(name string, published bool, record json.RawMessage, lig
 	}
 	urls := make([]string, 0, len(rec.Server.Remotes))
 	var installable []string
+	var primary string
 	seen := map[string]bool{}
 	for _, r := range rec.Server.Remotes {
 		if r.URL == "" {
 			continue
 		}
 		urls = append(urls, r.URL)
+		if primary == "" && r.Type == transportStreamableHTTP && strings.HasPrefix(r.URL, "https://") {
+			primary = r.URL
+		}
 		// Mirrors the dashboard's filterToHttpRemotes
 		// (client/dashboard/src/pages/catalog/remotes.ts): Streamable HTTP
 		// endpoints starting with https://, and the same URL listed twice
@@ -353,6 +443,9 @@ func readEntryWithIcons(name string, published bool, record json.RawMessage, lig
 		// check does not fall back to every URL.
 		installable = []string{}
 	}
+	if primary == "" && len(urls) > 0 {
+		primary = urls[0]
+	}
 	title := rec.Server.Title
 	if title == "" {
 		title = name
@@ -370,6 +463,7 @@ func readEntryWithIcons(name string, published bool, record json.RawMessage, lig
 		HasIcon:             len(lightSVG) > 0 || hasFallback,
 		URLs:                urls,
 		Installable:         installable,
+		PrimaryURL:          primary,
 		DocumentationURL:    rec.Meta.Catalog.DocumentationURL,
 		SupportsDCR:         rec.Meta.Catalog.SupportsDCR,
 		AuthDiscoveryStatus: rec.Meta.Catalog.AuthDiscoveryStatus,

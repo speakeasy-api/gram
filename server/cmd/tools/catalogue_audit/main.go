@@ -15,7 +15,9 @@
 //   - coverage: a published entry lacks a guide (unless it supports dynamic
 //     client registration and needs no other setup, so installing is just
 //     signing in) or a default icon in Git, or a guide for a shared endpoint
-//     has no entry.
+//     has no entry. It also reports published guides that the
+//     mcp-setup-docs module version pinned in go.mod does not include yet,
+//     since the dashboard only shows guides from that version.
 //
 // A guide and an entry are paired when the guide lists the entry's name in
 // its aliases or they share an endpoint URL. Tickets go to the team's
@@ -161,6 +163,7 @@ func audit(ctx context.Context, opts options, links *linkChecker, linear *linear
 	findings = append(findings, revalidationFindings(guides, now, opts.StaleAfter)...)
 	findings = append(findings, coverageFindings(guides, entries, p)...)
 	findings = append(findings, iconFindings(entries)...)
+	findings = append(findings, pinnedFindings(entries, p, pinnedGuideSlugs, pinnedVersion)...)
 	sortFindings(findings)
 
 	rep := report{

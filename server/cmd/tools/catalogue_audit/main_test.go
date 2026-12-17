@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	setupguides "github.com/speakeasy-api/mcp-setup-docs/go"
 	"github.com/stretchr/testify/require"
 )
 
@@ -421,6 +422,127 @@ func TestCoverage(t *testing.T) {
 		entries := []catalogueEntry{{Name: "example/mcp", Published: tc.published, URLs: []string{endpoint}}}
 		require.Len(t, coverageFindings(guides, entries, pair(guides, entries)), tc.want)
 	}
+}
+
+func TestPinnedFindings(t *testing.T) {
+	t.Parallel()
+	entries := []catalogueEntry{
+		{Name: "com.shipped/mcp", Title: "Shipped", Published: true, URLs: []string{"https://mcp.shipped.com/mcp"}},
+		{Name: "com.neon/mcp", Title: "Neon", Published: true, URLs: []string{"https://mcp.neon.tech/mcp"}},
+		{Name: "com.hidden/mcp", Title: "Hidden", Published: false, URLs: []string{"https://mcp.hidden.com/mcp"}},
+		{Name: "com.unguided/mcp", Title: "Unguided", Published: true, URLs: []string{"https://mcp.unguided.com/mcp"}},
+	}
+	guides := []guide{
+		testGuide("shipped", "", "", remote("https://mcp.shipped.com/mcp")),
+		testGuide("neon", "", "", remote("https://mcp.neon.tech/mcp")),
+		testGuide("hidden", "", "", remote("https://mcp.hidden.com/mcp")),
+	}
+	p := pair(guides, entries)
+	resolve := func(e catalogueEntry) []string {
+		if e.Name == "com.shipped/mcp" {
+			return []string{"shipped"}
+		}
+		return nil
+	}
+
+	got := pinnedFindings(entries, p, resolve, "v0.3.9")
+	require.Len(t, got, 1)
+	f := got[0]
+	require.Equal(t, checkCoverage, f.Check)
+	require.Equal(t, "coverage:module:mcp-setup-docs/go", f.Key(), "the key names no version, so an open ticket survives a bump that still lags")
+	require.Contains(t, f.Body, "`v0.3.9`")
+	require.Contains(t, f.Body, "first check whether that release embeds its guide", "a guide merged after the release needs the next release, not an alias")
+	require.Contains(t, f.Body, "Close this ticket once the summary shows no entries")
+	require.Contains(t, f.Body, "`com.neon/mcp`")
+	require.NotContains(t, f.Body, "com.shipped/mcp", "the pinned module resolves it")
+	require.NotContains(t, f.Body, "com.hidden/mcp", "unpublished entries are not shown in the dashboard")
+	require.NotContains(t, f.Body, "com.unguided/mcp", "coverage reports entries with no guide at all")
+
+	// A guide the pinned module resolves under another slug still lags.
+	other := func(catalogueEntry) []string { return []string{"neon-old"} }
+	require.Len(t, pinnedFindings(entries[1:2], p, other, "v0.3.9"), 1)
+
+	// Nothing lags: no finding.
+	all := func(e catalogueEntry) []string { return slugs(p.guidesByEntry[e.Name]) }
+	require.Empty(t, pinnedFindings(entries, p, all, "v0.3.9"))
+
+	// Guided setup replaces the guide card on these pages, so a bump would
+	// not show the guide: no finding.
+	lattice := []catalogueEntry{{Name: "com.latticehq/mcp", Title: "Lattice", Published: true, URLs: []string{"https://api.latticehq.com/mcp"}}}
+	latticeGuide := []guide{testGuide("lattice", "", "", remote("https://api.latticehq.com/mcp"))}
+	require.Empty(t, pinnedFindings(lattice, pair(latticeGuide, lattice), func(catalogueEntry) []string { return nil }, "v0.3.9"))
+
+	// Another listing of a guided entry's endpoint is guided on its page too.
+	listings := []catalogueEntry{
+		{Name: "com.greenhouse/mcp", Title: "Greenhouse", Published: true, URLs: []string{"https://mcp.greenhouse.io/mcp"}},
+		{Name: "com.greenhouse/official", Title: "Greenhouse (official)", Published: true, URLs: []string{"https://mcp.greenhouse.io/mcp"}},
+	}
+	greenhouseGuide := []guide{testGuide("greenhouse", "", "", remote("https://mcp.greenhouse.io/mcp"))}
+	require.Empty(t, pinnedFindings(listings, pair(greenhouseGuide, listings), func(catalogueEntry) []string { return nil }, "v0.3.9"))
+}
+
+// TestPinnedFindingsUsesDashboardURL checks that only the endpoint the
+// catalogue page looks guides up by counts, on both sides.
+func TestPinnedFindingsUsesDashboardURL(t *testing.T) {
+	t.Parallel()
+	e := catalogueEntry{
+		Name: "com.multi/mcp", Title: "Multi", Published: true,
+		URLs:       []string{"https://legacy.multi.com/sse", "https://mcp.multi.com/mcp"},
+		PrimaryURL: "https://mcp.multi.com/mcp",
+	}
+	require.Equal(t, "https://mcp.multi.com/mcp", e.dashboardURL())
+	require.Equal(t, "https://a.example/mcp", catalogueEntry{URLs: []string{"https://a.example/mcp"}}.dashboardURL())
+
+	// A guide that only documents the secondary endpoint, with no alias, is
+	// never found by the catalogue page, so a bump cannot fix it.
+	secondary := []guide{testGuide("multi", "", "", remote("https://legacy.multi.com/sse"))}
+	entries := []catalogueEntry{e}
+	require.Empty(t, pinnedFindings(entries, pair(secondary, entries), func(catalogueEntry) []string { return nil }, "v0.3.9"))
+
+	// The same guide with the entry's alias is found, so lagging is reported.
+	aliased := secondary[0]
+	aliased.Aliases = []string{"com.multi/mcp"}
+	require.Len(t, pinnedFindings(entries, pair([]guide{aliased}, entries), func(catalogueEntry) []string { return nil }, "v0.3.9"), 1)
+
+	// The readEntry path picks the first HTTPS Streamable HTTP remote.
+	got, err := readEntry("com.multi/mcp", true, json.RawMessage(`{"server":{"remotes":[{"type":"sse","url":"https://legacy.multi.com/sse"},{"type":"streamable-http","url":"https://mcp.multi.com/mcp"}]}}`))
+	require.NoError(t, err)
+	require.Equal(t, "https://mcp.multi.com/mcp", got.PrimaryURL)
+	got, err = readEntry("com.sse/mcp", true, json.RawMessage(`{"server":{"remotes":[{"type":"sse","url":"https://sse.example/sse"}]}}`))
+	require.NoError(t, err)
+	require.Equal(t, "https://sse.example/sse", got.PrimaryURL, "falls back to the first remote")
+}
+
+// TestReportShowsCurrentPinnedList checks that the run summary carries the
+// current list while the aggregate ticket is open.
+func TestReportShowsCurrentPinnedList(t *testing.T) {
+	t.Parallel()
+	f := finding{Check: checkCoverage, Subject: pinnedSubject, Title: "Bump", Body: "current list: `com.neon/mcp`", Rank: ""}
+	r := report{Now: now, Checked: true, Outcomes: []outcome{{Finding: f, Status: statusOpen, Ticket: existingTicket{Identifier: "GRW-1", URL: "https://linear.app/x/GRW-1", Open: true}}}}
+	require.Contains(t, r.markdown(), "### Current list for open: [GRW-1]")
+	require.Contains(t, r.markdown(), "current list: `com.neon/mcp`")
+}
+
+// TestPinnedGuideSlugsResolvesEmbeddedGuides checks the production resolver
+// against the module this checkout pins: every embedded guide resolves by
+// its own endpoints and by its aliases.
+func TestPinnedGuideSlugsResolvesEmbeddedGuides(t *testing.T) {
+	t.Parallel()
+	all := setupguides.Guides()
+	require.NotEmpty(t, all)
+	for _, g := range all {
+		slug := string(g.Slug)
+		for _, r := range g.Remotes {
+			if strings.ContainsAny(r.URL, "<>{}") {
+				continue
+			}
+			require.Contains(t, pinnedGuideSlugs(catalogueEntry{Name: "test/none", URLs: []string{r.URL}}), slug, r.URL)
+		}
+		for _, alias := range g.Aliases {
+			require.Contains(t, pinnedGuideSlugs(catalogueEntry{Name: alias}), slug, alias)
+		}
+	}
+	require.Empty(t, pinnedGuideSlugs(catalogueEntry{Name: "test/none", URLs: []string{"https://mcp.invalid/mcp"}}))
 }
 
 func TestDecide(t *testing.T) {

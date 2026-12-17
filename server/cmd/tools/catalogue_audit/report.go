@@ -81,6 +81,13 @@ func (r report) markdown() string {
 	// Unchecked findings were never filed, in a dry run or after a failed
 	// history read, so their evidence only lives in this report.
 	r.previews(&b, statusUnchecked, "Findings not checked against Linear (not deduplicated against earlier tickets, and the cap was not applied)")
+	// The pinned-module ticket keeps the list it was filed with, so its
+	// current list only lives here.
+	for _, o := range r.Outcomes {
+		if o.Status == statusOpen && o.Finding.Subject == pinnedSubject {
+			fmt.Fprintf(&b, "### Current list for %s\n\n<details><summary>%s</summary>\n\n%s\n\n</details>\n\n", o.describe(), o.Finding.Title, o.Finding.Body)
+		}
+	}
 
 	switch {
 	case r.LinksSkip:

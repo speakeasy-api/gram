@@ -364,6 +364,69 @@ func (e catalogueEntry) speakeasyHosted() bool {
 	return false
 }
 
+// pinnedSubject is the dedupe subject of the pinned-module finding. It is
+// one finding however many guides lag, since one module bump fixes them all,
+// and it names no version so an open ticket is not filed again after a bump
+// that still lags.
+const pinnedSubject = "module:mcp-setup-docs/go"
+
+// pinnedFindings reports published entries whose catalogue page would show
+// a setup guide that mcp-setup-docs publishes, but the module version pinned
+// in go.mod does not resolve it for them. resolve returns the guide slugs the
+// pinned module finds for an entry. Entries with guided setup are skipped:
+// their page never shows the guide card.
+func pinnedFindings(entries []catalogueEntry, p pairing, resolve func(catalogueEntry) []string, version string) []finding {
+	// The catalogue page decides guided setup by endpoint, so another listing
+	// of a guided entry's endpoint is guided too.
+	guidedURLs := map[string]bool{}
+	for _, e := range entries {
+		if hasGuidedSetup(e.Name) {
+			for _, u := range e.installableURLs() {
+				guidedURLs[normalURL(u)] = true
+			}
+		}
+	}
+	guided := func(e catalogueEntry) bool {
+		if hasGuidedSetup(e.Name) {
+			return true
+		}
+		for _, u := range e.installableURLs() {
+			if guidedURLs[normalURL(u)] {
+				return true
+			}
+		}
+		return false
+	}
+	var lines []string
+	for _, e := range entries {
+		live := p.guidesByEntry[e.Name]
+		if !e.Published || len(live) == 0 || guided(e) {
+			continue
+		}
+		pinned := resolve(e)
+		for _, g := range live {
+			if !g.findsOnDashboard(e) || slices.Contains(pinned, g.Slug) {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("- [%s](%s) (`%s`): the [%s guide](%s)", e.Title, e.treeURL(), e.Name, g.Title, g.metaURL()))
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The dashboard reads setup guides from the `%s` module that aicp pins in `go.mod`, currently `%s`. For these published entries, that version does not resolve the guide mcp-setup-docs now publishes, looking it up the way the catalogue page does (by entry name and primary endpoint), so their catalogue pages don't link it:\n\n%s\n\n", modulePath, version, strings.Join(lines, "\n"))
+	fmt.Fprintf(&b, "In [mcp-setup-docs](%s), merge the open `Go module regen` PR (or run that workflow) so `go/` embeds the current guides; `Go module release` then tags a new `go/v*` version. Bump aicp's `go.mod` and `setupguides.PinnedVersion` to it together (`go-module-consumer-bump` opens that PR).\n\nIf an entry is still listed after a bump, first check whether that release embeds its guide under `go/generated/guides/`: a guide merged after the release was cut needs the next release, not a guide change. Only if the release embeds the guide does it fail to match the entry; then add the entry's name to the guide's `aliases`. The audit run summary shows the current list while this ticket is open. Close this ticket once the summary shows no entries; closing it earlier files a new one on the next run.", guidesRepoURL)
+	return []finding{{
+		Check:   checkCoverage,
+		Subject: pinnedSubject,
+		Title:   "Bump the pinned setup guides module so catalogue pages show current guides",
+		Body:    b.String(),
+		// Sorts first within coverage: one bump fixes every guide listed.
+		Rank: "",
+	}}
+}
+
 // iconFindings checks Git sources only. It doesn't fetch vendor images or
 // infer that a stored icon carried forward in one environment is missing.
 func iconFindings(entries []catalogueEntry) []finding {
