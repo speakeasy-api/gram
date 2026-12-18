@@ -49,31 +49,6 @@ func TestMergeIssuerMetadataIgnoresNullDocuments(t *testing.T) {
 	require.Equal(t, "null", string(merged.Raw()))
 }
 
-func TestFederatedProbeFailureRule(t *testing.T) {
-	t.Parallel()
-
-	for status, want := range map[int]bool{
-		0:                              true,
-		http.StatusOK:                  true,
-		http.StatusFound:               true,
-		http.StatusRequestTimeout:      true,
-		http.StatusTooManyRequests:     true,
-		http.StatusServiceUnavailable:  true,
-		http.StatusBadRequest:          false,
-		http.StatusUnauthorized:        false,
-		http.StatusNotFound:            false,
-		http.StatusGone:                false,
-		http.StatusUnprocessableEntity: false,
-	} {
-		err := &IssuerDiscoveryError{WellKnownURL: "", Status: status, cause: nil, definitive: false, rule: IssuerProbeFailedUnlessRefusedOrClientError}
-		require.Equal(t, want, err.Transient(), "status %d", status)
-	}
-	invalid := &IssuerDiscoveryError{WellKnownURL: "", Status: http.StatusOK, cause: ErrInvalidIssuerDocument, definitive: false, rule: IssuerProbeFailedUnlessRefusedOrClientError}
-	require.False(t, invalid.Transient(), "an invalid document is a configuration fault")
-	refused := &IssuerDiscoveryError{WellKnownURL: "", Status: 0, cause: errIssuerDiscoveryRedirectRefused, definitive: true, rule: IssuerProbeFailedUnlessRefusedOrClientError}
-	require.False(t, refused.Transient(), "a refusal Speakeasy made is not an outage")
-}
-
 func TestUnknownProbeFailureRuleIsTransient(t *testing.T) {
 	t.Parallel()
 
@@ -101,13 +76,6 @@ func TestIssuerProbeCandidatesFollowMode(t *testing.T) {
 		"https://idp.example.com/.well-known/openid-configuration",
 	}, merged, "an issuer without a path has no distinct appended or origin-root locations")
 
-	federated, err := IssuerMetadataProbeCandidates("https://idp.example.com", FederatedOIDCDiscoveryMode)
-	require.NoError(t, err)
-	require.Equal(t, []string{"https://idp.example.com/.well-known/openid-configuration"}, federated)
-
-	federated, err = IssuerMetadataProbeCandidates("https://idp.example.com/tenant/", FederatedOIDCDiscoveryMode)
-	require.NoError(t, err)
-	require.Equal(t, []string{"https://idp.example.com/tenant/.well-known/openid-configuration"}, federated)
 }
 
 func TestIssuerDiscoveryModeRefusesLoopbackHTTP(t *testing.T) {
@@ -129,18 +97,6 @@ func TestIssuerDiscoveryModeRefusesLoopbackHTTP(t *testing.T) {
 		"http://127.0.0.1:8080/.well-known/oauth-authorization-server",
 		"http://127.0.0.1:8080/.well-known/openid-configuration",
 	}, candidates)
-
-	_, fetchErr := IssuerDiscoverer{Caller: "test", Mode: httpsOnly, Client: http.DefaultClient, Policy: nil}.Fetch(t.Context(), "http://127.0.0.1:8080", IssuerURLRFC8414PathInserted)
-	require.NotNil(t, fetchErr)
-	require.True(t, fetchErr.Definitive(), "the refusal happens before any request")
-}
-
-func TestIssuerDiscovererFetchRefusesFamiliesOutsideMode(t *testing.T) {
-	t.Parallel()
-
-	_, err := IssuerDiscoverer{Caller: "test", Mode: FederatedOIDCDiscoveryMode, Client: http.DefaultClient, Policy: nil}.Fetch(t.Context(), "https://idp.example.com", IssuerURLRFC8414PathInserted)
-	require.NotNil(t, err)
-	require.True(t, err.Definitive())
 }
 
 func TestIssuerDiscovererNeedsTransport(t *testing.T) {

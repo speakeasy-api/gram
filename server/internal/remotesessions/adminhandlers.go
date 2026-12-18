@@ -491,7 +491,14 @@ func (s *Service) updateGlobalIssuer(ctx context.Context, payload *adminrsgen.Up
 		return nil, err
 	}
 
-	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, updated); err != nil {
+	// Interim decision: editing the issuer URL clears its stored metadata, so
+	// the edit is refused while a trusted federated client uses the issuer,
+	// instead of rediscovering here. Revisit when issuer editing or federated
+	// sign-in changes.
+	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, s.policy, existing, updated); err != nil {
+		if errors.Is(err, ErrFederatedHostLookupUnavailable) {
+			return nil, oops.E(oops.CodeUnavailable, err, "could not resolve the trusted identity provider's hosts; try again").LogError(ctx, logger)
+		}
 		if errors.Is(err, errTrustedIdentityProviderClientIneligible) {
 			return nil, oops.E(oops.CodeBadRequest, err, "update would make a client ineligible for identity-provider login: %v", err).LogError(ctx, logger)
 		}
@@ -716,7 +723,10 @@ func (s *Service) RefreshGlobalIssuerMetadata(ctx context.Context, payload *admi
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "update global Authorization Server discovered metadata").LogError(ctx, logger)
 	}
-	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, updated); err != nil {
+	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, s.policy, locked, updated); err != nil {
+		if errors.Is(err, ErrFederatedHostLookupUnavailable) {
+			return nil, oops.E(oops.CodeUnavailable, err, "could not resolve the trusted identity provider's hosts; try again").LogError(ctx, logger)
+		}
 		if errors.Is(err, errTrustedIdentityProviderClientIneligible) {
 			return nil, oops.E(oops.CodeBadRequest, err, "refreshed metadata would make a client ineligible for identity-provider login: %v", err).LogError(ctx, logger)
 		}

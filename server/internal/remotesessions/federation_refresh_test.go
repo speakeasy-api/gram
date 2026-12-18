@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +125,9 @@ func TestFederatedRefreshResponse(t *testing.T) {
 		{name: "server failure overrides invalid client", status: 503, body: `{"error":"invalid_client"}`, kind: FederatedRefreshAmbiguous},
 		{name: "unavailable", status: 503, body: `secret-upstream`, kind: FederatedRefreshAmbiguous},
 		{name: "timeout", transport: context.DeadlineExceeded, kind: FederatedRefreshAmbiguous},
+		{name: "token host lookup failed before sending", transport: &url.Error{Op: "Post", URL: "https://idp.example.test/token", Err: &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "server misbehaving", Name: "idp.example.test", IsTemporary: true}}}, kind: FederatedRefreshSetupRetryable},
+		{name: "dial refused before sending", transport: &url.Error{Op: "Post", URL: "https://idp.example.test/token", Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}, kind: FederatedRefreshSetupRetryable},
+		{name: "connection reset after sending", transport: &url.Error{Op: "Post", URL: "https://idp.example.test/token", Err: &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}}, kind: FederatedRefreshAmbiguous},
 		{name: "timeout status", status: 408, kind: FederatedRefreshAmbiguous},
 		{name: "gateway timeout", status: 504, kind: FederatedRefreshAmbiguous},
 		{name: "internal error", status: 500, body: `{"error":"server_error"}`, kind: FederatedRefreshAmbiguous},

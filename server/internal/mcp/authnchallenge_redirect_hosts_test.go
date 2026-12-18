@@ -700,39 +700,3 @@ func TestOAuthIssuerRedirectHostsRecheckedAfterProviderFailure(t *testing.T) {
 	require.ErrorContains(t, err, "redirect_uri host is not allowed by this issuer")
 	require.Empty(t, result.Header().Get("Location"))
 }
-
-func TestOAuthIssuerRedirectHostsRecheckedAfterDiscoveryFailure(t *testing.T) {
-	t.Parallel()
-	ctx, f := newFederationLoginFixture(t, true)
-	updateResult := make(chan error, 1)
-	f.provider.mu.Lock()
-	f.provider.beforeDiscoveryResponse = func() bool {
-		_, err := usersessions_repo.New(f.ti.conn).UpdateOrganizationUserSessionIssuer(ctx, usersessions_repo.UpdateOrganizationUserSessionIssuerParams{
-			ID: f.issuerID, OrganizationID: f.organizationID, AllowedRedirectHosts: []string{"other.example"},
-		})
-		select {
-		case updateResult <- err:
-		default:
-		}
-		return false
-	}
-	f.provider.mu.Unlock()
-	query := url.Values{
-		"response_type": {"code"}, "client_id": {f.downstreamClientID}, "redirect_uri": {"http://127.0.0.1/callback"},
-		"state": {"downstream-state"}, "code_challenge": {"downstream-pkce"}, "code_challenge_method": {"S256"},
-	}
-	route := chi.NewRouteContext()
-	route.URLParams.Add("mcpSlug", f.toolsetSlug)
-	req := httptest.NewRequestWithContext(context.WithValue(ctx, chi.RouteCtxKey, route), http.MethodGet, "/mcp/"+f.toolsetSlug+"/authorize?"+query.Encode(), nil)
-	result := httptest.NewRecorder()
-	require.NoError(t, f.ti.service.HandleAuthorize(result, req))
-	select {
-	case err := <-updateResult:
-		require.NoError(t, err)
-	default:
-		t.Fatal("provider did not run the redirect policy update")
-	}
-	require.Equal(t, http.StatusBadRequest, result.Code)
-	require.Empty(t, result.Header().Get("Location"))
-	require.Contains(t, result.Body.String(), "redirect_uri host is not allowed by this issuer")
-}

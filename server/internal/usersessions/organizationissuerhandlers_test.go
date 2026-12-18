@@ -2,6 +2,7 @@ package usersessions_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
@@ -48,9 +49,34 @@ func seedTrustedRemoteSessionIssuerTargetWithJWKS(t *testing.T, ctx context.Cont
 		GrantTypesSupported:               []string{"authorization_code"},
 		ResponseTypesSupported:            []string{"code"},
 		TokenEndpointAuthMethodsSupported: []string{"client_secret_basic"},
+		Metadata:                          trustedIssuerMetadata(t, "https://"+slug+".example.com", jwksURI),
 	})
 	require.NoError(t, err)
 	return issuer.ID
+}
+
+// trustedIssuerMetadata is the OpenID Connect document discovery stores for a
+// trusted identity provider.
+func trustedIssuerMetadata(t *testing.T, issuer string, jwksURI pgtype.Text) []byte {
+	t.Helper()
+	document := map[string]any{
+		"issuer":                                issuer,
+		"authorization_endpoint":                issuer + "/authorize",
+		"token_endpoint":                        issuer + "/token",
+		"scopes_supported":                      []string{"openid", "email", "offline_access"},
+		"response_types_supported":              []string{"code"},
+		"token_endpoint_auth_methods_supported": []string{"client_secret_basic"},
+		"id_token_signing_alg_values_supported": []string{"RS256"},
+	}
+	// Federated sign-in reads its keys from the stored document even when the
+	// issuer row has no jwks_uri column for inbound assertions.
+	document["jwks_uri"] = issuer + "/jwks"
+	if jwksURI.Valid {
+		document["jwks_uri"] = jwksURI.String
+	}
+	encoded, err := json.Marshal(document)
+	require.NoError(t, err)
+	return encoded
 }
 
 func seedTrustedRemoteSessionClientTarget(t *testing.T, ctx context.Context, ti *testInstance, issuerID uuid.UUID, clientID string, projectID uuid.NullUUID, organizationID pgtype.Text, scope []string) uuid.UUID {
@@ -809,7 +835,7 @@ func TestOrganizationUserSessionIssuerTrustLinkJWKSRequirement(t *testing.T) {
 		TrustedRemoteSessionIssuerID: &withoutJWKSID,
 		TrustedRemoteSessionClientID: &oktaClientID,
 	})
-	require.NoError(t, err, "federated sign-in discovers keys at runtime")
+	require.NoError(t, err, "federated sign-in reads keys from the stored metadata document")
 	require.Equal(t, oktaClientID, *federated.TrustedRemoteSessionClientID)
 
 	_, err = ti.service.UpdateIssuer(ctx, &orggen.UpdateIssuerPayload{ID: inbound.ID, TrustedRemoteSessionIssuerID: &withoutJWKSID})

@@ -1,13 +1,11 @@
 package remotesessions
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/stretchr/testify/require"
 )
 
@@ -134,47 +132,6 @@ func TestFederatedClientAllowlistIgnoresIssuerScopeOverride(t *testing.T) {
 	fixture.issuer.ScopeOverride = []string{"openid", "email"}
 	_, err = newFederatedProvider(fixture.organizationID, fixture.issuer, fixture.client, fixture.metadata)
 	require.ErrorIs(t, err, ErrFederatedConfiguration, "issuer override cannot repair an invalid client allowlist")
-}
-
-func TestFederatedOfflinePolicyDiscoveryPresence(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, document string
-		enabled        bool
-	}{
-		{"omitted", `{}`, true},
-		{"null", `{"scopes_supported":null}`, false},
-		{"empty", `{"scopes_supported":[]}`, false},
-		{"excluded", `{"scopes_supported":["openid","email"]}`, false},
-		{"advertised", `{"scopes_supported":["offline_access"]}`, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			p := federatedFixture(t)
-			p.client.Scope = []string{"openid", "email", "offline_access"}
-			p.metadata.ScopesSupported = nil
-			fixture, err := json.Marshal(p.metadata)
-			require.NoError(t, err)
-			doc := wellknown.IssuerDocumentFromRaw([]byte(tc.document))
-			require.NoError(t, json.Unmarshal(fixture, &doc))
-			require.NoError(t, json.Unmarshal([]byte(tc.document), &doc))
-			p.metadata = doc
-			normalizeFederatedScopePresence(&p.metadata)
-			policy, err := p.OfflinePolicy()
-			require.NoError(t, err)
-			require.Equal(t, tc.enabled, policy.Enabled)
-			entry := federatedMetadataCacheEntry{Document: p.metadata, ExpiresAt: time.Now().Add(time.Minute), ScopesOmitted: p.metadata.ScopesSupported == nil}
-			cached, err := json.Marshal(entry)
-			require.NoError(t, err)
-			var decoded federatedMetadataCacheEntry
-			require.NoError(t, json.Unmarshal(cached, &decoded))
-			decoded.restoreScopePresence()
-			p.metadata = decoded.Document
-			fromCache, err := p.OfflinePolicy()
-			require.NoError(t, err)
-			require.Equal(t, policy, fromCache)
-		})
-	}
 }
 
 func TestFederatedDelegationConfigurationHashFollowsSecretGeneration(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
@@ -98,7 +99,11 @@ func lockTrustedRemoteSessionIssuer(ctx context.Context, q *remotesessionsrepo.Q
 // lockTrustedRemoteSessionPair uses one eligibility predicate before and after
 // locking. The global order is an existing inbound session issuer row first, then
 // the remote issuer advisory lock, then the remote issuer and client row locks.
-func lockTrustedRemoteSessionPair(ctx context.Context, q *remotesessionsrepo.Queries, issuerID, clientID uuid.UUID, organizationID string) error {
+// When the trust link changes, the host check resolves DNS on the unlocked
+// read, before the remote issuer locks, and the locked read must still carry
+// the hosts it checked. An unchanged link skips it: every metadata write
+// re-checks hosts while a trusted client exists.
+func lockTrustedRemoteSessionPair(ctx context.Context, q *remotesessionsrepo.Queries, policy *guardian.Policy, issuerID, clientID uuid.UUID, organizationID string, checkHosts bool) error {
 	getParams := remotesessionsrepo.GetTrustedRemoteSessionClientForOrganizationParams{
 		ClientID:       clientID,
 		IssuerID:       issuerID,
@@ -110,6 +115,11 @@ func lockTrustedRemoteSessionPair(ctx context.Context, q *remotesessionsrepo.Que
 	}
 	if err := remotesessions.ValidateTrustedIdentityProviderClient(before.RemoteSessionClient, before.RemoteSessionIssuer); err != nil {
 		return fmt.Errorf("%w: %w", errTrustedRemoteSessionClientConfiguration, err)
+	}
+	if checkHosts {
+		if err := remotesessions.ValidateTrustedIdentityProviderHosts(ctx, policy, before.RemoteSessionIssuer); err != nil {
+			return fmt.Errorf("%w: %w", errTrustedRemoteSessionClientConfiguration, err)
+		}
 	}
 	if err := q.LockRemoteSessionIssuerForClientBinding(ctx, issuerID); err != nil {
 		return fmt.Errorf("lock trusted inbound identity provider: %w", err)
@@ -124,6 +134,9 @@ func lockTrustedRemoteSessionPair(ctx context.Context, q *remotesessionsrepo.Que
 	}
 	if err := remotesessions.ValidateTrustedIdentityProviderClient(locked.RemoteSessionClient, locked.RemoteSessionIssuer); err != nil {
 		return fmt.Errorf("%w: %w", errTrustedRemoteSessionClientConfiguration, err)
+	}
+	if checkHosts && !remotesessions.SameTrustedIdentityProviderHosts(before.RemoteSessionIssuer, locked.RemoteSessionIssuer) {
+		return fmt.Errorf("%w: the identity provider's metadata changed while trust was being configured; try again", errTrustedRemoteSessionClientConfiguration)
 	}
 
 	return nil
@@ -221,7 +234,7 @@ func (s *Service) createOrganizationIssuer(ctx context.Context, caller Organizat
 	if trustedIssuerID.Valid {
 		var trustErr error
 		if trustedClientID.Valid {
-			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), trustedIssuerID.UUID, trustedClientID.UUID, caller.OrganizationID)
+			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), s.guardianPolicy, trustedIssuerID.UUID, trustedClientID.UUID, caller.OrganizationID, true)
 		} else {
 			trustErr = lockTrustedRemoteSessionIssuer(ctx, remotesessionsrepo.New(dbtx), trustedIssuerID.UUID, caller.OrganizationID, true)
 		}
@@ -557,7 +570,7 @@ func (s *Service) updateOrganizationIssuer(ctx context.Context, caller Organizat
 	if resultingTrustedIssuerID.Valid {
 		var trustErr error
 		if resultingTrustedClientID.Valid {
-			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), resultingTrustedIssuerID.UUID, resultingTrustedClientID.UUID, caller.OrganizationID)
+			trustErr = lockTrustedRemoteSessionPair(ctx, remotesessionsrepo.New(dbtx), s.guardianPolicy, resultingTrustedIssuerID.UUID, resultingTrustedClientID.UUID, caller.OrganizationID, payload.TrustedRemoteSessionIssuerID != nil || payload.TrustedRemoteSessionClientID != nil)
 		} else {
 			// Only a change to the link is checked, so other edits keep working.
 			trustErr = lockTrustedRemoteSessionIssuer(ctx, remotesessionsrepo.New(dbtx), resultingTrustedIssuerID.UUID, caller.OrganizationID, payload.TrustedRemoteSessionIssuerID != nil || payload.TrustedRemoteSessionClientID != nil)

@@ -457,6 +457,12 @@ func (r *IssuerMetadataRefresher) refresh(ctx context.Context, existing repo.Rem
 		logger.WarnContext(ctx, "refreshed issuer metadata is incompatible with identity-provider login", attr.SlogError(err))
 		outcome, err = r.recordFailure(ctx, existing, trustedClientMetadataIncompatibility, "", remotesessionmetrics.IssuerMetadataRefreshOutcomeDefinitiveFailure)
 	}
+	if errors.Is(err, ErrFederatedHostLookupUnavailable) {
+		// The hosts could not be checked, not refused: keep a retry URL so the
+		// next use retries after the transient window.
+		logger.WarnContext(ctx, "could not resolve refreshed identity provider hosts", attr.SlogError(err))
+		outcome, err = r.recordFailure(ctx, existing, "identity provider host lookup failed; the refresh will be retried", existing.Issuer, remotesessionmetrics.IssuerMetadataRefreshOutcomeTransientFailure)
+	}
 	return r.record(ctx, existing.Issuer, reason, outcome), err
 }
 
@@ -610,7 +616,7 @@ func (r *IssuerMetadataRefresher) apply(ctx context.Context, logger *slog.Logger
 		}
 		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("write outbound session issuer metadata: %w", err)
 	}
-	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, updated); err != nil {
+	if err := validateTrustedIdentityProviderIssuerClients(ctx, txRepo, r.policy, locked, updated); err != nil {
 		return remotesessionmetrics.IssuerMetadataRefreshOutcomeInternalError, fmt.Errorf("refreshed metadata would invalidate identity-provider login: %w", err)
 	}
 

@@ -24,6 +24,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets/clientsecretstest"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,18 +43,17 @@ type federationTokenRequest struct {
 
 type federationProvider struct {
 	*httptest.Server
-	signer                    jose.Signer
-	jwks                      jose.JSONWebKeySet
-	mu                        sync.Mutex
-	codes                     map[string]federationToken
-	issued                    map[string]bool
-	requests                  []federationTokenRequest
-	errors                    []error
-	metadataIssuer            string // Optional issuer override for live configuration drift tests.
-	unsupportedResponseIssuer bool
-	discoveries               int
-	beforeTokenResponse       func() bool
-	beforeDiscoveryResponse   func() bool
+	signer   jose.Signer
+	jwks     jose.JSONWebKeySet
+	mu       sync.Mutex
+	codes    map[string]federationToken
+	issued   map[string]bool
+	requests []federationTokenRequest
+	errors   []error
+	// discoveries counts requests for the discovery document. Sign-in reads
+	// the issuer's stored metadata, so it must stay zero.
+	discoveries         int
+	beforeTokenResponse func() bool
 }
 
 func newFederationProvider(t *testing.T) *federationProvider {
@@ -75,6 +75,7 @@ func newFederationProvider(t *testing.T) *federationProvider {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		require.Empty(t, p.errors, "mock provider protocol errors")
+		require.Zero(t, p.discoveries, "federated sign-in must not request the discovery document")
 		for _, request := range p.requests {
 			require.NotEmpty(t, request.code)
 			require.NotEmpty(t, request.verifier, "upstream PKCE is required")
@@ -94,6 +95,28 @@ func (p *federationProvider) issueCode(t *testing.T, code string, token federati
 	p.codes[code] = token
 }
 
+// federationProviderMetadata is the OpenID Connect discovery document the
+// provider publishes, as discovery stores it on the issuer row.
+func federationProviderMetadata(issuer string, responseIssuer bool) map[string]any {
+	return map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/jwks", "response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"ES256"}, "token_endpoint_auth_methods_supported": []string{"client_secret_basic"}, "code_challenge_methods_supported": []string{"S256"}, "authorization_response_iss_parameter_supported": responseIssuer}
+}
+
+// storeFederationMetadata writes the provider's discovery document onto the
+// issuer row, standing in for discovery at configuration or refresh time.
+func storeFederationMetadata(t *testing.T, ctx context.Context, conn testrepo.DBTX, issuerID uuid.UUID, issuer string, responseIssuer bool) {
+	t.Helper()
+	storeFederationMetadataDocument(t, ctx, conn, issuerID, federationProviderMetadata(issuer, responseIssuer))
+}
+
+func storeFederationMetadataDocument(t *testing.T, ctx context.Context, conn testrepo.DBTX, issuerID uuid.UUID, metadata map[string]any) {
+	t.Helper()
+	document, err := json.Marshal(metadata)
+	require.NoError(t, err)
+	rows, err := testrepo.New(conn).SetRemoteSessionIssuerMetadataFixture(ctx, testrepo.SetRemoteSessionIssuerMetadataFixtureParams{Metadata: document, ID: issuerID})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), rows)
+}
+
 func (p *federationProvider) discoveryCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -110,21 +133,11 @@ func (p *federationProvider) serveHTTP(issuer string, w http.ResponseWriter, r *
 	w.Header().Set("Content-Type", "application/json")
 	var response any
 	switch r.URL.Path {
-	case "/.well-known/openid-configuration", "/changed/.well-known/openid-configuration":
+	case "/.well-known/openid-configuration":
 		p.mu.Lock()
-		metadataIssuer := p.metadataIssuer
-		supportsResponseIssuer := !p.unsupportedResponseIssuer
 		p.discoveries++
-		beforeResponse := p.beforeDiscoveryResponse
 		p.mu.Unlock()
-		if beforeResponse != nil && !beforeResponse() {
-			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if metadataIssuer == "" {
-			metadataIssuer = issuer
-		}
-		response = map[string]any{"issuer": metadataIssuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/jwks", "response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"ES256"}, "token_endpoint_auth_methods_supported": []string{"client_secret_basic"}, "code_challenge_methods_supported": []string{"S256"}, "authorization_response_iss_parameter_supported": supportsResponseIssuer}
+		response = federationProviderMetadata(issuer, true)
 	case "/jwks":
 		response = p.jwks
 	case "/token":

@@ -3,22 +3,20 @@ package remotesessions
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/redis/go-redis/v9"
-	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
-	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
@@ -34,21 +32,44 @@ func federatedPublicPolicy(t *testing.T) *guardian.Policy {
 	})))
 }
 
+// withStoredFederatedMetadata stores doc on the issuer row the way discovery
+// does: the wire document, without absent members.
+func withStoredFederatedMetadata(t *testing.T, issuer repo.RemoteSessionIssuer, doc wellknown.IssuerDocument, edit func(map[string]json.RawMessage)) repo.RemoteSessionIssuer {
+	t.Helper()
+	encoded, err := json.Marshal(doc)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(encoded, &fields))
+	for name, value := range fields {
+		if string(value) == "null" {
+			delete(fields, name)
+		}
+	}
+	if edit != nil {
+		edit(fields)
+	}
+	issuer.Metadata, err = json.Marshal(fields)
+	require.NoError(t, err)
+	return issuer
+}
+
 func TestFederatedEndpointHostPolicy(t *testing.T) {
 	t.Parallel()
 	p := federatedFixture(t)
-	m := &ChallengeManager{policy: federatedPublicPolicy(t)}
-	require.NoError(t, m.validateFederatedMetadataHosts(t.Context(), p.issuer, p.metadata))
+	policy := federatedPublicPolicy(t)
+	require.NoError(t, validateFederatedMetadataHosts(t.Context(), policy, withStoredFederatedMetadata(t, p.issuer, p.metadata, nil)))
 	for _, name := range []string{"issuer", "authorization", "token", "jwks"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p := federatedFixture(t)
-			m := &ChallengeManager{policy: federatedPublicPolicy(t)}
 			issuer, doc := p.issuer, p.metadata
 			switch name {
 			case "issuer":
 				issuer.Issuer = "https://10.0.0.1"
 				doc.Issuer = issuer.Issuer
+				doc.AuthorizationEndpoint = "https://10.0.0.1/authorize"
+				doc.TokenEndpoint = "https://10.0.0.1/token"
+				doc.JwksURI = "https://10.0.0.1/jwks"
 			case "authorization":
 				doc.AuthorizationEndpoint = "https://127.0.0.1/authorize"
 			case "token":
@@ -56,148 +77,103 @@ func TestFederatedEndpointHostPolicy(t *testing.T) {
 			case "jwks":
 				doc.JwksURI = "https://[::1]/keys"
 			}
-			require.ErrorIs(t, m.validateFederatedMetadataHosts(t.Context(), issuer, doc), ErrFederatedConfiguration)
+			require.Error(t, validateFederatedMetadataHosts(t.Context(), policy, withStoredFederatedMetadata(t, issuer, doc, nil)))
 		})
 	}
 	p.issuer.TunneledMcpServerID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
 	p.metadata.TokenEndpoint = "https://10.0.0.1/token"
 	p.metadata.JwksURI = "https://10.0.0.1/keys"
-	require.ErrorIs(t, m.validateFederatedMetadataHosts(t.Context(), p.issuer, p.metadata), ErrFederatedConfiguration, "missing tunnel transport fails closed")
-	m.tunnels = &tunnelrouting.HTTPClient{}
-	require.NoError(t, m.validateFederatedMetadataHosts(t.Context(), p.issuer, p.metadata))
+	require.NoError(t, validateFederatedMetadataHosts(t.Context(), policy, withStoredFederatedMetadata(t, p.issuer, p.metadata, nil)), "a tunnel binding permits private server-side endpoints")
 	p.metadata.AuthorizationEndpoint = "https://10.0.0.1/authorize"
-	require.ErrorIs(t, m.validateFederatedMetadataHosts(t.Context(), p.issuer, p.metadata), ErrFederatedConfiguration, "browser redirect does not use tunnel")
+	require.Error(t, validateFederatedMetadataHosts(t.Context(), policy, withStoredFederatedMetadata(t, p.issuer, p.metadata, nil)), "browser redirect does not use tunnel")
 }
 
-func TestFederatedMetadataScopePresenceCache(t *testing.T) {
+func TestFederatedStoredMetadataScopePresence(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, scopes string
 		enabled      bool
 	}{
 		{"omitted", "", true},
-		{"null", `null`, false},
 		{"empty", `[]`, false},
 		{"excluded", `["openid","email"]`, false},
 		{"advertised", `["openid","email","offline_access"]`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			mr := miniredis.RunT(t)
-			rc := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-			t.Cleanup(func() { require.NoError(t, rc.Close()) })
 			p := federatedFixture(t)
-			m := &ChallengeManager{policy: federatedPublicPolicy(t), locks: cache.NewRedisCacheAdapter(rc)}
-			body, err := json.Marshal(p.metadata)
-			require.NoError(t, err)
-			var fields map[string]json.RawMessage
-			require.NoError(t, json.Unmarshal(body, &fields))
-			// Omit absent optional arrays: JSON null is not valid discovery evidence.
-			for name, value := range fields {
-				if string(value) == "null" {
-					delete(fields, name)
+			issuer := withStoredFederatedMetadata(t, p.issuer, p.metadata, func(fields map[string]json.RawMessage) {
+				delete(fields, "scopes_supported")
+				if tc.scopes != "" {
+					fields["scopes_supported"] = json.RawMessage(tc.scopes)
 				}
-			}
-			delete(fields, "scopes_supported")
-			if tc.scopes != "" {
-				fields["scopes_supported"] = json.RawMessage(tc.scopes)
-			}
-			body, err = json.Marshal(fields)
-			require.NoError(t, err)
-			calls := 0
-			doer := federatedHTTPDoerFunc(func(*http.Request) (*http.Response, error) {
-				calls++
-				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
 			})
-			if tc.scopes == "null" {
-				// Strict discovery rejects explicit null rather than enabling offline access.
-				_, err := m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
-				require.ErrorIs(t, err, ErrFederatedConfiguration)
-				require.Equal(t, 1, calls)
-				var shared wellknown.IssuerDocument
-				require.NoError(t, json.Unmarshal(body, &shared))
-				require.Nil(t, shared.ScopesSupported, "shared JSON decoding semantics remain unchanged")
-				return
-			}
-			for range 2 {
-				p.metadata, err = m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
-				require.NoError(t, err)
-				policy, err := p.OfflinePolicy()
-				require.NoError(t, err)
-				require.Equal(t, tc.enabled, policy.Enabled)
-			}
-			require.Equal(t, 1, calls, "second resolution must use the serialized cache entry")
+			doc, err := federatedStoredMetadata(issuer)
+			require.NoError(t, err)
+			p.metadata = doc
+			policy, err := p.OfflinePolicy()
+			require.NoError(t, err)
+			require.Equal(t, tc.enabled, policy.Enabled)
 		})
 	}
 }
 
-func TestFederatedMetadataCache(t *testing.T) {
+// A legacy stored document may hold an explicit null where federated sign-in
+// gives an omitted member a meaning, such as the client allowlist fallback
+// for offline access. Federated sign-in refuses it until a refresh replaces it.
+func TestFederatedStoredMetadataRejectsNullMembers(t *testing.T) {
 	t.Parallel()
-	mr := miniredis.RunT(t)
-	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
-	p := federatedFixture(t)
-	m := &ChallengeManager{policy: federatedPublicPolicy(t), locks: cache.NewRedisCacheAdapter(redisClient)}
-	calls := 0
-	doer := federatedHTTPDoerFunc(func(r *http.Request) (*http.Response, error) {
-		calls++
-		require.Equal(t, p.issuer.Issuer+"/.well-known/openid-configuration", r.URL.String())
-		doc := p.metadata
-		encoded, err := json.Marshal(doc)
-		require.NoError(t, err)
-		// Unrecognized raw provider extensions must never enter the metadata cache.
-		var fields map[string]any
-		require.NoError(t, json.Unmarshal(encoded, &fields))
-		// Omit absent optional arrays: JSON null is not valid discovery evidence.
-		for name, value := range fields {
-			if value == nil {
-				delete(fields, name)
-			}
-		}
-		fields["client_secret"] = "not-cacheable"
-		encoded, err = json.Marshal(fields)
-		require.NoError(t, err)
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     http.Header{"Content-Type": {"application/json"}},
-			Body:       io.NopCloser(strings.NewReader(string(encoded))),
-		}, nil
-	})
-	for range 2 {
-		doc, err := m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
-		require.NoError(t, err)
-		require.Equal(t, p.metadata.Issuer, doc.Issuer)
+	for _, name := range federatedArrayMembers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := federatedFixture(t)
+			issuer := withStoredFederatedMetadata(t, p.issuer, p.metadata, func(fields map[string]json.RawMessage) {
+				fields[name] = json.RawMessage(`null`)
+			})
+			_, err := federatedStoredMetadata(issuer)
+			require.ErrorContains(t, err, name+" is null")
+		})
 	}
-	require.Equal(t, 1, calls)
-	key := federatedMetadataCacheKey(p.organizationID, p.issuer)
-	require.Equal(t, federatedMetadataTTL, mr.TTL(key))
-	var entry federatedMetadataCacheEntry
-	require.NoError(t, m.locks.Get(t.Context(), key, &entry))
-	require.Empty(t, entry.Document.Raw())
-	encoded, err := json.Marshal(entry)
+}
+
+func TestFederatedHostLookupClassification(t *testing.T) {
+	t.Parallel()
+	require.True(t, hostLookupUnavailable(fmt.Errorf("lookup: %w", &net.DNSError{Err: "timeout", Name: "idp.example.test", IsTimeout: true})))
+	require.True(t, hostLookupUnavailable(fmt.Errorf("lookup: %w", &net.DNSError{Err: "server misbehaving", Name: "idp.example.test", IsTemporary: true})))
+	require.True(t, hostLookupUnavailable(context.DeadlineExceeded))
+	require.False(t, hostLookupUnavailable(&net.DNSError{Err: "no such host", Name: "idp.example.test", IsNotFound: true}))
+	require.False(t, hostLookupUnavailable(errors.New("address is in a blocked range")))
+}
+
+// Sign-in reads only the stored document. Federated sign-in needs OpenID
+// Connect ID tokens, so a stored document without them is refused, as is a row
+// whose metadata was never discovered.
+func TestFederatedStoredMetadataRequirements(t *testing.T) {
+	t.Parallel()
+	p := federatedFixture(t)
+	doc, err := federatedStoredMetadata(withStoredFederatedMetadata(t, p.issuer, p.metadata, nil))
 	require.NoError(t, err)
-	require.NotContains(t, string(encoded), "not-cacheable")
-	// A cache hit still rejects changed DNS answers, including browser endpoints.
-	m.policy = guardian.NewDefaultPolicy(testenv.NewTracerProvider(t), guardian.WithResolver(dns.NewMockResolver(dns.MockResolverConfig{
-		LookupIPFunc: func(context.Context, string, string) ([]net.IP, error) { return []net.IP{net.ParseIP("10.0.0.1")}, nil },
-	})))
-	_, err = m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
-	require.ErrorIs(t, err, ErrFederatedConfiguration)
-	require.Equal(t, 1, calls)
-	m.policy = federatedPublicPolicy(t)
-	mr.FastForward(federatedMetadataTTL + time.Second)
-	_, err = m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
-	require.NoError(t, err)
-	require.Equal(t, 2, calls)
-	// A live policy change creates a new key and forces discovery.
-	p.issuer.Oidc = !p.issuer.Oidc
-	_, err = m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, doer)
-	require.NoError(t, err)
-	require.Equal(t, 3, calls)
-	// Organization scope is part of the key, even for globally owned issuers.
-	_, err = m.loadFederatedMetadata(t.Context(), "other-org", p.issuer, doer)
-	require.NoError(t, err)
-	require.Equal(t, 4, calls)
+	require.Equal(t, p.metadata.TokenEndpoint, doc.TokenEndpoint)
+
+	_, err = federatedStoredMetadata(p.issuer)
+	require.ErrorContains(t, err, "no usable stored metadata")
+
+	for name, edit := range map[string]func(map[string]json.RawMessage){
+		"another issuer": func(f map[string]json.RawMessage) { f["issuer"] = json.RawMessage(`"https://idp.example.test/other"`) },
+		"no jwks_uri":    func(f map[string]json.RawMessage) { delete(f, "jwks_uri") },
+		"not OpenID":     func(f map[string]json.RawMessage) { delete(f, "id_token_signing_alg_values_supported") },
+		"unknown algorithm": func(f map[string]json.RawMessage) {
+			f["id_token_signing_alg_values_supported"] = json.RawMessage(`["none"]`)
+		},
+		"no S256": func(f map[string]json.RawMessage) {
+			f["code_challenge_methods_supported"] = json.RawMessage(`["plain"]`)
+		},
+		"no code flow":  func(f map[string]json.RawMessage) { f["response_types_supported"] = json.RawMessage(`["token"]`) },
+		"http jwks_uri": func(f map[string]json.RawMessage) { f["jwks_uri"] = json.RawMessage(`"http://idp.example.test/jwks"`) },
+	} {
+		_, err := federatedStoredMetadata(withStoredFederatedMetadata(t, p.issuer, p.metadata, edit))
+		require.Error(t, err, name)
+	}
 }
 
 func TestFederatedIssuerVersion(t *testing.T) {
@@ -224,7 +200,6 @@ func TestFederatedIssuerVersion(t *testing.T) {
 		changed = p.issuer
 		change()
 		require.NotEqual(t, original, federatedIssuerVersion(changed))
-		require.NotEqual(t, federatedMetadataCacheKey(p.organizationID, p.issuer), federatedMetadataCacheKey(p.organizationID, changed))
 	}
 }
 

@@ -1,9 +1,7 @@
 package wellknown
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -51,8 +49,6 @@ const (
 
 // IssuerProbeFailureRule decides which probe errors mean the probe failed and
 // should be retried, rather than that nothing is published at that location.
-// The callers that share this discoverer classify differently, and each keeps
-// its own rule.
 type IssuerProbeFailureRule string
 
 const (
@@ -61,12 +57,6 @@ const (
 	// any refusal or invalid document is a clean "nothing published". It is
 	// the remote session issuer rule.
 	IssuerProbeFailedOnNoResponseServerErrorOrRateLimit IssuerProbeFailureRule = "no_response_5xx_429"
-
-	// IssuerProbeFailedUnlessRefusedOrClientError treats only Speakeasy's own
-	// refusal, an invalid document, and a 4xx other than 408 and 429 as
-	// "nothing published". Everything else, including a body that could not
-	// be read, failed the probe. It is the federated sign-in rule.
-	IssuerProbeFailedUnlessRefusedOrClientError IssuerProbeFailureRule = "unless_refused_or_4xx_except_408_429"
 )
 
 // IssuerDiscoveryMode is everything a caller allows issuer discovery to do.
@@ -106,17 +96,6 @@ var MergedIssuerDiscoveryMode = IssuerDiscoveryMode{
 	AllowLoopbackHTTP: true,
 	IssuerMatch:       IssuerMatchExact,
 	ProbeFailure:      IssuerProbeFailedOnNoResponseServerErrorOrRateLimit,
-}
-
-// FederatedOIDCDiscoveryMode is federated sign-in's mode: the single OpenID
-// Connect Discovery document appended to the issuer, with loopback HTTP
-// allowed and an exact issuer match.
-var FederatedOIDCDiscoveryMode = IssuerDiscoveryMode{
-	Name:              "federated_oidc",
-	Families:          []IssuerURLFamily{IssuerURLOIDCAppended},
-	AllowLoopbackHTTP: true,
-	IssuerMatch:       IssuerMatchExact,
-	ProbeFailure:      IssuerProbeFailedUnlessRefusedOrClientError,
 }
 
 // allows reports whether the mode probes family.
@@ -182,56 +161,6 @@ func (d IssuerDiscoverer) client() (HTTPDoer, error) {
 		return nil, errIssuerDiscoveryNoTransport
 	}
 	return IssuerDiscoveryHTTPClient(d.Policy, d.Mode), nil
-}
-
-// Fetch probes the one well-known URL of family for issuerURL and returns the
-// parsed document. Callers that need exactly one document, such as federated
-// sign-in, use it instead of Discover. The URL is derived from the issuer and
-// family by the same rules Discover follows, so a caller cannot probe a
-// location the mode does not allow. A family that is not exactly one URL for
-// this issuer, such as origin_root, is refused. A document that does not name
-// issuerURL under the mode's issuer match, or lacks an authorization or token
-// endpoint, is a definitive miss: nothing usable is published there.
-func (d IssuerDiscoverer) Fetch(ctx context.Context, issuerURL string, family IssuerURLFamily) (IssuerDocument, *IssuerDiscoveryError) {
-	refuse := func(cause error) *IssuerDiscoveryError {
-		return &IssuerDiscoveryError{WellKnownURL: "", Status: 0, cause: cause, definitive: true, rule: d.Mode.ProbeFailure, responseStatus: 0}
-	}
-	if !d.Mode.allows(family) {
-		return IssuerDocument{}, refuse(fmt.Errorf("issuer discovery mode %q does not probe %s", d.Mode.Name, family))
-	}
-	single := d.Mode
-	single.Families = []IssuerURLFamily{family}
-	candidates, err := issuerProbeCandidates(issuerURL, single)
-	if err != nil {
-		return IssuerDocument{}, refuse(fmt.Errorf("compute well-known url: %w", err))
-	}
-	if len(candidates) != 1 {
-		return IssuerDocument{}, refuse(fmt.Errorf("issuer has %d %s locations; fetch needs exactly one", len(candidates), family))
-	}
-	wellKnownURL := candidates[0].url
-
-	client, err := d.client()
-	if err != nil {
-		return IssuerDocument{}, &IssuerDiscoveryError{WellKnownURL: wellKnownURL, Status: 0, cause: err, definitive: true, rule: d.Mode.ProbeFailure, responseStatus: 0}
-	}
-	doc, fetchErr := fetchIssuerDocument(ctx, client, d.Mode, wellKnownURL)
-	if fetchErr != nil {
-		d.recordProbe(ctx, wellKnownURL, family, probeOutcome(fetchErr), issuerProbeContributedNothing, fetchErr.telemetryStatus())
-		return IssuerDocument{}, fetchErr
-	}
-	if doc.Issuer == "" || !d.Mode.issuerMatches(doc.Issuer, issuerURL) || doc.AuthorizationEndpoint == "" || doc.TokenEndpoint == "" {
-		d.recordProbe(ctx, wellKnownURL, family, issuerProbeNothingPublished, issuerProbeContributedNothing, http.StatusOK)
-		return IssuerDocument{}, &IssuerDiscoveryError{
-			WellKnownURL:   wellKnownURL,
-			Status:         http.StatusOK,
-			cause:          fmt.Errorf("%w: document does not describe issuer %q with authorization and token endpoints", ErrInvalidIssuerDocument, issuerURL),
-			definitive:     true,
-			rule:           d.Mode.ProbeFailure,
-			responseStatus: 0,
-		}
-	}
-	d.recordProbe(ctx, wellKnownURL, family, issuerProbeFound, issuerProbePrimary, http.StatusOK)
-	return doc, nil
 }
 
 // IssuerDiscoveryHTTPClient is the Guardian client issuer discovery uses when

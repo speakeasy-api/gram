@@ -889,6 +889,13 @@ UPDATE remote_session_issuers
 SET deleted_at = clock_timestamp()
 WHERE id = @id;
 
+-- name: SetRemoteSessionIssuerMetadataFixture :execrows
+-- Stores the metadata document discovery would have written, so federated
+-- sign-in tests can describe an identity provider without serving discovery.
+UPDATE remote_session_issuers
+SET metadata = @metadata::jsonb, metadata_fetched_at = clock_timestamp()
+WHERE id = @id;
+
 -- name: SetMCPServerRemoteSessionIssuerFixture :execrows
 -- Test-only fixture: stamps the denormalised upstream authorization server on
 -- an MCP server. Server creation cannot set it — no client bindings exist yet —

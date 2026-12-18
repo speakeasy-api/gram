@@ -103,13 +103,14 @@ func (m *ChallengeManager) LoadFederatedProvider(ctx context.Context, organizati
 	return m.LoadFederatedLoginProvider(ctx, organizationID, issuerID, clientID, nil)
 }
 
-// LoadFederatedLoginProvider runs checkCallbackBase on the client's recorded callback base before discovery.
+// LoadFederatedLoginProvider runs checkCallbackBase on the client's recorded
+// callback base, then builds the provider from the issuer's stored metadata.
+// It makes no outbound request: discovery and host validation run when trust
+// is configured and when the issuer's metadata is refreshed.
 func (m *ChallengeManager) LoadFederatedLoginProvider(ctx context.Context, organizationID string, issuerID, clientID uuid.UUID, checkCallbackBase func(pgtype.Text) error) (*FederatedProvider, error) {
 	if organizationID == "" || issuerID == uuid.Nil || clientID == uuid.Nil {
 		return nil, ErrFederatedConfiguration
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
 	row, err := repo.New(m.db).GetTrustedRemoteSessionClientForOrganization(ctx, repo.GetTrustedRemoteSessionClientForOrganizationParams{OrganizationID: organizationID, IssuerID: issuerID, ClientID: clientID})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -122,19 +123,13 @@ func (m *ChallengeManager) LoadFederatedLoginProvider(ctx context.Context, organ
 			return nil, err
 		}
 	}
-	issuerURL, err := url.Parse(row.RemoteSessionIssuer.Issuer)
-	if err != nil || !wellknown.ValidIssuerDiscoveryURL(issuerURL) || issuerURL.RawQuery != "" || issuerURL.Fragment != "" {
-		return nil, ErrFederatedConfiguration
-	}
-	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, row.RemoteSessionIssuer.TunneledMcpServerID)
+	// Federated sign-in may be an issuer's only use: keep its stored copy on
+	// the refresh cadence. The refresh runs detached and this request keeps the
+	// stored copy, so an unusable one can recover for the next sign-in.
+	m.issuerMetadata.NoteUse(ctx, issuerMetadataUseFromRow(row.RemoteSessionIssuer))
+	doc, err := federatedStoredMetadata(row.RemoteSessionIssuer)
 	if err != nil {
 		return nil, ErrFederatedConfiguration
-	}
-	// OIDC Discovery uses the issuer path, without OAuth metadata fallbacks or
-	// the package's legacy trailing-slash issuer normalization.
-	doc, discoveryErr := m.loadFederatedMetadata(ctx, organizationID, row.RemoteSessionIssuer, doer)
-	if discoveryErr != nil {
-		return nil, discoveryErr
 	}
 	p, err := newFederatedProvider(organizationID, row.RemoteSessionIssuer, row.RemoteSessionClient, doc)
 	if err != nil {
@@ -151,34 +146,11 @@ func (m *ChallengeManager) LoadFederatedLoginProvider(ctx context.Context, organ
 }
 
 func newFederatedProvider(organizationID string, issuer repo.RemoteSessionIssuer, client repo.RemoteSessionClient, doc wellknown.IssuerDocument) (*FederatedProvider, error) {
-	issuerURL, err := url.Parse(issuer.Issuer)
-	if err != nil || !wellknown.ValidIssuerDiscoveryURL(issuerURL) || doc.Issuer != issuer.Issuer || doc.AuthorizationEndpoint == "" || doc.TokenEndpoint == "" || doc.JwksURI == "" || client.ClientID == "" {
-		return nil, ErrFederatedConfiguration
-	}
-	if err := wellknown.ValidateIssuerMetadataEndpoints(doc, issuerURL); err != nil {
-		return nil, ErrFederatedConfiguration
-	}
-	for _, endpoint := range []string{doc.AuthorizationEndpoint, doc.TokenEndpoint, doc.JwksURI} {
-		u, err := url.Parse(endpoint)
-		if err != nil || u.Fragment != "" || u.User != nil {
-			return nil, ErrFederatedConfiguration
-		}
-	}
-	jwksURL, err := url.Parse(doc.JwksURI)
-	if err != nil || jwksURL.Scheme != "https" {
-		return nil, ErrFederatedConfiguration
-	}
-	if doc.ResponseTypesSupported != nil && !slices.Contains(doc.ResponseTypesSupported, "code") {
+	if client.ClientID == "" || validateFederatedMetadata(issuer, doc) != nil {
 		return nil, ErrFederatedConfiguration
 	}
 	effectiveScopes := client.Scope
 	if !slices.Contains(effectiveScopes, "openid") || !slices.Contains(effectiveScopes, "email") {
-		return nil, ErrFederatedConfiguration
-	}
-	if len(doc.CodeChallengeMethodsSupported) > 0 && !slices.Contains(doc.CodeChallengeMethodsSupported, "S256") {
-		return nil, ErrFederatedConfiguration
-	}
-	if _, err := acceptedIDTokenAlgorithms(doc.IDTokenSigningAlgValuesSupported); err != nil {
 		return nil, ErrFederatedConfiguration
 	}
 	// Check authentication using secret presence only. Decrypt just at exchange.
@@ -315,11 +287,11 @@ func (m *ChallengeManager) ExchangeFederatedCode(ctx context.Context, p *Federat
 	if err := m.preflightFederatedSigner(p); err != nil {
 		return nil, err
 	}
+	if validateFederatedMetadata(p.issuer, p.metadata) != nil {
+		return nil, ErrFederatedConfiguration
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if err := m.validateFederatedMetadataHosts(ctx, p.issuer, p.metadata); err != nil {
-		return nil, err
-	}
 	doer, clientAuth, err := m.federatedTokenClient(ctx, p)
 	if err != nil {
 		return nil, err

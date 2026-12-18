@@ -62,9 +62,7 @@ func routeIDPCallback(req *http.Request) *http.Request {
 func beginPerClientFederation(t *testing.T, advertised bool) (context.Context, *perClientFederation) {
 	t.Helper()
 	ctx, f := newFederationLoginFixture(t, true)
-	f.provider.mu.Lock()
-	f.provider.unsupportedResponseIssuer = !advertised
-	f.provider.mu.Unlock()
+	storeFederationMetadata(t, ctx, f.ti.conn, f.remoteIssuerID, f.provider.URL, advertised)
 	setIssuerResponseIssColumn(t, ctx, f, advertised)
 	return ctx, beginFederationFromFixture(t, ctx, f)
 }
@@ -313,9 +311,7 @@ func TestFederatedLoginOperatorRequiredResponseIssuer(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, f := newFederationLoginFixture(t, true)
-			f.provider.mu.Lock()
-			f.provider.unsupportedResponseIssuer = true
-			f.provider.mu.Unlock()
+			storeFederationMetadata(t, ctx, f.ti.conn, f.remoteIssuerID, f.provider.URL, false)
 			p := beginFederationFromFixture(t, ctx, f)
 			p.issueCode(t)
 			query := url.Values{"state": {p.id}, "code": {"one-use-code"}}

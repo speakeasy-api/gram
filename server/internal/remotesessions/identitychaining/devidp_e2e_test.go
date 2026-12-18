@@ -144,6 +144,9 @@ func newDevIDPFixture(t *testing.T, opts devIDPOptions) devIDPFixture {
 		ScopesSupported:       []string{}, GrantTypesSupported: []string{}, AuthorizationGrantProfilesSupported: []string{}, ResponseTypesSupported: []string{},
 		TokenEndpointAuthMethodsSupported: []string{oauthwire.AuthMethodClientSecretPost}, CodeChallengeMethodsSupported: []string{},
 		IntrospectionEndpointAuthMethodsSupported: []string{}, IDTokenSigningAlgValuesSupported: []string{}, ClaimsSupported: []string{},
+		// The document discovery stored when the administrator added the
+		// dev-idp; federated sign-in reads only this copy.
+		Metadata: []byte(`{"issuer":"` + idp.OAuth21URL + `","authorization_endpoint":"` + idp.OAuth21URL + `/authorize","token_endpoint":"` + idp.OAuth21URL + `/token","jwks_uri":"` + idp.OAuth21URL + `/.well-known/jwks.json","response_types_supported":["code"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["client_secret_post"],"scopes_supported":["openid","email","profile"],"id_token_signing_alg_values_supported":["RS256","ES256"]}`),
 	})
 	require.NoError(t, err)
 	idpClient, err := q.CreateRemoteSessionClientFixture(ctx, repo.CreateRemoteSessionClientFixtureParams{

@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,6 +31,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -129,7 +132,17 @@ func newTestServiceWithHosts(t *testing.T, hosts authserver.Hosts, revoker users
 	ctx = authztest.InitAuthContext(t, ctx, conn, sessionManager)
 	authzEngine := authz.NewEngine(logger, conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
 
-	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{}, guardianOpts...)
+	// Fixture identity providers live under example.com, which must not depend
+	// on real DNS when trust configuration checks their hosts.
+	exampleHosts := guardian.WithResolver(dns.NewMockResolver(dns.MockResolverConfig{
+		LookupIPFunc: func(ctx context.Context, network, host string) ([]net.IP, error) {
+			if strings.HasSuffix(host, ".example.com") {
+				return []net.IP{net.ParseIP("93.184.215.14")}, nil
+			}
+			return net.DefaultResolver.LookupIP(ctx, network, host)
+		},
+	}))
+	guardianPolicy, err := guardian.NewUnsafePolicy(tracerProvider, []string{}, append([]func(*guardian.Policy){exampleHosts}, guardianOpts...)...)
 	require.NoError(t, err)
 
 	var tokenRevoker usersessions.TokenRevoker = chatSessionsManager

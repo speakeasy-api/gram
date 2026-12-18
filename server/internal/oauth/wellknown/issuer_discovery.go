@@ -609,12 +609,6 @@ func (e *IssuerDiscoveryError) Transient() bool {
 			return false
 		}
 		return e.Status == 0 || e.Status >= http.StatusInternalServerError || e.Status == http.StatusTooManyRequests
-	case IssuerProbeFailedUnlessRefusedOrClientError:
-		if e.definitive || errors.Is(e, ErrInvalidIssuerDocument) {
-			return false
-		}
-		clientError := e.Status >= http.StatusBadRequest && e.Status < http.StatusInternalServerError
-		return !clientError || e.Status == http.StatusRequestTimeout || e.Status == http.StatusTooManyRequests
 	default:
 		return true
 	}

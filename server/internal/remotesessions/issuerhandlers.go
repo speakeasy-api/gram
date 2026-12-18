@@ -43,9 +43,6 @@ const (
 
 	// issuerRefreshDiscovery re-reads a stored issuer's metadata.
 	issuerRefreshDiscovery wellknown.IssuerDiscoveryCaller = "remote_session_issuer_refresh"
-
-	// federatedSignInDiscovery loads the OpenID document for federated sign-in.
-	federatedSignInDiscovery wellknown.IssuerDiscoveryCaller = "federated_sign_in"
 )
 
 // resolveIssuerTunnelBinding validates a non-empty issuer tunnel binding. The

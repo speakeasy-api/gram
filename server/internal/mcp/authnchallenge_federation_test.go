@@ -398,6 +398,7 @@ func newFederationLoginFixture(t *testing.T, memberAllowed bool, offline ...bool
 		ScopesSupported: scopes, GrantTypesSupported: []string{"authorization_code"}, ResponseTypesSupported: []string{"code"}, TokenEndpointAuthMethodsSupported: []string{"client_secret_basic"}, CodeChallengeMethodsSupported: []string{"S256"}, IDTokenSigningAlgValuesSupported: []string{"ES256"}, AuthorizationResponseIssParameterSupported: pgtype.Bool{Bool: true, Valid: true},
 	})
 	require.NoError(t, err)
+	storeFederationMetadata(t, ctx, ti.conn, remote.ID, provider.URL, true)
 	secrets := clientsecretstest.New(t, ti.conn, ti.enc)
 	owner := clientsecrets.OwnerOf(conv.ToPGText(ac.ActiveOrganizationID), uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 	// Insert an unselected client first: selection must follow the explicit FK.

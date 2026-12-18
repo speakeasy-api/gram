@@ -122,13 +122,15 @@ func TestFederatedExplicitDelegationRetry(t *testing.T) {
 				if scenario == "issuer_trailing_slash" {
 					issuer = f.provider.URL + "/"
 				}
-				f.provider.mu.Lock()
-				f.provider.metadataIssuer = issuer
-				f.provider.mu.Unlock()
 				_, err := remotesessionsrepo.New(f.ti.conn).UpdateOrganizationRemoteSessionIssuer(ctx, remotesessionsrepo.UpdateOrganizationRemoteSessionIssuerParams{
 					ID: f.remoteIssuerID, OrganizationID: conv.ToPGText(f.organizationID), Issuer: conv.ToPGText(issuer),
 				})
 				require.NoError(t, err)
+				// Rediscovered metadata for the new issuer string: the stored
+				// document is usable, so only the binding check can refuse.
+				metadata := federationProviderMetadata(f.provider.URL, true)
+				metadata["issuer"] = issuer
+				storeFederationMetadataDocument(t, ctx, f.ti.conn, f.remoteIssuerID, metadata)
 				// Stable issuer/client UUIDs must not authorize a different issuer string.
 				require.Equal(t, f.remoteIssuerID, state.FederatedBinding.IssuerID)
 				require.Equal(t, f.clientID, state.FederatedBinding.ClientID)

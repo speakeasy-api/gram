@@ -8554,6 +8554,27 @@ func (q *Queries) SetRemoteSessionClientProjectFixture(ctx context.Context, arg 
 	return err
 }
 
+const setRemoteSessionIssuerMetadataFixture = `-- name: SetRemoteSessionIssuerMetadataFixture :execrows
+UPDATE remote_session_issuers
+SET metadata = $1::jsonb, metadata_fetched_at = clock_timestamp()
+WHERE id = $2
+`
+
+type SetRemoteSessionIssuerMetadataFixtureParams struct {
+	Metadata []byte
+	ID       uuid.UUID
+}
+
+// Stores the metadata document discovery would have written, so federated
+// sign-in tests can describe an identity provider without serving discovery.
+func (q *Queries) SetRemoteSessionIssuerMetadataFixture(ctx context.Context, arg SetRemoteSessionIssuerMetadataFixtureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRemoteSessionIssuerMetadataFixture, arg.Metadata, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setRemoteSessionIssuerOmitScopeFallbackFixture = `-- name: SetRemoteSessionIssuerOmitScopeFallbackFixture :execrows
 UPDATE remote_session_issuers
 SET omit_scope_fallback = $1

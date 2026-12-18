@@ -1,6 +1,7 @@
 package remotesessions
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,22 +10,15 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 )
-
-const federatedMetadataTTL = time.Minute
-
-type federatedMetadataCacheEntry struct {
-	Document  wellknown.IssuerDocument `json:"Document"`
-	ExpiresAt time.Time                `json:"ExpiresAt"`
-	// The shared issuer document serializes nil scopes as null. Preserve omission
-	// only in this OIDC cache, where it controls the offline-access override.
-	ScopesOmitted bool `json:"ScopesOmitted"`
-}
 
 // updated_at changes on JWKS cache writes as well as administrator edits. Bind
 // the effective configuration instead, excluding only cache state/timestamps.
@@ -46,118 +40,136 @@ func federatedIssuerVersion(issuer repo.RemoteSessionIssuer) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func federatedMetadataCacheKey(organizationID string, issuer repo.RemoteSessionIssuer) string {
-	encoded, _ := json.Marshal([]string{organizationID, issuer.ID.String(), issuer.Issuer, federatedIssuerVersion(issuer)})
-	sum := sha256.Sum256(encoded)
-	return "federated-oidc-metadata:v3:" + hex.EncodeToString(sum[:])
-}
-
-// validateFederatedHost applies preflight DNS/IP policy as well as the runtime
-// Guardian dial checks. A tunnel binding permits private server-side endpoints
-// only: browser redirects never traverse that tunnel and remain policy checked.
-func (m *ChallengeManager) validateFederatedHost(ctx context.Context, rawURL string, tunneled bool) error {
-	u, err := url.Parse(rawURL)
-	if err != nil || !wellknown.ValidIssuerDiscoveryURL(u) || u.Fragment != "" {
-		return ErrFederatedConfiguration
+// federatedStoredMetadata reads the merged metadata document discovery stored
+// on the issuer row and checks it can serve federated sign-in. Sign-in reads
+// only this copy: it never runs discovery or resolves a metadata host.
+func federatedStoredMetadata(issuer repo.RemoteSessionIssuer) (wellknown.IssuerDocument, error) {
+	doc, err := decodeStoredIssuerDocument(issuer)
+	if err != nil {
+		return wellknown.IssuerDocument{}, fmt.Errorf("issuer has no usable stored metadata; refresh its metadata: %w", err)
 	}
-	if tunneled {
-		if m.tunnels == nil {
-			return ErrFederatedConfiguration
-		}
-		return nil
-	}
-	if m.policy == nil {
-		return ErrFederatedConfiguration
-	}
-	if err := m.policy.ValidateHost(ctx, u.Hostname()); err != nil {
-		var networkError net.Error
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && (networkError.Timeout() || networkError.Temporary())) {
-			return fmt.Errorf("%w: %w", ErrFederatedUnavailable, err)
-		}
-		return ErrFederatedConfiguration
-	}
-	return nil
-}
-
-func (m *ChallengeManager) validateFederatedMetadataHosts(ctx context.Context, issuer repo.RemoteSessionIssuer, doc wellknown.IssuerDocument) error {
-	if doc.Issuer != issuer.Issuer {
-		return ErrFederatedConfiguration
-	}
-	issuerURL, err := url.Parse(issuer.Issuer)
-	if err != nil || wellknown.ValidateIssuerMetadataEndpoints(doc, issuerURL) != nil {
-		return ErrFederatedConfiguration
-	}
-	if err := m.validateFederatedHost(ctx, doc.AuthorizationEndpoint, false); err != nil {
-		return err
-	}
-	for _, endpoint := range []string{issuer.Issuer, doc.TokenEndpoint, doc.JwksURI} {
-		if err := m.validateFederatedHost(ctx, endpoint, issuer.TunneledMcpServerID.Valid); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// This cache contains only the typed discovery document, never a client row,
-// encrypted/decrypted secret, or raw discovery extensions. Hits still pass live
-// issuer configuration and host validation. Outages fall back to bounded fetch;
-// expired cache entries are never used as stale metadata.
-func (m *ChallengeManager) loadFederatedMetadata(ctx context.Context, organizationID string, issuer repo.RemoteSessionIssuer, doer httpDoer) (wellknown.IssuerDocument, error) {
-	if err := m.validateFederatedHost(ctx, issuer.Issuer, issuer.TunneledMcpServerID.Valid); err != nil {
+	if err := rejectNullFederatedMembers(issuer.Metadata); err != nil {
 		return wellknown.IssuerDocument{}, err
 	}
-	key := federatedMetadataCacheKey(organizationID, issuer)
-	if m.locks != nil {
-		var entry federatedMetadataCacheEntry
-		if m.locks.Get(ctx, key, &entry) == nil && entry.ExpiresAt.After(time.Now()) {
-			entry.restoreScopePresence()
-			if err := m.validateFederatedMetadataHosts(ctx, issuer, entry.Document); err != nil {
-				return wellknown.IssuerDocument{}, err
-			}
-			return entry.Document, nil
-		}
-	}
-	discoverer := wellknown.IssuerDiscoverer{
-		Caller: federatedSignInDiscovery,
-		Mode:   wellknown.FederatedOIDCDiscoveryMode,
-		Client: doer,
-		Policy: nil,
-		Logger: m.logger,
-	}
-	doc, discoveryErr := discoverer.Fetch(ctx, issuer.Issuer, wellknown.IssuerURLOIDCAppended)
-	if discoveryErr != nil {
-		if !discoveryErr.Transient() {
-			return wellknown.IssuerDocument{}, ErrFederatedConfiguration
-		}
-		return wellknown.IssuerDocument{}, fmt.Errorf("%w: %w", ErrFederatedUnavailable, discoveryErr)
-	}
-	normalizeFederatedScopePresence(&doc)
-	if err := m.validateFederatedMetadataHosts(ctx, issuer, doc); err != nil {
+	if err := validateFederatedMetadata(issuer, doc); err != nil {
 		return wellknown.IssuerDocument{}, err
-	}
-	if m.locks != nil {
-		// Cache write failure does not invalidate successfully validated discovery.
-		_ = m.locks.Set(ctx, key, federatedMetadataCacheEntry{Document: doc, ExpiresAt: time.Now().Add(federatedMetadataTTL), ScopesOmitted: doc.ScopesSupported == nil}, federatedMetadataTTL)
 	}
 	return doc, nil
 }
 
-// normalizeFederatedScopePresence applies offline-access policy only to OIDC
-// login discovery. Shared OAuth discovery retains its existing null semantics.
-// The probe has already validated JSON and retains the original wire document.
-func normalizeFederatedScopePresence(doc *wellknown.IssuerDocument) {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(doc.Raw(), &fields) == nil {
-		if _, present := fields["scopes_supported"]; present && doc.ScopesSupported == nil {
-			doc.ScopesSupported = []string{}
+// federatedArrayMembers are the metadata lists federated sign-in reads. The
+// stored decoder tolerates a legacy JSON null as an omitted member, but for
+// these an omission has a meaning (such as falling back to the client's scope
+// allowlist), so a null must not stand in for one.
+var federatedArrayMembers = []string{"scopes_supported", "response_types_supported", "token_endpoint_auth_methods_supported", "code_challenge_methods_supported", "id_token_signing_alg_values_supported"}
+
+func rejectNullFederatedMembers(metadata []byte) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(metadata, &members); err != nil {
+		return fmt.Errorf("issuer has no usable stored metadata; refresh its metadata: %w", err)
+	}
+	for _, name := range federatedArrayMembers {
+		if raw, ok := members[name]; ok && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return fmt.Errorf("issuer metadata %s is null; refresh its metadata", name)
 		}
 	}
+	return nil
 }
 
-func (entry *federatedMetadataCacheEntry) restoreScopePresence() {
-	if entry.ScopesOmitted {
-		entry.Document.ScopesSupported = nil
-	} else if entry.Document.ScopesSupported == nil {
-		entry.Document.ScopesSupported = []string{}
+// validateFederatedMetadata checks the capabilities federated sign-in needs
+// from an issuer's metadata: OpenID Connect ID tokens signed with an algorithm
+// the verifier accepts, an HTTPS JWKS URI, the authorization code flow and S256
+// PKCE. The exact issuer match is the shared discovery's issuer check.
+func validateFederatedMetadata(issuer repo.RemoteSessionIssuer, doc wellknown.IssuerDocument) error {
+	issuerURL, err := url.Parse(issuer.Issuer)
+	if err != nil || !wellknown.ValidIssuerDiscoveryURL(issuerURL) || issuerURL.RawQuery != "" || issuerURL.Fragment != "" {
+		return errors.New("issuer URL is not a valid identity provider issuer")
 	}
+	switch {
+	case doc.Issuer != issuer.Issuer:
+		return errors.New("issuer metadata names a different issuer")
+	case doc.AuthorizationEndpoint == "", doc.TokenEndpoint == "":
+		return errors.New("issuer metadata advertises no authorization or token endpoint")
+	case doc.JwksURI == "":
+		return errors.New("issuer metadata advertises no jwks_uri")
+	case len(doc.IDTokenSigningAlgValuesSupported) == 0:
+		return errors.New("issuer metadata does not advertise OpenID Connect ID token signing algorithms")
+	}
+	if err := wellknown.ValidateIssuerMetadataEndpoints(doc, issuerURL); err != nil {
+		return fmt.Errorf("issuer metadata endpoints are invalid: %w", err)
+	}
+	for _, endpoint := range []string{doc.AuthorizationEndpoint, doc.TokenEndpoint, doc.JwksURI} {
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Fragment != "" || u.User != nil {
+			return fmt.Errorf("issuer metadata endpoint %q is invalid", endpoint)
+		}
+	}
+	if jwksURL, err := url.Parse(doc.JwksURI); err != nil || jwksURL.Scheme != "https" {
+		return errors.New("issuer metadata jwks_uri must use https")
+	}
+	if doc.ResponseTypesSupported != nil && !slices.Contains(doc.ResponseTypesSupported, "code") {
+		return errors.New("issuer metadata does not advertise the code response type")
+	}
+	if len(doc.CodeChallengeMethodsSupported) > 0 && !slices.Contains(doc.CodeChallengeMethodsSupported, "S256") {
+		return errors.New("issuer metadata does not advertise S256 PKCE")
+	}
+	if _, err := acceptedIDTokenAlgorithms(doc.IDTokenSigningAlgValuesSupported); err != nil {
+		return fmt.Errorf("issuer metadata: %w", err)
+	}
+	return nil
+}
+
+// ErrFederatedHostLookupUnavailable marks a host check that could not finish
+// because DNS timed out or failed temporarily. It says nothing about whether
+// the host is allowed, so callers retry instead of refusing the metadata.
+var ErrFederatedHostLookupUnavailable = errors.New("identity provider host lookup is temporarily unavailable")
+
+func hostLookupUnavailable(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	dnsErr, ok := errors.AsType[*net.DNSError](err)
+	return ok && (dnsErr.IsTimeout || dnsErr.IsTemporary)
+}
+
+// validateFederatedMetadataHosts applies Guardian's host policy to the stored
+// metadata's endpoints. It resolves DNS, so it runs when trust is configured
+// and when the issuer's metadata is written, never during sign-in. A tunnel
+// binding permits private server-side endpoints only: browser redirects never
+// traverse that tunnel and remain policy checked.
+func validateFederatedMetadataHosts(ctx context.Context, policy *guardian.Policy, issuer repo.RemoteSessionIssuer) error {
+	doc, err := federatedStoredMetadata(issuer)
+	if err != nil {
+		return err
+	}
+	if policy == nil {
+		return errors.New("no outbound host policy to validate identity provider hosts")
+	}
+	check := func(rawURL string, tunneled bool) error {
+		if tunneled {
+			return nil
+		}
+		u, err := url.Parse(rawURL)
+		if err != nil {
+			return fmt.Errorf("identity provider endpoint %q is invalid", rawURL)
+		}
+		// The policy's reason stays out of the message: it can name resolved
+		// addresses and blocked ranges.
+		if err := policy.ValidateHost(ctx, u.Hostname()); err != nil {
+			if hostLookupUnavailable(err) {
+				return fmt.Errorf("%w: identity provider host %q could not be resolved", ErrFederatedHostLookupUnavailable, u.Hostname())
+			}
+			return fmt.Errorf("identity provider host %q is not allowed by the outbound network policy", u.Hostname())
+		}
+		return nil
+	}
+	if err := check(doc.AuthorizationEndpoint, false); err != nil {
+		return err
+	}
+	for _, endpoint := range []string{issuer.Issuer, doc.TokenEndpoint, doc.JwksURI} {
+		if err := check(endpoint, issuer.TunneledMcpServerID.Valid); err != nil {
+			return err
+		}
+	}
+	return nil
 }

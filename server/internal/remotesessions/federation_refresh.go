@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oautherr"
 	"github.com/speakeasy-api/gram/server/internal/usersessions/jwks"
 )
@@ -81,11 +83,11 @@ func (m *ChallengeManager) RefreshFederatedIdentity(ctx context.Context, p *Fede
 	if err := m.preflightFederatedSigner(p); err != nil {
 		return nil, federatedRefreshSetupError(err)
 	}
+	if validateFederatedMetadata(p.issuer, p.metadata) != nil {
+		return nil, federatedRefreshSetupError(ErrFederatedConfiguration)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if err := m.validateFederatedMetadataHosts(ctx, p.issuer, p.metadata); err != nil {
-		return nil, federatedRefreshSetupError(err)
-	}
 	doer, auth, err := m.federatedTokenClient(ctx, p)
 	if err != nil {
 		return nil, federatedRefreshSetupError(err)
@@ -138,10 +140,28 @@ func classifyFederatedRefreshVerificationError(err error) error {
 // response to cause unbounded allocation; one extra byte detects truncation.
 const maxFederatedRefreshResponseBytes = 64 << 10
 
+// federatedRefreshNeverSent reports a transport error that happened before a
+// connection to the token endpoint existed: name resolution, a refused dial or
+// the outbound policy blocking the address. The refresh token was not
+// transmitted, so the claim can be released and retried.
+func federatedRefreshNeverSent(err error) bool {
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return true
+	}
+	if errors.Is(err, guardian.ErrBadHost) {
+		return true
+	}
+	opErr, ok := errors.AsType[*net.OpError](err)
+	return ok && opErr.Op == "dial"
+}
+
 func postFederatedRefresh(logger *slog.Logger, doer httpDoer, req *http.Request) (tokenResponse, time.Time, error) {
 	var zero tokenResponse
 	resp, err := doer.Do(req)
 	if err != nil {
+		if federatedRefreshNeverSent(err) {
+			return zero, time.Time{}, &FederatedRefreshError{Kind: FederatedRefreshSetupRetryable, RetryAfter: 0}
+		}
 		return zero, time.Time{}, &FederatedRefreshError{Kind: FederatedRefreshAmbiguous, RetryAfter: 0}
 	}
 	defer func() { _ = resp.Body.Close() }()

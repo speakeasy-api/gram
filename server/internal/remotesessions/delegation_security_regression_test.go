@@ -2,21 +2,14 @@ package remotesessions
 
 import (
 	"context"
-	"io"
-	"net"
-	"net/http"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/dns"
-	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
@@ -109,36 +102,6 @@ func TestDelegationVerificationFailureQuarantinesRotation(t *testing.T) {
 	}
 }
 
-func TestFederatedMetadataClassifiesDependencyFailures(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name   string
-		status int
-		cause  error
-		want   error
-	}{
-		{"timeout", 0, context.DeadlineExceeded, ErrFederatedUnavailable},
-		{"unavailable", 503, nil, ErrFederatedUnavailable},
-		{"invalid registration", 404, nil, ErrFederatedConfiguration},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			p := federatedFixture(t)
-			m := &ChallengeManager{policy: federatedPublicPolicy(t)}
-			_, err := m.loadFederatedMetadata(t.Context(), p.organizationID, p.issuer, federatedHTTPDoerFunc(func(*http.Request) (*http.Response, error) {
-				if tc.cause != nil {
-					return nil, tc.cause
-				}
-				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader("unavailable"))}, nil
-			}))
-			require.ErrorIs(t, err, tc.want)
-			if tc.cause != nil {
-				require.ErrorIs(t, err, tc.cause)
-			}
-		})
-	}
-}
-
 func TestFederatedProviderDatabaseTimeoutIsNotConfiguration(t *testing.T) {
 	t.Parallel()
 	s, _, _, b, _ := newDelegationUnitFixture(t)
@@ -146,18 +109,6 @@ func TestFederatedProviderDatabaseTimeoutIsNotConfiguration(t *testing.T) {
 	defer cancel()
 	m := &ChallengeManager{db: s.db}
 	_, err := m.LoadFederatedProvider(ctx, b.OrganizationID, b.IssuerID, b.ClientID)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.NotErrorIs(t, err, ErrFederatedConfiguration)
-}
-
-func TestFederatedMetadataDNSDeadlineIsTemporary(t *testing.T) {
-	t.Parallel()
-	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t), guardian.WithResolver(dns.NewMockResolver(dns.MockResolverConfig{
-		LookupIPFunc: func(context.Context, string, string) ([]net.IP, error) { return nil, context.DeadlineExceeded },
-	})))
-	m := &ChallengeManager{policy: policy}
-	err := m.validateFederatedHost(t.Context(), "https://idp.example.test", false)
-	require.ErrorIs(t, err, ErrFederatedUnavailable)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NotErrorIs(t, err, ErrFederatedConfiguration)
 }

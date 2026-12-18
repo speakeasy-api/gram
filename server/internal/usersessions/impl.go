@@ -99,6 +99,10 @@ type Service struct {
 	// half a revocation, so the two are driven together.
 	revoker *remotesessions.UpstreamRevoker
 
+	// guardianPolicy checks a trusted identity provider's metadata hosts when
+	// an organization issuer is configured to trust it.
+	guardianPolicy *guardian.Policy
+
 	// verifyLimiter bounds the VerifyURL handler, keyed per project. That
 	// endpoint is the only one that makes Speakeasy issue an outbound request to
 	// a caller-chosen host, and the resolver's guardian client carries no
@@ -155,6 +159,7 @@ func NewService(aiCatalog *aivendors.Store, logger *slog.Logger, tracerProvider 
 		assistantCallbackPrefixes:    nil,
 		cimdResolver:                 cimd.NewResolver(guardianPolicy, meterProvider, logger),
 		revoker:                      remotesessions.NewUpstreamRevoker(logger, tracerProvider, meterProvider, db, enc, clientSecrets, upstreamTokens, guardianPolicy, tunnels, assertionSigners...),
+		guardianPolicy:               guardianPolicy,
 		verifyLimiter: ratelimit.New(verifyStore, "cimd-url-verify",
 			ratelimit.PerMinute(verifyRatePerMin).WithBurst(verifyRateBurst),
 			ratelimit.WithMetrics(meterProvider)),
