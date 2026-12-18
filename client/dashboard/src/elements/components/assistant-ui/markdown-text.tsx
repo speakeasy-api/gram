@@ -12,6 +12,7 @@ import { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { MarkdownAnchor } from "@/elements/components/markdown-anchor";
+import { MarkdownImage } from "@/elements/components/markdown-image";
 import { TooltipIconButton } from "@/elements/components/assistant-ui/tooltip-icon-button";
 import { useMarkdownLink } from "@/elements/contexts/MarkdownLinkContext";
 import { cn } from "@/lib/utils";
@@ -26,10 +27,13 @@ const MarkdownTextImpl = () => {
 
   // react-markdown strips hrefs with an unknown URI scheme (its XSS guard), so
   // a host entity scheme like `gram:…` would be blanked before the anchor sees
-  // it. Preserve any href the host resolver claims; sanitize everything else.
+  // it. Preserve any link href the host resolver claims; sanitize everything
+  // else, including every image `src`.
   const urlTransform = useCallback(
-    (url: string) =>
-      resolveLink && resolveLink(url) !== null ? url : defaultUrlTransform(url),
+    (url: string, key: string) =>
+      key === "href" && resolveLink && resolveLink(url) !== null
+        ? url
+        : defaultUrlTransform(url),
     [resolveLink],
   );
 
@@ -154,6 +158,7 @@ const defaultComponents = memoizeMarkdownComponents({
     />
   ),
   a: MarkdownAnchor,
+  img: MarkdownImage,
   blockquote: ({ className, ...props }) => (
     <blockquote
       className={cn("aui-md-blockquote border-l-2 pl-6 italic", className)}

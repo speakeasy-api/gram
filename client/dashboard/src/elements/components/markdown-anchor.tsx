@@ -1,5 +1,6 @@
 import { type ComponentPropsWithoutRef, memo } from "react";
 
+import { InsideMarkdownLinkContext } from "@/elements/contexts/InsideMarkdownLinkContext";
 import { useMarkdownLink } from "@/elements/contexts/MarkdownLinkContext";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +50,9 @@ export const MarkdownAnchor = memo(function MarkdownAnchor({
         rel={rel}
         {...props}
       >
-        {children}
+        <InsideMarkdownLinkContext.Provider value>
+          {children}
+        </InsideMarkdownLinkContext.Provider>
       </LinkComponent>
     );
   }
@@ -62,7 +65,9 @@ export const MarkdownAnchor = memo(function MarkdownAnchor({
       rel={rel}
       {...props}
     >
-      {children}
+      <InsideMarkdownLinkContext.Provider value>
+        {children}
+      </InsideMarkdownLinkContext.Provider>
     </a>
   );
 });

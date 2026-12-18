@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 
 import { MarkdownLinkProvider } from "@/elements/contexts/MarkdownLinkContext";
 import { MarkdownAnchor } from "@/elements/components/markdown-anchor";
+import { MarkdownImage } from "@/elements/components/markdown-image";
 import { cn } from "@/lib/utils";
 import type { LinkResolver, MarkdownLinkComponent } from "@/elements/types";
 
@@ -55,11 +56,13 @@ const MarkdownImpl: FC<MarkdownProps> = ({
   linkComponent,
   extraRemarkPlugins,
 }) => {
-  // Preserve hrefs the resolver claims (e.g. a `gram:…` entity scheme) that
-  // react-markdown would otherwise strip as an unknown protocol; sanitize the
-  // rest with the default transform.
-  const urlTransform = (url: string) =>
-    resolveLink && resolveLink(url) !== null ? url : defaultUrlTransform(url);
+  // Preserve link hrefs the resolver claims (e.g. a `gram:…` entity scheme)
+  // that react-markdown would otherwise strip as an unknown protocol; sanitize
+  // the rest, including every image `src`, with the default transform.
+  const urlTransform = (url: string, key: string) =>
+    key === "href" && resolveLink && resolveLink(url) !== null
+      ? url
+      : defaultUrlTransform(url);
   const remarkPlugins = extraRemarkPlugins
     ? [remarkGfm, ...extraRemarkPlugins]
     : GFM_ONLY;
@@ -162,6 +165,7 @@ const markdownComponents: Components = {
     />
   ),
   a: MarkdownAnchor,
+  img: MarkdownImage,
   blockquote: ({ className, ...props }) => (
     <blockquote
       className={cn("aui-md-blockquote border-l-2 pl-6 italic", className)}
