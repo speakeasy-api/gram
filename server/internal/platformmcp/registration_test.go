@@ -58,18 +58,18 @@ func TestValidateCatalogRegistrationRequest(t *testing.T) {
 	})
 }
 
-func TestOperationReceiptFromRowPreservesRegistrationAssociation(t *testing.T) {
+func TestOperationReceiptFromRowPreservesServerAssociation(t *testing.T) {
 	t.Parallel()
 
-	registrationID := uuid.New()
+	mcpServerID := uuid.New()
 	receipt := operationReceiptFromRow(platformrepo.PlatformMcpOperationReceipt{
-		ID:             uuid.New(),
-		RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true},
-		Status:         receiptStatusPending,
+		ID:          uuid.New(),
+		McpServerID: uuid.NullUUID{UUID: mcpServerID, Valid: true},
+		Status:      receiptStatusPending,
 	}, false)
 
-	require.Equal(t, registrationID, receipt.RegistrationID.UUID)
-	require.True(t, receipt.RegistrationID.Valid)
+	require.Equal(t, mcpServerID, receipt.McpServerID.UUID)
+	require.True(t, receipt.McpServerID.Valid)
 	require.Equal(t, receiptStatusPending, receipt.Status)
 }
 

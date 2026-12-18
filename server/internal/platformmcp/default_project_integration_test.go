@@ -40,7 +40,7 @@ func TestDefaultableSetupToolsKeepAuthorizationAndMakeTheProjectOptional(t *test
 	registerCatalogRegistrationTool(live, registrations)
 	registerRemoteRegistrationTool(live, registrations)
 	registerIdentityProviderTool(live, registrations)
-	registerReadinessTools(live, &ReadinessService{})
+	registerReadinessTools(live, &RegistrationService{readiness: &ReadinessService{}})
 	registerPluginTools(live, nil)
 
 	_, unavailable := newServer(nil, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, nil, CatalogDescriptor{})
@@ -134,16 +134,17 @@ func TestSetupToolsActOnTheDefaultProjectWhenNoneIsNamed(t *testing.T) {
 	}}, gate, store).
 		WithDirectRemoteInspector(&testDirectRemoteInspector{inspection: DirectRemoteInspection{CanonicalURL: "https://remote.example.test/mcp", Transport: "streamable-http", Trust: "user_supplied_unreviewed"}}).
 		WithIdentityProviderAttachment(attachment).
-		WithDashboardURL(dashboardURL)
+		WithDashboardURL(dashboardURL).
+		WithCardReadAccess(testAuthzEngine(t, conn))
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registerCatalogRegistrationTool(reg, registrations)
 	registerRemoteRegistrationTool(reg, registrations)
 	registerIdentityProviderTool(reg, registrations)
-	registerReadinessTools(reg, NewReadinessService(store, gate, nil, allowBudget(), nil))
+	registerReadinessTools(reg, liveServerRegistrations(t, conn, store, gate, NewReadinessService(store, gate, nil, allowBudget(), nil)))
 
-	callerCtx := ContextWithPrincipal(ctx, principal)
-	withoutDefaultCtx := ContextWithPrincipal(ctx, withoutDefault)
+	callerCtx := liveServerCallContext(ctx, principal)
+	withoutDefaultCtx := liveServerCallContext(ctx, withoutDefault)
 
 	// An omitted project uses the default project.
 	{
@@ -186,7 +187,7 @@ func TestSetupToolsActOnTheDefaultProjectWhenNoneIsNamed(t *testing.T) {
 		reg.withExternalAuthorizer(allowExternalCallAuthorizer{})
 		reg.server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 			return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-				return next(contextWithPrincipal(ctx, principal), method, req)
+				return next(liveServerCallContext(ctx, principal), method, req)
 			}
 		})
 		result, err := connectTestClient(t, reg.server).CallTool(ctx, &mcp.CallToolParams{Name: "attach_platform_mcp_identity_provider", Arguments: map[string]any{"project_slug": namedProject.Slug, "mcp_id": remote.MCPID, "confirmed": true}})

@@ -85,9 +85,7 @@ func TestGenerator13HeldPublication(t *testing.T) {
 							return nil
 						}))
 					}
-					for name, content := range historical {
-						f.mock.lastPushedFiles[name] = content
-					}
+					maps.Copy(f.mock.lastPushedFiles, historical)
 					f.mock.lastPushedFiles[".claude-plugin/marketplace.json"] = []byte(`{"name":"synthetic-marketplace","plugins":[{"name":"synthetic-example-observability","source":"./synthetic-example-observability"}]}`)
 
 					if partial {

@@ -19,7 +19,7 @@ func TestProviderAuthorizationFingerprintUsesOnlyDurableIdentity(t *testing.T) {
 	identity := ProviderAuthorizationIdentity{
 		OrganizationID:         "organization",
 		Subject:                urn.NewUserSubject("user"),
-		RegistrationID:         uuid.New(),
+		McpServerID:            uuid.New(),
 		RemoteSessionID:        uuid.New(),
 		RemoteSessionUpdatedAt: time.Now().UTC(),
 		RemoteSessionClientID:  uuid.New(),
@@ -39,25 +39,13 @@ func TestProviderAuthorizationFingerprintUsesOnlyDurableIdentity(t *testing.T) {
 	require.NotEqual(t, first, changed, "token refresh or reauthorization updates the durable session timestamp")
 }
 
-func TestAssistantReadinessFingerprintBindsTheActor(t *testing.T) {
-	t.Parallel()
-
-	providerFingerprint := "provider-fingerprint"
-	first := assistantReadinessFingerprint(providerFingerprint, "user-one", SurfaceProjectAssistant)
-
-	require.Len(t, first, 64)
-	require.Equal(t, first, assistantReadinessFingerprint(providerFingerprint, "user-one", SurfaceProjectAssistant))
-	require.NotEqual(t, first, assistantReadinessFingerprint(providerFingerprint, "user-two", SurfaceProjectAssistant))
-	require.NotEqual(t, first, assistantReadinessFingerprint(providerFingerprint, "user-one", SurfaceDashboard))
-}
-
 func TestProviderAuthorizationFingerprintUsesDistinctAbsenceDomains(t *testing.T) {
 	t.Parallel()
 
 	identity := ProviderAuthorizationIdentity{
 		OrganizationID:        "organization",
 		Subject:               urn.NewUserSubject("user"),
-		RegistrationID:        uuid.New(),
+		McpServerID:           uuid.New(),
 		RemoteSessionIssuerID: uuid.New(),
 		Absence:               "no_client",
 	}
@@ -83,7 +71,7 @@ func TestProviderAuthorizationFingerprintRejectsActiveSessionWithoutIssuer(t *te
 	_, err := ProviderAuthorizationFingerprint(ProviderAuthorizationIdentity{
 		OrganizationID:         "organization",
 		Subject:                urn.NewUserSubject("user"),
-		RegistrationID:         uuid.New(),
+		McpServerID:            uuid.New(),
 		RemoteSessionID:        uuid.New(),
 		RemoteSessionUpdatedAt: time.Now().UTC(),
 		RemoteSessionClientID:  uuid.New(),
@@ -98,7 +86,7 @@ func TestProviderAuthorizationFingerprintIdentifiesClientCredentialByClient(t *t
 	identity := ProviderAuthorizationIdentity{
 		OrganizationID:         "organization",
 		Subject:                urn.NewUserSubject("user"),
-		RegistrationID:         uuid.New(),
+		McpServerID:            uuid.New(),
 		RemoteSessionID:        uuid.Nil,
 		RemoteSessionUpdatedAt: time.Time{},
 		RemoteSessionClientID:  uuid.New(),

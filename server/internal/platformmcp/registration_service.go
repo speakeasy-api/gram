@@ -34,15 +34,12 @@ type RegistrationPersistence interface {
 	ResolveProject(ctx context.Context, organizationID, projectSlug string) (ResolvedProject, error)
 	EligibleCatalogRegistrationTarget(ctx context.Context, organizationID string, project ResolvedProject) (bool, error)
 	BeginReceipt(ctx context.Context, principal Principal, project ResolvedProject, request CatalogRegistrationRequest, now time.Time) (OperationReceipt, error)
-	ConvergeRegistration(ctx context.Context, principal Principal, project ResolvedProject, request CatalogRegistrationRequest, receipt OperationReceipt) (OperationReceipt, error)
 	CompleteRegistration(ctx context.Context, principal Principal, project ResolvedProject, request CatalogRegistrationRequest, receipt OperationReceipt, configuration resolvedCatalogConfiguration) (OperationReceipt, error)
-	ResolveRegistrationPendingSecretFields(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, declared []CatalogConfigurationField) ([]CatalogConfigurationField, error)
-	ResolveRegistrationCatalogIdentity(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogCandidate, error)
-	ResolveRegistrationDashboardSetup(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (RegistrationDashboardSetup, error)
-	ResolveRegistrationMCPID(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (uuid.UUID, error)
+	ResolveServerPendingSecretFields(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID, declared []CatalogConfigurationField) ([]CatalogConfigurationField, error)
+	ResolveServerDashboardSetup(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID) (RegistrationDashboardSetup, error)
 	ServerName(ctx context.Context, organizationID string, mcpID uuid.UUID, fallback string) (string, error)
-	RegistrationIDForMCP(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (string, error)
-	GetProviderReadiness(ctx context.Context, principal Principal, projectID, registrationID uuid.UUID) (Readiness, bool, error)
+	MCPServerForTool(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (ResolvedProject, uuid.UUID, error)
+	GetProviderReadiness(ctx context.Context, principal Principal, projectID, mcpServerID uuid.UUID) (Readiness, bool, error)
 }
 
 type RegisterCatalogMCPInput struct {
@@ -54,8 +51,8 @@ type RegisterCatalogMCPInput struct {
 }
 
 type DashboardSetupURLInput struct {
-	ProjectSlug    string
-	RegistrationID string
+	ProjectSlug string
+	MCPID       string
 	// NextAction, when set, names the open setup step so the dashboard link
 	// can say what is left. Empty links to the settings page without a step.
 	NextAction string
@@ -67,10 +64,9 @@ type RegisterCatalogMCPResult struct {
 	CatalogRef          string
 	SetupIntent         string
 	Receipt             OperationReceipt
-	Registration        string
 	SecretFieldsPending []CatalogConfigurationField
 
-	// MCPID is the MCP server the registration created, the ID agents use.
+	// MCPID is the MCP server added or found already added, the ID agents use.
 	MCPID string
 
 	// NextAction is the one required setup step left, or nextActionReady.
@@ -156,12 +152,16 @@ func (s *RegistrationService) WithCardLogos(logger *slog.Logger, db *pgxpool.Poo
 	return s
 }
 
-// cardLogo is the stored logo of a registration's MCP server, or empty.
-func (s *RegistrationService) cardLogo(ctx context.Context, principal Principal, project ResolvedProject, registrationID string) template.URL {
+// cardLogo is the stored logo of an MCP server, or empty.
+func (s *RegistrationService) cardLogo(ctx context.Context, principal Principal, project ResolvedProject, mcpID string) template.URL {
 	if s == nil {
 		return ""
 	}
-	return s.logos.registrationLogo(ctx, principal.OrganizationID, project.ID, registrationID)
+	parsedID, err := uuid.Parse(mcpID)
+	if err != nil {
+		return ""
+	}
+	return s.logos.serverLogo(ctx, principal.OrganizationID, project.ID, parsedID)
 }
 
 // WithCardReadAccess lets catalog result cards show the project servers the
@@ -238,8 +238,8 @@ func (s *RegistrationService) WithClientAdmission(clientAdmission *ClientAdmissi
 
 type clientAdmissionProjectCheck func(context.Context, ...authz.Check) error
 
-func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, proposedRedirectHosts []string, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
-	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
+func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal Principal, projectSlug, mcpID string, proposedRedirectHosts []string, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
+	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, mcpID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
@@ -249,8 +249,8 @@ func (s *RegistrationService) GetClientAdmission(ctx context.Context, principal 
 // SetClientAdmission applies a confirmed client admission change. Confirmation is
 // enforced at the tool boundary; this path assumes it and only verifies that
 // the caller may change the issuer the MCP server signs in through.
-func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, registrationID string, change ClientAdmissionChange, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
-	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, registrationID)
+func (s *RegistrationService) SetClientAdmission(ctx context.Context, principal Principal, projectSlug, mcpID string, change ClientAdmissionChange, checkProject clientAdmissionProjectCheck) (ClientAdmission, error) {
+	project, parsedID, err := s.clientAdmissionTarget(ctx, principal, projectSlug, mcpID)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
@@ -295,11 +295,11 @@ func clientAdmissionProjectAllowed(ctx context.Context, checkProject clientAdmis
 // clientAdmissionTarget applies the shared preconditions of both admission
 // paths: an available deployment, the caller's operation budget, the
 // registration gate, and an eligible project.
-func (s *RegistrationService) clientAdmissionTarget(ctx context.Context, principal Principal, projectSlug, registrationID string) (ResolvedProject, uuid.UUID, error) {
-	if s == nil || s.gate == nil || s.store == nil || !s.clientAdmission.valid() || !s.budgets.LifecycleMetadata.valid() || projectSlug == "" || registrationID == "" {
+func (s *RegistrationService) clientAdmissionTarget(ctx context.Context, principal Principal, projectSlug, mcpID string) (ResolvedProject, uuid.UUID, error) {
+	if s == nil || s.gate == nil || s.store == nil || !s.clientAdmission.valid() || !s.budgets.LifecycleMetadata.valid() || projectSlug == "" || mcpID == "" {
 		return ResolvedProject{}, uuid.Nil, ErrClientAdmissionUnavailable
 	}
-	parsedID, err := uuid.Parse(registrationID)
+	parsedID, err := uuid.Parse(mcpID)
 	if err != nil {
 		return ResolvedProject{}, uuid.Nil, ErrClientAdmissionInvalid
 	}
@@ -351,31 +351,55 @@ func (s *RegistrationService) WithDashboardURL(dashboardURL *url.URL) *Registrat
 	return s
 }
 
-// RegistrationCatalogIdentity resolves the server-owned catalog identity for a
-// lifecycle-bound registration. It keeps management adapters from depending on
-// RegistrationService persistence internals.
-func (s *RegistrationService) RegistrationCatalogIdentity(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogCandidate, error) {
-	if s == nil || s.store == nil {
-		return CatalogCandidate{}, ErrRegistrationUnavailable
-	}
-	return s.store.ResolveRegistrationCatalogIdentity(ctx, principal, project, registrationID)
-}
-
-// registrationIDForMCP resolves the Platform setup record behind the MCP
-// server an agent names by mcp_id, for the tool named by operation.
-func (s *RegistrationService) registrationIDForMCP(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (string, error) {
-	if s == nil || s.store == nil {
+// mcpServerIDForTool resolves the live MCP server an agent names by mcp_id, for
+// the tool named by operation, and authorizes the caller on it: write tools
+// need MCP server write, read tools MCP server read. A server the caller cannot
+// read is reported as not found, so its existence does not leak.
+func (s *RegistrationService) mcpServerIDForTool(ctx context.Context, principal Principal, projectSlug, mcpID, operation string, write bool) (string, error) {
+	if s == nil || s.store == nil || s.cardAuthz == nil {
 		return "", ErrRegistrationUnavailable
 	}
-	return s.store.RegistrationIDForMCP(ctx, principal, projectSlug, mcpID, operation)
+	project, serverID, err := s.store.MCPServerForTool(ctx, principal, projectSlug, mcpID, operation)
+	if err != nil {
+		return "", err
+	}
+	server := authz.MCPServer(authz.MCPServerIDOf(serverID), authz.ProjectIDOf(project.ID))
+	if err := s.cardAuthz.Require(ctx, server.Read()); err != nil {
+		if isAuthorizationDenied(err) {
+			return "", &mcpTargetError{err: ErrMCPServerNotFound, operation: operation}
+		}
+		return "", fmt.Errorf("authorize platform mcp server read: %w", err)
+	}
+	if write {
+		if err := s.cardAuthz.Require(ctx, server.Write()); err != nil {
+			if isAuthorizationDenied(err) {
+				return "", ErrForbidden
+			}
+			return "", fmt.Errorf("authorize platform mcp server write: %w", err)
+		}
+	}
+	return serverID.String(), nil
+}
+
+// canReadMCPServer reports whether the caller may read an MCP server.
+func (s *RegistrationService) canReadMCPServer(ctx context.Context, project ResolvedProject, mcpServerID uuid.UUID) (bool, error) {
+	if s == nil || s.cardAuthz == nil {
+		return false, ErrRegistrationUnavailable
+	}
+	if err := s.cardAuthz.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(mcpServerID), authz.ProjectIDOf(project.ID)).Read()); err != nil {
+		if isAuthorizationDenied(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("authorize platform mcp server read: %w", err)
+	}
+	return true, nil
 }
 
 // DashboardSetupURL returns the existing Remote MCP server Authentication
-// settings page for a browser-catalogue or direct remote registration. The
-// provider and catalogue identity come from the persisted registration;
-// callers cannot provide an endpoint, source, or credential.
+// settings page for an MCP server backed by a remote source. Callers cannot
+// provide an endpoint, source, or credential.
 func (s *RegistrationService) DashboardSetupURL(ctx context.Context, principal Principal, input DashboardSetupURLInput) (string, error) {
-	if s == nil || s.gate == nil || s.store == nil || s.dashboardURL == nil || input.ProjectSlug == "" || input.RegistrationID == "" {
+	if s == nil || s.gate == nil || s.store == nil || s.dashboardURL == nil || input.ProjectSlug == "" || input.MCPID == "" {
 		return "", ErrRegistrationUnavailable
 	}
 	enabled, err := s.gate.Enabled(ctx, principal.OrganizationID, input.ProjectSlug)
@@ -385,7 +409,7 @@ func (s *RegistrationService) DashboardSetupURL(ctx context.Context, principal P
 	if !enabled {
 		return "", ErrRegistrationUnavailable
 	}
-	registrationID, err := uuid.Parse(input.RegistrationID)
+	mcpServerID, err := uuid.Parse(input.MCPID)
 	if err != nil {
 		return "", ErrSetupHandoffInvalid
 	}
@@ -396,26 +420,7 @@ func (s *RegistrationService) DashboardSetupURL(ctx context.Context, principal P
 	if err := s.requireEligibleTarget(ctx, principal.OrganizationID, project); err != nil {
 		return "", err
 	}
-	persisted, err := s.store.ResolveRegistrationCatalogIdentity(ctx, principal, project, registrationID)
-	if err != nil {
-		return "", err
-	}
-	if !isBrowserCatalogProviderKey(persisted.ProviderKey) && persisted.ProviderKey != directRemoteProviderKey {
-		return "", ErrCatalogRejected
-	}
-	if isBrowserCatalogProviderKey(persisted.ProviderKey) {
-		if s.catalog == nil {
-			return "", ErrRegistrationUnavailable
-		}
-		catalog, err := s.inspectCatalogIdentity(ctx, persisted.ProviderKey, persisted.CatalogRef)
-		if err != nil {
-			return "", fmt.Errorf("inspect dashboard setup catalog candidate: %w", err)
-		}
-		if catalog.ProviderKey != persisted.ProviderKey || catalog.CatalogRef != persisted.CatalogRef || catalog.SetupIntent == "" || catalog.Transport != "streamable-http" {
-			return "", ErrCatalogRejected
-		}
-	}
-	return s.dashboardSettingsURL(ctx, principal, project, registrationID, input.NextAction)
+	return s.dashboardSettingsURL(ctx, principal, project, mcpServerID, input.NextAction)
 }
 
 // dashboardSetupStep names the dashboard step a next action leaves open, as
@@ -435,11 +440,11 @@ func dashboardSetupStep(nextAction string) string {
 	}
 }
 
-func (s *RegistrationService) dashboardSettingsURL(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, nextAction string) (string, error) {
-	if s == nil || s.store == nil || s.dashboardURL == nil || registrationID == uuid.Nil {
+func (s *RegistrationService) dashboardSettingsURL(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID, nextAction string) (string, error) {
+	if s == nil || s.store == nil || s.dashboardURL == nil || mcpServerID == uuid.Nil {
 		return "", ErrRegistrationUnavailable
 	}
-	setup, err := s.store.ResolveRegistrationDashboardSetup(ctx, principal, project, registrationID)
+	setup, err := s.store.ResolveServerDashboardSetup(ctx, principal, project, mcpServerID)
 	if err != nil {
 		return "", err
 	}
@@ -472,11 +477,11 @@ type DashboardAuthorization struct {
 
 // DashboardAuthorization returns the Inspect page only after the upstream
 // provider is attached.
-func (s *RegistrationService) DashboardAuthorization(ctx context.Context, principal Principal, projectSlug, registrationID string) (DashboardAuthorization, error) {
-	if s == nil || s.store == nil || s.dashboardURL == nil || projectSlug == "" || registrationID == "" {
+func (s *RegistrationService) DashboardAuthorization(ctx context.Context, principal Principal, projectSlug, mcpID string) (DashboardAuthorization, error) {
+	if s == nil || s.store == nil || s.dashboardURL == nil || projectSlug == "" || mcpID == "" {
 		return DashboardAuthorization{}, ErrRegistrationUnavailable
 	}
-	parsedID, err := uuid.Parse(registrationID)
+	parsedID, err := uuid.Parse(mcpID)
 	if err != nil {
 		return DashboardAuthorization{}, ErrSetupHandoffInvalid
 	}
@@ -484,7 +489,7 @@ func (s *RegistrationService) DashboardAuthorization(ctx context.Context, princi
 	if err != nil {
 		return DashboardAuthorization{}, fmt.Errorf("resolve authorization setup project: %w", err)
 	}
-	setup, err := s.store.ResolveRegistrationDashboardSetup(ctx, principal, project, parsedID)
+	setup, err := s.store.ResolveServerDashboardSetup(ctx, principal, project, parsedID)
 	if err != nil {
 		return DashboardAuthorization{}, err
 	}
@@ -494,21 +499,21 @@ func (s *RegistrationService) DashboardAuthorization(ctx context.Context, princi
 	return DashboardAuthorization{
 		URL:        s.dashboardURL.JoinPath(setup.OrganizationSlug, "projects", project.Slug, "mcp", setup.MCPServerRoute, "inspect").String(),
 		ServerName: setup.ServerName,
-		Logo:       s.cardLogo(ctx, principal, project, registrationID),
+		Logo:       s.cardLogo(ctx, principal, project, mcpID),
 	}, nil
 }
 
 // AttachDefaultIdentityProvider attaches the one OAuth provider advertised by
-// the lifecycle-bound Remote MCP. The caller supplies no provider identity,
+// an MCP server's Remote MCP source. The caller supplies no provider identity,
 // OAuth configuration, client ID, secret, code, or token.
-func (s *RegistrationService) AttachDefaultIdentityProvider(ctx context.Context, principal Principal, projectSlug, registrationID string) (CatalogIdentityProviderAttachmentResult, error) {
-	if s == nil || s.gate == nil || s.store == nil || s.identityProviderAttachment == nil || !s.budgets.SetupStart.valid() || projectSlug == "" || registrationID == "" {
+func (s *RegistrationService) AttachDefaultIdentityProvider(ctx context.Context, principal Principal, projectSlug, mcpID string) (CatalogIdentityProviderAttachmentResult, error) {
+	if s == nil || s.gate == nil || s.store == nil || s.identityProviderAttachment == nil || !s.budgets.SetupStart.valid() || projectSlug == "" || mcpID == "" {
 		return CatalogIdentityProviderAttachmentResult{}, ErrIdentityProviderAttachmentUnavailable
 	}
 	if err := s.budgets.SetupStart.Allow(ctx, principal); err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, err
 	}
-	parsedID, err := uuid.Parse(registrationID)
+	parsedID, err := uuid.Parse(mcpID)
 	if err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, ErrSetupHandoffInvalid
 	}
@@ -526,13 +531,6 @@ func (s *RegistrationService) AttachDefaultIdentityProvider(ctx context.Context,
 	if err := s.requireEligibleTarget(ctx, principal.OrganizationID, project); err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, err
 	}
-	candidate, err := s.store.ResolveRegistrationCatalogIdentity(ctx, principal, project, parsedID)
-	if err != nil {
-		return CatalogIdentityProviderAttachmentResult{}, err
-	}
-	if !isBrowserCatalogProviderKey(candidate.ProviderKey) && candidate.ProviderKey != directRemoteProviderKey {
-		return CatalogIdentityProviderAttachmentResult{}, ErrIdentityProviderAttachmentUnsupported
-	}
 	return s.identityProviderAttachment.Attach(ctx, principal, project, parsedID)
 }
 
@@ -547,11 +545,10 @@ type RegisterRemoteMCPResult struct {
 	Project           ResolvedProject
 	RemoteURL         string
 	Receipt           OperationReceipt
-	Registration      string
 	NextAction        string
 	DashboardSetupURL string
 
-	// MCPID is the MCP server the registration created, the ID agents use.
+	// MCPID is the MCP server added or found already added, the ID agents use.
 	MCPID string
 
 	// AutomaticClientRegistration says how an OAuth client is obtained from the
@@ -621,20 +618,15 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 	if err != nil {
 		return RegisterRemoteMCPResult{}, fmt.Errorf("begin direct remote registration receipt: %w", err)
 	}
-	if !receipt.Replayed || receipt.Status == receiptStatusPending {
-		receipt, err = s.store.ConvergeRegistration(ctx, principal, project, request, receipt)
-		if err != nil {
-			return RegisterRemoteMCPResult{}, fmt.Errorf("converge direct remote registration: %w", err)
-		}
-	}
-	if !receipt.RegistrationID.Valid {
-		return RegisterRemoteMCPResult{}, ErrRegistrationUnavailable
-	}
 	if receipt.Status == receiptStatusPending {
 		receipt, err = s.store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: inspection.CanonicalURL, displayName: displayName})
 		if err != nil {
 			return RegisterRemoteMCPResult{}, fmt.Errorf("complete direct remote registration: %w", err)
 		}
+	}
+	mcpID, err := s.registeredServer(ctx, project, receipt)
+	if err != nil {
+		return RegisterRemoteMCPResult{}, err
 	}
 	setupURL := ""
 	nextAction := "ready"
@@ -653,14 +645,10 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 		if nextAction == nextActionConnectSignIn {
 			linkAction = nextAction
 		}
-		setupURL, err = s.dashboardSettingsURL(ctx, principal, project, receipt.RegistrationID.UUID, linkAction)
+		setupURL, err = s.dashboardSettingsURL(ctx, principal, project, mcpID, linkAction)
 		if err != nil {
 			return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote dashboard setup: %w", err)
 		}
-	}
-	mcpID, err := s.store.ResolveRegistrationMCPID(ctx, principal, project, receipt.RegistrationID.UUID)
-	if err != nil {
-		return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote registration server: %w", err)
 	}
 	// Reuse leaves an existing server's name unchanged, so report that name
 	// rather than the one this request asked for.
@@ -671,7 +659,7 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 		}
 	}
 	s.telemetry.Record(ctx, LifecycleEvent{Operation: "direct_remote_registration", Phase: "complete", Outcome: "succeeded", State: ""})
-	return RegisterRemoteMCPResult{Project: project, ServerName: displayName, RemoteURL: inspection.CanonicalURL, Receipt: receipt, Registration: receipt.RegistrationID.UUID.String(), MCPID: mcpID.String(), NextAction: nextAction, DashboardSetupURL: setupURL, AutomaticClientRegistration: automaticClientRegistrationFromInspection(inspection)}, nil
+	return RegisterRemoteMCPResult{Project: project, ServerName: displayName, RemoteURL: inspection.CanonicalURL, Receipt: receipt, MCPID: mcpID.String(), NextAction: nextAction, DashboardSetupURL: setupURL, AutomaticClientRegistration: automaticClientRegistrationFromInspection(inspection)}, nil
 }
 
 func (s *RegistrationService) RegisterCatalogMCP(ctx context.Context, principal Principal, input RegisterCatalogMCPInput) (RegisterCatalogMCPResult, error) {
@@ -730,31 +718,25 @@ func (s *RegistrationService) RegisterCatalogMCP(ctx context.Context, principal 
 			return RegisterCatalogMCPResult{}, fmt.Errorf("begin catalog registration receipt: %w", err)
 		}
 	}
-	if !receipt.Replayed || receipt.Status == receiptStatusPending {
-		receipt, err = s.store.ConvergeRegistration(ctx, principal, project, request, receipt)
-		if err != nil {
-			return RegisterCatalogMCPResult{}, fmt.Errorf("converge catalog registration: %w", err)
-		}
-	}
-	if !receipt.RegistrationID.Valid {
-		return RegisterCatalogMCPResult{}, ErrRegistrationUnavailable
-	}
 	if receipt.Status == receiptStatusPending {
 		receipt, err = s.store.CompleteRegistration(ctx, principal, project, request, receipt, configuration)
 		if err != nil {
 			return RegisterCatalogMCPResult{}, fmt.Errorf("complete catalog registration: %w", err)
 		}
 	}
-	if !receipt.RegistrationID.Valid {
-		s.telemetry.Record(ctx, LifecycleEvent{Operation: "registration", Phase: "complete", Outcome: "unavailable", State: ""})
-		return RegisterCatalogMCPResult{}, ErrRegistrationUnavailable
+	mcpID, err := s.registeredServer(ctx, project, receipt)
+	if err != nil {
+		if errors.Is(err, ErrRegistrationUnavailable) {
+			s.telemetry.Record(ctx, LifecycleEvent{Operation: "registration", Phase: "complete", Outcome: "unavailable", State: ""})
+		}
+		return RegisterCatalogMCPResult{}, err
 	}
 	pendingSecretFields := configuration.pendingSecretFields
 	// A replay or a server that was already registered, by this caller or
 	// another administrator, may already hold the secrets. Report what is
 	// stored, not what this request's configuration would leave unset.
 	if (receipt.Replayed || receipt.AlreadyRegistered) && len(pendingSecretFields) > 0 {
-		pendingSecretFields, err = s.store.ResolveRegistrationPendingSecretFields(ctx, principal, project, receipt.RegistrationID.UUID, configuration.pendingSecretFields)
+		pendingSecretFields, err = s.store.ResolveServerPendingSecretFields(ctx, principal, project, mcpID, configuration.pendingSecretFields)
 		if err != nil {
 			return RegisterCatalogMCPResult{}, fmt.Errorf("resolve persisted catalog registration secret setup state: %w", err)
 		}
@@ -764,16 +746,11 @@ func (s *RegistrationService) RegisterCatalogMCP(ctx context.Context, principal 
 	// the same evidence get_mcp_readiness reports; it is read, never probed.
 	ready := false
 	if receipt.AlreadyRegistered && principal.HasConnection() {
-		readiness, found, err := s.store.GetProviderReadiness(ctx, principal, project.ID, receipt.RegistrationID.UUID)
+		readiness, found, err := s.store.GetProviderReadiness(ctx, principal, project.ID, mcpID)
 		if err != nil {
 			return RegisterCatalogMCPResult{}, fmt.Errorf("read catalog registration readiness: %w", err)
 		}
 		ready = found && readiness.Fresh && readiness.State == ReadinessReady
-	}
-
-	mcpID, err := s.store.ResolveRegistrationMCPID(ctx, principal, project, receipt.RegistrationID.UUID)
-	if err != nil {
-		return RegisterCatalogMCPResult{}, fmt.Errorf("resolve catalog registration server: %w", err)
 	}
 
 	s.telemetry.Record(ctx, LifecycleEvent{Operation: "registration", Phase: "complete", Outcome: "succeeded", State: ""})
@@ -786,9 +763,28 @@ func (s *RegistrationService) RegisterCatalogMCP(ctx context.Context, principal 
 		CatalogRef:          catalog.CatalogRef,
 		SetupIntent:         catalog.SetupIntent,
 		Receipt:             receipt,
-		Registration:        receipt.RegistrationID.UUID.String(),
 		SecretFieldsPending: append([]CatalogConfigurationField(nil), pendingSecretFields...),
 	}, nil
+}
+
+// registeredServer is the MCP server a completed register operation added or
+// found. A server that was already in the project is reported only to a caller
+// who may read it; anyone else is told the add conflicts with it.
+func (s *RegistrationService) registeredServer(ctx context.Context, project ResolvedProject, receipt OperationReceipt) (uuid.UUID, error) {
+	if receipt.Status != receiptStatusSucceeded || !receipt.McpServerID.Valid {
+		return uuid.Nil, ErrRegistrationUnavailable
+	}
+	if !receipt.AlreadyRegistered {
+		return receipt.McpServerID.UUID, nil
+	}
+	readable, err := s.canReadMCPServer(ctx, project, receipt.McpServerID.UUID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !readable {
+		return uuid.Nil, ErrRegistrationConflict
+	}
+	return receipt.McpServerID.UUID, nil
 }
 
 // catalogNextAction picks the one required setup step left for a catalogue

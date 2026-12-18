@@ -3,7 +3,6 @@ package mcpservers_test
 import (
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_servers"
@@ -23,7 +22,7 @@ func TestUpdateMcpServer_DirectRemoteCanBecomePublicUnderABlockPolicy(t *testing
 		ID: created.ID, RemoteMcpServerID: &remoteID, Visibility: types.McpServerVisibility("private"),
 	})
 	require.NoError(t, err)
-	seedBlockedDirectRemoteDistribution(t, ctx, ti, uuid.MustParse(created.ID))
+	enableDistributionAdmission(t, ti)
 	seedBlockingShadowMCPPolicy(t, ctx, ti)
 
 	updated, err := ti.service.UpdateMcpServer(ctx, &gen.UpdateMcpServerPayload{
@@ -41,7 +40,7 @@ func TestUpdateMcpServer_DirectRemoteCanBecomePublicWithoutABlockPolicy(t *testi
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	created, remoteID := createDisabledRemoteServer(t, ctx, ti, *authCtx.ProjectID, "Unpoliced direct remote")
-	seedBlockedDirectRemoteDistribution(t, ctx, ti, uuid.MustParse(created.ID))
+	enableDistributionAdmission(t, ti)
 
 	updated, err := ti.service.UpdateMcpServer(ctx, &gen.UpdateMcpServerPayload{
 		ID: created.ID, RemoteMcpServerID: &remoteID, Visibility: types.McpServerVisibility("public"),
@@ -60,7 +59,7 @@ func TestUpdateMcpServer_PublicDirectRemoteCanNarrowVisibility(t *testing.T) {
 		ID: created.ID, RemoteMcpServerID: &remoteID, Visibility: types.McpServerVisibility("public"),
 	})
 	require.NoError(t, err)
-	seedBlockedDirectRemoteDistribution(t, ctx, ti, uuid.MustParse(created.ID))
+	enableDistributionAdmission(t, ti)
 
 	updated, err := ti.service.UpdateMcpServer(ctx, &gen.UpdateMcpServerPayload{
 		ID: created.ID, RemoteMcpServerID: &remoteID, Visibility: types.McpServerVisibility("private"),

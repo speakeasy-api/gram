@@ -28,7 +28,7 @@ func TestUpdateMcpServer_EnableRoleDistributionRequiresApproval(t *testing.T) {
 	require.True(t, ok)
 	created, remoteID := createDisabledRemoteServer(t, ctx, ti, *ac.ProjectID, "Role distribution approval")
 	serverID := uuid.MustParse(created.ID)
-	seedBlockedDirectRemoteDistribution(t, ctx, ti, serverID)
+	enableDistributionAdmission(t, ti)
 	seedEndpointFor(t, ctx, ti.conn, *ac.ProjectID, created.ID)
 
 	// The Default plugin has no audience, so only the role plugin needs approval.

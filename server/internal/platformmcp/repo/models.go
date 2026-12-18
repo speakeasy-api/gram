@@ -38,55 +38,6 @@ type PlatformMcpAuthorizationGrant struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
-type PlatformMcpCatalogRegistration struct {
-	// @access: confidential
-	ID uuid.UUID
-	// @access: confidential
-	OrganizationID string
-	// @access: confidential
-	ProjectID uuid.UUID
-	// @access: confidential
-	SourceKind string
-	// @access: confidential
-	CatalogProvider string
-	// @access: restricted
-	CatalogReference string
-	// @access: confidential
-	Status string
-	// @access: confidential
-	RemoteMcpServerID uuid.NullUUID
-	// @access: confidential
-	RemoteMcpServerOwned bool
-	// @access: confidential
-	UserSessionIssuerID uuid.NullUUID
-	// @access: confidential
-	UserSessionIssuerOwned bool
-	// @access: confidential
-	McpServerID uuid.NullUUID
-	// @access: confidential
-	McpServerOwned bool
-	// @access: confidential
-	McpEndpointID uuid.NullUUID
-	// @access: confidential
-	McpEndpointOwned bool
-	// @access: confidential
-	ConnectionID uuid.NullUUID
-	// @access: confidential
-	ConnectionGeneration uuid.NullUUID
-	// @access: confidential
-	UserID pgtype.Text
-	// @access: confidential
-	ActingSurface pgtype.Text
-	// @access: confidential
-	CreatedAt pgtype.Timestamptz
-	// @access: confidential
-	UpdatedAt pgtype.Timestamptz
-	// @access: confidential
-	DeletedAt pgtype.Timestamptz
-	// @access: confidential
-	Deleted bool
-}
-
 type PlatformMcpConnection struct {
 	// @access: confidential
 	ID uuid.UUID
@@ -155,8 +106,6 @@ type PlatformMcpOperationReceipt struct {
 	// @access: confidential
 	ProjectID uuid.UUID
 	// @access: confidential
-	RegistrationID uuid.NullUUID
-	// @access: confidential
 	McpServerID uuid.NullUUID
 	// @access: confidential
 	ConnectionID uuid.NullUUID
@@ -186,7 +135,7 @@ type PlatformMcpOperationReceipt struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
-type PlatformMcpReadiness struct {
+type PlatformMcpServerReadiness struct {
 	// @access: confidential
 	ID uuid.UUID
 	// @access: confidential
@@ -194,7 +143,7 @@ type PlatformMcpReadiness struct {
 	// @access: confidential
 	ProjectID uuid.UUID
 	// @access: confidential
-	RegistrationID uuid.UUID
+	McpServerID uuid.UUID
 	// @access: confidential
 	ConnectionID uuid.NullUUID
 	// @access: confidential

@@ -360,8 +360,9 @@ func PlantPrivateNetworkState(ctx context.Context, db *pgxpool.Pool, orgID strin
 	return nil
 }
 
-// PlantMCPServerDependents adds realistic tenant-owned rows across the full
-// catalog-registration FK closure. Every insert is gated on target_server so a
+// PlantMCPServerDependents adds realistic tenant-owned rows that hang off an
+// MCP server: an assistant and plugin attachment, a register receipt,
+// stored readiness and feedback. Every insert is gated on target_server so a
 // project without an MCP server cannot retain unattached fixture parents.
 func PlantMCPServerDependents(ctx context.Context, db *pgxpool.Pool, orgID, projectID string) error {
 	tag, err := db.Exec(ctx, `
@@ -387,24 +388,25 @@ func PlantMCPServerDependents(ctx context.Context, db *pgxpool.Pool, orgID, proj
 			SELECT new_plugin.id, target_server.id, 'Reseed safety server'
 			FROM new_plugin CROSS JOIN target_server
 			RETURNING id
-		), registration AS (
-			INSERT INTO platform_mcp_catalog_registrations (
-				organization_id, project_id, source_kind, catalog_provider,
-				catalog_reference, status, mcp_server_id, acting_surface
-			)
-			SELECT $1, $2::uuid, 'catalog', 'reseed-safety',
-				'reseed-safety-server', 'ready', target_server.id, 'dashboard'
-			FROM target_server
-			RETURNING id
 		), receipt AS (
 			INSERT INTO platform_mcp_operation_receipts (
-				organization_id, project_id, registration_id, user_id, acting_surface,
-				operation, idempotency_key, input_hash, status, expires_at
+				organization_id, project_id, mcp_server_id, user_id, acting_surface,
+				operation, idempotency_key, input_hash, status, result_code, expires_at
 			)
-			SELECT $1, $2::uuid, registration.id, 'user_reseed_safety', 'dashboard',
-				'install', 'reseed-safety-install', 'reseed-safety-input', 'completed',
+			SELECT $1, $2::uuid, target_server.id, 'user_reseed_safety', 'dashboard',
+				'register_catalog_mcp', 'reseed-safety-install', 'reseed-safety-input', 'succeeded',
+				'registered', clock_timestamp() + interval '1 day'
+			FROM target_server
+			RETURNING id
+		), readiness AS (
+			INSERT INTO platform_mcp_server_readiness (
+				organization_id, project_id, mcp_server_id, user_id, acting_surface,
+				provider_authorization_fingerprint, state, evidence_code, checked_at, expires_at
+			)
+			SELECT $1, $2::uuid, target_server.id, 'user_reseed_safety', 'dashboard',
+				'reseed-safety-fingerprint', 'ready', 'reseed_safety', clock_timestamp(),
 				clock_timestamp() + interval '1 day'
-			FROM registration
+			FROM target_server
 			RETURNING id
 		)
 		INSERT INTO platform_mcp_feedback (
@@ -414,7 +416,7 @@ func PlantMCPServerDependents(ctx context.Context, db *pgxpool.Pool, orgID, proj
 		SELECT $1, 'user:user_reseed_safety', $2::uuid, 'onboarding',
 			'reseed-safety-feedback', 'reseed-safety-feedback-input', 5, true,
 			clock_timestamp() + interval '1 day'
-		FROM registration CROSS JOIN receipt CROSS JOIN assistant_attachment
+		FROM receipt CROSS JOIN readiness CROSS JOIN assistant_attachment
 			CROSS JOIN plugin_attachment`, orgID, projectID)
 	if err != nil {
 		return fmt.Errorf("plant MCP server dependents: %w", err)

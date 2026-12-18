@@ -130,7 +130,7 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 		if err != nil {
 			return nil, MCPClientAdmissionToolOutput{}, err
 		}
-		registrationID, err := registrations.registrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "get_mcp_client_admission")
+		mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, "get_mcp_client_admission", false)
 		if err != nil {
 			if toolResult, ok := clientAdmissionToolError(err); ok {
 				return toolResult, MCPClientAdmissionToolOutput{}, nil
@@ -140,7 +140,7 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 		if _, err := oauthwire.NormalizeRedirectHosts(input.ProposedRedirectHosts); err != nil {
 			return clientAdmissionErrorTool("invalid_request", err.Error()), MCPClientAdmissionToolOutput{}, nil
 		}
-		result, err := registrations.GetClientAdmission(ctx, principal, input.ProjectSlug, registrationID, input.ProposedRedirectHosts, checkProject)
+		result, err := registrations.GetClientAdmission(ctx, principal, input.ProjectSlug, mcpID, input.ProposedRedirectHosts, checkProject)
 		if err != nil {
 			if toolResult, ok := clientAdmissionToolError(err); ok {
 				return toolResult, MCPClientAdmissionToolOutput{}, nil
@@ -178,14 +178,14 @@ func registerClientAdmissionTools(reg *Registrar, registrations *RegistrationSer
 		if change.AllowedRedirectHosts != nil && change.RedirectHostReviewToken == "" {
 			return clientAdmissionErrorTool("redirect_host_review_required", hostChangeReviewGuidance(change)), MCPClientAdmissionToolOutput{}, nil
 		}
-		registrationID, err := registrations.registrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "set_mcp_client_admission")
+		mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, "set_mcp_client_admission", true)
 		if err != nil {
 			if toolResult, ok := clientAdmissionToolError(err); ok {
 				return toolResult, MCPClientAdmissionToolOutput{}, nil
 			}
 			return nil, MCPClientAdmissionToolOutput{}, err
 		}
-		result, err := registrations.SetClientAdmission(ctx, principal, input.ProjectSlug, registrationID, change, checkProject)
+		result, err := registrations.SetClientAdmission(ctx, principal, input.ProjectSlug, mcpID, change, checkProject)
 		if errors.Is(err, ErrClientAdmissionStaleReview) {
 			return clientAdmissionErrorTool("redirect_host_review_required", hostChangeReviewGuidance(change)), MCPClientAdmissionToolOutput{}, nil
 		}

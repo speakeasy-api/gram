@@ -23,8 +23,8 @@ func legacyHookExecutableAssetsPresent(files map[string][]byte, root, command st
 	}
 	decoded := command
 	const encodedPrefix = `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -EncodedCommand `
-	if strings.HasPrefix(command, encodedPrefix) {
-		payload, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(command, encodedPrefix))
+	if after, ok := strings.CutPrefix(command, encodedPrefix); ok {
+		payload, err := base64.StdEncoding.DecodeString(after)
 		if err != nil || len(payload)%2 != 0 {
 			return false
 		}

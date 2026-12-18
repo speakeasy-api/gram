@@ -32,21 +32,19 @@ var (
 
 type UpdateMCPVisibilityInput struct {
 	ProjectSlug     string
-	RegistrationID  string
 	MCPID           string
 	ExpectedVersion string
 	IdempotencyKey  string
 }
 
 type UpdateMCPVisibilityResult struct {
-	Project        ResolvedProject
-	RegistrationID string
-	MCPID          string
-	Visibility     string
-	Version        string
-	Receipt        OperationReceipt
-	Readiness      MCPReadiness
-	Published      bool
+	Project    ResolvedProject
+	MCPID      string
+	Visibility string
+	Version    string
+	Receipt    OperationReceipt
+	Readiness  MCPReadiness
+	Published  bool
 }
 
 // LifecycleVisibilityLocker is composed from mcpservers to preserve its domain
@@ -121,11 +119,7 @@ func (s *LifecycleVisibilityService) Enable(ctx context.Context, principal Princ
 }
 
 func (s *LifecycleVisibilityService) update(ctx context.Context, principal Principal, input UpdateMCPVisibilityInput, from, to, operation string) (UpdateMCPVisibilityResult, error) {
-	if s == nil || s.db == nil || s.audit == nil || s.updater == nil || s.readiness == nil || len(s.key) == 0 || principal.OrganizationID == "" || principal.UserID == "" || input.ProjectSlug == "" || input.RegistrationID == "" || input.MCPID == "" || input.ExpectedVersion == "" || input.IdempotencyKey == "" || len(input.IdempotencyKey) > 128 {
-		return UpdateMCPVisibilityResult{}, ErrLifecycleVisibilityInvalid
-	}
-	registrationID, err := uuid.Parse(input.RegistrationID)
-	if err != nil {
+	if s == nil || s.db == nil || s.audit == nil || s.updater == nil || s.readiness == nil || len(s.key) == 0 || principal.OrganizationID == "" || principal.UserID == "" || input.ProjectSlug == "" || input.MCPID == "" || input.ExpectedVersion == "" || input.IdempotencyKey == "" || len(input.IdempotencyKey) > 128 {
 		return UpdateMCPVisibilityResult{}, ErrLifecycleVisibilityInvalid
 	}
 	mcpID, err := uuid.Parse(input.MCPID)
@@ -140,7 +134,7 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, err
 	}
-	inputHash := lifecycleVisibilityInputHash(project.ID, registrationID, mcpID, input.ExpectedVersion, operation)
+	inputHash := lifecycleVisibilityInputHash(project.ID, mcpID, input.ExpectedVersion, operation)
 	connectionID, generation, err := principalConnection(principal)
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, err
@@ -160,10 +154,10 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 	}
 	storedReceipt, err := q.GetPlatformMCPOperationReceipt(ctx, receiptLookup)
 	if err == nil {
-		if storedReceipt.InputHash != inputHash || storedReceipt.Status != receiptStatusSucceeded || !storedReceipt.RegistrationID.Valid || storedReceipt.RegistrationID.UUID != registrationID {
+		if storedReceipt.InputHash != inputHash || storedReceipt.Status != receiptStatusSucceeded {
 			return UpdateMCPVisibilityResult{}, ErrRegistrationConflict
 		}
-		result, err := s.current(ctx, principal, project, registrationID, mcpID, operationReceiptFromRow(storedReceipt, true))
+		result, err := s.current(ctx, principal, project, mcpID, operationReceiptFromRow(storedReceipt, true))
 		if err != nil {
 			return UpdateMCPVisibilityResult{}, err
 		}
@@ -176,14 +170,14 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 		return UpdateMCPVisibilityResult{}, fmt.Errorf("load platform mcp visibility receipt: %w", err)
 	}
 
-	registration, err := lifecycleRegistration(ctx, q, principal, project.ID, registrationID)
+	target, err := lifecycleServer(ctx, q, principal, project.ID, mcpID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return UpdateMCPVisibilityResult{}, ErrLifecycleVisibilityUnavailable
 	}
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, err
 	}
-	if registration.Status != registrationStatusRegistered || !registrationComponentsComplete(registration) || !registration.McpServerID.Valid || registration.McpServerID.UUID != mcpID {
+	if !lifecycleServerComplete(target) {
 		return UpdateMCPVisibilityResult{}, ErrLifecycleVisibilityUnavailable
 	}
 	if to == "private" {
@@ -221,7 +215,7 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 	if server.Visibility != from || !hmac.Equal([]byte(lifecycleMetadataVersion(s.key, server.ID.String(), server.ProjectID.String(), lifecycleMCPDisplayName(server), server.Slug.String, server.Visibility)), []byte(input.ExpectedVersion)) {
 		return UpdateMCPVisibilityResult{}, ErrRegistrationConflict
 	}
-	receipt, err := q.CreatePlatformMCPOperationReceipt(ctx, platformrepo.CreatePlatformMCPOperationReceiptParams{OrganizationID: principal.OrganizationID, ProjectID: project.ID, RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, ConnectionID: connectionID, ConnectionGeneration: generation, UserID: conv.ToPGText(principal.UserID), ActingSurface: conv.ToPGText(string(principal.surface())), Operation: operation, IdempotencyKey: input.IdempotencyKey, InputHash: inputHash, Status: receiptStatusPending, ResultCode: pgtype.Text{String: "", Valid: false}, ResultPayload: nil, ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(receiptLifetime), InfinityModifier: pgtype.Finite, Valid: true}})
+	receipt, err := q.CreatePlatformMCPOperationReceipt(ctx, platformrepo.CreatePlatformMCPOperationReceiptParams{OrganizationID: principal.OrganizationID, ProjectID: project.ID, ConnectionID: connectionID, ConnectionGeneration: generation, UserID: conv.ToPGText(principal.UserID), ActingSurface: conv.ToPGText(string(principal.surface())), Operation: operation, IdempotencyKey: input.IdempotencyKey, InputHash: inputHash, Status: receiptStatusPending, ResultCode: pgtype.Text{String: "", Valid: false}, ResultPayload: nil, ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(receiptLifetime), InfinityModifier: pgtype.Finite, Valid: true}})
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, fmt.Errorf("create platform mcp visibility receipt: %w", err)
 	}
@@ -229,7 +223,7 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, fmt.Errorf("update platform mcp visibility: %w", err)
 	}
-	completed, err := q.CompletePlatformMCPOperationReceipt(ctx, platformrepo.CompletePlatformMCPOperationReceiptParams{RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded, ResultCode: conv.ToPGText(to), ResultPayload: nil, ID: receipt.ID, OrganizationID: principal.OrganizationID})
+	completed, err := q.CompletePlatformMCPOperationReceipt(ctx, platformrepo.CompletePlatformMCPOperationReceiptParams{McpServerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, Status: receiptStatusSucceeded, ResultCode: conv.ToPGText(to), ResultPayload: nil, ID: receipt.ID, OrganizationID: principal.OrganizationID})
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, fmt.Errorf("complete platform mcp visibility receipt: %w", err)
 	}
@@ -238,7 +232,7 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 	}
 
 	updated := visibilityResult.Server
-	result := UpdateMCPVisibilityResult{Project: project, RegistrationID: registrationID.String(), MCPID: updated.ID.String(), Visibility: updated.Visibility, Version: lifecycleMetadataVersion(s.key, updated.ID.String(), updated.ProjectID.String(), lifecycleMCPDisplayName(updated), updated.Slug.String, updated.Visibility), Receipt: operationReceiptFromRow(completed, false), Readiness: MCPReadiness{State: "unknown", CheckedAt: "", ExpiresAt: ""}, Published: false}
+	result := UpdateMCPVisibilityResult{Project: project, MCPID: updated.ID.String(), Visibility: updated.Visibility, Version: lifecycleMetadataVersion(s.key, updated.ID.String(), updated.ProjectID.String(), lifecycleMCPDisplayName(updated), updated.Slug.String, updated.Visibility), Receipt: operationReceiptFromRow(completed, false), Readiness: MCPReadiness{State: "unknown", CheckedAt: "", ExpiresAt: ""}, Published: false}
 	if err := s.reconcile(ctx, visibilityResult.ClearedRootDomainIDs); err != nil {
 		return UpdateMCPVisibilityResult{}, fmt.Errorf("reconcile platform mcp custom domains: %w", err)
 	}
@@ -253,9 +247,9 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 		var found bool
 		var readinessErr error
 		if principal.HasConnection() {
-			_, readiness, found, readinessErr = s.readiness.GetReadiness(ctx, principal, project.Slug, registrationID.String(), true)
+			_, readiness, found, readinessErr = s.readiness.GetReadiness(ctx, principal, project.Slug, mcpID.String(), true)
 		} else {
-			_, readiness, found, readinessErr = s.readiness.CurrentReadiness(ctx, principal, project.Slug, registrationID.String())
+			_, readiness, found, readinessErr = s.readiness.CurrentReadiness(ctx, principal, project.Slug, mcpID.String())
 		}
 		if readinessErr == nil && found {
 			result.Readiness = MCPReadiness{State: string(readiness.State), CheckedAt: readinessTimestamp(readiness.CheckedAt), ExpiresAt: readinessTimestamp(readiness.ExpiresAt)}
@@ -267,24 +261,24 @@ func (s *LifecycleVisibilityService) update(ctx context.Context, principal Princ
 	return result, nil
 }
 
-func (s *LifecycleVisibilityService) current(ctx context.Context, principal Principal, project ResolvedProject, registrationID, mcpID uuid.UUID, receipt OperationReceipt) (UpdateMCPVisibilityResult, error) {
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(s.db), principal, project.ID, registrationID)
+func (s *LifecycleVisibilityService) current(ctx context.Context, principal Principal, project ResolvedProject, mcpID uuid.UUID, receipt OperationReceipt) (UpdateMCPVisibilityResult, error) {
+	target, err := lifecycleServer(ctx, platformrepo.New(s.db), principal, project.ID, mcpID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return UpdateMCPVisibilityResult{}, ErrLifecycleVisibilityUnavailable
 	}
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, err
 	}
-	if registration.Status != registrationStatusRegistered || !registrationComponentsComplete(registration) || !registration.McpServerID.Valid || registration.McpServerID.UUID != mcpID {
+	if !lifecycleServerComplete(target) {
 		return UpdateMCPVisibilityResult{}, ErrLifecycleVisibilityUnavailable
 	}
 	server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: mcpID, ProjectID: project.ID})
 	if err != nil {
 		return UpdateMCPVisibilityResult{}, ErrLifecycleVisibilityInvalid
 	}
-	return UpdateMCPVisibilityResult{Project: project, RegistrationID: registrationID.String(), MCPID: mcpID.String(), Visibility: server.Visibility, Version: lifecycleMetadataVersion(s.key, server.ID.String(), server.ProjectID.String(), lifecycleMCPDisplayName(server), server.Slug.String, server.Visibility), Receipt: receipt, Readiness: MCPReadiness{State: "unknown", CheckedAt: "", ExpiresAt: ""}, Published: false}, nil
+	return UpdateMCPVisibilityResult{Project: project, MCPID: mcpID.String(), Visibility: server.Visibility, Version: lifecycleMetadataVersion(s.key, server.ID.String(), server.ProjectID.String(), lifecycleMCPDisplayName(server), server.Slug.String, server.Visibility), Receipt: receipt, Readiness: MCPReadiness{State: "unknown", CheckedAt: "", ExpiresAt: ""}, Published: false}, nil
 }
 
-func lifecycleVisibilityInputHash(projectID, registrationID, mcpID uuid.UUID, version, operation string) string {
-	return lifecycleMetadataInputHash(projectID, registrationID, mcpID, operation, version)
+func lifecycleVisibilityInputHash(projectID, mcpID uuid.UUID, version, operation string) string {
+	return lifecycleMetadataInputHash(projectID, mcpID, operation, version)
 }

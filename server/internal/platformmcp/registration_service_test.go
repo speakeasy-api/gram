@@ -12,7 +12,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 )
 
 func TestRegistrationServiceRegistersReviewedCandidateWithServerComputedHash(t *testing.T) {
@@ -25,15 +29,10 @@ func TestRegistrationServiceRegistersReviewedCandidateWithServerComputedHash(t *
 		begin: OperationReceipt{
 			ID: uuid.New(),
 		},
-		converged: OperationReceipt{
-			ID:             uuid.New(),
-			RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true},
-			Status:         receiptStatusPending,
-		},
 		completed: OperationReceipt{
-			ID:             uuid.New(),
-			RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true},
-			Status:         receiptStatusSucceeded,
+			ID:          uuid.New(),
+			McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true},
+			Status:      receiptStatusSucceeded,
 		},
 	}
 	service := newRegistrationService(
@@ -55,13 +54,12 @@ func TestRegistrationServiceRegistersReviewedCandidateWithServerComputedHash(t *
 	require.Equal(t, "provider", result.ProviderKey)
 	require.Equal(t, "reviewed/mcp", result.CatalogRef)
 	require.Equal(t, "authorize", result.SetupIntent)
-	require.Equal(t, registrationID.String(), result.Registration)
+	require.Equal(t, registrationID.String(), result.MCPID)
 	require.Equal(t, "73d3fd5eb2797fecdc9e976e1567f48587eb4920f384eb0fca7d4e5fbe99f29b", store.request.InputHash)
 	require.NotEqual(t, catalogRegistrationInputHash(project.Slug, "catalog", "other-provider", "other/reference"), store.request.InputHash)
 	require.Equal(t, "catalog", store.request.SourceKind)
 	require.Equal(t, "Reviewed MCP", store.configuration.displayName)
 	require.Equal(t, 1, store.beginCalls)
-	require.Equal(t, 1, store.convergeCalls)
 	require.Equal(t, 1, store.completeCalls)
 }
 
@@ -86,8 +84,7 @@ func TestRegistrationServiceRegistersDirectRemoteWithFreshInspection(t *testing.
 	store := &recordingRegistrationStore{
 		project:   project,
 		begin:     OperationReceipt{ID: uuid.New()},
-		converged: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusPending},
-		completed: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
+		completed: OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
 	}
 	inspector := &testDirectRemoteInspector{inspection: DirectRemoteInspection{CanonicalURL: "https://remote.example.test/mcp", Transport: "streamable-http", Trust: "user_supplied_unreviewed"}}
 	service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
@@ -102,7 +99,7 @@ func TestRegistrationServiceRegistersDirectRemoteWithFreshInspection(t *testing.
 	require.Equal(t, "https://remote.example.test/mcp", store.request.CatalogReference)
 	require.Equal(t, "External MCP", store.configuration.displayName)
 	require.Equal(t, "https://remote.example.test/mcp", store.configuration.remoteURL)
-	require.Equal(t, registrationID.String(), result.Registration)
+	require.Equal(t, registrationID.String(), result.MCPID)
 }
 
 // A remote MCP added without a display name is named after the upstream's own
@@ -137,8 +134,7 @@ func TestRegistrationServiceDefaultsDirectRemoteDisplayName(t *testing.T) {
 			store := &recordingRegistrationStore{
 				project:   project,
 				begin:     OperationReceipt{ID: uuid.New()},
-				converged: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusPending},
-				completed: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
+				completed: OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
 			}
 			inspector := &testDirectRemoteInspector{inspection: DirectRemoteInspection{CanonicalURL: "https://remote.example.test/mcp", Transport: "streamable-http", Trust: "user_supplied_unreviewed", ServerName: tc.serverName}}
 			service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
@@ -162,8 +158,7 @@ func TestRegistrationServiceAcceptsLongDirectRemoteURLWithoutDisplayName(t *test
 	store := &recordingRegistrationStore{
 		project:   project,
 		begin:     OperationReceipt{ID: uuid.New()},
-		converged: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusPending},
-		completed: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
+		completed: OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
 	}
 	longURL := "https://remote.example.test/mcp?workspace=" + strings.Repeat("a", directRemoteDisplayNameMaxBytes)
 	inspector := &testDirectRemoteInspector{inspection: DirectRemoteInspection{CanonicalURL: longURL, Transport: "streamable-http", Trust: "user_supplied_unreviewed", ServerName: "Linear"}}
@@ -280,7 +275,6 @@ func TestRegistrationServiceRejectsUnreviewedCandidateAfterMutationGate(t *testi
 	// any prior receipt; rejected new candidates must never mutate persistence.
 	require.Equal(t, 1, store.resolveCalls)
 	require.Zero(t, store.beginCalls)
-	require.Zero(t, store.convergeCalls)
 	require.Zero(t, store.completeCalls)
 }
 
@@ -330,14 +324,14 @@ func TestRegistrationServiceReturnsDashboardSetupURLOnlyWhenRegistrationGateIsEn
 	t.Parallel()
 
 	project := ResolvedProject{ID: uuid.New(), Slug: "project"}
-	store := &recordingRegistrationStore{project: project, candidate: CatalogCandidate{ProviderKey: directRemoteProviderKey, CatalogRef: "https://remote.example.test/mcp"}}
+	store := &recordingRegistrationStore{project: project}
 	gate := &testRegistrationGate{enabled: true}
 	service := newRegistrationService(nil, gate, store)
 	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
 	_, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
-		ProjectSlug:    project.Slug,
-		RegistrationID: uuid.NewString(),
+		ProjectSlug: project.Slug,
+		MCPID:       uuid.NewString(),
 	})
 
 	require.NoError(t, err)
@@ -346,8 +340,8 @@ func TestRegistrationServiceReturnsDashboardSetupURLOnlyWhenRegistrationGateIsEn
 
 	gate.enabled = false
 	_, err = service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
-		ProjectSlug:    project.Slug,
-		RegistrationID: uuid.NewString(),
+		ProjectSlug: project.Slug,
+		MCPID:       uuid.NewString(),
 	})
 	require.ErrorIs(t, err, ErrRegistrationUnavailable)
 	require.Equal(t, 2, gate.calls)
@@ -358,22 +352,16 @@ func TestRegistrationServiceRejectsInvalidDashboardSetupURLInputs(t *testing.T) 
 	t.Parallel()
 
 	project := ResolvedProject{ID: uuid.New(), Slug: "project"}
-	store := &recordingRegistrationStore{project: project, candidate: CatalogCandidate{ProviderKey: "unreviewed", CatalogRef: "unreviewed/mcp"}}
+	store := &recordingRegistrationStore{project: project}
 	gate := &testRegistrationGate{enabled: true}
 	service := newRegistrationService(nil, gate, store)
 	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
 	_, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
-		ProjectSlug: "project", RegistrationID: uuid.NewString(),
-	})
-	require.ErrorIs(t, err, ErrCatalogRejected, "a registration that is neither a browser catalogue nor a direct remote entry has no dashboard setup page")
-	require.Equal(t, 1, store.resolveCalls, "the service resolves the project before reading the persisted registration identity")
-
-	_, err = service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
-		ProjectSlug: "project", RegistrationID: "not-a-uuid",
+		ProjectSlug: "project", MCPID: "not-a-uuid",
 	})
 	require.ErrorIs(t, err, ErrSetupHandoffInvalid)
-	require.Equal(t, 1, store.resolveCalls)
+	require.Zero(t, store.resolveCalls, "an invalid mcp_id is refused before the project is read")
 }
 
 func TestRegistrationServiceReturnsPersistedSameOriginDashboardSetupURL(t *testing.T) {
@@ -384,7 +372,6 @@ func TestRegistrationServiceReturnsPersistedSameOriginDashboardSetupURL(t *testi
 	providerKey := "browser-catalog-registry-7e966bfa-4df0-43ef-a54c-9c8c2e5f1b0d"
 	store := &recordingRegistrationStore{
 		project:   project,
-		candidate: CatalogCandidate{ProviderKey: providerKey, CatalogRef: "reviewed/mcp"},
 		dashboard: RegistrationDashboardSetup{OrganizationSlug: "organization", MCPServerRoute: "server route"},
 	}
 	service := newRegistrationService(
@@ -395,7 +382,7 @@ func TestRegistrationServiceReturnsPersistedSameOriginDashboardSetupURL(t *testi
 	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
 	setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
-		ProjectSlug: project.Slug, RegistrationID: registrationID.String(),
+		ProjectSlug: project.Slug, MCPID: registrationID.String(),
 	})
 
 	require.NoError(t, err)
@@ -410,14 +397,13 @@ func TestRegistrationServiceReturnsDashboardSetupURLForDirectRemote(t *testing.T
 	registrationID := uuid.New()
 	store := &recordingRegistrationStore{
 		project:   project,
-		candidate: CatalogCandidate{ProviderKey: directRemoteProviderKey, CatalogRef: "https://remote.example.test/mcp"},
 		dashboard: RegistrationDashboardSetup{OrganizationSlug: "organization", MCPServerRoute: "server route"},
 	}
 	service := newRegistrationService(nil, &testRegistrationGate{enabled: true}, store)
 	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
 	setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
-		ProjectSlug: project.Slug, RegistrationID: registrationID.String(),
+		ProjectSlug: project.Slug, MCPID: registrationID.String(),
 	})
 
 	require.NoError(t, err)
@@ -447,14 +433,13 @@ func TestRegistrationServiceDashboardSetupURLNamesTheOpenStep(t *testing.T) {
 			project := ResolvedProject{ID: uuid.New(), Slug: "project"}
 			store := &recordingRegistrationStore{
 				project:   project,
-				candidate: CatalogCandidate{ProviderKey: directRemoteProviderKey, CatalogRef: "https://remote.example.test/mcp"},
 				dashboard: RegistrationDashboardSetup{OrganizationSlug: "organization", MCPServerRoute: "server route"},
 			}
 			service := newRegistrationService(nil, &testRegistrationGate{enabled: true}, store)
 			service.WithDashboardURL(&url.URL{Scheme: "https", Host: "localhost:5173"})
 
 			setupURL, err := service.DashboardSetupURL(t.Context(), registrationServicePrincipal(), DashboardSetupURLInput{
-				ProjectSlug: project.Slug, RegistrationID: uuid.NewString(), NextAction: tc.nextAction,
+				ProjectSlug: project.Slug, MCPID: uuid.NewString(), NextAction: tc.nextAction,
 			})
 
 			require.NoError(t, err)
@@ -544,10 +529,10 @@ func TestRegistrationServiceReplayReturnsPersistedSecretSetupState(t *testing.T)
 		project:             project,
 		pendingSecretFields: pendingSecretFields,
 		begin: OperationReceipt{
-			ID:             uuid.New(),
-			RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true},
-			Status:         receiptStatusSucceeded,
-			Replayed:       true,
+			ID:          uuid.New(),
+			McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true},
+			Status:      receiptStatusSucceeded,
+			Replayed:    true,
 		},
 	}
 	service := newRegistrationService(
@@ -584,12 +569,7 @@ func TestRegistrationServiceAlreadyRegisteredReturnsPersistedSecretSetupState(t 
 		project:             project,
 		pendingSecretFields: []CatalogConfigurationField{},
 		begin:               OperationReceipt{ID: uuid.New(), Status: receiptStatusPending},
-		converged: OperationReceipt{
-			ID:                uuid.New(),
-			RegistrationID:    uuid.NullUUID{UUID: registrationID, Valid: true},
-			Status:            receiptStatusSucceeded,
-			AlreadyRegistered: true,
-		},
+		completed:           OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded, AlreadyRegistered: true},
 	}
 	service := newRegistrationService(
 		testCatalog{details: CatalogDetails{
@@ -604,7 +584,9 @@ func TestRegistrationServiceAlreadyRegisteredReturnsPersistedSecretSetupState(t 
 		store,
 	)
 
-	result, err := service.RegisterCatalogMCP(t.Context(), registrationServicePrincipal(), RegisterCatalogMCPInput{
+	principal := registrationServicePrincipal()
+	ctx := withMCPServerReadAccess(t, service, principal)
+	result, err := service.RegisterCatalogMCP(ctx, principal, RegisterCatalogMCPInput{
 		ProjectSlug: project.Slug, ProviderKey: "provider", CatalogRef: "reviewed/mcp", IdempotencyKey: "request-key",
 	})
 
@@ -624,19 +606,21 @@ func TestRegistrationServiceDirectRemoteAlreadyRegisteredReportsSavedName(t *tes
 	store := &recordingRegistrationStore{
 		project:         project,
 		begin:           OperationReceipt{ID: uuid.New()},
-		converged:       OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded, AlreadyRegistered: true},
+		completed:       OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded, AlreadyRegistered: true},
 		savedServerName: "Saved MCP",
 	}
 	inspector := &testDirectRemoteInspector{inspection: DirectRemoteInspection{CanonicalURL: "https://remote.example.test/mcp", Transport: "streamable-http", Trust: "user_supplied_unreviewed"}}
 	service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
 
-	result, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), RegisterRemoteMCPInput{ProjectSlug: project.Slug, RemoteURL: "https://remote.example.test/mcp", DisplayName: "Requested MCP", IdempotencyKey: "request-key"})
+	principal := registrationServicePrincipal()
+	ctx := withMCPServerReadAccess(t, service, principal)
+	result, err := service.RegisterRemoteMCP(ctx, principal, RegisterRemoteMCPInput{ProjectSlug: project.Slug, RemoteURL: "https://remote.example.test/mcp", DisplayName: "Requested MCP", IdempotencyKey: "request-key"})
 
 	require.NoError(t, err)
 	require.Equal(t, "Saved MCP", result.ServerName)
 }
 
-func TestRegistrationServiceDoesNotReconvergeSucceededReplay(t *testing.T) {
+func TestRegistrationServiceReplaysSucceededReceipt(t *testing.T) {
 	t.Parallel()
 
 	project := ResolvedProject{ID: uuid.New(), Slug: "project"}
@@ -644,10 +628,10 @@ func TestRegistrationServiceDoesNotReconvergeSucceededReplay(t *testing.T) {
 	store := &recordingRegistrationStore{
 		project: project,
 		begin: OperationReceipt{
-			ID:             uuid.New(),
-			RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true},
-			Status:         receiptStatusSucceeded,
-			Replayed:       true,
+			ID:          uuid.New(),
+			McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true},
+			Status:      receiptStatusSucceeded,
+			Replayed:    true,
 		},
 	}
 	service := newRegistrationService(
@@ -664,8 +648,7 @@ func TestRegistrationServiceDoesNotReconvergeSucceededReplay(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.Equal(t, registrationID.String(), result.Registration)
-	require.Zero(t, store.convergeCalls)
+	require.Equal(t, registrationID.String(), result.MCPID)
 }
 
 type testCatalog struct {
@@ -706,7 +689,6 @@ func (g *testRegistrationGate) EnabledOrganization(_ context.Context, organizati
 type recordingRegistrationStore struct {
 	project                  ResolvedProject
 	begin                    OperationReceipt
-	converged                OperationReceipt
 	completed                OperationReceipt
 	err                      error
 	eligible                 bool
@@ -716,9 +698,7 @@ type recordingRegistrationStore struct {
 	configuration            resolvedCatalogConfiguration
 	resolveCalls             int
 	beginCalls               int
-	convergeCalls            int
 	completeCalls            int
-	candidate                CatalogCandidate
 	dashboard                RegistrationDashboardSetup
 	pendingSecretFields      []CatalogConfigurationField
 	pendingSecretFieldsCalls int
@@ -743,23 +723,25 @@ func (s *recordingRegistrationStore) EligibleCatalogRegistrationTarget(_ context
 func (s *recordingRegistrationStore) BeginReceipt(_ context.Context, _ Principal, _ ResolvedProject, request CatalogRegistrationRequest, _ time.Time) (OperationReceipt, error) {
 	s.beginCalls++
 	s.request = request
-	return s.begin, s.err
-}
-
-func (s *recordingRegistrationStore) ConvergeRegistration(_ context.Context, _ Principal, _ ResolvedProject, request CatalogRegistrationRequest, _ OperationReceipt) (OperationReceipt, error) {
-	s.convergeCalls++
-	s.request = request
-	return s.converged, s.err
+	receipt := s.begin
+	if receipt.Status == "" {
+		// A receipt BeginReceipt creates is pending until setup completes it.
+		receipt.Status = receiptStatusPending
+	}
+	return receipt, s.err
 }
 
 func (s *recordingRegistrationStore) CompleteRegistration(_ context.Context, _ Principal, _ ResolvedProject, request CatalogRegistrationRequest, _ OperationReceipt, configuration resolvedCatalogConfiguration) (OperationReceipt, error) {
 	s.completeCalls++
 	s.request = request
 	s.configuration = configuration
+	if s.completed.ID == uuid.Nil {
+		return OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: recordingRegistrationStoreMCPID, Valid: true}, Status: receiptStatusSucceeded}, s.err
+	}
 	return s.completed, s.err
 }
 
-func (s *recordingRegistrationStore) ResolveRegistrationPendingSecretFields(_ context.Context, _ Principal, _ ResolvedProject, _ uuid.UUID, _ []CatalogConfigurationField) ([]CatalogConfigurationField, error) {
+func (s *recordingRegistrationStore) ResolveServerPendingSecretFields(_ context.Context, _ Principal, _ ResolvedProject, _ uuid.UUID, _ []CatalogConfigurationField) ([]CatalogConfigurationField, error) {
 	s.pendingSecretFieldsCalls++
 	return append([]CatalogConfigurationField(nil), s.pendingSecretFields...), s.err
 }
@@ -769,22 +751,11 @@ func (s *recordingRegistrationStore) GetProviderReadiness(context.Context, Princ
 	return s.readiness, s.readinessFound, s.err
 }
 
-func (s *recordingRegistrationStore) ResolveRegistrationCatalogIdentity(_ context.Context, _ Principal, _ ResolvedProject, _ uuid.UUID) (CatalogCandidate, error) {
-	if s.candidate.ProviderKey != "" {
-		return s.candidate, s.err
-	}
-	return CatalogCandidate{ProviderKey: "provider", CatalogRef: "reviewed/mcp"}, s.err
-}
-
-func (s *recordingRegistrationStore) ResolveRegistrationDashboardSetup(_ context.Context, _ Principal, _ ResolvedProject, _ uuid.UUID) (RegistrationDashboardSetup, error) {
+func (s *recordingRegistrationStore) ResolveServerDashboardSetup(_ context.Context, _ Principal, _ ResolvedProject, _ uuid.UUID) (RegistrationDashboardSetup, error) {
 	if s.dashboard.OrganizationSlug != "" {
 		return s.dashboard, s.err
 	}
 	return RegistrationDashboardSetup{OrganizationSlug: "organization", MCPServerRoute: "server"}, s.err
-}
-
-func (s *recordingRegistrationStore) ResolveRegistrationMCPID(_ context.Context, _ Principal, _ ResolvedProject, _ uuid.UUID) (uuid.UUID, error) {
-	return recordingRegistrationStoreMCPID, s.err
 }
 
 func (s *recordingRegistrationStore) ServerName(_ context.Context, _ string, _ uuid.UUID, fallback string) (string, error) {
@@ -794,12 +765,19 @@ func (s *recordingRegistrationStore) ServerName(_ context.Context, _ string, _ u
 	return fallback, s.err
 }
 
-func (s *recordingRegistrationStore) RegistrationIDForMCP(_ context.Context, _ Principal, _, _, _ string) (string, error) {
-	return s.completed.RegistrationID.UUID.String(), s.err
+func (s *recordingRegistrationStore) MCPServerForTool(_ context.Context, _ Principal, _, mcpID, _ string) (ResolvedProject, uuid.UUID, error) {
+	if s.err != nil {
+		return ResolvedProject{}, uuid.Nil, s.err
+	}
+	id, err := uuid.Parse(mcpID)
+	if err != nil {
+		return ResolvedProject{}, uuid.Nil, ErrMCPServerNotFound
+	}
+	return s.project, id, nil
 }
 
-// recordingRegistrationStoreMCPID is the MCP server every registration in
-// recordingRegistrationStore created.
+// recordingRegistrationStoreMCPID is the MCP server recordingRegistrationStore
+// adds when a test does not give it a completed receipt.
 var recordingRegistrationStoreMCPID = uuid.MustParse("019a0000-0000-7000-8000-00000000aaaa")
 
 type recordingIdentityProviderAttachment struct {
@@ -865,6 +843,17 @@ func newRegistrationService(catalog Catalog, gate CatalogRegistrationGateChecker
 	})
 }
 
+// withMCPServerReadAccess lets the service check that the caller may read an
+// MCP server it found already added, and returns a context whose caller may
+// read every server.
+func withMCPServerReadAccess(t *testing.T, service *RegistrationService, principal Principal) context.Context {
+	t.Helper()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration_read_access")
+	require.NoError(t, err)
+	service.WithCardReadAccess(authz.NewEngine(testenv.NewLogger(t), conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient()))
+	return platformMemberContext(t.Context(), principal, authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID), authz.NewGrant(authz.ScopeMCPRead, authz.WildcardResource))
+}
+
 func registrationServicePrincipal() Principal {
 	return Principal{UserID: "user", OrganizationID: "organization", ConnectionID: uuid.NewString(), Generation: uuid.NewString(), ClientID: "client"}
 }
@@ -888,13 +877,15 @@ func TestRegistrationRetainsAcceptedCatalogIdentity(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			id := uuid.New()
-			receipt := OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: id, Valid: true}, Status: status, Replayed: true}
-			store := &retainedReceiptStore{recordingRegistrationStore: recordingRegistrationStore{project: ResolvedProject{ID: uuid.New(), Slug: "project"}, converged: receipt, completed: receipt}, receipt: receipt}
+			receipt := OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: id, Valid: true}, Status: status, Replayed: true}
+			completed := receipt
+			completed.Status = receiptStatusSucceeded
+			store := &retainedReceiptStore{recordingRegistrationStore: recordingRegistrationStore{project: ResolvedProject{ID: uuid.New(), Slug: "project"}, completed: completed}, receipt: receipt}
 			details := CatalogDetails{CatalogCandidate: CatalogCandidate{ProviderKey: "provider", CatalogRef: "reviewed/mcp", SetupIntent: "authorize"}, Transport: "streamable-http", remoteURL: "https://provider.test/mcp"}
 			service := newRegistrationService(retainedTestCatalog{testCatalog: testCatalog{err: ErrCatalogRejected}, details: details}, &testRegistrationGate{enabled: true}, store)
 			result, err := service.RegisterCatalogMCP(t.Context(), registrationServicePrincipal(), RegisterCatalogMCPInput{ProjectSlug: "project", ProviderKey: "provider", CatalogRef: "reviewed/mcp", IdempotencyKey: "accepted"})
 			require.NoError(t, err)
-			require.Equal(t, id.String(), result.Registration)
+			require.Equal(t, id.String(), result.MCPID)
 			require.Equal(t, receipt.ID, result.Receipt.ID)
 			require.Zero(t, store.beginCalls)
 		})
@@ -947,15 +938,14 @@ func TestRegistrationServiceDirectRemoteProtocols(t *testing.T) {
 			store := &recordingRegistrationStore{
 				project:   ResolvedProject{ID: uuid.New(), Slug: "project"},
 				begin:     OperationReceipt{ID: uuid.New()},
-				converged: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusPending},
-				completed: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
+				completed: OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
 				dashboard: RegistrationDashboardSetup{OrganizationSlug: "organization", MCPServerRoute: "server"},
 			}
 			service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
 			service.WithDashboardURL(&url.URL{Scheme: "https", Host: "dashboard.example.test"})
 			result, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), RegisterRemoteMCPInput{ProjectSlug: "project", RemoteURL: "https://remote.example.test/mcp", DisplayName: "Example", IdempotencyKey: "request-key"})
 			require.NoError(t, err)
-			require.Equal(t, registrationID.String(), result.Registration)
+			require.Equal(t, registrationID.String(), result.MCPID)
 			require.Equal(t, "https://remote.example.test/mcp", store.configuration.remoteURL)
 			require.Equal(t, tc.nextAction, result.NextAction)
 			if tc.nextAction != "ready" {
@@ -988,8 +978,7 @@ func TestRegistrationServiceOffersSignInInChatWhenTheClientIsAutomatic(t *testin
 			store := &recordingRegistrationStore{
 				project:   ResolvedProject{ID: uuid.New(), Slug: "project"},
 				begin:     OperationReceipt{ID: uuid.New()},
-				converged: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusPending},
-				completed: OperationReceipt{ID: uuid.New(), RegistrationID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
+				completed: OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
 				dashboard: RegistrationDashboardSetup{OrganizationSlug: "organization", MCPServerRoute: "server"},
 			}
 			inspection := directRemoteInspection("https://remote.example.test/mcp", nil, "authentication_required", tc.oauthDiscovery, true)
@@ -1055,7 +1044,7 @@ func TestRegistrationServiceReplayOfAReadyServerLeavesNoSetup(t *testing.T) {
 			readinessFound: tc.found,
 			begin: OperationReceipt{
 				ID:                uuid.New(),
-				RegistrationID:    uuid.NullUUID{UUID: uuid.New(), Valid: true},
+				McpServerID:       uuid.NullUUID{UUID: uuid.New(), Valid: true},
 				Status:            receiptStatusSucceeded,
 				Replayed:          true,
 				AlreadyRegistered: true,
@@ -1067,7 +1056,9 @@ func TestRegistrationServiceReplayOfAReadyServerLeavesNoSetup(t *testing.T) {
 			store,
 		)
 
-		result, err := service.RegisterCatalogMCP(t.Context(), registrationServicePrincipal(), RegisterCatalogMCPInput{
+		principal := registrationServicePrincipal()
+		ctx := withMCPServerReadAccess(t, service, principal)
+		result, err := service.RegisterCatalogMCP(ctx, principal, RegisterCatalogMCPInput{
 			ProjectSlug: project.Slug, ProviderKey: providerKey, CatalogRef: "reviewed/mcp", IdempotencyKey: "request-key",
 		})
 

@@ -80,12 +80,11 @@ type Distribution struct {
 	AwaitingManualSync bool
 }
 
-// DistributionTarget is the MCP server a distribution acts on and the setup
-// registration that carries its readiness evidence.
+// DistributionTarget is the MCP server a distribution acts on.
 type DistributionTarget struct {
-	ProjectSlug    string
-	RegistrationID uuid.UUID
-	MCPServerName  string
+	ProjectSlug   string
+	MCPServerID   uuid.UUID
+	MCPServerName string
 }
 
 // ExistingPluginAttacher delegates attachment to the Plugins package. Keeping
@@ -142,9 +141,10 @@ func (s *DistributionService) WithManualSyncEvidence(evidence ManualSyncEvidence
 	return s
 }
 
-// WithAdministratorAuthorization lets a distribution by an organization
+// WithAdministratorAuthorization checks the caller's read access to the MCP
+// server a distribution names, and lets a distribution by an organization
 // administrator stand as the Shadow MCP approval for its audience. Without it,
-// a block policy refuses every uncovered direct-remote server.
+// every distribution is refused.
 func (s *DistributionService) WithAdministratorAuthorization(engine *authz.Engine) *DistributionService {
 	if s != nil {
 		s.authorization = engine
@@ -204,7 +204,7 @@ func (s *DistributionService) Target(ctx context.Context, principal Principal, p
 	if err != nil {
 		return DistributionTarget{}, err
 	}
-	return DistributionTarget{ProjectSlug: target.ProjectSlug, RegistrationID: target.RegistrationID, MCPServerName: target.McpServerName}, nil
+	return DistributionTarget{ProjectSlug: target.ProjectSlug, MCPServerID: target.McpServerID, MCPServerName: target.McpServerName}, nil
 }
 
 func (s *DistributionService) Distribute(ctx context.Context, principal Principal, input DistributionInput) (Distribution, error) {
@@ -262,11 +262,11 @@ func (s *DistributionService) Distribute(ctx context.Context, principal Principa
 		PluginID:       plugin.ID,
 		ProjectID:      target.ProjectID,
 		OrganizationID: principal.OrganizationID,
-		McpServerID:    target.McpServerID,
+		McpServerID:    uuid.NullUUID{UUID: target.McpServerID, Valid: true},
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		pluginServerID, attached, err := s.attach(ctx, tx, distributionAuthContext(principal), principal.OrganizationID, target.ProjectID, plugin.ID, target.McpServerID.UUID, distributionDisplayName(target))
+		pluginServerID, attached, err := s.attach(ctx, tx, distributionAuthContext(principal), principal.OrganizationID, target.ProjectID, plugin.ID, target.McpServerID, distributionDisplayName(target))
 		if err != nil {
 			return Distribution{}, fmt.Errorf("attach platform mcp to existing plugin: %w", err)
 		}
@@ -292,7 +292,8 @@ func (s *DistributionService) Distribute(ctx context.Context, principal Principa
 }
 
 // distributionTarget resolves the MCP server a distribution names in the
-// named project.
+// named project and authorizes the caller to read it. A server the caller
+// cannot read is reported as not found, so its existence does not leak.
 func (s *DistributionService) distributionTarget(ctx context.Context, q *repo.Queries, principal Principal, projectSlug string, mcpServerID uuid.UUID) (repo.GetPlatformMCPDistributionTargetByServerRow, error) {
 	if mcpServerID == uuid.Nil {
 		return repo.GetPlatformMCPDistributionTargetByServerRow{}, ErrDistributionMCPNotFound
@@ -300,13 +301,22 @@ func (s *DistributionService) distributionTarget(ctx context.Context, q *repo.Qu
 	target, err := q.GetPlatformMCPDistributionTargetByServer(ctx, repo.GetPlatformMCPDistributionTargetByServerParams{
 		OrganizationID: principal.OrganizationID,
 		ProjectSlug:    projectSlug,
-		McpServerID:    uuid.NullUUID{UUID: mcpServerID, Valid: true},
+		McpServerID:    mcpServerID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return repo.GetPlatformMCPDistributionTargetByServerRow{}, ErrDistributionMCPNotFound
 	}
 	if err != nil {
 		return repo.GetPlatformMCPDistributionTargetByServerRow{}, fmt.Errorf("resolve platform mcp distribution target server: %w", err)
+	}
+	if s.authorization == nil {
+		return repo.GetPlatformMCPDistributionTargetByServerRow{}, ErrDistributionInvalid
+	}
+	if err := s.authorization.Require(ctx, authz.MCPServer(authz.MCPServerIDOf(target.McpServerID), authz.ProjectIDOf(target.ProjectID)).Read()); err != nil {
+		if isAuthorizationDenied(err) {
+			return repo.GetPlatformMCPDistributionTargetByServerRow{}, ErrDistributionMCPNotFound
+		}
+		return repo.GetPlatformMCPDistributionTargetByServerRow{}, fmt.Errorf("authorize platform mcp distribution target read: %w", err)
 	}
 	return target, nil
 }
@@ -321,16 +331,13 @@ func (s *DistributionService) distributionTarget(ctx context.Context, q *repo.Qu
 // ErrDistributionBlockedPendingApproval, wrapping the guard's
 // *admission.ApprovalRequiredError that names the URL.
 func (s *DistributionService) requireDistributionAdmission(ctx context.Context, tx pgx.Tx, q *repo.Queries, principal Principal, target repo.GetPlatformMCPDistributionTargetByServerRow, pluginID uuid.UUID) (string, error) {
-	if _, err := lifecycleRegistration(ctx, q, principal, target.ProjectID, target.RegistrationID); err != nil {
+	if _, err := lifecycleServer(ctx, q, principal, target.ProjectID, target.McpServerID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrDistributionInvalid
 		}
-		return "", fmt.Errorf("resolve distribution registration: %w", err)
+		return "", fmt.Errorf("resolve distribution server: %w", err)
 	}
-	if !target.McpServerID.Valid {
-		return "", ErrDistributionAdmissionUnavailable
-	}
-	remoteURL, scoped, err := admission.RemoteTarget(ctx, tx, principal.OrganizationID, target.ProjectID, target.McpServerID.UUID)
+	remoteURL, scoped, err := admission.RemoteTarget(ctx, tx, principal.OrganizationID, target.ProjectID, target.McpServerID)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrDistributionAdmissionUnavailable, err)
 	}
@@ -340,7 +347,7 @@ func (s *DistributionService) requireDistributionAdmission(ctx context.Context, 
 	if s.admission == nil || remoteURL == "" {
 		return "", ErrDistributionAdmissionUnavailable
 	}
-	if err := s.admission.CheckAttachment(ctx, tx, principal.OrganizationID, target.ProjectID, pluginID, target.McpServerID.UUID); err != nil {
+	if err := s.admission.CheckAttachment(ctx, tx, principal.OrganizationID, target.ProjectID, pluginID, target.McpServerID); err != nil {
 		if errors.Is(err, admission.ErrApprovalRequired) {
 			return "", fmt.Errorf("%w: %w", ErrDistributionBlockedPendingApproval, err)
 		}

@@ -643,8 +643,6 @@ func TestRegistrationStoreAllowsLegacyToolsetBackedServer(t *testing.T) {
 	request := registrationRequest(project, "reviewed", "legacy-coexistence-key")
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-	require.NoError(t, err)
 	completed, err := store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, "https://reviewed.example.test/mcp")
 	require.NoError(t, err)
 	require.Equal(t, receiptStatusSucceeded, completed.Status)
@@ -668,17 +666,15 @@ func TestRegistrationStoreRegistersManyServersInOneProject(t *testing.T) {
 		request := registrationRequest(project, name, name+"-key")
 		receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 		require.NoError(t, err)
-		receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-		require.NoError(t, err)
 		receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, "https://reviewed.example.test/"+name)
 		require.NoError(t, err)
 		require.Equal(t, receiptResultRegistered, receipt.ResultCode)
-		registrationIDs[receipt.RegistrationID.UUID] = struct{}{}
+		registrationIDs[receipt.McpServerID.UUID] = struct{}{}
 	}
 	require.Len(t, registrationIDs, 6)
 }
 
-func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *testing.T) {
+func TestRegistrationStoreCompleteRegistrationCreatesPrivateServer(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -699,8 +695,6 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-	require.NoError(t, err)
 
 	const remoteURL = "https://reviewed.example.test/mcp"
 	completed, err := store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
@@ -714,27 +708,15 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	})
 	require.NoError(t, err)
 	require.Equal(t, receiptStatusSucceeded, completed.Status)
-	require.True(t, completed.RegistrationID.Valid)
+	require.True(t, completed.McpServerID.Valid)
 
-	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
+	serverID := completed.McpServerID.UUID
+	added, err := lifecycleServer(ctx, platformrepo.New(conn), principal, project.ID, serverID)
 	require.NoError(t, err)
-	require.Equal(t, registrationStatusRegistered, registration.Status)
-	require.True(t, registration.RemoteMcpServerID.Valid)
-	require.True(t, registration.RemoteMcpServerOwned)
-	require.Equal(t, uuid.NullUUID{UUID: testenv.OrganizationIssuerID(t, ctx, conn, principal.OrganizationID), Valid: true}, registration.UserSessionIssuerID)
-	require.False(t, registration.UserSessionIssuerOwned, "the organization's MCP sign-in serves other MCPs")
-	require.True(t, registration.McpServerID.Valid)
-	require.True(t, registration.McpServerOwned)
-	require.True(t, registration.McpEndpointID.Valid)
-	require.True(t, registration.McpEndpointOwned)
+	require.True(t, lifecycleServerComplete(added))
+	require.Equal(t, uuid.NullUUID{UUID: testenv.OrganizationIssuerID(t, ctx, conn, principal.OrganizationID), Valid: true}, added.UserSessionIssuerID, "new servers sign in through the organization's MCP sign-in")
 
-	remote, err := remotemcprepo.New(conn).GetServerByID(ctx, remotemcprepo.GetServerByIDParams{ID: registration.RemoteMcpServerID.UUID, ProjectID: project.ID})
+	remote, err := remotemcprepo.New(conn).GetServerByID(ctx, remotemcprepo.GetServerByIDParams{ID: added.RemoteMcpServerID.UUID, ProjectID: project.ID})
 	require.NoError(t, err)
 	require.Equal(t, "streamable-http", remote.TransportType)
 	require.Equal(t, "Reviewed MCP source", remote.Name.String)
@@ -748,21 +730,21 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	require.Empty(t, headers[0].Value.String)
 	require.False(t, headers[0].ValueFromRequestHeader.Valid)
 	declaredSecret := []CatalogConfigurationField{{Key: "header:x-api-key", Kind: "header", Name: "X-API-Key", Required: true, Secret: true}}
-	pending, err := store.ResolveRegistrationPendingSecretFields(ctx, principal, project, registration.ID, declaredSecret)
+	pending, err := store.ResolveServerPendingSecretFields(ctx, principal, project, serverID, declaredSecret)
 	require.NoError(t, err)
 	require.Equal(t, declaredSecret, pending)
 
-	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: project.ID})
+	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: serverID, ProjectID: project.ID})
 	require.NoError(t, err)
 	require.Equal(t, "private", server.Visibility)
 	require.Equal(t, "Reviewed MCP", server.Name.String)
-	require.Equal(t, registration.RemoteMcpServerID.UUID, server.RemoteMcpServerID.UUID)
-	require.Equal(t, registration.UserSessionIssuerID.UUID, server.UserSessionIssuerID.UUID)
+	require.Equal(t, added.RemoteMcpServerID.UUID, server.RemoteMcpServerID.UUID)
+	require.Equal(t, added.UserSessionIssuerID.UUID, server.UserSessionIssuerID.UUID)
 
-	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{ID: registration.McpEndpointID.UUID, ProjectID: project.ID})
+	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{ID: added.McpEndpointID, ProjectID: project.ID})
 	require.NoError(t, err)
 	require.True(t, endpoint.McpServerID.Valid)
-	require.Equal(t, registration.McpServerID.UUID, endpoint.McpServerID.UUID)
+	require.Equal(t, serverID, endpoint.McpServerID.UUID)
 	require.True(t, strings.HasPrefix(endpoint.Slug, "org-"), "endpoint slug must be organization-prefixed")
 
 	storedReceipt, err := platformrepo.New(conn).GetPlatformMCPOperationReceipt(ctx, platformrepo.GetPlatformMCPOperationReceiptParams{
@@ -775,10 +757,10 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	})
 	require.NoError(t, err)
 	require.Equal(t, receiptStatusSucceeded, storedReceipt.Status)
-	require.Equal(t, registration.ID, storedReceipt.RegistrationID.UUID)
+	require.Equal(t, serverID, storedReceipt.McpServerID.UUID)
 
-	prober := readinessByRegistrationProber{probes: &atomic.Int32{}}
-	ready, err := store.ProbeProviderReadiness(ctx, principal, project.ID, registration.ID, prober)
+	prober := readinessByServerProber{probes: &atomic.Int32{}}
+	ready, err := store.ProbeProviderReadiness(ctx, principal, project.ID, serverID, prober)
 	require.NoError(t, err)
 	require.Equal(t, ReadinessReady, ready.State)
 
@@ -794,7 +776,7 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	require.NoError(t, err)
 	principal.Generation = newGeneration.String()
 
-	readiness, err := store.ProbeProviderReadiness(ctx, principal, project.ID, registration.ID, prober)
+	readiness, err := store.ProbeProviderReadiness(ctx, principal, project.ID, serverID, prober)
 	require.NoError(t, err)
 	require.Equal(t, ReadinessReady, readiness.State)
 	require.Equal(t, "fixture_ready", readiness.EvidenceCode)
@@ -821,8 +803,8 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	secondPrincipal := principal
 	secondPrincipal.ConnectionID = secondConnectionID.String()
 	secondPrincipal.Generation = secondGeneration.String()
-	_, err = store.ProbeProviderReadiness(ctx, secondPrincipal, project.ID, registration.ID, prober)
-	require.NoError(t, err, "a second active connection for the creating user may manage the registration")
+	_, err = store.ProbeProviderReadiness(ctx, secondPrincipal, project.ID, serverID, prober)
+	require.NoError(t, err, "a second active connection for the creating user may manage the server")
 
 	foreignClient, err := platformrepo.New(conn).CreatePlatformMCPOAuthClient(ctx, platformrepo.CreatePlatformMCPOAuthClientParams{
 		ClientID:              "client-" + uuid.NewString(),
@@ -852,64 +834,52 @@ func TestRegistrationStoreCompleteRegistrationConvergesPrivateComponents(t *test
 	}
 	// Who added the server does not matter: RBAC admits the caller before the
 	// store runs, and the store only checks that the connection is the caller's own.
-	_, err = store.ProbeProviderReadiness(ctx, foreignPrincipal, project.ID, registration.ID, prober)
-	require.NoError(t, err, "another member manages the registration through their own connection")
+	_, err = store.ProbeProviderReadiness(ctx, foreignPrincipal, project.ID, serverID, prober)
+	require.NoError(t, err, "another member manages the server through their own connection")
 
 	borrowed := foreignPrincipal
 	borrowed.UserID = principal.UserID
-	_, err = store.ProbeProviderReadiness(ctx, borrowed, project.ID, registration.ID, prober)
+	_, err = store.ProbeProviderReadiness(ctx, borrowed, project.ID, serverID, prober)
 	require.ErrorIs(t, err, ErrReadinessInvalid, "a connection that belongs to another user is never accepted")
 
 	foreignRequest := request
 	foreignRequest.IdempotencyKey = "foreign-registration-key"
 	foreignReceipt, err := store.BeginReceipt(ctx, foreignPrincipal, project, foreignRequest, time.Now().UTC())
 	require.NoError(t, err)
-	foreignConverged, err := store.ConvergeRegistration(ctx, foreignPrincipal, project, foreignRequest, foreignReceipt)
-	require.NoError(t, err, "another member converges onto the existing registration")
-	require.Equal(t, registration.ID, foreignConverged.RegistrationID.UUID, "converging never creates a second registration for the same catalogue server")
+	foreignCompleted, err := store.CompleteRegistrationWithRemoteURL(ctx, foreignPrincipal, project, foreignRequest, foreignReceipt, remoteURL)
+	require.NoError(t, err, "another member adding the same URL finds the existing server")
+	require.Equal(t, receiptResultAlreadyRegistered, foreignCompleted.ResultCode)
+	require.True(t, foreignCompleted.AlreadyRegistered)
+	require.Equal(t, serverID, foreignCompleted.McpServerID.UUID, "adding a URL the project already serves never creates a second server")
 
-	auditRecord, err := audittest.LatestAuditLogByAction(ctx, conn, audit.ActionPlatformMcpRegistrationCreate)
+	auditRecord, err := audittest.LatestAuditLogByActionAndSubject(ctx, conn, audit.ActionMcpServerCreate, serverID.String())
 	require.NoError(t, err)
 	require.Equal(t, project.ID, auditRecord.ProjectID.UUID)
-	require.Equal(t, "platform_mcp_registration", auditRecord.SubjectType)
-	metadata, err := audittest.DecodeAuditData(auditRecord.Metadata)
-	require.NoError(t, err)
-	require.Equal(t, request.CatalogProvider, metadata["catalog_provider"])
-	require.Equal(t, request.CatalogReference, metadata["catalog_reference"])
-	require.Equal(t, registration.RemoteMcpServerID.UUID.String(), metadata["remote_mcp_server_id"])
-	require.Equal(t, registration.UserSessionIssuerID.UUID.String(), metadata["user_session_issuer_id"])
-	require.Equal(t, registration.McpServerID.UUID.String(), metadata["mcp_server_id"])
-	require.Equal(t, registration.McpEndpointID.UUID.String(), metadata["mcp_endpoint_id"])
+	require.Equal(t, "mcp_server", auditRecord.SubjectType)
 	require.NotContains(t, string(auditRecord.Metadata), remoteURL)
 
 	outboxPayload, err := audittestrepo.New(conn).GetLatestOutboxPayloadByOrg(ctx, audittestrepo.GetLatestOutboxPayloadByOrgParams{
 		OrganizationID: principal.OrganizationID,
-		EventType:      "audit_log.platform_mcp_registration_event_v1",
+		EventType:      "audit_log.mcp_server_event_v1",
 	})
 	require.NoError(t, err)
 	require.NotContains(t, string(outboxPayload), remoteURL)
 
-	auditCount, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionPlatformMcpRegistrationCreate)
+	auditCount, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionMcpServerCreate)
 	require.NoError(t, err)
 	replayedRequest := request
 	replayedRequest.IdempotencyKey = "registration-key-replay"
 	replayedReceipt, err := store.BeginReceipt(ctx, principal, project, replayedRequest, time.Now().UTC())
 	require.NoError(t, err)
-	replayedReceipt, err = store.ConvergeRegistration(ctx, principal, project, replayedRequest, replayedReceipt)
-	require.NoError(t, err)
 	_, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, replayedRequest, replayedReceipt, remoteURL)
 	require.NoError(t, err)
-	auditCountAfterReplay, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionPlatformMcpRegistrationCreate)
+	auditCountAfterReplay, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionMcpServerCreate)
 	require.NoError(t, err)
 	require.Equal(t, auditCount, auditCountAfterReplay)
 
 	sameKeyReceipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
 	require.True(t, sameKeyReceipt.Replayed)
-	require.Equal(t, completed.ID, sameKeyReceipt.ID)
-	require.Equal(t, receiptStatusSucceeded, sameKeyReceipt.Status)
-	sameKeyReceipt, err = store.ConvergeRegistration(ctx, principal, project, request, sameKeyReceipt)
-	require.NoError(t, err)
 	require.Equal(t, completed.ID, sameKeyReceipt.ID)
 	require.Equal(t, receiptStatusSucceeded, sameKeyReceipt.Status)
 
@@ -1171,35 +1141,33 @@ func TestAssistantReadinessIsAttributedAndReadWithoutAConnection(t *testing.T) {
 	request := registrationRequest(project, "assistant-readiness", "assistant-readiness-key")
 	receipt, err := store.BeginReceipt(ctx, assistant, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, assistant, project, request, receipt)
-	require.NoError(t, err)
 	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, assistant, project, request, receipt, "https://reviewed.example.test/assistant-readiness")
 	require.NoError(t, err)
-	require.True(t, receipt.RegistrationID.Valid)
+	require.True(t, receipt.McpServerID.Valid)
 
 	checkedAt := time.Now().UTC()
 	stored, err := store.RecordReadiness(ctx, assistant, ReadinessBinding{
 		ProjectID:                        project.ID,
-		RegistrationID:                   receipt.RegistrationID.UUID,
+		McpServerID:                      receipt.McpServerID.UUID,
 		ProviderAuthorizationFingerprint: "assistant-readiness",
 	}, ReadinessReady, "fixture", checkedAt, checkedAt.Add(time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, uuid.Nil, stored.ConnectionID)
 
-	readiness, found, err := store.GetProviderReadiness(ctx, assistant, project.ID, receipt.RegistrationID.UUID)
+	readiness, found, err := store.GetProviderReadiness(ctx, assistant, project.ID, receipt.McpServerID.UUID)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, stored.ID, readiness.ID)
 
 	refreshed, err := store.RecordReadiness(ctx, assistant, ReadinessBinding{
 		ProjectID:                        project.ID,
-		RegistrationID:                   receipt.RegistrationID.UUID,
+		McpServerID:                      receipt.McpServerID.UUID,
 		ProviderAuthorizationFingerprint: "assistant-readiness",
 	}, ReadinessReady, "fixture-refreshed", checkedAt.Add(time.Minute), checkedAt.Add(time.Hour))
 	require.NoError(t, err)
 	require.Equal(t, stored.ID, refreshed.ID, "the same assistant readiness binding refreshes in place")
 
-	readiness, found, err = store.GetProviderReadiness(ctx, assistant, project.ID, receipt.RegistrationID.UUID)
+	readiness, found, err = store.GetProviderReadiness(ctx, assistant, project.ID, receipt.McpServerID.UUID)
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, refreshed.ID, readiness.ID, "the refreshed row remains readable through the assistant actor binding")
@@ -1208,12 +1176,12 @@ func TestAssistantReadinessIsAttributedAndReadWithoutAConnection(t *testing.T) {
 	otherSurface.Surface = SurfaceDashboard
 	_, err = store.RecordReadiness(ctx, otherSurface, ReadinessBinding{
 		ProjectID:                        project.ID,
-		RegistrationID:                   receipt.RegistrationID.UUID,
+		McpServerID:                      receipt.McpServerID.UUID,
 		ProviderAuthorizationFingerprint: "assistant-readiness",
 	}, ReadinessReady, "fixture", checkedAt, checkedAt.Add(time.Hour))
 	require.ErrorIs(t, err, ErrReadinessInvalid, "only the project assistant may write readiness without a connection")
 
-	_, found, err = store.GetProviderReadiness(ctx, otherSurface, project.ID, receipt.RegistrationID.UUID)
+	_, found, err = store.GetProviderReadiness(ctx, otherSurface, project.ID, receipt.McpServerID.UUID)
 	require.NoError(t, err)
 	require.False(t, found, "connectionless readiness must not cross acting surfaces")
 }
@@ -1244,11 +1212,9 @@ func TestRegistrationStoreWritesWithoutAConnection(t *testing.T) {
 	require.NoError(t, err, "an assistant write must not require an OAuth connection")
 	require.False(t, receipt.ConnectionID.Valid, "no connection applies, which is not the same as a zero uuid")
 
-	receipt, err = store.ConvergeRegistration(ctx, assistant, project, request, receipt)
-	require.NoError(t, err)
 	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, assistant, project, request, receipt, "https://reviewed.example.test/assistant")
 	require.NoError(t, err)
-	require.True(t, receipt.RegistrationID.Valid)
+	require.True(t, receipt.McpServerID.Valid)
 
 	stored, err := platformrepo.New(conn).GetPlatformMCPOperationReceipt(ctx, platformrepo.GetPlatformMCPOperationReceiptParams{
 		OrganizationID: assistant.OrganizationID,
@@ -1333,10 +1299,8 @@ func TestRegistrationStoreRecordsTypedAuthClientsForConfiguredHeaders(t *testing
 
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-	require.NoError(t, err)
 
-	_, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
+	completed, err := store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
 		remoteURL:   "https://typed.example.test/mcp",
 		displayName: "Typed MCP",
 		headers: []resolvedCatalogHeader{{
@@ -1347,17 +1311,11 @@ func TestRegistrationStoreRecordsTypedAuthClientsForConfiguredHeaders(t *testing
 	})
 	require.NoError(t, err)
 
-	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
+	registration, err := lifecycleServer(ctx, platformrepo.New(conn), principal, project.ID, completed.McpServerID.UUID)
 	require.NoError(t, err)
-	require.True(t, registration.McpServerID.Valid)
+	require.NotEqual(t, uuid.Nil, registration.McpServerID)
 
-	offered, err := authclientbackfill.New(conn).ListServerAuthClientsFixture(ctx, registration.McpServerID.UUID)
+	offered, err := authclientbackfill.New(conn).ListServerAuthClientsFixture(ctx, registration.McpServerID)
 	require.NoError(t, err)
 	require.NotEmpty(t, offered,
 		"the configured credential header is offered through a typed auth client")
@@ -1398,27 +1356,19 @@ func TestRegistrationSkipsSlugOwnedByLongerOrgPrefix(t *testing.T) {
 
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-	require.NoError(t, err)
 
-	_, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
+	completed, err := store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
 		remoteURL:   remoteURL,
 		displayName: "Corp Linear",
 	})
 	require.NoError(t, err)
 
-	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
+	registration, err := lifecycleServer(ctx, platformrepo.New(conn), principal, project.ID, completed.McpServerID.UUID)
 	require.NoError(t, err)
-	require.True(t, registration.McpEndpointID.Valid)
+	require.NotEqual(t, uuid.Nil, registration.McpEndpointID)
 
 	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{
-		ID:        registration.McpEndpointID.UUID,
+		ID:        registration.McpEndpointID,
 		ProjectID: project.ID,
 	})
 	require.NoError(t, err)
@@ -1457,27 +1407,19 @@ func TestRegistrationFallbackFitsLongOrganizationSlugWithinLimit(t *testing.T) {
 
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-	require.NoError(t, err)
 
-	_, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
+	completed, err := store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{
 		remoteURL:   "https://long-slug.example.test/mcp",
 		displayName: "Long Slug MCP",
 	})
 	require.NoError(t, err)
 
-	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
+	registration, err := lifecycleServer(ctx, platformrepo.New(conn), principal, project.ID, completed.McpServerID.UUID)
 	require.NoError(t, err)
-	require.True(t, registration.McpEndpointID.Valid)
+	require.NotEqual(t, uuid.Nil, registration.McpEndpointID)
 
 	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{
-		ID:        registration.McpEndpointID.UUID,
+		ID:        registration.McpEndpointID,
 		ProjectID: project.ID,
 	})
 	require.NoError(t, err)
@@ -1541,83 +1483,6 @@ func TestClaimFallbackRegistrationEndpointSlugSingleCharFindsZero(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, orgSlug+"-0", slug)
 	require.NoError(t, tx.Rollback(ctx))
-}
-
-// Consolidating a setup issuer into another clears the record's claim to its
-// issuer. The record still owns its server, so renaming it, and replaying a
-// rename, keep working.
-func TestLifecycleMetadataRenamesAfterIssuerConsolidation(t *testing.T) {
-	t.Parallel()
-
-	ctx := t.Context()
-	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration")
-	require.NoError(t, err)
-
-	principal, project := seedRegistrationLifecycle(t, ctx, conn)
-	store, err := NewRegistrationStore(conn)
-	require.NoError(t, err)
-	request := CatalogRegistrationRequest{
-		ProjectSlug:      project.Slug,
-		SourceKind:       "catalog",
-		CatalogProvider:  "fixture",
-		CatalogReference: "reviewed-reference",
-		IdempotencyKey:   "registration-key",
-		InputHash:        catalogRegistrationInputHash(project.Slug, "catalog", "fixture", "reviewed-reference"),
-	}
-	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
-	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-	require.NoError(t, err)
-	_, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: "https://reviewed.example.test/mcp", displayName: "Reviewed MCP"})
-	require.NoError(t, err)
-
-	platform := platformrepo.New(conn)
-	registration, err := platform.GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID: principal.OrganizationID, ProjectID: project.ID,
-		SourceKind: request.SourceKind, CatalogProvider: request.CatalogProvider, CatalogReference: request.CatalogReference,
-	})
-	require.NoError(t, err)
-	// What consolidation leaves: the record follows its server to an issuer
-	// that setup did not create.
-	_, err = platform.UpdatePlatformMCPCatalogRegistrationComponents(ctx, platformrepo.UpdatePlatformMCPCatalogRegistrationComponentsParams{
-		Status:                 registration.Status,
-		RemoteMcpServerID:      registration.RemoteMcpServerID,
-		RemoteMcpServerOwned:   registration.RemoteMcpServerOwned,
-		UserSessionIssuerID:    registration.UserSessionIssuerID,
-		UserSessionIssuerOwned: false,
-		McpServerID:            registration.McpServerID,
-		McpServerOwned:         registration.McpServerOwned,
-		McpEndpointID:          registration.McpEndpointID,
-		McpEndpointOwned:       registration.McpEndpointOwned,
-		ID:                     registration.ID,
-		OrganizationID:         principal.OrganizationID,
-		ProjectID:              project.ID,
-	})
-	require.NoError(t, err)
-
-	metadata, err := NewLifecycleMetadataService(conn, func(ctx context.Context, tx pgx.Tx, existing mcpserversrepo.McpServer, update LifecycleMetadataUpdate) (mcpserversrepo.McpServer, error) {
-		existing.Name = conv.ToPGText(update.Name)
-		return existing, nil
-	}, "lifecycle-metadata-test-key")
-	require.NoError(t, err)
-	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: project.ID})
-	require.NoError(t, err)
-	input := UpdateMCPMetadataInput{
-		ProjectSlug:     project.Slug,
-		RegistrationID:  registration.ID.String(),
-		MCPID:           registration.McpServerID.UUID.String(),
-		Name:            "Renamed MCP",
-		ExpectedVersion: metadata.version(server),
-		IdempotencyKey:  "rename-key",
-	}
-
-	renamed, err := metadata.Update(ctx, principal, input)
-	require.NoError(t, err)
-	require.Equal(t, "Renamed MCP", renamed.Name)
-
-	replayed, err := metadata.Update(ctx, principal, input)
-	require.NoError(t, err)
-	require.True(t, replayed.Receipt.Replayed)
 }
 
 func TestClaimFallbackRegistrationEndpointSlugRespectsLastDeletion(t *testing.T) {

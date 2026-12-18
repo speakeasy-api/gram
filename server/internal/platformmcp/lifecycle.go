@@ -37,14 +37,14 @@ var (
 
 type ReadinessBinding struct {
 	ProjectID                        uuid.UUID
-	RegistrationID                   uuid.UUID
+	McpServerID                      uuid.UUID
 	ProviderAuthorizationFingerprint string
 }
 
 type Readiness struct {
 	ID                   uuid.UUID
 	ProjectID            uuid.UUID
-	RegistrationID       uuid.UUID
+	McpServerID          uuid.UUID
 	State                ReadinessState
 	EvidenceCode         string
 	CheckedAt            time.Time
@@ -54,9 +54,9 @@ type Readiness struct {
 	Fresh                bool
 }
 
-// ProbeProviderReadiness probes a registration through its persisted Remote
-// MCP source and persists only normalized, generation-bound evidence.
-func (s *RegistrationStore) ProbeProviderReadiness(ctx context.Context, principal Principal, projectID, registrationID uuid.UUID, prober CatalogReadinessProber) (Readiness, error) {
+// ProbeProviderReadiness probes an MCP server through its Remote MCP source and
+// persists only normalized, generation-bound evidence.
+func (s *RegistrationStore) ProbeProviderReadiness(ctx context.Context, principal Principal, projectID, mcpServerID uuid.UUID, prober CatalogReadinessProber) (Readiness, error) {
 	if s == nil || s.db == nil || prober == nil {
 		return Readiness{}, ErrUnavailable
 	}
@@ -64,20 +64,19 @@ func (s *RegistrationStore) ProbeProviderReadiness(ctx context.Context, principa
 	if err != nil {
 		return Readiness{}, err
 	}
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(s.db), principal, projectID, registrationID)
+	server, err := lifecycleServer(ctx, platformrepo.New(s.db), principal, projectID, mcpServerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Readiness{}, ErrReadinessInvalid
 	}
 	if err != nil {
-		return Readiness{}, fmt.Errorf("load platform mcp readiness registration: %w", err)
+		return Readiness{}, fmt.Errorf("load platform mcp readiness server: %w", err)
 	}
-	if registration.Status != registrationStatusRegistered || !registrationComponentsComplete(registration) {
+	if !lifecycleServerComplete(server) {
 		return Readiness{}, ErrReadinessInvalid
 	}
-	// Every complete registration persists a Remote MCP source plus
-	// user-session issuer, so it is probed through that source. The provider
-	// key selects only the registration workflow.
-	result, err := prober.ProbeCatalogReadiness(ctx, principal, projectID, registrationID, registration.McpServerID.UUID, registration.RemoteMcpServerID.UUID, registration.UserSessionIssuerID.UUID, connectionID, generation)
+	// A complete server proxies a Remote MCP source and signs in through a
+	// user-session issuer, so it is probed through that source.
+	result, err := prober.ProbeCatalogReadiness(ctx, principal, projectID, server.McpServerID, server.RemoteMcpServerID.UUID, server.UserSessionIssuerID.UUID, connectionID, generation)
 	if err != nil {
 		return Readiness{}, fmt.Errorf("probe platform mcp provider readiness: %w", err)
 	}
@@ -90,7 +89,7 @@ func (s *RegistrationStore) ProbeProviderReadiness(ctx context.Context, principa
 	}
 	return s.RecordReadiness(ctx, principal, ReadinessBinding{
 		ProjectID:                        projectID,
-		RegistrationID:                   registrationID,
+		McpServerID:                      mcpServerID,
 		ProviderAuthorizationFingerprint: fingerprint,
 	}, result.State, result.EvidenceCode, result.CheckedAt, result.ExpiresAt)
 }
@@ -98,7 +97,7 @@ func (s *RegistrationStore) ProbeProviderReadiness(ctx context.Context, principa
 // GetProviderReadiness returns the most recent normalized evidence for the
 // principal's active connection generation. It never returns the stored
 // authorization fingerprint or attempts provider egress.
-func (s *RegistrationStore) GetProviderReadiness(ctx context.Context, principal Principal, projectID, registrationID uuid.UUID) (Readiness, bool, error) {
+func (s *RegistrationStore) GetProviderReadiness(ctx context.Context, principal Principal, projectID, mcpServerID uuid.UUID) (Readiness, bool, error) {
 	if s == nil || s.db == nil {
 		return Readiness{}, false, ErrUnavailable
 	}
@@ -110,7 +109,7 @@ func (s *RegistrationStore) GetProviderReadiness(ctx context.Context, principal 
 	if _, err := q.DeleteExpiredPlatformMCPReadiness(ctx, platformrepo.DeleteExpiredPlatformMCPReadinessParams{
 		OrganizationID:       principal.OrganizationID,
 		ProjectID:            projectID,
-		RegistrationID:       registrationID,
+		McpServerID:          mcpServerID,
 		ConnectionID:         connectionID,
 		ConnectionGeneration: generation,
 		UserID:               conv.ToPGText(principal.UserID),
@@ -121,7 +120,7 @@ func (s *RegistrationStore) GetProviderReadiness(ctx context.Context, principal 
 	row, err := q.GetLatestPlatformMCPReadinessForLifecycle(ctx, platformrepo.GetLatestPlatformMCPReadinessForLifecycleParams{
 		OrganizationID:       principal.OrganizationID,
 		ProjectID:            projectID,
-		RegistrationID:       registrationID,
+		McpServerID:          mcpServerID,
 		ConnectionID:         connectionID,
 		ConnectionGeneration: generation,
 		UserID:               conv.ToPGText(principal.UserID),
@@ -163,25 +162,18 @@ func (s *RegistrationStore) RecordReadiness(ctx context.Context, principal Princ
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := platformrepo.New(tx)
-	if _, err := lifecycleRegistration(ctx, q, principal, binding.ProjectID, binding.RegistrationID); err != nil {
+	if _, err := lifecycleServer(ctx, q, principal, binding.ProjectID, binding.McpServerID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Readiness{}, ErrReadinessInvalid
 		}
-		return Readiness{}, fmt.Errorf("load platform mcp readiness registration lifecycle: %w", err)
+		return Readiness{}, fmt.Errorf("load platform mcp readiness server: %w", err)
 	}
 
 	fingerprint := binding.ProviderAuthorizationFingerprint
-	if !principal.HasConnection() {
-		// The retained legacy NULLS-NOT-DISTINCT binding index cannot distinguish
-		// connectionless actors. Scope its persisted key to this user and trusted
-		// surface as well as the provider's authorization state, so two assistants
-		// cannot collide before the assistant partial-index arbiter applies.
-		fingerprint = assistantReadinessFingerprint(fingerprint, principal.UserID, principal.surface())
-	}
 	readinessParams := platformrepo.UpsertPlatformMCPReadinessAssistantParams{
 		OrganizationID:                   principal.OrganizationID,
 		ProjectID:                        binding.ProjectID,
-		RegistrationID:                   binding.RegistrationID,
+		McpServerID:                      binding.McpServerID,
 		ConnectionID:                     connectionID,
 		ConnectionGeneration:             generation,
 		UserID:                           conv.ToPGText(principal.UserID),
@@ -192,7 +184,7 @@ func (s *RegistrationStore) RecordReadiness(ctx context.Context, principal Princ
 		CheckedAt:                        timestamp(checkedAt),
 		ExpiresAt:                        optionalLifecycleTimestamp(expiresAt),
 	}
-	var row platformrepo.PlatformMcpReadiness
+	var row platformrepo.PlatformMcpServerReadiness
 	if principal.HasConnection() {
 		// Both generated query params deliberately share this exact persistence
 		// shape; conversion keeps the external write synchronized with it.
@@ -204,7 +196,7 @@ func (s *RegistrationStore) RecordReadiness(ctx context.Context, principal Princ
 		current, loadErr := q.GetPlatformMCPReadiness(ctx, platformrepo.GetPlatformMCPReadinessParams{
 			OrganizationID:                   principal.OrganizationID,
 			ProjectID:                        binding.ProjectID,
-			RegistrationID:                   binding.RegistrationID,
+			McpServerID:                      binding.McpServerID,
 			ConnectionID:                     connectionID,
 			ConnectionGeneration:             generation,
 			UserID:                           conv.ToPGText(principal.UserID),
@@ -231,17 +223,17 @@ func (s *RegistrationStore) RecordReadiness(ctx context.Context, principal Princ
 	return readinessFromRow(row, time.Now()), nil
 }
 
-// lifecycleRegistration resolves a registration in the project. The caller has
+// lifecycleServer resolves a live MCP server in the project. The caller has
 // already been authorized by RBAC; a caller holding an OAuth connection
 // additionally has its generation checked live, which a connectionless surface
 // has no equivalent of and is instead authorized on every call upstream.
-func lifecycleRegistration(ctx context.Context, q *platformrepo.Queries, principal Principal, projectID, registrationID uuid.UUID) (platformrepo.PlatformMcpCatalogRegistration, error) {
+func lifecycleServer(ctx context.Context, q *platformrepo.Queries, principal Principal, projectID, mcpServerID uuid.UUID) (platformrepo.GetPlatformMCPLifecycleServerRow, error) {
 	connectionID, generation, err := principalConnection(principal)
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, err
+		return platformrepo.GetPlatformMCPLifecycleServerRow{}, err
 	}
-	registration, err := q.GetPlatformMCPCatalogRegistrationForLifecycle(ctx, platformrepo.GetPlatformMCPCatalogRegistrationForLifecycleParams{
-		RegistrationID:       registrationID,
+	server, err := q.GetPlatformMCPLifecycleServer(ctx, platformrepo.GetPlatformMCPLifecycleServerParams{
+		McpServerID:          mcpServerID,
 		OrganizationID:       principal.OrganizationID,
 		ProjectID:            projectID,
 		ConnectionID:         connectionID,
@@ -249,13 +241,20 @@ func lifecycleRegistration(ctx context.Context, q *platformrepo.Queries, princip
 		SubjectUrn:           userSubjectURN(principal.UserID),
 	})
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("load platform mcp lifecycle registration: %w", err)
+		return platformrepo.GetPlatformMCPLifecycleServerRow{}, fmt.Errorf("load platform mcp lifecycle server: %w", err)
 	}
-	return registration, nil
+	return server, nil
+}
+
+// lifecycleServerComplete reports whether a server is fully set up: it proxies
+// a remote source, signs in through an attached user-session issuer, and has a
+// live endpoint.
+func lifecycleServerComplete(server platformrepo.GetPlatformMCPLifecycleServerRow) bool {
+	return server.RemoteMcpServerID.Valid && server.UserSessionIssuerID.Valid && server.McpEndpointID != uuid.Nil
 }
 
 func validateReadiness(organizationID string, binding ReadinessBinding, state ReadinessState, checkedAt, expiresAt time.Time) error {
-	if organizationID == "" || binding.ProjectID == uuid.Nil || binding.RegistrationID == uuid.Nil || binding.ProviderAuthorizationFingerprint == "" || !isReadinessState(state) || checkedAt.IsZero() || expiresAt.IsZero() || !expiresAt.After(checkedAt) {
+	if organizationID == "" || binding.ProjectID == uuid.Nil || binding.McpServerID == uuid.Nil || binding.ProviderAuthorizationFingerprint == "" || !isReadinessState(state) || checkedAt.IsZero() || expiresAt.IsZero() || !expiresAt.After(checkedAt) {
 		return ErrReadinessInvalid
 	}
 	return nil
@@ -270,11 +269,11 @@ func isReadinessState(state ReadinessState) bool {
 	}
 }
 
-func readinessFromRow(row platformrepo.PlatformMcpReadiness, now time.Time) Readiness {
+func readinessFromRow(row platformrepo.PlatformMcpServerReadiness, now time.Time) Readiness {
 	return Readiness{
 		ID:                   row.ID,
 		ProjectID:            row.ProjectID,
-		RegistrationID:       row.RegistrationID,
+		McpServerID:          row.McpServerID,
 		State:                ReadinessState(row.State),
 		EvidenceCode:         row.EvidenceCode.String,
 		CheckedAt:            row.CheckedAt.Time,

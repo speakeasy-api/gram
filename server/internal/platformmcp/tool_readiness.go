@@ -39,11 +39,12 @@ type GetMCPRepairPlanToolOutput struct {
 	Actions       []RepairAction `json:"actions"`
 }
 
-func registerReadinessTools(reg *Registrar, readiness *ReadinessService) {
+func registerReadinessTools(reg *Registrar, registrations *RegistrationService) {
+	readiness := registrations.readiness
 	addTool(reg, &mcp.Tool{
 		Name:        "get_mcp_readiness",
 		Title:       "Check If an MCP Server Is Working",
-		Description: "Check the last provider readiness result for one MCP server added through setup, by mcp_id. This does not check whether your identity provider can vouch for users and agents at the server; use get_xaa_readiness for Cross-App Access (XAA). With no current check it checks once on read; a refused or failed check reads as stale or unchecked. Without a project it reads the default project, named by project_slug in the result. Checks are limited to three a minute per server; assistants read only the stored check. For failing calls use get_mcp_diagnostics; for usage and project health use get_project_overview.",
+		Description: "Check the last provider readiness result for one MCP server that proxies a remote URL, by mcp_id. This does not check whether your identity provider can vouch for users and agents at the server; use get_xaa_readiness for Cross-App Access (XAA). With no current check it checks once on read; a refused or failed check reads as stale or unchecked. Without a project it reads the default project, named by project_slug in the result. Checks are limited to three a minute per server; assistants read only the stored check. For failing calls use get_mcp_diagnostics; for usage and project health use get_project_overview.",
 		Annotations: readOnlyOpenWorldAnnotations(),
 	}, ToolMeta{
 		Authorization: ExternalAuthorizationOrgAdmin,
@@ -65,7 +66,7 @@ func registerReadinessTools(reg *Registrar, readiness *ReadinessService) {
 			}
 			return nil, GetMCPReadinessToolOutput{}, err
 		}
-		registrationID, err := readiness.store.RegistrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "get_mcp_readiness")
+		mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, "get_mcp_readiness", false)
 		if err != nil {
 			if budgetResult, ok := operationBudgetToolResult(err); ok {
 				return budgetResult, GetMCPReadinessToolOutput{}, nil
@@ -76,9 +77,9 @@ func registerReadinessTools(reg *Registrar, readiness *ReadinessService) {
 		var result Readiness
 		var found bool
 		if principal.surface() == SurfaceProjectAssistant {
-			project, result, found, err = readiness.CurrentReadiness(ctx, principal, input.ProjectSlug, registrationID)
+			project, result, found, err = readiness.CurrentReadiness(ctx, principal, input.ProjectSlug, mcpID)
 		} else {
-			project, result, found, err = readiness.GetReadiness(ctx, principal, input.ProjectSlug, registrationID, input.Force)
+			project, result, found, err = readiness.GetReadiness(ctx, principal, input.ProjectSlug, mcpID, input.Force)
 		}
 		if err != nil {
 			if budgetResult, ok := operationBudgetToolResult(err); ok {
@@ -92,7 +93,7 @@ func registerReadinessTools(reg *Registrar, readiness *ReadinessService) {
 	addTool(reg, &mcp.Tool{
 		Name:        "get_mcp_repair_plan",
 		Title:       "Find What to Fix on an MCP Server",
-		Description: "List the safe next actions for one MCP server added through Platform setup that is not working, by mcp_id, from the last stored check. Constraints: managed project assistants read only their own actor-scoped evidence.",
+		Description: "List the safe next actions for one MCP server that proxies a remote URL and is not working, by mcp_id, from the last stored check. Constraints: managed project assistants read only their own actor-scoped evidence.",
 		Annotations: readOnlyAnnotations(),
 	}, ToolMeta{
 		Authorization: ExternalAuthorizationOrgAdmin,
@@ -103,7 +104,7 @@ func registerReadinessTools(reg *Registrar, readiness *ReadinessService) {
 		if err != nil {
 			return nil, GetMCPRepairPlanToolOutput{}, err
 		}
-		registrationID, err := readiness.store.RegistrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "get_mcp_repair_plan")
+		mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, "get_mcp_repair_plan", false)
 		if err != nil {
 			if budgetResult, ok := operationBudgetToolResult(err); ok {
 				return budgetResult, GetMCPRepairPlanToolOutput{}, nil
@@ -114,9 +115,9 @@ func registerReadinessTools(reg *Registrar, readiness *ReadinessService) {
 		var result Readiness
 		var found bool
 		if principal.surface() == SurfaceProjectAssistant {
-			project, result, found, err = readiness.CurrentReadiness(ctx, principal, input.ProjectSlug, registrationID)
+			project, result, found, err = readiness.CurrentReadiness(ctx, principal, input.ProjectSlug, mcpID)
 		} else {
-			project, result, found, err = readiness.GetRepairPlan(ctx, principal, input.ProjectSlug, registrationID)
+			project, result, found, err = readiness.GetRepairPlan(ctx, principal, input.ProjectSlug, mcpID)
 		}
 		if err != nil {
 			if budgetResult, ok := operationBudgetToolResult(err); ok {

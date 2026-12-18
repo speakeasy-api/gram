@@ -4242,7 +4242,7 @@ func TestGeneratePlatformMCPSkillsNameServersByMCPID(t *testing.T) {
 	}
 	migrate := string(files["speakeasy/skills/migrate-mcp-between-projects/SKILL.md"])
 	for _, required := range []string{
-		"work for any administrator, whoever added it. A `not_added_through_setup` refusal on the source",
+		"work for any administrator, whoever added it. An `mcp_not_found` refusal on the source",
 		"report that attribute as unreadable and hand off to the AICP dashboard",
 		"Continue only when it returns `model: platform_managed`, `operations` that include `update_mcp_metadata`",
 		"select only the entry whose `id` equals the `mcp_id` registration returned",
@@ -4414,9 +4414,9 @@ func TestGeneratePlatformMCPPackageEmitsExistingServersWorkflow(t *testing.T) {
 		"If discovery succeeds but returns no entries", "normal catalogue path",
 		"Do not claim import completion for an empty inventory",
 		"require the entry's `id` to equal the exact `mcp_id` registration returned",
-		"has another `model`, lacks `update_mcp_metadata` in `operations` (setup pending or incomplete), or whose `id` does not match the returned `mcp_id` means blocked/unverified",
-		"`model: dashboard_managed`", "Do not require or invent a registration record",
-		"pending or incomplete registration", "must not be reported as already present or complete",
+		"has another `model`, lacks `update_mcp_metadata` in `operations` (no MCP sign-in or address yet), or whose `id` does not match the returned `mcp_id` means blocked/unverified",
+		"`model: dashboard_managed`", "Do not require setup evidence for dashboard-managed entries",
+		"with no MCP sign-in or address yet must not be reported", "must not be reported as already present or complete",
 		"Skip provider attachment for anonymous servers",
 		"inspection reports an authentication requirement and advertises a supported authorization server",
 		"`authentication: authentication_required`", "`oauth_discovery: available_dcr`", "`oauth_discovery: available_cimd`",

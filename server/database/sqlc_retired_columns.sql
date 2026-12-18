@@ -29,3 +29,7 @@ ALTER TABLE trusted_issuer_sessions DROP COLUMN nonce_encrypted;
 -- name the column would then fail every API key lookup. Remove this statement in
 -- the change that first reads the column.
 ALTER TABLE api_keys DROP COLUMN grants_enforced;
+
+-- The Platform MCP setup record link on operation receipts (AIM-1283). Register
+-- receipts point at the MCP server instead, in mcp_server_id.
+ALTER TABLE platform_mcp_operation_receipts DROP COLUMN registration_id;

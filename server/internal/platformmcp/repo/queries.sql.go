@@ -12,62 +12,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const attachPlatformMCPOperationReceiptRegistration = `-- name: AttachPlatformMCPOperationReceiptRegistration :one
-UPDATE platform_mcp_operation_receipts
-SET registration_id = $1,
-    updated_at = clock_timestamp()
-WHERE id = $2
-  AND organization_id = $3
-  AND status = 'pending'
-RETURNING id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
-`
-
-type AttachPlatformMCPOperationReceiptRegistrationParams struct {
-	RegistrationID uuid.NullUUID
-	ID             uuid.UUID
-	OrganizationID string
-}
-
-func (q *Queries) AttachPlatformMCPOperationReceiptRegistration(ctx context.Context, arg AttachPlatformMCPOperationReceiptRegistrationParams) (PlatformMcpOperationReceipt, error) {
-	row := q.db.QueryRow(ctx, attachPlatformMCPOperationReceiptRegistration, arg.RegistrationID, arg.ID, arg.OrganizationID)
-	var i PlatformMcpOperationReceipt
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.RegistrationID,
-		&i.McpServerID,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.Operation,
-		&i.IdempotencyKey,
-		&i.InputHash,
-		&i.Status,
-		&i.ResultCode,
-		&i.ResultPayload,
-		&i.ExpiresAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const completePlatformMCPOperationReceipt = `-- name: CompletePlatformMCPOperationReceipt :one
 UPDATE platform_mcp_operation_receipts
-SET registration_id = $1,
+SET mcp_server_id = $1,
     status = $2,
     result_code = $3,
     result_payload = $4,
     updated_at = clock_timestamp()
 WHERE id = $5
   AND organization_id = $6
-RETURNING id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
+RETURNING id, organization_id, project_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
 `
 
 type CompletePlatformMCPOperationReceiptParams struct {
-	RegistrationID uuid.NullUUID
+	McpServerID    uuid.NullUUID
 	Status         string
 	ResultCode     pgtype.Text
 	ResultPayload  []byte
@@ -77,7 +35,7 @@ type CompletePlatformMCPOperationReceiptParams struct {
 
 func (q *Queries) CompletePlatformMCPOperationReceipt(ctx context.Context, arg CompletePlatformMCPOperationReceiptParams) (PlatformMcpOperationReceipt, error) {
 	row := q.db.QueryRow(ctx, completePlatformMCPOperationReceipt,
-		arg.RegistrationID,
+		arg.McpServerID,
 		arg.Status,
 		arg.ResultCode,
 		arg.ResultPayload,
@@ -89,7 +47,6 @@ func (q *Queries) CompletePlatformMCPOperationReceipt(ctx context.Context, arg C
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
 		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
@@ -264,88 +221,6 @@ func (q *Queries) CreatePlatformMCPAuthorizationGrant(ctx context.Context, arg C
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const createPlatformMCPCatalogRegistration = `-- name: CreatePlatformMCPCatalogRegistration :one
-INSERT INTO platform_mcp_catalog_registrations (
-    organization_id,
-    project_id,
-    source_kind,
-    catalog_provider,
-    catalog_reference,
-    status,
-    connection_id,
-    connection_generation,
-    user_id,
-    acting_surface
-) VALUES (
-    $1,
-    $2,
-    $3,
-    $4,
-    $5,
-    $6,
-    $7,
-    $8,
-    $9,
-    $10
-)
-RETURNING id, organization_id, project_id, source_kind, catalog_provider, catalog_reference, status, remote_mcp_server_id, remote_mcp_server_owned, user_session_issuer_id, user_session_issuer_owned, mcp_server_id, mcp_server_owned, mcp_endpoint_id, mcp_endpoint_owned, connection_id, connection_generation, user_id, acting_surface, created_at, updated_at, deleted_at, deleted
-`
-
-type CreatePlatformMCPCatalogRegistrationParams struct {
-	OrganizationID       string
-	ProjectID            uuid.UUID
-	SourceKind           string
-	CatalogProvider      string
-	CatalogReference     string
-	Status               string
-	ConnectionID         uuid.NullUUID
-	ConnectionGeneration uuid.NullUUID
-	UserID               pgtype.Text
-	ActingSurface        pgtype.Text
-}
-
-func (q *Queries) CreatePlatformMCPCatalogRegistration(ctx context.Context, arg CreatePlatformMCPCatalogRegistrationParams) (PlatformMcpCatalogRegistration, error) {
-	row := q.db.QueryRow(ctx, createPlatformMCPCatalogRegistration,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.SourceKind,
-		arg.CatalogProvider,
-		arg.CatalogReference,
-		arg.Status,
-		arg.ConnectionID,
-		arg.ConnectionGeneration,
-		arg.UserID,
-		arg.ActingSurface,
-	)
-	var i PlatformMcpCatalogRegistration
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.SourceKind,
-		&i.CatalogProvider,
-		&i.CatalogReference,
-		&i.Status,
-		&i.RemoteMcpServerID,
-		&i.RemoteMcpServerOwned,
-		&i.UserSessionIssuerID,
-		&i.UserSessionIssuerOwned,
-		&i.McpServerID,
-		&i.McpServerOwned,
-		&i.McpEndpointID,
-		&i.McpEndpointOwned,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Deleted,
 	)
 	return i, err
 }
@@ -554,7 +429,6 @@ const createPlatformMCPOperationReceipt = `-- name: CreatePlatformMCPOperationRe
 INSERT INTO platform_mcp_operation_receipts (
     organization_id,
     project_id,
-    registration_id,
     connection_id,
     connection_generation,
     user_id,
@@ -579,16 +453,14 @@ INSERT INTO platform_mcp_operation_receipts (
     $10,
     $11,
     $12,
-    $13,
-    $14
+    $13
 )
-RETURNING id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
+RETURNING id, organization_id, project_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
 `
 
 type CreatePlatformMCPOperationReceiptParams struct {
 	OrganizationID       string
 	ProjectID            uuid.UUID
-	RegistrationID       uuid.NullUUID
 	ConnectionID         uuid.NullUUID
 	ConnectionGeneration uuid.NullUUID
 	UserID               pgtype.Text
@@ -606,7 +478,6 @@ func (q *Queries) CreatePlatformMCPOperationReceipt(ctx context.Context, arg Cre
 	row := q.db.QueryRow(ctx, createPlatformMCPOperationReceipt,
 		arg.OrganizationID,
 		arg.ProjectID,
-		arg.RegistrationID,
 		arg.ConnectionID,
 		arg.ConnectionGeneration,
 		arg.UserID,
@@ -624,7 +495,6 @@ func (q *Queries) CreatePlatformMCPOperationReceipt(ctx context.Context, arg Cre
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
 		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
@@ -800,10 +670,10 @@ func (q *Queries) DeleteExpiredPlatformMCPOperationReceiptsBatch(ctx context.Con
 }
 
 const deleteExpiredPlatformMCPReadiness = `-- name: DeleteExpiredPlatformMCPReadiness :execrows
-DELETE FROM platform_mcp_readiness AS stale
+DELETE FROM platform_mcp_server_readiness AS stale
 WHERE stale.organization_id = $1
   AND stale.project_id = $2
-  AND stale.registration_id = $3
+  AND stale.mcp_server_id = $3
   AND (
       ($4::uuid IS NOT NULL
           AND stale.connection_id = $4::uuid
@@ -817,10 +687,10 @@ WHERE stale.organization_id = $1
   AND stale.expires_at <= clock_timestamp()
   AND EXISTS (
       SELECT 1
-      FROM platform_mcp_readiness AS newer
+      FROM platform_mcp_server_readiness AS newer
       WHERE newer.organization_id = stale.organization_id
         AND newer.project_id = stale.project_id
-        AND newer.registration_id = stale.registration_id
+        AND newer.mcp_server_id = stale.mcp_server_id
         AND (
             (stale.connection_id IS NOT NULL
                 AND newer.connection_id = stale.connection_id
@@ -838,21 +708,21 @@ WHERE stale.organization_id = $1
 type DeleteExpiredPlatformMCPReadinessParams struct {
 	OrganizationID       string
 	ProjectID            uuid.UUID
-	RegistrationID       uuid.UUID
+	McpServerID          uuid.UUID
 	ConnectionID         uuid.NullUUID
 	ConnectionGeneration uuid.NullUUID
 	UserID               pgtype.Text
 	ActingSurface        pgtype.Text
 }
 
-// Retain the newest expired projection as stale repair evidence. Only an older
+// Retain the newest expired evidence as stale repair evidence. Only an older
 // expired row that has been superseded by later evidence is safe to remove.
-// A connectionless assistant projection is keyed by its real user and surface.
+// A connectionless assistant's evidence is keyed by its real user and surface.
 func (q *Queries) DeleteExpiredPlatformMCPReadiness(ctx context.Context, arg DeleteExpiredPlatformMCPReadinessParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredPlatformMCPReadiness,
 		arg.OrganizationID,
 		arg.ProjectID,
-		arg.RegistrationID,
+		arg.McpServerID,
 		arg.ConnectionID,
 		arg.ConnectionGeneration,
 		arg.UserID,
@@ -872,62 +742,6 @@ UPDATE platform_mcp_feedback SET expires_at = clock_timestamp() - interval '1 se
 func (q *Queries) ExpirePlatformMCPFeedbackFixture(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, expirePlatformMCPFeedbackFixture, id)
 	return err
-}
-
-const getActivePlatformMCPCatalogRegistration = `-- name: GetActivePlatformMCPCatalogRegistration :one
-SELECT id, organization_id, project_id, source_kind, catalog_provider, catalog_reference, status, remote_mcp_server_id, remote_mcp_server_owned, user_session_issuer_id, user_session_issuer_owned, mcp_server_id, mcp_server_owned, mcp_endpoint_id, mcp_endpoint_owned, connection_id, connection_generation, user_id, acting_surface, created_at, updated_at, deleted_at, deleted
-FROM platform_mcp_catalog_registrations
-WHERE organization_id = $1
-  AND project_id = $2
-  AND source_kind = $3
-  AND catalog_provider = $4
-  AND catalog_reference = $5
-  AND deleted IS FALSE
-`
-
-type GetActivePlatformMCPCatalogRegistrationParams struct {
-	OrganizationID   string
-	ProjectID        uuid.UUID
-	SourceKind       string
-	CatalogProvider  string
-	CatalogReference string
-}
-
-func (q *Queries) GetActivePlatformMCPCatalogRegistration(ctx context.Context, arg GetActivePlatformMCPCatalogRegistrationParams) (PlatformMcpCatalogRegistration, error) {
-	row := q.db.QueryRow(ctx, getActivePlatformMCPCatalogRegistration,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.SourceKind,
-		arg.CatalogProvider,
-		arg.CatalogReference,
-	)
-	var i PlatformMcpCatalogRegistration
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.SourceKind,
-		&i.CatalogProvider,
-		&i.CatalogReference,
-		&i.Status,
-		&i.RemoteMcpServerID,
-		&i.RemoteMcpServerOwned,
-		&i.UserSessionIssuerID,
-		&i.UserSessionIssuerOwned,
-		&i.McpServerID,
-		&i.McpServerOwned,
-		&i.McpEndpointID,
-		&i.McpEndpointOwned,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Deleted,
-	)
-	return i, err
 }
 
 const getActivePlatformMCPConnection = `-- name: GetActivePlatformMCPConnection :one
@@ -1162,13 +976,12 @@ func (q *Queries) GetActivePlatformMCPSessionByJTI(ctx context.Context, arg GetA
 }
 
 const getLatestPlatformMCPReadinessForLifecycle = `-- name: GetLatestPlatformMCPReadinessForLifecycle :one
-SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.registration_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
-FROM platform_mcp_readiness AS readiness
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.id = readiness.registration_id
- AND registration.organization_id = readiness.organization_id
- AND registration.project_id = readiness.project_id
- AND registration.deleted IS FALSE
+SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.mcp_server_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
+FROM platform_mcp_server_readiness AS readiness
+JOIN mcp_servers AS m
+  ON m.id = readiness.mcp_server_id
+ AND m.project_id = readiness.project_id
+ AND m.deleted IS FALSE
 JOIN projects AS project
   ON project.id = readiness.project_id
  AND project.organization_id = readiness.organization_id
@@ -1178,7 +991,7 @@ LEFT JOIN platform_mcp_connections AS connection
  AND connection.organization_id = readiness.organization_id
 WHERE readiness.organization_id = $1
   AND readiness.project_id = $2
-  AND readiness.registration_id = $3
+  AND readiness.mcp_server_id = $3
   AND (
       ($4::uuid IS NOT NULL
           AND readiness.connection_id = $4::uuid
@@ -1199,7 +1012,7 @@ LIMIT 1
 type GetLatestPlatformMCPReadinessForLifecycleParams struct {
 	OrganizationID       string
 	ProjectID            uuid.UUID
-	RegistrationID       uuid.UUID
+	McpServerID          uuid.UUID
 	ConnectionID         uuid.NullUUID
 	ConnectionGeneration uuid.NullUUID
 	SubjectUrn           string
@@ -1209,23 +1022,23 @@ type GetLatestPlatformMCPReadinessForLifecycleParams struct {
 
 // External callers retain live connection/generation checks. A connectionless
 // caller may only read evidence attributed to that same real user and surface.
-func (q *Queries) GetLatestPlatformMCPReadinessForLifecycle(ctx context.Context, arg GetLatestPlatformMCPReadinessForLifecycleParams) (PlatformMcpReadiness, error) {
+func (q *Queries) GetLatestPlatformMCPReadinessForLifecycle(ctx context.Context, arg GetLatestPlatformMCPReadinessForLifecycleParams) (PlatformMcpServerReadiness, error) {
 	row := q.db.QueryRow(ctx, getLatestPlatformMCPReadinessForLifecycle,
 		arg.OrganizationID,
 		arg.ProjectID,
-		arg.RegistrationID,
+		arg.McpServerID,
 		arg.ConnectionID,
 		arg.ConnectionGeneration,
 		arg.SubjectUrn,
 		arg.UserID,
 		arg.ActingSurface,
 	)
-	var i PlatformMcpReadiness
+	var i PlatformMcpServerReadiness
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -1532,132 +1345,6 @@ func (q *Queries) GetPlatformMCPAuthorizationGrantForValidation(ctx context.Cont
 	return i, err
 }
 
-const getPlatformMCPCatalogRegistrationByID = `-- name: GetPlatformMCPCatalogRegistrationByID :one
-SELECT id, organization_id, project_id, source_kind, catalog_provider, catalog_reference, status, remote_mcp_server_id, remote_mcp_server_owned, user_session_issuer_id, user_session_issuer_owned, mcp_server_id, mcp_server_owned, mcp_endpoint_id, mcp_endpoint_owned, connection_id, connection_generation, user_id, acting_surface, created_at, updated_at, deleted_at, deleted
-FROM platform_mcp_catalog_registrations
-WHERE id = $1
-  AND organization_id = $2
-  AND project_id = $3
-  AND deleted IS FALSE
-`
-
-type GetPlatformMCPCatalogRegistrationByIDParams struct {
-	ID             uuid.UUID
-	OrganizationID string
-	ProjectID      uuid.UUID
-}
-
-func (q *Queries) GetPlatformMCPCatalogRegistrationByID(ctx context.Context, arg GetPlatformMCPCatalogRegistrationByIDParams) (PlatformMcpCatalogRegistration, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPCatalogRegistrationByID, arg.ID, arg.OrganizationID, arg.ProjectID)
-	var i PlatformMcpCatalogRegistration
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.SourceKind,
-		&i.CatalogProvider,
-		&i.CatalogReference,
-		&i.Status,
-		&i.RemoteMcpServerID,
-		&i.RemoteMcpServerOwned,
-		&i.UserSessionIssuerID,
-		&i.UserSessionIssuerOwned,
-		&i.McpServerID,
-		&i.McpServerOwned,
-		&i.McpEndpointID,
-		&i.McpEndpointOwned,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Deleted,
-	)
-	return i, err
-}
-
-const getPlatformMCPCatalogRegistrationForLifecycle = `-- name: GetPlatformMCPCatalogRegistrationForLifecycle :one
-SELECT registration.id, registration.organization_id, registration.project_id, registration.source_kind, registration.catalog_provider, registration.catalog_reference, registration.status, registration.remote_mcp_server_id, registration.remote_mcp_server_owned, registration.user_session_issuer_id, registration.user_session_issuer_owned, registration.mcp_server_id, registration.mcp_server_owned, registration.mcp_endpoint_id, registration.mcp_endpoint_owned, registration.connection_id, registration.connection_generation, registration.user_id, registration.acting_surface, registration.created_at, registration.updated_at, registration.deleted_at, registration.deleted
-FROM platform_mcp_catalog_registrations AS registration
-LEFT JOIN platform_mcp_connections AS current_connection
-  ON current_connection.id = $1
- AND current_connection.organization_id = registration.organization_id
-JOIN projects AS project
-  ON project.id = registration.project_id
- AND project.organization_id = registration.organization_id
- AND project.deleted IS FALSE
-WHERE registration.id = $2
-  AND registration.organization_id = $3
-  AND registration.project_id = $4
-  AND registration.deleted IS FALSE
-  AND (
-    $1 IS NULL
-    OR (
-      current_connection.id IS NOT NULL
-      AND current_connection.subject_urn = $5
-      AND current_connection.active_generation = $6
-      AND current_connection.revoked_at IS NULL
-    )
-  )
-`
-
-type GetPlatformMCPCatalogRegistrationForLifecycleParams struct {
-	ConnectionID         uuid.NullUUID
-	RegistrationID       uuid.UUID
-	OrganizationID       string
-	ProjectID            uuid.UUID
-	SubjectUrn           string
-	ConnectionGeneration uuid.NullUUID
-}
-
-// Registrations are project desired state, not owned by the member who created
-// them. Whoever may act on the server is decided by RBAC before this runs; any
-// caller it admits may act on the registration.
-//
-// A caller acting through an OAuth connection must present its own live,
-// unrevoked generation. A surface that holds no connection — the project
-// assistant acts under assistant identity — passes a null connection and is
-// authorized on every call upstream instead.
-func (q *Queries) GetPlatformMCPCatalogRegistrationForLifecycle(ctx context.Context, arg GetPlatformMCPCatalogRegistrationForLifecycleParams) (PlatformMcpCatalogRegistration, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPCatalogRegistrationForLifecycle,
-		arg.ConnectionID,
-		arg.RegistrationID,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.SubjectUrn,
-		arg.ConnectionGeneration,
-	)
-	var i PlatformMcpCatalogRegistration
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.SourceKind,
-		&i.CatalogProvider,
-		&i.CatalogReference,
-		&i.Status,
-		&i.RemoteMcpServerID,
-		&i.RemoteMcpServerOwned,
-		&i.UserSessionIssuerID,
-		&i.UserSessionIssuerOwned,
-		&i.McpServerID,
-		&i.McpServerOwned,
-		&i.McpEndpointID,
-		&i.McpEndpointOwned,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Deleted,
-	)
-	return i, err
-}
-
 const getPlatformMCPConnectionForUpdate = `-- name: GetPlatformMCPConnectionForUpdate :one
 SELECT connection.id, connection.organization_id, connection.subject_urn, connection.oauth_client_id, connection.active_generation, connection.authorized_at, connection.reauthorized_at, connection.authorization_expires_at, connection.reauthorization_required_at, connection.reauthorization_reason, connection.revoked_at, connection.created_at, connection.updated_at, client.client_id, client.revoked_at AS client_revoked_at
 FROM platform_mcp_connections AS connection
@@ -1841,55 +1528,44 @@ func (q *Queries) GetPlatformMCPConnectionSettings(ctx context.Context, arg GetP
 
 const getPlatformMCPDistributionTargetByServer = `-- name: GetPlatformMCPDistributionTargetByServer :one
 SELECT
-    registration.id AS registration_id,
     project.id AS project_id,
     project.name AS project_name,
     project.slug AS project_slug,
-    registration.mcp_server_id,
+    mcp_server.id AS mcp_server_id,
     COALESCE(mcp_server.name, mcp_server.slug, '')::text AS mcp_server_name,
     (mcp_server.visibility = 'disabled')::boolean AS mcp_server_disabled
-FROM platform_mcp_catalog_registrations AS registration
+FROM mcp_servers AS mcp_server
 JOIN projects AS project
-  ON project.id = registration.project_id
- AND project.organization_id = registration.organization_id
+  ON project.id = mcp_server.project_id
+ AND project.organization_id = $1
  AND project.deleted IS FALSE
-JOIN mcp_servers AS mcp_server
-  ON mcp_server.id = registration.mcp_server_id
- AND mcp_server.project_id = registration.project_id
- AND mcp_server.deleted IS FALSE
-WHERE registration.organization_id = $1
-  AND project.slug = $2
-  AND registration.mcp_server_id = $3
-  AND registration.status = 'registered'
-  AND registration.deleted IS FALSE
-ORDER BY registration.created_at DESC, registration.id DESC
-LIMIT 1
+WHERE project.slug = $2
+  AND mcp_server.id = $3
+  AND mcp_server.builtin_backend IS NULL
+  AND mcp_server.deleted IS FALSE
 `
 
 type GetPlatformMCPDistributionTargetByServerParams struct {
 	OrganizationID string
 	ProjectSlug    string
-	McpServerID    uuid.NullUUID
+	McpServerID    uuid.UUID
 }
 
 type GetPlatformMCPDistributionTargetByServerRow struct {
-	RegistrationID    uuid.UUID
 	ProjectID         uuid.UUID
 	ProjectName       string
 	ProjectSlug       string
-	McpServerID       uuid.NullUUID
+	McpServerID       uuid.UUID
 	McpServerName     string
 	McpServerDisabled bool
 }
 
-// Resolves the MCP server a distribution names, by its ID as find_mcp reports
-// it, rather than the one the onboarding workflow last selected. Only a server
-// added through Platform MCP setup has a registration.
+// Resolves the live MCP server a distribution names, by its ID as find_mcp
+// reports it. Retired built-in servers are hidden, as in inventory.
 func (q *Queries) GetPlatformMCPDistributionTargetByServer(ctx context.Context, arg GetPlatformMCPDistributionTargetByServerParams) (GetPlatformMCPDistributionTargetByServerRow, error) {
 	row := q.db.QueryRow(ctx, getPlatformMCPDistributionTargetByServer, arg.OrganizationID, arg.ProjectSlug, arg.McpServerID)
 	var i GetPlatformMCPDistributionTargetByServerRow
 	err := row.Scan(
-		&i.RegistrationID,
 		&i.ProjectID,
 		&i.ProjectName,
 		&i.ProjectSlug,
@@ -2037,7 +1713,7 @@ func (q *Queries) GetPlatformMCPInstallTarget(ctx context.Context, arg GetPlatfo
 }
 
 const getPlatformMCPInventoryItem = `-- name: GetPlatformMCPInventoryItem :one
-SELECT mcp_server_id, project_id, project_name, project_slug, mcp_name, mcp_slug, visibility, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, upstream_url, registration_id, source_kind, registration_status, registration_remote_mcp_server_id, registration_user_session_issuer_id, registration_mcp_server_id, registration_mcp_endpoint_id, readiness_state, readiness_checked_at, readiness_expires_at
+SELECT mcp_server_id, project_id, project_name, project_slug, mcp_name, mcp_slug, visibility, remote_mcp_server_id, tunneled_mcp_server_id, toolset_id, unproxied_mcp_server_id, user_session_issuer_id, upstream_url, catalogue_origin, has_live_endpoint, readiness_state, readiness_checked_at, readiness_expires_at
 FROM (
     SELECT
         m.id AS mcp_server_id,
@@ -2051,14 +1727,17 @@ FROM (
         m.tunneled_mcp_server_id,
         m.toolset_id,
         m.unproxied_mcp_server_id,
+        m.user_session_issuer_id,
         COALESCE(remote.url, '') AS upstream_url,
-        COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
-        COALESCE(registration.source_kind, '') AS source_kind,
-        COALESCE(registration.status, '') AS registration_status,
-        COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
-        COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
-        COALESCE(registration.mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_server_id,
-        COALESCE(registration.mcp_endpoint_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_endpoint_id,
+        -- A remote source added from the MCP Catalogue records the entry it came from.
+        (COALESCE(remote.registry_specifier, '') <> '')::boolean AS catalogue_origin,
+        EXISTS (
+            SELECT 1
+            FROM mcp_endpoints AS endpoint
+            WHERE endpoint.mcp_server_id = m.id
+              AND endpoint.project_id = m.project_id
+              AND endpoint.deleted IS FALSE
+        )::boolean AS has_live_endpoint,
         COALESCE(readiness.state, '') AS readiness_state,
         readiness.checked_at AS readiness_checked_at,
         readiness.expires_at AS readiness_expires_at
@@ -2072,21 +1751,11 @@ FROM (
      AND remote.project_id = m.project_id
      AND remote.deleted IS FALSE
     LEFT JOIN LATERAL (
-        SELECT registration.id, registration.organization_id, registration.project_id, registration.source_kind, registration.catalog_provider, registration.catalog_reference, registration.status, registration.remote_mcp_server_id, registration.remote_mcp_server_owned, registration.user_session_issuer_id, registration.user_session_issuer_owned, registration.mcp_server_id, registration.mcp_server_owned, registration.mcp_endpoint_id, registration.mcp_endpoint_owned, registration.connection_id, registration.connection_generation, registration.user_id, registration.acting_surface, registration.created_at, registration.updated_at, registration.deleted_at, registration.deleted
-        FROM platform_mcp_catalog_registrations AS registration
-        WHERE registration.organization_id = $1
-          AND registration.project_id = m.project_id
-          AND registration.mcp_server_id = m.id
-          AND registration.deleted IS FALSE
-        ORDER BY registration.created_at DESC, registration.id DESC
-        LIMIT 1
-    ) AS registration ON TRUE
-    LEFT JOIN LATERAL (
-        SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.registration_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
-        FROM platform_mcp_readiness AS readiness
+        SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.mcp_server_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
+        FROM platform_mcp_server_readiness AS readiness
         WHERE readiness.organization_id = $1
           AND readiness.project_id = m.project_id
-          AND readiness.registration_id = registration.id
+          AND readiness.mcp_server_id = m.id
           AND (
               ($2::uuid IS NOT NULL
                   AND readiness.connection_id = $2::uuid
@@ -2118,28 +1787,24 @@ type GetPlatformMCPInventoryItemParams struct {
 }
 
 type GetPlatformMCPInventoryItemRow struct {
-	McpServerID                     uuid.UUID
-	ProjectID                       uuid.UUID
-	ProjectName                     string
-	ProjectSlug                     string
-	McpName                         pgtype.Text
-	McpSlug                         pgtype.Text
-	Visibility                      string
-	RemoteMcpServerID               uuid.NullUUID
-	TunneledMcpServerID             uuid.NullUUID
-	ToolsetID                       uuid.NullUUID
-	UnproxiedMcpServerID            uuid.NullUUID
-	UpstreamUrl                     string
-	RegistrationID                  uuid.UUID
-	SourceKind                      string
-	RegistrationStatus              string
-	RegistrationRemoteMcpServerID   uuid.NullUUID
-	RegistrationUserSessionIssuerID uuid.NullUUID
-	RegistrationMcpServerID         uuid.NullUUID
-	RegistrationMcpEndpointID       uuid.NullUUID
-	ReadinessState                  string
-	ReadinessCheckedAt              pgtype.Timestamptz
-	ReadinessExpiresAt              pgtype.Timestamptz
+	McpServerID          uuid.UUID
+	ProjectID            uuid.UUID
+	ProjectName          string
+	ProjectSlug          string
+	McpName              pgtype.Text
+	McpSlug              pgtype.Text
+	Visibility           string
+	RemoteMcpServerID    uuid.NullUUID
+	TunneledMcpServerID  uuid.NullUUID
+	ToolsetID            uuid.NullUUID
+	UnproxiedMcpServerID uuid.NullUUID
+	UserSessionIssuerID  uuid.NullUUID
+	UpstreamUrl          string
+	CatalogueOrigin      bool
+	HasLiveEndpoint      bool
+	ReadinessState       string
+	ReadinessCheckedAt   pgtype.Timestamptz
+	ReadinessExpiresAt   pgtype.Timestamptz
 }
 
 func (q *Queries) GetPlatformMCPInventoryItem(ctx context.Context, arg GetPlatformMCPInventoryItemParams) (GetPlatformMCPInventoryItemRow, error) {
@@ -2165,14 +1830,10 @@ func (q *Queries) GetPlatformMCPInventoryItem(ctx context.Context, arg GetPlatfo
 		&i.TunneledMcpServerID,
 		&i.ToolsetID,
 		&i.UnproxiedMcpServerID,
+		&i.UserSessionIssuerID,
 		&i.UpstreamUrl,
-		&i.RegistrationID,
-		&i.SourceKind,
-		&i.RegistrationStatus,
-		&i.RegistrationRemoteMcpServerID,
-		&i.RegistrationUserSessionIssuerID,
-		&i.RegistrationMcpServerID,
-		&i.RegistrationMcpEndpointID,
+		&i.CatalogueOrigin,
+		&i.HasLiveEndpoint,
 		&i.ReadinessState,
 		&i.ReadinessCheckedAt,
 		&i.ReadinessExpiresAt,
@@ -2209,6 +1870,99 @@ func (q *Queries) GetPlatformMCPLifecycle(ctx context.Context, organizationID st
 	row := q.db.QueryRow(ctx, getPlatformMCPLifecycle, organizationID)
 	var i GetPlatformMCPLifecycleRow
 	err := row.Scan(&i.DefaultProjectID, &i.MarketplacePublished)
+	return i, err
+}
+
+const getPlatformMCPLifecycleServer = `-- name: GetPlatformMCPLifecycleServer :one
+SELECT
+    m.id AS mcp_server_id,
+    m.project_id,
+    m.remote_mcp_server_id,
+    m.user_session_issuer_id,
+    -- The nil UUID when the server has no live endpoint.
+    COALESCE(endpoint.id, '00000000-0000-0000-0000-000000000000'::uuid) AS mcp_endpoint_id,
+    m.name,
+    m.slug,
+    m.visibility
+FROM mcp_servers AS m
+JOIN projects AS project
+  ON project.id = m.project_id
+ AND project.organization_id = $1
+ AND project.deleted IS FALSE
+LEFT JOIN platform_mcp_connections AS current_connection
+  ON current_connection.id = $2
+ AND current_connection.organization_id = project.organization_id
+LEFT JOIN LATERAL (
+    SELECT e.id
+    FROM mcp_endpoints AS e
+    WHERE e.mcp_server_id = m.id
+      AND e.project_id = m.project_id
+      AND e.deleted IS FALSE
+    ORDER BY e.created_at, e.id
+    LIMIT 1
+) AS endpoint ON TRUE
+WHERE m.id = $3
+  AND m.project_id = $4
+  AND m.deleted IS FALSE
+  AND (
+    $2 IS NULL
+    OR (
+      current_connection.id IS NOT NULL
+      AND current_connection.subject_urn = $5
+      AND current_connection.active_generation = $6
+      AND current_connection.revoked_at IS NULL
+    )
+  )
+`
+
+type GetPlatformMCPLifecycleServerParams struct {
+	OrganizationID       string
+	ConnectionID         uuid.NullUUID
+	McpServerID          uuid.UUID
+	ProjectID            uuid.UUID
+	SubjectUrn           string
+	ConnectionGeneration uuid.NullUUID
+}
+
+type GetPlatformMCPLifecycleServerRow struct {
+	McpServerID         uuid.UUID
+	ProjectID           uuid.UUID
+	RemoteMcpServerID   uuid.NullUUID
+	UserSessionIssuerID uuid.NullUUID
+	McpEndpointID       uuid.UUID
+	Name                pgtype.Text
+	Slug                pgtype.Text
+	Visibility          string
+}
+
+// A live MCP server in a project, as a Platform MCP tool that acts on it reads
+// it: its remote source, its sign-in and its oldest live endpoint. Who may act
+// on the server is decided by RBAC before this runs.
+//
+// A caller acting through an OAuth connection must present its own live,
+// unrevoked generation. A surface that holds no connection (the project
+// assistant acts under assistant identity) passes a null connection and is
+// authorized on every call upstream instead.
+func (q *Queries) GetPlatformMCPLifecycleServer(ctx context.Context, arg GetPlatformMCPLifecycleServerParams) (GetPlatformMCPLifecycleServerRow, error) {
+	row := q.db.QueryRow(ctx, getPlatformMCPLifecycleServer,
+		arg.OrganizationID,
+		arg.ConnectionID,
+		arg.McpServerID,
+		arg.ProjectID,
+		arg.SubjectUrn,
+		arg.ConnectionGeneration,
+	)
+	var i GetPlatformMCPLifecycleServerRow
+	err := row.Scan(
+		&i.McpServerID,
+		&i.ProjectID,
+		&i.RemoteMcpServerID,
+		&i.UserSessionIssuerID,
+		&i.McpEndpointID,
+		&i.Name,
+		&i.Slug,
+		&i.Visibility,
+	)
 	return i, err
 }
 
@@ -2300,15 +2054,10 @@ func (q *Queries) GetPlatformMCPOnboardingPlugin(ctx context.Context, arg GetPla
 }
 
 const getPlatformMCPOnboardingReadiness = `-- name: GetPlatformMCPOnboardingReadiness :one
-SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.registration_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
-FROM platform_mcp_readiness AS readiness
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.id = readiness.registration_id
- AND registration.project_id = readiness.project_id
- AND registration.organization_id = readiness.organization_id
- AND registration.deleted IS FALSE
+SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.mcp_server_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
+FROM platform_mcp_server_readiness AS readiness
 WHERE readiness.organization_id = $1
-  AND registration.mcp_server_id = $2
+  AND readiness.mcp_server_id = $2
   AND (
       (readiness.connection_id IS NULL AND readiness.user_id = $3)
       OR EXISTS (
@@ -2327,28 +2076,27 @@ LIMIT 1
 
 type GetPlatformMCPOnboardingReadinessParams struct {
 	OrganizationID string
-	McpServerID    uuid.NullUUID
+	McpServerID    uuid.UUID
 	UserID         pgtype.Text
 	SubjectUrn     string
 }
 
 // The caller's latest current readiness check of one server: through one of
 // their own connections at its active generation and not revoked, or under
-// their own identity on a connectionless surface. Readiness is keyed on the
-// registration that backs the server.
-func (q *Queries) GetPlatformMCPOnboardingReadiness(ctx context.Context, arg GetPlatformMCPOnboardingReadinessParams) (PlatformMcpReadiness, error) {
+// their own identity on a connectionless surface.
+func (q *Queries) GetPlatformMCPOnboardingReadiness(ctx context.Context, arg GetPlatformMCPOnboardingReadinessParams) (PlatformMcpServerReadiness, error) {
 	row := q.db.QueryRow(ctx, getPlatformMCPOnboardingReadiness,
 		arg.OrganizationID,
 		arg.McpServerID,
 		arg.UserID,
 		arg.SubjectUrn,
 	)
-	var i PlatformMcpReadiness
+	var i PlatformMcpServerReadiness
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -2365,7 +2113,7 @@ func (q *Queries) GetPlatformMCPOnboardingReadiness(ctx context.Context, arg Get
 }
 
 const getPlatformMCPOperationReceipt = `-- name: GetPlatformMCPOperationReceipt :one
-SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.registration_id, receipt.mcp_server_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
+SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.mcp_server_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
 FROM platform_mcp_operation_receipts AS receipt
 LEFT JOIN platform_mcp_connections AS connection
   ON connection.id = receipt.connection_id
@@ -2409,7 +2157,6 @@ func (q *Queries) GetPlatformMCPOperationReceipt(ctx context.Context, arg GetPla
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
 		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
@@ -2595,7 +2342,7 @@ func (q *Queries) GetPlatformMCPPluginMembershipVersion(ctx context.Context, arg
 }
 
 const getPlatformMCPProjectCreationReceipt = `-- name: GetPlatformMCPProjectCreationReceipt :one
-SELECT id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
+SELECT id, organization_id, project_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
 FROM platform_mcp_operation_receipts
 WHERE organization_id = $1
   AND user_id = $2
@@ -2632,7 +2379,6 @@ func (q *Queries) GetPlatformMCPProjectCreationReceipt(ctx context.Context, arg 
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
 		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
@@ -2652,20 +2398,19 @@ func (q *Queries) GetPlatformMCPProjectCreationReceipt(ctx context.Context, arg 
 }
 
 const getPlatformMCPReadiness = `-- name: GetPlatformMCPReadiness :one
-SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.registration_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
-FROM platform_mcp_readiness AS readiness
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.id = readiness.registration_id
- AND registration.organization_id = readiness.organization_id
- AND registration.project_id = readiness.project_id
- AND registration.deleted IS FALSE
+SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.mcp_server_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
+FROM platform_mcp_server_readiness AS readiness
+JOIN mcp_servers AS m
+  ON m.id = readiness.mcp_server_id
+ AND m.project_id = readiness.project_id
+ AND m.deleted IS FALSE
 JOIN projects AS project
   ON project.id = readiness.project_id
  AND project.organization_id = readiness.organization_id
  AND project.deleted IS FALSE
 WHERE readiness.organization_id = $1
   AND readiness.project_id = $2
-  AND readiness.registration_id = $3
+  AND readiness.mcp_server_id = $3
   AND readiness.provider_authorization_fingerprint = $4
   AND (
       ($5::uuid IS NOT NULL
@@ -2682,7 +2427,7 @@ WHERE readiness.organization_id = $1
 type GetPlatformMCPReadinessParams struct {
 	OrganizationID                   string
 	ProjectID                        uuid.UUID
-	RegistrationID                   uuid.UUID
+	McpServerID                      uuid.UUID
 	ProviderAuthorizationFingerprint string
 	ConnectionID                     uuid.NullUUID
 	ConnectionGeneration             uuid.NullUUID
@@ -2690,23 +2435,23 @@ type GetPlatformMCPReadinessParams struct {
 	ActingSurface                    pgtype.Text
 }
 
-func (q *Queries) GetPlatformMCPReadiness(ctx context.Context, arg GetPlatformMCPReadinessParams) (PlatformMcpReadiness, error) {
+func (q *Queries) GetPlatformMCPReadiness(ctx context.Context, arg GetPlatformMCPReadinessParams) (PlatformMcpServerReadiness, error) {
 	row := q.db.QueryRow(ctx, getPlatformMCPReadiness,
 		arg.OrganizationID,
 		arg.ProjectID,
-		arg.RegistrationID,
+		arg.McpServerID,
 		arg.ProviderAuthorizationFingerprint,
 		arg.ConnectionID,
 		arg.ConnectionGeneration,
 		arg.UserID,
 		arg.ActingSurface,
 	)
-	var i PlatformMcpReadiness
+	var i PlatformMcpServerReadiness
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -2719,40 +2464,6 @@ func (q *Queries) GetPlatformMCPReadiness(ctx context.Context, arg GetPlatformMC
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
-	return i, err
-}
-
-const getPlatformMCPRegistrationLogo = `-- name: GetPlatformMCPRegistrationLogo :one
-SELECT a.url, a.content_type, a.content_length
-FROM platform_mcp_catalog_registrations r
-JOIN mcp_metadata m ON m.mcp_server_id = r.mcp_server_id AND m.project_id = r.project_id
-JOIN assets a ON a.id = m.logo_id AND a.project_id = r.project_id
-WHERE r.id = $1
-  AND r.organization_id = $2
-  AND r.project_id = $3
-  AND r.deleted IS FALSE
-  AND a.kind = 'image'
-  AND a.deleted IS FALSE
-`
-
-type GetPlatformMCPRegistrationLogoParams struct {
-	RegistrationID uuid.UUID
-	OrganizationID string
-	ProjectID      uuid.UUID
-}
-
-type GetPlatformMCPRegistrationLogoRow struct {
-	Url           string
-	ContentType   string
-	ContentLength int64
-}
-
-// The stored logo of a registration's MCP server, for its result card. Every
-// join is pinned to the registration's organization and project.
-func (q *Queries) GetPlatformMCPRegistrationLogo(ctx context.Context, arg GetPlatformMCPRegistrationLogoParams) (GetPlatformMCPRegistrationLogoRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPRegistrationLogo, arg.RegistrationID, arg.OrganizationID, arg.ProjectID)
-	var i GetPlatformMCPRegistrationLogoRow
-	err := row.Scan(&i.Url, &i.ContentType, &i.ContentLength)
 	return i, err
 }
 
@@ -2808,8 +2519,7 @@ type GetPlatformMCPServerIssuerAttachmentParams struct {
 	ProjectID uuid.UUID
 }
 
-// The sign-in issuer an MCP server is attached to now, which can differ from
-// the one its registration recorded.
+// The sign-in issuer an MCP server is attached to now.
 func (q *Queries) GetPlatformMCPServerIssuerAttachment(ctx context.Context, arg GetPlatformMCPServerIssuerAttachmentParams) (uuid.NullUUID, error) {
 	row := q.db.QueryRow(ctx, getPlatformMCPServerIssuerAttachment, arg.ID, arg.ProjectID)
 	var user_session_issuer_id uuid.NullUUID
@@ -2873,53 +2583,6 @@ func (q *Queries) GetPlatformMCPServerProject(ctx context.Context, arg GetPlatfo
 	var project_id uuid.UUID
 	err := row.Scan(&project_id)
 	return project_id, err
-}
-
-const getPlatformMCPServerRegistrationForCaller = `-- name: GetPlatformMCPServerRegistrationForCaller :one
-SELECT
-    m.id AS mcp_server_id,
-    COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id
-FROM mcp_servers AS m
-JOIN projects AS project
-  ON project.id = m.project_id
- AND project.organization_id = $1
- AND project.deleted IS FALSE
-LEFT JOIN LATERAL (
-    SELECT registration.id
-    FROM platform_mcp_catalog_registrations AS registration
-    WHERE registration.organization_id = $1
-      AND registration.project_id = m.project_id
-      AND registration.mcp_server_id = m.id
-      AND registration.deleted IS FALSE
-    ORDER BY registration.created_at DESC, registration.id DESC
-    LIMIT 1
-) AS registration ON TRUE
-WHERE m.id = $2
-  AND m.project_id = $3
-  AND m.deleted IS FALSE
-`
-
-type GetPlatformMCPServerRegistrationForCallerParams struct {
-	OrganizationID string
-	McpServerID    uuid.UUID
-	ProjectID      uuid.UUID
-}
-
-type GetPlatformMCPServerRegistrationForCallerRow struct {
-	McpServerID    uuid.UUID
-	RegistrationID uuid.UUID
-}
-
-// The Platform setup record behind an MCP server named by its ID: the newest
-// live registration of that server, as GetPlatformMCPInventoryItem picks it.
-// registration_id is the nil UUID when the server was not added through
-// Platform setup. Who added it does not matter: the caller is authorized by
-// RBAC before this runs.
-func (q *Queries) GetPlatformMCPServerRegistrationForCaller(ctx context.Context, arg GetPlatformMCPServerRegistrationForCallerParams) (GetPlatformMCPServerRegistrationForCallerRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPServerRegistrationForCaller, arg.OrganizationID, arg.McpServerID, arg.ProjectID)
-	var i GetPlatformMCPServerRegistrationForCallerRow
-	err := row.Scan(&i.McpServerID, &i.RegistrationID)
-	return i, err
 }
 
 const getPlatformMCPServerToolExposure = `-- name: GetPlatformMCPServerToolExposure :one
@@ -3320,7 +2983,7 @@ func (q *Queries) GetRemoteAdmissionTargetForMCPServer(ctx context.Context, arg 
 }
 
 const getUnexpiredPlatformMCPOperationReceipt = `-- name: GetUnexpiredPlatformMCPOperationReceipt :one
-SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.registration_id, receipt.mcp_server_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
+SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.mcp_server_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
 FROM platform_mcp_operation_receipts AS receipt
 LEFT JOIN platform_mcp_connections AS connection
   ON connection.id = receipt.connection_id
@@ -3366,7 +3029,6 @@ func (q *Queries) GetUnexpiredPlatformMCPOperationReceipt(ctx context.Context, a
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
 		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
@@ -3848,13 +3510,15 @@ SELECT
     m.unproxied_mcp_server_id,
     m.user_session_issuer_id,
     COALESCE(remote.url, '') AS upstream_url,
-    COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
-    COALESCE(registration.source_kind, '') AS source_kind,
-    COALESCE(registration.status, '') AS registration_status,
-    COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
-    COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
-    COALESCE(registration.mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_server_id,
-    COALESCE(registration.mcp_endpoint_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_endpoint_id,
+    -- A remote source added from the MCP Catalogue records the entry it came from.
+    (COALESCE(remote.registry_specifier, '') <> '')::boolean AS catalogue_origin,
+    EXISTS (
+        SELECT 1
+        FROM mcp_endpoints AS endpoint
+        WHERE endpoint.mcp_server_id = m.id
+          AND endpoint.project_id = m.project_id
+          AND endpoint.deleted IS FALSE
+    )::boolean AS has_live_endpoint,
     COALESCE(readiness.state, '') AS readiness_state,
     readiness.checked_at AS readiness_checked_at,
     readiness.expires_at AS readiness_expires_at
@@ -3868,21 +3532,11 @@ LEFT JOIN remote_mcp_servers AS remote
  AND remote.project_id = m.project_id
  AND remote.deleted IS FALSE
 LEFT JOIN LATERAL (
-    SELECT registration.id, registration.organization_id, registration.project_id, registration.source_kind, registration.catalog_provider, registration.catalog_reference, registration.status, registration.remote_mcp_server_id, registration.remote_mcp_server_owned, registration.user_session_issuer_id, registration.user_session_issuer_owned, registration.mcp_server_id, registration.mcp_server_owned, registration.mcp_endpoint_id, registration.mcp_endpoint_owned, registration.connection_id, registration.connection_generation, registration.user_id, registration.acting_surface, registration.created_at, registration.updated_at, registration.deleted_at, registration.deleted
-    FROM platform_mcp_catalog_registrations AS registration
-    WHERE registration.organization_id = $1
-      AND registration.project_id = m.project_id
-      AND registration.mcp_server_id = m.id
-      AND registration.deleted IS FALSE
-    ORDER BY registration.created_at DESC, registration.id DESC
-    LIMIT 1
-) AS registration ON TRUE
-LEFT JOIN LATERAL (
-    SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.registration_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
-    FROM platform_mcp_readiness AS readiness
+    SELECT readiness.id, readiness.organization_id, readiness.project_id, readiness.mcp_server_id, readiness.connection_id, readiness.connection_generation, readiness.user_id, readiness.acting_surface, readiness.provider_authorization_fingerprint, readiness.state, readiness.evidence_code, readiness.checked_at, readiness.expires_at, readiness.created_at, readiness.updated_at
+    FROM platform_mcp_server_readiness AS readiness
     WHERE readiness.organization_id = $1
       AND readiness.project_id = m.project_id
-      AND readiness.registration_id = registration.id
+      AND readiness.mcp_server_id = m.id
       AND (
           ($2::uuid IS NOT NULL
               AND readiness.connection_id = $2::uuid
@@ -3917,7 +3571,7 @@ WHERE m.deleted IS FALSE
       OR COALESCE(
           NULLIF(readiness.state, ''),
           CASE
-              WHEN registration.id IS NOT NULL THEN 'unknown'
+              WHEN m.remote_mcp_server_id IS NOT NULL THEN 'unknown'
               ELSE 'unsupported'
           END
       ) = $11::text
@@ -3949,29 +3603,24 @@ type ListPlatformMCPInventoryParams struct {
 }
 
 type ListPlatformMCPInventoryRow struct {
-	McpServerID                     uuid.UUID
-	ProjectID                       uuid.UUID
-	ProjectName                     string
-	ProjectSlug                     string
-	McpName                         pgtype.Text
-	McpSlug                         pgtype.Text
-	Visibility                      string
-	RemoteMcpServerID               uuid.NullUUID
-	TunneledMcpServerID             uuid.NullUUID
-	ToolsetID                       uuid.NullUUID
-	UnproxiedMcpServerID            uuid.NullUUID
-	UserSessionIssuerID             uuid.NullUUID
-	UpstreamUrl                     string
-	RegistrationID                  uuid.UUID
-	SourceKind                      string
-	RegistrationStatus              string
-	RegistrationRemoteMcpServerID   uuid.NullUUID
-	RegistrationUserSessionIssuerID uuid.NullUUID
-	RegistrationMcpServerID         uuid.NullUUID
-	RegistrationMcpEndpointID       uuid.NullUUID
-	ReadinessState                  string
-	ReadinessCheckedAt              pgtype.Timestamptz
-	ReadinessExpiresAt              pgtype.Timestamptz
+	McpServerID          uuid.UUID
+	ProjectID            uuid.UUID
+	ProjectName          string
+	ProjectSlug          string
+	McpName              pgtype.Text
+	McpSlug              pgtype.Text
+	Visibility           string
+	RemoteMcpServerID    uuid.NullUUID
+	TunneledMcpServerID  uuid.NullUUID
+	ToolsetID            uuid.NullUUID
+	UnproxiedMcpServerID uuid.NullUUID
+	UserSessionIssuerID  uuid.NullUUID
+	UpstreamUrl          string
+	CatalogueOrigin      bool
+	HasLiveEndpoint      bool
+	ReadinessState       string
+	ReadinessCheckedAt   pgtype.Timestamptz
+	ReadinessExpiresAt   pgtype.Timestamptz
 }
 
 // One bounded, tenant-qualified inventory projection for every Platform MCP
@@ -4016,13 +3665,8 @@ func (q *Queries) ListPlatformMCPInventory(ctx context.Context, arg ListPlatform
 			&i.UnproxiedMcpServerID,
 			&i.UserSessionIssuerID,
 			&i.UpstreamUrl,
-			&i.RegistrationID,
-			&i.SourceKind,
-			&i.RegistrationStatus,
-			&i.RegistrationRemoteMcpServerID,
-			&i.RegistrationUserSessionIssuerID,
-			&i.RegistrationMcpServerID,
-			&i.RegistrationMcpEndpointID,
+			&i.CatalogueOrigin,
+			&i.HasLiveEndpoint,
 			&i.ReadinessState,
 			&i.ReadinessCheckedAt,
 			&i.ReadinessExpiresAt,
@@ -5245,6 +4889,49 @@ func (q *Queries) ListPlatformMCPProjectPlugins(ctx context.Context, arg ListPla
 	return items, nil
 }
 
+const listPlatformMCPProjectRemoteServerURLs = `-- name: ListPlatformMCPProjectRemoteServerURLs :many
+SELECT s.id AS mcp_server_id, remote.url AS remote_url
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.organization_id = $1 AND p.deleted IS FALSE
+JOIN remote_mcp_servers remote ON remote.id = s.remote_mcp_server_id AND remote.project_id = s.project_id AND remote.deleted IS FALSE
+WHERE s.project_id = $2
+  AND s.deleted IS FALSE
+ORDER BY s.created_at, s.id
+`
+
+type ListPlatformMCPProjectRemoteServerURLsParams struct {
+	OrganizationID string
+	ProjectID      uuid.UUID
+}
+
+type ListPlatformMCPProjectRemoteServerURLsRow struct {
+	McpServerID uuid.UUID
+	RemoteUrl   string
+}
+
+// Every live remote-backed MCP server in a project with the URL it proxies,
+// oldest first, so registration can find a server already added for the same
+// endpoint however it was added.
+func (q *Queries) ListPlatformMCPProjectRemoteServerURLs(ctx context.Context, arg ListPlatformMCPProjectRemoteServerURLsParams) ([]ListPlatformMCPProjectRemoteServerURLsRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformMCPProjectRemoteServerURLs, arg.OrganizationID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlatformMCPProjectRemoteServerURLsRow
+	for rows.Next() {
+		var i ListPlatformMCPProjectRemoteServerURLsRow
+		if err := rows.Scan(&i.McpServerID, &i.RemoteUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlatformMCPProjectRemoteServers = `-- name: ListPlatformMCPProjectRemoteServers :many
 SELECT s.id AS mcp_server_id, s.slug AS mcp_server_slug, remote.url AS remote_url
 FROM mcp_servers s
@@ -6387,34 +6074,6 @@ func (q *Queries) LockLivePlatformMCPProjectForRegistration(ctx context.Context,
 	return id, err
 }
 
-const lockPlatformMCPCatalogRegistration = `-- name: LockPlatformMCPCatalogRegistration :exec
-SELECT pg_advisory_xact_lock(
-    hashtextextended(
-        jsonb_build_array('platform-mcp-registration', $1::text, $2::text, $3::text, $4::text, $5::text)::text,
-        0
-    )
-)
-`
-
-type LockPlatformMCPCatalogRegistrationParams struct {
-	OrganizationID   string
-	ProjectID        string
-	SourceKind       string
-	CatalogProvider  string
-	CatalogReference string
-}
-
-func (q *Queries) LockPlatformMCPCatalogRegistration(ctx context.Context, arg LockPlatformMCPCatalogRegistrationParams) error {
-	_, err := q.db.Exec(ctx, lockPlatformMCPCatalogRegistration,
-		arg.OrganizationID,
-		arg.ProjectID,
-		arg.SourceKind,
-		arg.CatalogProvider,
-		arg.CatalogReference,
-	)
-	return err
-}
-
 const lockPlatformMCPCatalogResourceOffers = `-- name: LockPlatformMCPCatalogResourceOffers :many
 SELECT m.id AS mcp_server_id, ac.remote_session_client_id
 FROM mcp_servers AS m
@@ -6427,13 +6086,7 @@ JOIN mcp_auth_clients AS ac ON ac.id = offer.auth_client_id AND ac.organization_
 WHERE m.project_id = $2
   AND m.remote_mcp_server_id = $3
   AND m.deleted IS FALSE AND m.visibility <> 'disabled'
-  AND EXISTS (
-    SELECT 1 FROM platform_mcp_catalog_registrations AS r
-    WHERE r.mcp_server_id = m.id AND r.project_id = m.project_id
-      AND r.organization_id = p.organization_id AND r.remote_mcp_server_id = m.remote_mcp_server_id
-      AND r.user_session_issuer_id = m.user_session_issuer_id
-      AND r.status = 'registered' AND r.deleted IS FALSE
-  )
+  AND m.user_session_issuer_id IS NOT NULL
 ORDER BY m.id, offer.auth_client_id
 FOR SHARE OF offer
 `
@@ -6449,8 +6102,8 @@ type LockPlatformMCPCatalogResourceOffersRow struct {
 	RemoteSessionClientID uuid.NullUUID
 }
 
-// A stale registration cannot claim a resource through a different MCP server
-// or a server that has moved to another source or sign-in. Hold the offer
+// Only a live server that still proxies the source and has a sign-in can claim
+// a resource through it. Hold the offer
 // link while claiming/writing display so an explicit detach cannot interleave.
 func (q *Queries) LockPlatformMCPCatalogResourceOffers(ctx context.Context, arg LockPlatformMCPCatalogResourceOffersParams) ([]LockPlatformMCPCatalogResourceOffersRow, error) {
 	rows, err := q.db.Query(ctx, lockPlatformMCPCatalogResourceOffers, arg.OrganizationID, arg.ProjectID, arg.RemoteMcpServerID)
@@ -6683,6 +6336,29 @@ type LockPlatformMCPRemoteIssuerAttachmentParams struct {
 // invariant without changing existing remote-session semantics.
 func (q *Queries) LockPlatformMCPRemoteIssuerAttachment(ctx context.Context, arg LockPlatformMCPRemoteIssuerAttachmentParams) error {
 	_, err := q.db.Exec(ctx, lockPlatformMCPRemoteIssuerAttachment, arg.OrganizationID, arg.ProjectID, arg.Issuer)
+	return err
+}
+
+const lockPlatformMCPRemoteURLRegistration = `-- name: LockPlatformMCPRemoteURLRegistration :exec
+SELECT pg_advisory_xact_lock(
+    hashtextextended(
+        jsonb_build_array('platform-mcp-remote-url-registration', $1::text, $2::text, $3::text)::text,
+        0
+    )
+)
+`
+
+type LockPlatformMCPRemoteURLRegistrationParams struct {
+	OrganizationID string
+	ProjectID      string
+	EndpointKey    string
+}
+
+// Serializes Platform MCP registrations of one remote URL in one project, so
+// two concurrent registrations of the same endpoint add one server. The key is
+// the endpoint key catalog cards use to say a candidate is already added.
+func (q *Queries) LockPlatformMCPRemoteURLRegistration(ctx context.Context, arg LockPlatformMCPRemoteURLRegistrationParams) error {
+	_, err := q.db.Exec(ctx, lockPlatformMCPRemoteURLRegistration, arg.OrganizationID, arg.ProjectID, arg.EndpointKey)
 	return err
 }
 
@@ -7131,30 +6807,6 @@ func (q *Queries) ResolvePlatformMCPProjectBySlug(ctx context.Context, arg Resol
 	return i, err
 }
 
-const retirePlatformMCPCatalogRegistration = `-- name: RetirePlatformMCPCatalogRegistration :exec
-UPDATE platform_mcp_catalog_registrations
-SET deleted_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE id = $1
-  AND organization_id = $2
-  AND project_id = $3
-  AND deleted IS FALSE
-`
-
-type RetirePlatformMCPCatalogRegistrationParams struct {
-	ID             uuid.UUID
-	OrganizationID string
-	ProjectID      uuid.UUID
-}
-
-// Retires a registration whose MCP server was deleted outside Platform MCP, so
-// adding the same catalogue server again creates a fresh registration instead
-// of reusing one that points at a deleted server.
-func (q *Queries) RetirePlatformMCPCatalogRegistration(ctx context.Context, arg RetirePlatformMCPCatalogRegistrationParams) error {
-	_, err := q.db.Exec(ctx, retirePlatformMCPCatalogRegistration, arg.ID, arg.OrganizationID, arg.ProjectID)
-	return err
-}
-
 const revokePlatformMCPConnection = `-- name: RevokePlatformMCPConnection :one
 UPDATE platform_mcp_connections
 SET revoked_at = $1,
@@ -7439,84 +7091,6 @@ func (q *Queries) TryAcquireInboundEMAProviderLock(ctx context.Context, arg TryA
 	return pg_try_advisory_lock, err
 }
 
-const updatePlatformMCPCatalogRegistrationComponents = `-- name: UpdatePlatformMCPCatalogRegistrationComponents :one
-UPDATE platform_mcp_catalog_registrations
-SET status = $1,
-    remote_mcp_server_id = $2,
-    remote_mcp_server_owned = $3,
-    user_session_issuer_id = $4,
-    user_session_issuer_owned = $5,
-    mcp_server_id = $6,
-    mcp_server_owned = $7,
-    mcp_endpoint_id = $8,
-    mcp_endpoint_owned = $9,
-    updated_at = clock_timestamp()
-WHERE id = $10
-  AND organization_id = $11
-  AND project_id = $12
-  AND deleted IS FALSE
-RETURNING id, organization_id, project_id, source_kind, catalog_provider, catalog_reference, status, remote_mcp_server_id, remote_mcp_server_owned, user_session_issuer_id, user_session_issuer_owned, mcp_server_id, mcp_server_owned, mcp_endpoint_id, mcp_endpoint_owned, connection_id, connection_generation, user_id, acting_surface, created_at, updated_at, deleted_at, deleted
-`
-
-type UpdatePlatformMCPCatalogRegistrationComponentsParams struct {
-	Status                 string
-	RemoteMcpServerID      uuid.NullUUID
-	RemoteMcpServerOwned   bool
-	UserSessionIssuerID    uuid.NullUUID
-	UserSessionIssuerOwned bool
-	McpServerID            uuid.NullUUID
-	McpServerOwned         bool
-	McpEndpointID          uuid.NullUUID
-	McpEndpointOwned       bool
-	ID                     uuid.UUID
-	OrganizationID         string
-	ProjectID              uuid.UUID
-}
-
-func (q *Queries) UpdatePlatformMCPCatalogRegistrationComponents(ctx context.Context, arg UpdatePlatformMCPCatalogRegistrationComponentsParams) (PlatformMcpCatalogRegistration, error) {
-	row := q.db.QueryRow(ctx, updatePlatformMCPCatalogRegistrationComponents,
-		arg.Status,
-		arg.RemoteMcpServerID,
-		arg.RemoteMcpServerOwned,
-		arg.UserSessionIssuerID,
-		arg.UserSessionIssuerOwned,
-		arg.McpServerID,
-		arg.McpServerOwned,
-		arg.McpEndpointID,
-		arg.McpEndpointOwned,
-		arg.ID,
-		arg.OrganizationID,
-		arg.ProjectID,
-	)
-	var i PlatformMcpCatalogRegistration
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProjectID,
-		&i.SourceKind,
-		&i.CatalogProvider,
-		&i.CatalogReference,
-		&i.Status,
-		&i.RemoteMcpServerID,
-		&i.RemoteMcpServerOwned,
-		&i.UserSessionIssuerID,
-		&i.UserSessionIssuerOwned,
-		&i.McpServerID,
-		&i.McpServerOwned,
-		&i.McpEndpointID,
-		&i.McpEndpointOwned,
-		&i.ConnectionID,
-		&i.ConnectionGeneration,
-		&i.UserID,
-		&i.ActingSurface,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.DeletedAt,
-		&i.Deleted,
-	)
-	return i, err
-}
-
 const updatePlatformMCPOAuthClientCIMDCache = `-- name: UpdatePlatformMCPOAuthClientCIMDCache :one
 UPDATE platform_mcp_oauth_clients
 SET client_id_metadata_fetched_at = clock_timestamp(),
@@ -7658,10 +7232,10 @@ func (q *Queries) UpsertPlatformMCPOAuthClientFromCIMD(ctx context.Context, arg 
 }
 
 const upsertPlatformMCPReadinessAssistant = `-- name: UpsertPlatformMCPReadinessAssistant :one
-INSERT INTO platform_mcp_readiness (
+INSERT INTO platform_mcp_server_readiness (
     organization_id,
     project_id,
-    registration_id,
+    mcp_server_id,
     connection_id,
     connection_generation,
     user_id,
@@ -7687,34 +7261,31 @@ SELECT
     $12
 WHERE EXISTS (
     SELECT 1
-     FROM platform_mcp_catalog_registrations AS registration
+     FROM mcp_servers AS m
      JOIN projects AS project
-       ON project.id = registration.project_id
-      AND project.organization_id = registration.organization_id
+       ON project.id = m.project_id
+      AND project.organization_id = $1
       AND project.deleted IS FALSE
-     WHERE registration.id = $3
-       AND registration.organization_id = $1
-       AND registration.project_id = $2
-       AND registration.deleted IS FALSE
+     WHERE m.id = $3
+       AND m.project_id = $2
+       AND m.deleted IS FALSE
 )
-ON CONFLICT (registration_id, user_id, acting_surface, provider_authorization_fingerprint)
+ON CONFLICT (mcp_server_id, user_id, acting_surface, provider_authorization_fingerprint)
 WHERE connection_id IS NULL
 DO UPDATE SET
-    user_id = EXCLUDED.user_id,
-    acting_surface = EXCLUDED.acting_surface,
     state = EXCLUDED.state,
     evidence_code = EXCLUDED.evidence_code,
     checked_at = EXCLUDED.checked_at,
     expires_at = EXCLUDED.expires_at,
     updated_at = clock_timestamp()
-WHERE platform_mcp_readiness.checked_at <= EXCLUDED.checked_at
-RETURNING id, organization_id, project_id, registration_id, connection_id, connection_generation, user_id, acting_surface, provider_authorization_fingerprint, state, evidence_code, checked_at, expires_at, created_at, updated_at
+WHERE platform_mcp_server_readiness.checked_at <= EXCLUDED.checked_at
+RETURNING id, organization_id, project_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, provider_authorization_fingerprint, state, evidence_code, checked_at, expires_at, created_at, updated_at
 `
 
 type UpsertPlatformMCPReadinessAssistantParams struct {
 	OrganizationID                   string
 	ProjectID                        uuid.UUID
-	RegistrationID                   uuid.UUID
+	McpServerID                      uuid.UUID
 	ConnectionID                     uuid.NullUUID
 	ConnectionGeneration             uuid.NullUUID
 	UserID                           pgtype.Text
@@ -7729,11 +7300,11 @@ type UpsertPlatformMCPReadinessAssistantParams struct {
 // A connectionless assistant is an actor, not an empty connection. Its unique
 // binding includes the real user and trusted surface, preventing different
 // assistants from overwriting or hiding each other's evidence.
-func (q *Queries) UpsertPlatformMCPReadinessAssistant(ctx context.Context, arg UpsertPlatformMCPReadinessAssistantParams) (PlatformMcpReadiness, error) {
+func (q *Queries) UpsertPlatformMCPReadinessAssistant(ctx context.Context, arg UpsertPlatformMCPReadinessAssistantParams) (PlatformMcpServerReadiness, error) {
 	row := q.db.QueryRow(ctx, upsertPlatformMCPReadinessAssistant,
 		arg.OrganizationID,
 		arg.ProjectID,
-		arg.RegistrationID,
+		arg.McpServerID,
 		arg.ConnectionID,
 		arg.ConnectionGeneration,
 		arg.UserID,
@@ -7744,12 +7315,12 @@ func (q *Queries) UpsertPlatformMCPReadinessAssistant(ctx context.Context, arg U
 		arg.CheckedAt,
 		arg.ExpiresAt,
 	)
-	var i PlatformMcpReadiness
+	var i PlatformMcpServerReadiness
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -7766,10 +7337,10 @@ func (q *Queries) UpsertPlatformMCPReadinessAssistant(ctx context.Context, arg U
 }
 
 const upsertPlatformMCPReadinessExternal = `-- name: UpsertPlatformMCPReadinessExternal :one
-INSERT INTO platform_mcp_readiness (
+INSERT INTO platform_mcp_server_readiness (
     organization_id,
     project_id,
-    registration_id,
+    mcp_server_id,
     connection_id,
     connection_generation,
     user_id,
@@ -7795,17 +7366,16 @@ SELECT
     $12
 WHERE EXISTS (
     SELECT 1
-     FROM platform_mcp_catalog_registrations AS registration
+     FROM mcp_servers AS m
      JOIN projects AS project
-       ON project.id = registration.project_id
-      AND project.organization_id = registration.organization_id
+       ON project.id = m.project_id
+      AND project.organization_id = $1
       AND project.deleted IS FALSE
-     WHERE registration.id = $3
-       AND registration.organization_id = $1
-       AND registration.project_id = $2
-       AND registration.deleted IS FALSE
+     WHERE m.id = $3
+       AND m.project_id = $2
+       AND m.deleted IS FALSE
 )
-ON CONFLICT (registration_id, connection_id, connection_generation, provider_authorization_fingerprint)
+ON CONFLICT (mcp_server_id, connection_id, connection_generation, provider_authorization_fingerprint)
 WHERE connection_id IS NOT NULL
 DO UPDATE SET
     state = EXCLUDED.state,
@@ -7813,14 +7383,14 @@ DO UPDATE SET
     checked_at = EXCLUDED.checked_at,
     expires_at = EXCLUDED.expires_at,
     updated_at = clock_timestamp()
-WHERE platform_mcp_readiness.checked_at <= EXCLUDED.checked_at
-RETURNING id, organization_id, project_id, registration_id, connection_id, connection_generation, user_id, acting_surface, provider_authorization_fingerprint, state, evidence_code, checked_at, expires_at, created_at, updated_at
+WHERE platform_mcp_server_readiness.checked_at <= EXCLUDED.checked_at
+RETURNING id, organization_id, project_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, provider_authorization_fingerprint, state, evidence_code, checked_at, expires_at, created_at, updated_at
 `
 
 type UpsertPlatformMCPReadinessExternalParams struct {
 	OrganizationID                   string
 	ProjectID                        uuid.UUID
-	RegistrationID                   uuid.UUID
+	McpServerID                      uuid.UUID
 	ConnectionID                     uuid.NullUUID
 	ConnectionGeneration             uuid.NullUUID
 	UserID                           pgtype.Text
@@ -7832,14 +7402,13 @@ type UpsertPlatformMCPReadinessExternalParams struct {
 	ExpiresAt                        pgtype.Timestamptz
 }
 
-// External evidence remains connection/generation scoped. The predicate names
-// the expand-phase external partial index explicitly, so it never races with
-// connectionless assistant evidence on the legacy full binding index.
-func (q *Queries) UpsertPlatformMCPReadinessExternal(ctx context.Context, arg UpsertPlatformMCPReadinessExternalParams) (PlatformMcpReadiness, error) {
+// Evidence written through an OAuth connection is scoped to that connection
+// generation.
+func (q *Queries) UpsertPlatformMCPReadinessExternal(ctx context.Context, arg UpsertPlatformMCPReadinessExternalParams) (PlatformMcpServerReadiness, error) {
 	row := q.db.QueryRow(ctx, upsertPlatformMCPReadinessExternal,
 		arg.OrganizationID,
 		arg.ProjectID,
-		arg.RegistrationID,
+		arg.McpServerID,
 		arg.ConnectionID,
 		arg.ConnectionGeneration,
 		arg.UserID,
@@ -7850,12 +7419,12 @@ func (q *Queries) UpsertPlatformMCPReadinessExternal(ctx context.Context, arg Up
 		arg.CheckedAt,
 		arg.ExpiresAt,
 	)
-	var i PlatformMcpReadiness
+	var i PlatformMcpServerReadiness
 	err := row.Scan(
 		&i.ID,
 		&i.OrganizationID,
 		&i.ProjectID,
-		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,

@@ -18,6 +18,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	"github.com/speakeasy-api/gram/server/internal/ratelimit"
@@ -36,7 +37,7 @@ func TestDistributionServiceAddsANamedMCPWithoutAReadyCheck(t *testing.T) {
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
-	registration := seedRegisteredMCP(t, ctx, conn, principal, project, "distribution-fixture")
+	serverID := seedRegisteredMCP(t, ctx, conn, principal, project, "distribution-fixture")
 	defaultPlugin, err := pluginsrepo.New(conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{
 		OrganizationID: principal.OrganizationID,
 		ProjectID:      project.ID,
@@ -47,13 +48,13 @@ func TestDistributionServiceAddsANamedMCPWithoutAReadyCheck(t *testing.T) {
 	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(_ context.Context, _ uuid.UUID, _ string, _ string) error {
 		published++
 		return nil
-	}, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard())
-	input := DistributionInput{ProjectSlug: project.Slug, MCPServerID: registration.McpServerID.UUID, Plugin: defaultPlugin.Slug}
+	}, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
+	input := DistributionInput{ProjectSlug: project.Slug, MCPServerID: serverID, Plugin: defaultPlugin.Slug}
 	// There is no default plugin: an unnamed plugin is refused.
-	_, err = service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: registration.McpServerID.UUID})
+	_, err = service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: serverID})
 	require.ErrorIs(t, err, ErrPluginNotFound)
 
-	attached, err := service.Distribute(ctx, principal, input)
+	attached, err := service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.True(t, attached.AttachmentLive)
 	require.Equal(t, publicationStateCurrent, attached.PublicationState)
@@ -61,17 +62,17 @@ func TestDistributionServiceAddsANamedMCPWithoutAReadyCheck(t *testing.T) {
 
 	live, err := pluginsrepo.New(conn).GetPluginServerByBackend(ctx, pluginsrepo.GetPluginServerByBackendParams{
 		PluginID: defaultPlugin.ID, ProjectID: defaultPlugin.ProjectID, OrganizationID: defaultPlugin.OrganizationID,
-		McpServerID: registration.McpServerID,
+		McpServerID: conv.ToNullUUID(serverID),
 	})
 	require.NoError(t, err)
 
 	// Asking again is success and leaves the membership as it is.
-	repeated, err := service.Distribute(ctx, principal, input)
+	repeated, err := service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.True(t, repeated.AttachmentLive)
 	again, err := pluginsrepo.New(conn).GetPluginServerByBackend(ctx, pluginsrepo.GetPluginServerByBackendParams{
 		PluginID: defaultPlugin.ID, ProjectID: defaultPlugin.ProjectID, OrganizationID: defaultPlugin.OrganizationID,
-		McpServerID: registration.McpServerID,
+		McpServerID: conv.ToNullUUID(serverID),
 	})
 	require.NoError(t, err)
 	require.Equal(t, live.ID, again.ID)
@@ -91,18 +92,18 @@ func TestDistributionServiceAddsANamedMCPWithoutAReadyCheck(t *testing.T) {
 	principal.Generation = newGeneration.String()
 	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{
 		ProjectID:                        project.ID,
-		RegistrationID:                   registration.ID,
+		McpServerID:                      serverID,
 		ProviderAuthorizationFingerprint: "fixture-readiness-reauthorized",
 	}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
-	reauthorized, err := service.Distribute(ctx, principal, input)
+	reauthorized, err := service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.True(t, reauthorized.AttachmentLive)
 
 	// Once disabled, the server would reach nobody, so even a retry for the
 	// membership it keeps is refused rather than reported as delivered.
-	require.NoError(t, testrepo.New(conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: "disabled", ID: registration.McpServerID.UUID, ProjectID: project.ID}))
-	_, err = service.Distribute(ctx, principal, input)
+	require.NoError(t, testrepo.New(conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: "disabled", ID: serverID, ProjectID: project.ID}))
+	_, err = service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.ErrorIs(t, err, ErrDistributionMCPDisabled)
 }
 
@@ -127,14 +128,14 @@ func TestDistributionServiceTargetsTheNamedPluginAndRefusesAnUnmatchedOne(t *tes
 	})
 	require.NoError(t, err)
 
-	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard())
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
 
 	// A plugin nobody has is refused rather than redirected to the default,
 	// which is the whole point of naming a target.
-	_, err = service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "sales"})
+	_, err = service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "sales"})
 	require.ErrorIs(t, err, ErrPluginNotFound)
 
-	distributed, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "marketing"})
+	distributed, err := service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "marketing"})
 	require.NoError(t, err)
 	require.True(t, distributed.AttachmentLive)
 	require.Equal(t, "Marketing Tools", distributed.Plugin)
@@ -172,16 +173,16 @@ func TestDistributionServiceReportsAPluginWhoseAutoSyncIsOff(t *testing.T) {
 	inventory := testPluginTargets(conn).WithPublicationEvidence(slugPublicationEvidence{
 		fresh: map[string]*bool{"held": new(false), "live": new(true)}, paused: map[string]bool{"held": true},
 	})
-	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, inventory).WithDistributionAdmission(admission.NewGuard()).WithManualSyncEvidence(inventory)
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, inventory).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn)).WithManualSyncEvidence(inventory)
 
-	held, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "held"})
+	held, err := service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "held"})
 	require.NoError(t, err)
 	require.True(t, held.AttachmentLive)
 	require.Equal(t, publicationStateCurrent, held.PublicationState, "the automatic publish itself succeeded")
 	require.True(t, held.AwaitingManualSync)
 	require.Contains(t, distributionOutcomeMessage(held), "get it only after its project is synced by hand")
 
-	live, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "live"})
+	live, err := service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "live"})
 	require.NoError(t, err)
 	require.False(t, live.AwaitingManualSync)
 	require.Contains(t, distributionOutcomeMessage(live), "the people it is shared with will get it")
@@ -209,8 +210,8 @@ func TestDistributionServiceKeepsAnExistingMembership(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard())
-	distributed, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
+	distributed, err := service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.NoError(t, err)
 	require.True(t, distributed.AttachmentLive)
 
@@ -234,10 +235,10 @@ func TestDistributionServiceRetriesAFailedPublication(t *testing.T) {
 	require.NoError(t, err)
 	publishErr := errors.New("local fixture publication failure")
 	publish := func(context.Context, uuid.UUID, string, string) error { return publishErr }
-	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), publish, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard())
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), publish, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
 	input := DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug}
 
-	distributed, err := service.Distribute(ctx, principal, input)
+	distributed, err := service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.True(t, distributed.AttachmentLive)
 	require.Equal(t, publicationStateRepairRequired, distributed.PublicationState)
@@ -249,7 +250,7 @@ func TestDistributionServiceRetriesAFailedPublication(t *testing.T) {
 	// only adding a server needs a fresh check.
 	publishErr = nil
 	service.now = func() time.Time { return time.Now().UTC().Add(2 * time.Hour) }
-	retried, err := service.Distribute(ctx, principal, input)
+	retried, err := service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.True(t, retried.AttachmentLive)
 	require.Equal(t, publicationStateCurrent, retried.PublicationState)
@@ -261,12 +262,12 @@ func seedReadyDistributionTarget(t *testing.T, ctx context.Context, conn *pgxpoo
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
-	registration := seedRegisteredMCP(t, ctx, conn, principal, project, "distribution-publisher-fixture")
+	serverID := seedRegisteredMCP(t, ctx, conn, principal, project, "distribution-publisher-fixture")
 	_, err = pluginsrepo.New(conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{OrganizationID: principal.OrganizationID, ProjectID: project.ID})
 	require.NoError(t, err)
-	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{ProjectID: project.ID, RegistrationID: registration.ID, ProviderAuthorizationFingerprint: "fixture-readiness"}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
+	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{ProjectID: project.ID, McpServerID: serverID, ProviderAuthorizationFingerprint: "fixture-readiness"}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
-	return principal, project, registration.McpServerID.UUID
+	return principal, project, serverID
 }
 
 func testExistingPluginAttacher() ExistingPluginAttacher {
@@ -318,7 +319,7 @@ func TestCatalogRegistrationToolMCPCanBeDistributed(t *testing.T) {
 	require.NoError(t, err)
 	registered, ok := output.(RegisterCatalogMCPToolOutput)
 	require.True(t, ok)
-	registrationID := registrationOfMCP(t, ctx, conn, principal, project, registered.MCPID).ID
+	serverID := uuid.MustParse(registered.MCPID)
 
 	defaultPlugin, err := pluginsrepo.New(conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{
 		OrganizationID: principal.OrganizationID,
@@ -327,17 +328,17 @@ func TestCatalogRegistrationToolMCPCanBeDistributed(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{
 		ProjectID:                        project.ID,
-		RegistrationID:                   registrationID,
+		McpServerID:                      serverID,
 		ProviderAuthorizationFingerprint: "fixture-readiness",
 	}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
 
 	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(_ context.Context, _ uuid.UUID, _ string, _ string) error {
 		return nil
-	}, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard())
+	}, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
 	mcpServerID, err := uuid.Parse(registered.MCPID)
 	require.NoError(t, err)
-	attached, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: defaultPlugin.Slug})
+	attached, err := service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: defaultPlugin.Slug})
 	require.NoError(t, err, "a registration made through the catalog tool must be distributable")
 	require.True(t, attached.AttachmentLive)
 }
@@ -371,8 +372,8 @@ func TestDistributionToolErrorClassifiesAnInvalidTarget(t *testing.T) {
 }
 
 // seedRegisteredMCP adds one MCP server to the project through setup and
-// returns its registration.
-func seedRegisteredMCP(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, reference string) platformrepo.PlatformMcpCatalogRegistration {
+// returns its ID.
+func seedRegisteredMCP(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, reference string) uuid.UUID {
 	t.Helper()
 
 	store, err := NewRegistrationStore(conn)
@@ -380,20 +381,10 @@ func seedRegisteredMCP(t *testing.T, ctx context.Context, conn *pgxpool.Pool, pr
 	request := registrationRequest(project, reference, reference+"-key")
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
+	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, "https://"+reference+".invalid/mcp")
 	require.NoError(t, err)
-	_, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, "https://"+reference+".invalid/mcp")
-	require.NoError(t, err)
-	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
-	require.NoError(t, err)
-	require.True(t, registration.McpServerID.Valid)
-	return registration
+	require.True(t, receipt.McpServerID.Valid)
+	return receipt.McpServerID.UUID
 }
 
 // A chat that adds two servers shares exactly the one it names, and a refusal
@@ -408,43 +399,43 @@ func TestDistributeToolSharesTheNamedServer(t *testing.T) {
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
-	ready := seedRegisteredMCP(t, ctx, conn, principal, project, "ready-fixture")
-	unchecked := seedRegisteredMCP(t, ctx, conn, principal, project, "unchecked-fixture")
+	readyServerID := seedRegisteredMCP(t, ctx, conn, principal, project, "ready-fixture")
+	uncheckedServerID := seedRegisteredMCP(t, ctx, conn, principal, project, "unchecked-fixture")
 
 	defaultPlugin, err := pluginsrepo.New(conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{OrganizationID: principal.OrganizationID, ProjectID: project.ID})
 	require.NoError(t, err)
-	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{ProjectID: project.ID, RegistrationID: ready.ID, ProviderAuthorizationFingerprint: "fixture-readiness"}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
+	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{ProjectID: project.ID, McpServerID: readyServerID, ProviderAuthorizationFingerprint: "fixture-readiness"}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
 
-	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard())
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registerDistributionTools(reg, service)
 	distribute := descriptorByName(t, reg, "distribute_mcp_to_plugin")
-	callCtx := ContextWithPrincipal(ctx, principal)
+	callCtx := liveServerCallContext(ctx, principal)
 	call := func(mcpID string) json.RawMessage {
 		return json.RawMessage(`{"project_slug":"` + project.Slug + `","mcp_id":"` + mcpID + `","plugin":"` + defaultPlugin.ID.String() + `"}`)
 	}
 
-	output, err := distribute.Invoke(callCtx, call(ready.McpServerID.UUID.String()))
+	output, err := distribute.Invoke(callCtx, call(readyServerID.String()))
 	require.NoError(t, err)
 	shared, ok := output.(DistributeMCPToolOutput)
 	require.True(t, ok, "expected a distribution, got %T", output)
 	require.True(t, shared.Attached)
-	require.Equal(t, ready.McpServerID.UUID.String(), shared.MCPID)
+	require.Equal(t, readyServerID.String(), shared.MCPID)
 	require.NotEmpty(t, shared.MCPServer)
 	require.Contains(t, shared.Message, shared.MCPServer)
 
 	_, err = pluginsrepo.New(conn).GetPluginServerByBackend(ctx, pluginsrepo.GetPluginServerByBackendParams{
-		PluginID: defaultPlugin.ID, ProjectID: project.ID, OrganizationID: principal.OrganizationID, McpServerID: ready.McpServerID,
+		PluginID: defaultPlugin.ID, ProjectID: project.ID, OrganizationID: principal.OrganizationID, McpServerID: conv.ToNullUUID(readyServerID),
 	})
 	require.NoError(t, err, "the named server must be the one shared")
 	_, err = pluginsrepo.New(conn).GetPluginServerByBackend(ctx, pluginsrepo.GetPluginServerByBackendParams{
-		PluginID: defaultPlugin.ID, ProjectID: project.ID, OrganizationID: principal.OrganizationID, McpServerID: unchecked.McpServerID,
+		PluginID: defaultPlugin.ID, ProjectID: project.ID, OrganizationID: principal.OrganizationID, McpServerID: conv.ToNullUUID(uncheckedServerID),
 	})
 	require.ErrorIs(t, err, pgx.ErrNoRows, "a server that was not named must not be shared")
 
-	require.NoError(t, testrepo.New(conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: "disabled", ID: unchecked.McpServerID.UUID, ProjectID: project.ID}))
-	_, err = distribute.Invoke(callCtx, call(unchecked.McpServerID.UUID.String()))
+	require.NoError(t, testrepo.New(conn).SetMCPServerVisibilityFixture(ctx, testrepo.SetMCPServerVisibilityFixtureParams{Visibility: "disabled", ID: uncheckedServerID, ProjectID: project.ID}))
+	_, err = distribute.Invoke(callCtx, call(uncheckedServerID.String()))
 	disabled := decodeDistributionRefusal(t, err)
 	require.Equal(t, "mcp_disabled", disabled.Code)
 	require.NotEmpty(t, disabled.MCPServer)
@@ -454,6 +445,12 @@ func TestDistributeToolSharesTheNamedServer(t *testing.T) {
 		_, err = distribute.Invoke(callCtx, call(mcpID))
 		require.Equal(t, "mcp_not_found", decodeDistributionRefusal(t, err).Code, "mcp_id %q", mcpID)
 	}
+
+	// An organization administrator whose grants do not cover the server
+	// cannot share it or learn that it exists.
+	hiddenCtx := platformMemberContext(ctx, principal, authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID))
+	_, err = distribute.Invoke(hiddenCtx, call(readyServerID.String()))
+	require.Equal(t, "mcp_not_found", decodeDistributionRefusal(t, err).Code)
 }
 
 // decodeDistributionRefusal reads the refusal JSON that Invoke surfaces as the
@@ -466,21 +463,21 @@ func decodeDistributionRefusal(t *testing.T, err error) distributionErrorResult 
 	return decoded
 }
 
-// readinessByRegistrationProber reports every registration ready except
+// readinessByServerProber reports every MCP server ready except
 // notReady, which it reports as needing configuration, and counts every probe.
-type readinessByRegistrationProber struct {
+type readinessByServerProber struct {
 	notReady uuid.UUID
 	probes   *atomic.Int32
 }
 
-func (p readinessByRegistrationProber) ProbeCatalogReadiness(_ context.Context, principal Principal, _, registrationID, _, _, _, _, _ uuid.UUID) (ProviderReadinessProbeResult, error) {
+func (p readinessByServerProber) ProbeCatalogReadiness(_ context.Context, principal Principal, _, mcpServerID, _, _, _, _ uuid.UUID) (ProviderReadinessProbeResult, error) {
 	p.probes.Add(1)
 	now := time.Now().UTC()
 	result := ProviderReadinessProbeResult{
 		AuthorizationIdentity: ProviderAuthorizationIdentity{
 			OrganizationID: principal.OrganizationID,
 			Subject:        urn.NewUserSubject(principal.UserID),
-			RegistrationID: registrationID,
+			McpServerID:    mcpServerID,
 			Absence:        "no_client",
 		},
 		State:        ReadinessReady,
@@ -488,7 +485,7 @@ func (p readinessByRegistrationProber) ProbeCatalogReadiness(_ context.Context, 
 		CheckedAt:    now,
 		ExpiresAt:    now.Add(time.Hour),
 	}
-	if registrationID == p.notReady {
+	if mcpServerID == p.notReady {
 		result.State = ReadinessNeedsConfiguration
 		result.EvidenceCode = "upstream_identity_provider_not_configured"
 	}
@@ -506,13 +503,13 @@ func TestDistributionServiceClearsManualSyncWaitWhenPausedPluginIsCurrent(t *tes
 	inventory := testPluginTargets(conn).WithPublicationEvidence(slugPublicationEvidence{
 		fresh: map[string]*bool{"held": fresh}, paused: map[string]bool{"held": true},
 	})
-	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, inventory).WithDistributionAdmission(admission.NewGuard()).WithManualSyncEvidence(inventory)
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, inventory).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn)).WithManualSyncEvidence(inventory)
 	input := DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: "held"}
-	distributed, err := service.Distribute(ctx, principal, input)
+	distributed, err := service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.True(t, distributed.AwaitingManualSync)
 	*fresh = true // A completed manual sync makes the held package current.
-	idempotent, err := service.Distribute(ctx, principal, input)
+	idempotent, err := service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.False(t, idempotent.AwaitingManualSync)
 
@@ -523,14 +520,14 @@ func TestDistributionServiceClearsManualSyncWaitWhenPausedPluginIsCurrent(t *tes
 	require.NotNil(t, plugin.PublicationEvidence)
 	require.True(t, plugin.PublicationEvidence.Unavailable)
 
-	idempotent, err = service.Distribute(ctx, principal, input)
+	idempotent, err = service.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.False(t, idempotent.AwaitingManualSync, "unavailable evidence cannot establish that a manual sync is required")
 	require.Equal(t, publicationStatePending, idempotent.PublicationState)
 	require.Contains(t, distributionOutcomeMessage(idempotent), "has not finished updating yet")
 
-	failed := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return errors.New("publication failed") }, inventory).WithDistributionAdmission(admission.NewGuard()).WithManualSyncEvidence(inventory)
-	retry, err := failed.Distribute(ctx, principal, input)
+	failed := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return errors.New("publication failed") }, inventory).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn)).WithManualSyncEvidence(inventory)
+	retry, err := failed.Distribute(liveServerCallContext(ctx, principal), principal, input)
 	require.NoError(t, err)
 	require.False(t, retry.AwaitingManualSync)
 	require.Equal(t, publicationStateRepairRequired, retry.PublicationState, "unknown evidence must preserve a known publication failure")

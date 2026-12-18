@@ -479,15 +479,6 @@ FROM (
 
   UNION ALL
 
-  SELECT registration.id
-  FROM platform_mcp_catalog_registrations AS registration
-  WHERE registration.user_session_issuer_id = $1
-    AND registration.deleted IS FALSE
-    AND registration.organization_id = $3::text
-    AND registration.project_id <> $2::uuid
-
-  UNION ALL
-
   SELECT binding.id
   FROM principal_remote_session_bindings AS binding
   WHERE binding.user_session_issuer_id = $1
@@ -8914,43 +8905,6 @@ func (q *Queries) UpdateOrganizationUserSessionIssuer(ctx context.Context, arg U
 		&i.AllowedRedirectHosts,
 	)
 	return i, err
-}
-
-const updatePlatformMCPRegistrationsToUserSessionIssuer = `-- name: UpdatePlatformMCPRegistrationsToUserSessionIssuer :execrows
-UPDATE platform_mcp_catalog_registrations AS registration
-SET user_session_issuer_id = $1,
-    user_session_issuer_owned = FALSE,
-    updated_at = clock_timestamp()
-WHERE registration.user_session_issuer_id = $2
-  AND registration.organization_id = $3::text
-  AND 2 = (
-    SELECT COUNT(*)
-    FROM user_session_issuers AS issuer
-    LEFT JOIN projects AS project ON project.id = issuer.project_id
-    WHERE issuer.id IN ($2, $1)
-      AND issuer.deleted IS FALSE
-      AND (
-        (issuer.project_id IS NULL AND issuer.organization_id = $3::text)
-        OR (issuer.project_id IS NOT NULL AND project.organization_id = $3::text AND project.deleted IS FALSE)
-      )
-  )
-`
-
-type UpdatePlatformMCPRegistrationsToUserSessionIssuerParams struct {
-	TargetIssuerID uuid.NullUUID
-	SourceIssuerID uuid.NullUUID
-	OrganizationID string
-}
-
-// Keeps a Platform MCP setup record pointing at the issuer its server now
-// signs in through. The target was not created by that setup, so the record
-// no longer owns its issuer.
-func (q *Queries) UpdatePlatformMCPRegistrationsToUserSessionIssuer(ctx context.Context, arg UpdatePlatformMCPRegistrationsToUserSessionIssuerParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updatePlatformMCPRegistrationsToUserSessionIssuer, arg.TargetIssuerID, arg.SourceIssuerID, arg.OrganizationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const updatePrincipalRemoteSessionBindingsToUserSessionIssuer = `-- name: UpdatePrincipalRemoteSessionBindingsToUserSessionIssuer :execrows

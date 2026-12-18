@@ -53,7 +53,7 @@ func registerLifecycleVisibilityTools(reg *Registrar, registrations *Registratio
 			if err != nil {
 				return nil, UpdateMCPVisibilityToolOutput{}, err
 			}
-			registrationID, err := registrations.registrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, tool.name)
+			mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, tool.name, true)
 			if err != nil {
 				if toolResult, ok := operationBudgetToolResult(err); ok {
 					return toolResult, UpdateMCPVisibilityToolOutput{}, nil
@@ -61,7 +61,7 @@ func registerLifecycleVisibilityTools(reg *Registrar, registrations *Registratio
 				return nil, UpdateMCPVisibilityToolOutput{}, err
 			}
 			result, err := tool.call(ctx, principal, UpdateMCPVisibilityInput{
-				ProjectSlug: input.ProjectSlug, RegistrationID: registrationID, MCPID: input.MCPID,
+				ProjectSlug: input.ProjectSlug, MCPID: mcpID,
 				ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey,
 			})
 			if err != nil {

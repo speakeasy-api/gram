@@ -168,7 +168,7 @@ func galleryDescriptors() []Descriptor {
 	access := &AccessReadService{}
 	mutations := &AccessRoleMutationService{}
 	live := []func(*Registrar){
-		func(r *Registrar) { registerReadinessTools(r, &ReadinessService{}) },
+		func(r *Registrar) { registerReadinessTools(r, &RegistrationService{readiness: &ReadinessService{}}) },
 		func(r *Registrar) { registerDiagnosticsTools(r, diagnostics) },
 		func(r *Registrar) { registerDrilldownTools(r, diagnostics) },
 		func(r *Registrar) { registerToolUsageSummaryTool(r, diagnostics) },

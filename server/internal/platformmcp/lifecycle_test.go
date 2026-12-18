@@ -16,7 +16,7 @@ func TestValidateReadinessAcceptsOnlyRFCStates(t *testing.T) {
 
 	binding := ReadinessBinding{
 		ProjectID:                        uuid.New(),
-		RegistrationID:                   uuid.New(),
+		McpServerID:                      uuid.New(),
 		ProviderAuthorizationFingerprint: "opaque-fingerprint",
 	}
 	for _, state := range []ReadinessState{
@@ -44,13 +44,13 @@ func TestReadinessFromRowTreatsExpiryAsFreshnessNotState(t *testing.T) {
 	t.Parallel()
 
 	now := time.Now().UTC()
-	row := platformrepo.PlatformMcpReadiness{
-		ID:             uuid.New(),
-		ProjectID:      uuid.New(),
-		RegistrationID: uuid.New(),
-		State:          string(ReadinessReady),
-		CheckedAt:      pgtype.Timestamptz{Time: now.Add(-time.Minute), Valid: true},
-		ExpiresAt:      pgtype.Timestamptz{Time: now.Add(-time.Second), Valid: true},
+	row := platformrepo.PlatformMcpServerReadiness{
+		ID:          uuid.New(),
+		ProjectID:   uuid.New(),
+		McpServerID: uuid.New(),
+		State:       string(ReadinessReady),
+		CheckedAt:   pgtype.Timestamptz{Time: now.Add(-time.Minute), Valid: true},
+		ExpiresAt:   pgtype.Timestamptz{Time: now.Add(-time.Second), Valid: true},
 	}
 
 	readiness := readinessFromRow(row, now)

@@ -114,12 +114,8 @@ DELETE FROM platform_mcp_operation_receipts
 DELETE FROM platform_mcp_setup_handoffs
   WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
 
--- name: OrgDeletePlatformMCPReadiness :exec
-DELETE FROM platform_mcp_readiness
-  WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
-
--- name: OrgDeletePlatformMCPCatalogRegistrations :exec
-DELETE FROM platform_mcp_catalog_registrations
+-- name: OrgDeletePlatformMCPServerReadiness :exec
+DELETE FROM platform_mcp_server_readiness
   WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
 
 -- name: OrgDeleteTriggerWorkloadBindings :exec

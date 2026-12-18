@@ -336,7 +336,7 @@ func (s *ProjectLifecycleService) createInReceiptTransaction(ctx context.Context
 		return projectReceipt{}, createdReceipt{}, false, s.unexpected(ctx, err)
 	}
 	row, err := q.CreatePlatformMCPOperationReceipt(ctx, platformrepo.CreatePlatformMCPOperationReceiptParams{
-		OrganizationID: principal.OrganizationID, ProjectID: project.ID, RegistrationID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		OrganizationID: principal.OrganizationID, ProjectID: project.ID,
 		ConnectionID: connectionID, ConnectionGeneration: generation,
 		UserID: conv.ToPGText(principal.UserID), ActingSurface: conv.ToPGText(string(principal.surface())),
 		Operation: operationCreateProject, IdempotencyKey: key, InputHash: inputHash,

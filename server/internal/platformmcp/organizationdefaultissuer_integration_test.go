@@ -38,7 +38,7 @@ func addOrganizationIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Pool
 	require.NoError(t, err)
 }
 
-func registerRemoteForDefaultIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, name string) platformrepo.PlatformMcpCatalogRegistration {
+func registerRemoteForDefaultIssuer(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, name string) platformrepo.GetPlatformMCPLifecycleServerRow {
 	t.Helper()
 
 	store, err := NewRegistrationStore(conn)
@@ -46,18 +46,16 @@ func registerRemoteForDefaultIssuer(t *testing.T, ctx context.Context, conn *pgx
 	request := registrationRequest(project, name, name+"-key")
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-	require.NoError(t, err)
 	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, "https://reviewed.example.test/"+name)
 	require.NoError(t, err)
-	require.True(t, receipt.RegistrationID.Valid)
+	require.True(t, receipt.McpServerID.Valid)
 
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(conn), principal, project.ID, receipt.RegistrationID.UUID)
+	server, err := lifecycleServer(ctx, platformrepo.New(conn), principal, project.ID, receipt.McpServerID.UUID)
 	require.NoError(t, err)
-	return registration
+	return server
 }
 
-func TestRegistrationUsesSoleOrganizationIssuerWithoutOwningIt(t *testing.T) {
+func TestRegistrationUsesSoleOrganizationIssuer(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -66,13 +64,12 @@ func TestRegistrationUsesSoleOrganizationIssuerWithoutOwningIt(t *testing.T) {
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	organizationIssuer := testenv.OrganizationIssuerID(t, ctx, conn, principal.OrganizationID)
 
-	registration := registerRemoteForDefaultIssuer(t, ctx, conn, principal, project, "default-issuer")
+	added := registerRemoteForDefaultIssuer(t, ctx, conn, principal, project, "default-issuer")
 
-	require.Equal(t, uuid.NullUUID{UUID: organizationIssuer, Valid: true}, registration.UserSessionIssuerID)
-	require.False(t, registration.UserSessionIssuerOwned, "the organization issuer serves other MCPs")
-	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: project.ID})
+	require.Equal(t, uuid.NullUUID{UUID: organizationIssuer, Valid: true}, added.UserSessionIssuerID)
+	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: added.McpServerID, ProjectID: project.ID})
 	require.NoError(t, err)
-	require.Equal(t, registration.UserSessionIssuerID, server.UserSessionIssuerID)
+	require.Equal(t, added.UserSessionIssuerID, server.UserSessionIssuerID)
 }
 
 func TestRegistrationRefusedWhenOrganizationLacksOneIssuer(t *testing.T) {
@@ -112,8 +109,6 @@ func TestRegistrationRefusedWhenOrganizationLacksOneIssuer(t *testing.T) {
 			request := registrationRequest(project, "refused-"+tc.name, "refused-"+tc.name+"-key")
 			receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 			require.NoError(t, err)
-			receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
-			require.NoError(t, err)
 			_, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, "https://reviewed.example.test/refused-"+tc.name)
 			require.ErrorIs(t, err, tc.want)
 
@@ -124,7 +119,7 @@ func TestRegistrationRefusedWhenOrganizationLacksOneIssuer(t *testing.T) {
 			require.True(t, ok)
 			require.Contains(t, text.Text, `"code":"organization_sign_in_required"`)
 
-			require.Equal(t, before, countIssuers(), "a refused registration mints no MCP sign-in")
+			require.Equal(t, before, countIssuers(), "a refused added mints no MCP sign-in")
 		})
 	}
 }
@@ -141,12 +136,12 @@ func TestOrganizationIssuerRegistrationClientAdmissionReportsSharing(t *testing.
 	require.Equal(t, first.UserSessionIssuerID, second.UserSessionIssuerID)
 	service := NewClientAdmissionService(conn, audit.NewLogger())
 
-	current, err := service.Get(ctx, principal, project, first.ID, nil, allowIssuer)
+	current, err := service.Get(ctx, principal, project, first.McpServerID, nil, allowIssuer)
 	require.NoError(t, err)
 	require.NotNil(t, current.Sharing)
 	require.Equal(t, 1, current.Sharing.OtherMCPServers, "the second MCP signs in through the same organization issuer")
 
-	updated, err := service.Set(ctx, principal, project, first.ID, ClientAdmissionChange{Mode: "presets"}, allowIssuer)
+	updated, err := service.Set(ctx, principal, project, first.McpServerID, ClientAdmissionChange{Mode: "presets"}, allowIssuer)
 	require.NoError(t, err)
 	require.Equal(t, "presets", updated.Mode)
 	issuer, err := usersessionsrepo.New(conn).GetUserSessionIssuerByID(ctx, usersessionsrepo.GetUserSessionIssuerByIDParams{ID: first.UserSessionIssuerID.UUID, ProjectID: project.ID, OrganizationID: principal.OrganizationID})
@@ -161,19 +156,18 @@ func TestOrganizationIssuerRegistrationMetadataUpdateRenamesServer(t *testing.T)
 	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_default_issuer")
 	require.NoError(t, err)
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
-	registration := registerRemoteForDefaultIssuer(t, ctx, conn, principal, project, "shared-rename")
+	added := registerRemoteForDefaultIssuer(t, ctx, conn, principal, project, "shared-rename")
 
 	metadata, err := NewLifecycleMetadataService(conn, func(ctx context.Context, tx pgx.Tx, existing mcpserversrepo.McpServer, input LifecycleMetadataUpdate) (mcpserversrepo.McpServer, error) {
 		existing.Name = conv.ToPGText(input.Name)
 		return existing, nil
 	}, organizationDefaultIssuerTestKey)
 	require.NoError(t, err)
-	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: project.ID})
+	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: added.McpServerID, ProjectID: project.ID})
 	require.NoError(t, err)
 
 	result, err := metadata.Update(ctx, principal, UpdateMCPMetadataInput{
 		ProjectSlug:     project.Slug,
-		RegistrationID:  registration.ID.String(),
 		MCPID:           server.ID.String(),
 		Name:            "Renamed shared sign-in MCP",
 		ExpectedVersion: metadata.version(server),

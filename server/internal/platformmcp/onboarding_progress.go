@@ -86,7 +86,7 @@ func (s *ManagementService) readOnboardingFacts(ctx context.Context, organizatio
 	facts.Server = server
 	serverID := uuid.NullUUID{UUID: server.ID, Valid: true}
 
-	readiness, err := q.GetPlatformMCPOnboardingReadiness(ctx, platformrepo.GetPlatformMCPOnboardingReadinessParams{OrganizationID: organizationID, McpServerID: serverID, UserID: pgtype.Text{String: userID, Valid: true}, SubjectUrn: userSubjectURN(userID)})
+	readiness, err := q.GetPlatformMCPOnboardingReadiness(ctx, platformrepo.GetPlatformMCPOnboardingReadinessParams{OrganizationID: organizationID, McpServerID: server.ID, UserID: pgtype.Text{String: userID, Valid: true}, SubjectUrn: userSubjectURN(userID)})
 	switch {
 	case err == nil:
 		value := readinessFromRow(readiness, now)

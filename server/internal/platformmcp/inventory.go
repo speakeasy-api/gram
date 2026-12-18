@@ -92,8 +92,7 @@ func inventoryDistributions(rows []platformrepo.ListPlatformMCPInventoryPluginMe
 func mcpFromInventoryRow(row platformrepo.ListPlatformMCPInventoryRow, distributions map[uuid.UUID][]MCPDistribution) MCP {
 	return mcpFromInventory(
 		row.McpServerID, row.ProjectID, row.ProjectName, row.ProjectSlug, row.McpName.String, row.McpSlug.String, row.Visibility,
-		inventoryModel(row.RemoteMcpServerID, row.TunneledMcpServerID, row.UnproxiedMcpServerID), inventoryBackendKind(row.RemoteMcpServerID, row.TunneledMcpServerID, row.ToolsetID, row.UnproxiedMcpServerID), row.UpstreamUrl, row.RegistrationID, row.SourceKind, row.RegistrationStatus,
-		row.RegistrationRemoteMcpServerID, row.RegistrationUserSessionIssuerID, row.RegistrationMcpServerID, row.RegistrationMcpEndpointID,
+		inventoryModel(row.RemoteMcpServerID, row.TunneledMcpServerID, row.UnproxiedMcpServerID), inventoryBackendKind(row.RemoteMcpServerID, row.TunneledMcpServerID, row.ToolsetID, row.UnproxiedMcpServerID), row.UpstreamUrl, row.CatalogueOrigin, row.UserSessionIssuerID.Valid, row.HasLiveEndpoint,
 		row.ReadinessState, timestampString(row.ReadinessCheckedAt.Time, row.ReadinessCheckedAt.Valid), timestampString(row.ReadinessExpiresAt.Time, row.ReadinessExpiresAt.Valid), distributions,
 	)
 }
@@ -101,13 +100,12 @@ func mcpFromInventoryRow(row platformrepo.ListPlatformMCPInventoryRow, distribut
 func mcpFromInventoryItem(row platformrepo.GetPlatformMCPInventoryItemRow, distributions map[uuid.UUID][]MCPDistribution) MCP {
 	return mcpFromInventory(
 		row.McpServerID, row.ProjectID, row.ProjectName, row.ProjectSlug, row.McpName.String, row.McpSlug.String, row.Visibility,
-		inventoryModel(row.RemoteMcpServerID, row.TunneledMcpServerID, row.UnproxiedMcpServerID), inventoryBackendKind(row.RemoteMcpServerID, row.TunneledMcpServerID, row.ToolsetID, row.UnproxiedMcpServerID), row.UpstreamUrl, row.RegistrationID, row.SourceKind, row.RegistrationStatus,
-		row.RegistrationRemoteMcpServerID, row.RegistrationUserSessionIssuerID, row.RegistrationMcpServerID, row.RegistrationMcpEndpointID,
+		inventoryModel(row.RemoteMcpServerID, row.TunneledMcpServerID, row.UnproxiedMcpServerID), inventoryBackendKind(row.RemoteMcpServerID, row.TunneledMcpServerID, row.ToolsetID, row.UnproxiedMcpServerID), row.UpstreamUrl, row.CatalogueOrigin, row.UserSessionIssuerID.Valid, row.HasLiveEndpoint,
 		row.ReadinessState, timestampString(row.ReadinessCheckedAt.Time, row.ReadinessCheckedAt.Valid), timestampString(row.ReadinessExpiresAt.Time, row.ReadinessExpiresAt.Valid), distributions,
 	)
 }
 
-func mcpFromInventory(id, projectID uuid.UUID, projectName, projectSlug, name, slug, visibility, model string, backendKind MCPBackendKind, upstreamURL string, registrationID uuid.UUID, sourceKind, registrationStatus string, registrationRemoteID, registrationIssuerID, registrationMCPID, registrationEndpointID uuid.NullUUID, readinessState, checkedAt, expiresAt string, distributions map[uuid.UUID][]MCPDistribution) MCP {
+func mcpFromInventory(id, projectID uuid.UUID, projectName, projectSlug, name, slug, visibility, model string, backendKind MCPBackendKind, upstreamURL string, catalogueOrigin, issuerAttached, hasLiveEndpoint bool, readinessState, checkedAt, expiresAt string, distributions map[uuid.UUID][]MCPDistribution) MCP {
 	enabledState := "unknown"
 	switch visibility {
 	case "private", "public":
@@ -131,7 +129,6 @@ func mcpFromInventory(id, projectID uuid.UUID, projectName, projectSlug, name, s
 		BackendKind:      backendKind,
 		UpstreamURL:      "",
 		Source:           MCPSource{Kind: ""},
-		Registration:     nil,
 		Readiness:        MCPReadiness{State: "", CheckedAt: "", ExpiresAt: ""},
 		Distributions:    []MCPDistribution{},
 		Operations:       []string{"read"},
@@ -143,23 +140,19 @@ func mcpFromInventory(id, projectID uuid.UUID, projectName, projectSlug, name, s
 	}
 
 	// Every model can be carried by a plugin, so membership is attached before
-	// the model switch rather than inside the registration-backed branch.
+	// the model switch rather than inside the remote-backed branch.
 	if memberships := distributions[id]; memberships != nil {
 		mcp.Distributions = memberships
 	}
 
 	switch {
-	case registrationID != uuid.Nil:
+	case backendKind == MCPBackendRemote:
+		// A server that proxies a remote source is managed here however it was
+		// added: its readiness can be checked and its lifecycle changed once its
+		// stack is complete.
 		mcp.Model = "platform_managed"
-		if backendKind == MCPBackendRemote {
-			mcp.UpstreamURL = agentSafeUpstreamURL(upstreamURL)
-		}
-		mcp.Source = MCPSource{Kind: inventorySourceKind(sourceKind)}
-		mcp.Registration = &MCPRegistration{
-			ID:                 registrationID.String(),
-			Status:             registrationStatus,
-			ComponentsComplete: registrationRemoteID.UUID != uuid.Nil && registrationIssuerID.UUID != uuid.Nil && registrationMCPID.UUID != uuid.Nil && registrationEndpointID.UUID != uuid.Nil,
-		}
+		mcp.UpstreamURL = agentSafeUpstreamURL(upstreamURL)
+		mcp.Source = MCPSource{Kind: inventorySourceKind(catalogueOrigin)}
 		mcp.Readiness = MCPReadiness{State: "unknown", CheckedAt: "", ExpiresAt: ""}
 		if readinessState != "" {
 			mcp.Readiness = MCPReadiness{State: readinessState, CheckedAt: checkedAt, ExpiresAt: expiresAt}
@@ -170,10 +163,9 @@ func mcpFromInventory(id, projectID uuid.UUID, projectName, projectSlug, name, s
 			mcp.Readiness = MCPReadiness{State: "unknown", CheckedAt: "", ExpiresAt: ""}
 		}
 		mcp.Operations = []string{"read", "dashboard_setup"}
-		// The registration record is not serialized, so operations carry its
-		// completion: lifecycle writes refuse a pending or incomplete
-		// registration, and listing them would tell an agent the server is set up.
-		if mcp.Registration.Status == registrationStatusRegistered && mcp.Registration.ComponentsComplete {
+		// Lifecycle writes refuse a server without a sign-in or a live
+		// endpoint, so listing them would tell an agent the server is set up.
+		if issuerAttached && hasLiveEndpoint {
 			mcp.Operations = append(mcp.Operations, "update_mcp_metadata")
 			switch visibility {
 			case "disabled":
@@ -195,8 +187,8 @@ func mcpFromInventory(id, projectID uuid.UUID, projectName, projectSlug, name, s
 	default:
 		mcp.Model = "legacy"
 		mcp.Source = MCPSource{Kind: "legacy"}
-		// Never infer or probe legacy readiness. The stored Platform readiness
-		// table applies only to Platform registrations.
+		// Never infer or probe legacy readiness. Stored Platform readiness
+		// applies only to servers backed by a remote source.
 		mcp.Readiness = MCPReadiness{State: "unsupported", CheckedAt: "", ExpiresAt: ""}
 		mcp.DashboardPath = "dashboard_mcp_settings"
 	}
@@ -232,15 +224,13 @@ func inventoryBackendKind(remote, tunneled, toolset, unproxied uuid.NullUUID) MC
 	}
 }
 
-func inventorySourceKind(sourceKind string) string {
-	switch sourceKind {
-	case "catalog":
+// inventorySourceKind names where a remote source came from: the reviewed
+// MCP Catalogue, which records the entry it came from, or a URL someone gave.
+func inventorySourceKind(catalogueOrigin bool) string {
+	if catalogueOrigin {
 		return "reviewed_catalogue"
-	case "remote_url":
-		return "user_supplied_url"
-	default:
-		return sourceKind
 	}
+	return "user_supplied_url"
 }
 
 func timestampString(value time.Time, valid bool) string {

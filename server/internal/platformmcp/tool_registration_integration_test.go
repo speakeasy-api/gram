@@ -31,7 +31,7 @@ func newBrowserCatalogRegistrationHarnessWithAuthSetup(t *testing.T, ctx context
 		CatalogCandidate: CatalogCandidate{Name: "Reviewed MCP", ProviderKey: providerKey, CatalogRef: "app.example/mcp", SetupIntent: "dashboard_source_settings", AuthSetup: authSetup},
 		Transport:        "streamable-http",
 		remoteURL:        "https://reviewed.example.test/mcp",
-	}}, &testRegistrationGate{enabled: true}, store).WithDashboardURL(dashboardURL)
+	}}, &testRegistrationGate{enabled: true}, store).WithDashboardURL(dashboardURL).WithCardReadAccess(testAuthzEngine(t, conn))
 
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registerCatalogRegistrationTool(reg, registrations)
@@ -51,7 +51,7 @@ func TestCatalogRegistrationToolReturnsDashboardSetupURLForBrowserCatalogServer(
 	providerKey := "browser-catalog-registry-" + uuid.NewString()
 	principal, project, reg := newBrowserCatalogRegistrationHarness(t, ctx, conn, providerKey)
 
-	registered, err := invokeTool[RegisterCatalogMCPToolOutput](t, ContextWithPrincipal(ctx, principal), reg, "register_catalog_mcp", map[string]any{
+	registered, err := invokeTool[RegisterCatalogMCPToolOutput](t, liveServerCallContext(ctx, principal), reg, "register_catalog_mcp", map[string]any{
 		"project_slug":    project.Slug,
 		"provider_key":    providerKey,
 		"catalog_ref":     "app.example/mcp",
@@ -74,7 +74,7 @@ func TestCatalogRegistrationToolReAddsBrowserCatalogServerAfterDashboardDelete(t
 
 	providerKey := "browser-catalog-registry-" + uuid.NewString()
 	principal, project, reg := newBrowserCatalogRegistrationHarness(t, ctx, conn, providerKey)
-	callCtx := ContextWithPrincipal(ctx, principal)
+	callCtx := liveServerCallContext(ctx, principal)
 
 	first, err := invokeTool[RegisterCatalogMCPToolOutput](t, callCtx, reg, "register_catalog_mcp", map[string]any{
 		"project_slug":    project.Slug,
@@ -217,7 +217,7 @@ func TestCatalogRegistrationToolReportsAServerAlreadyInTheProject(t *testing.T) 
 
 	providerKey := "browser-catalog-registry-" + uuid.NewString()
 	principal, project, reg := newBrowserCatalogRegistrationHarness(t, ctx, conn, providerKey)
-	callCtx := ContextWithPrincipal(ctx, principal)
+	callCtx := liveServerCallContext(ctx, principal)
 	register := func(key string) RegisterCatalogMCPToolOutput {
 		out, err := invokeTool[RegisterCatalogMCPToolOutput](t, callCtx, reg, "register_catalog_mcp", map[string]any{
 			"project_slug":    project.Slug,

@@ -95,28 +95,6 @@ UPDATE chats
 SET deleted_at = clock_timestamp()
 WHERE id = @id;
 
--- name: ForceSoftDeletePlatformMCPCatalogRegistrationFixture :exec
--- Test-only fixture for durable-provenance reads after registration lifecycle
--- state changes while the registered MCP and its plugin attachment remain live.
-UPDATE platform_mcp_catalog_registrations
-SET deleted_at = clock_timestamp()
-WHERE id = @id;
-
--- name: SetPlatformMCPRegistrationOwnedIssuerFixture :exec
--- Test-only fixture: puts a registration and its MCP server on a project issuer
--- the registration owns, the state registrations made before new MCP servers
--- defaulted to the organization's MCP sign-in are still in.
-WITH registration AS (
-  UPDATE platform_mcp_catalog_registrations
-  SET user_session_issuer_id = @user_session_issuer_id,
-      user_session_issuer_owned = TRUE
-  WHERE platform_mcp_catalog_registrations.id = @registration_id
-  RETURNING mcp_server_id
-)
-UPDATE mcp_servers
-SET user_session_issuer_id = @user_session_issuer_id
-WHERE mcp_servers.id = (SELECT mcp_server_id FROM registration);
-
 -- name: UpdateChatMessageCreatedAt :exec
 UPDATE chat_messages
 SET created_at = @created_at
@@ -621,14 +599,6 @@ SELECT id
 FROM platform_mcp_operation_receipts
 WHERE organization_id = @organization_id
 ORDER BY id;
-
--- name: GetPlatformMCPReadinessFingerprintFixture :one
--- Test-only inspection of the non-secret identity fingerprint persisted by Platform MCP.
-SELECT provider_authorization_fingerprint
-FROM platform_mcp_readiness
-WHERE registration_id = @registration_id
-ORDER BY checked_at DESC, id DESC
-LIMIT 1;
 
 -- name: ExpireRemoteSessionAccessTokenFixture :exec
 -- Test-only fixture forcing the shared remote-session refresh path.
@@ -3069,3 +3039,20 @@ WHERE id = @id;
 -- name: SetUserSessionLastUsedAtFixture :exec
 -- Records an inbound session's last use at an exact time.
 UPDATE user_sessions SET last_used_at = @last_used_at WHERE id = @id;
+
+-- name: SetMCPServerUserSessionIssuerFixture :exec
+-- Test-only fixture: puts an MCP server on a project issuer, the state servers
+-- added before new MCP servers defaulted to the organization's MCP sign-in are
+-- still in.
+UPDATE mcp_servers
+SET user_session_issuer_id = @user_session_issuer_id
+WHERE id = @mcp_server_id
+  AND project_id = @project_id;
+
+-- name: GetPlatformMCPServerReadinessFingerprintFixture :one
+-- Test-only inspection of the non-secret identity fingerprint persisted by Platform MCP.
+SELECT provider_authorization_fingerprint
+FROM platform_mcp_server_readiness
+WHERE mcp_server_id = @mcp_server_id
+ORDER BY checked_at DESC, id DESC
+LIMIT 1;

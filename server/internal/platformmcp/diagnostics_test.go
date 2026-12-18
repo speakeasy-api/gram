@@ -209,7 +209,7 @@ func TestOrganizationProjectIDsReportsPermissionFilteredScopeAsPartial(t *testin
 func TestDiagnosticsReadinessKeepsUnmanagedMCPUnsupportedWithoutRetry(t *testing.T) {
 	t.Parallel()
 
-	readiness := diagnosticsReadiness(MCP{Registration: nil}, Readiness{}, false)
+	readiness := diagnosticsReadiness(MCP{Model: "legacy"}, Readiness{}, false)
 	category := setupCategoryFromReadiness(readiness)
 
 	require.Equal(t, ReadinessUnsupported, readiness.State)
@@ -221,7 +221,7 @@ func TestDiagnosticsReadinessKeepsUnmanagedMCPUnsupportedWithoutRetry(t *testing
 func TestDiagnosticsReadinessKeepsMissingRegisteredEvidenceRetryable(t *testing.T) {
 	t.Parallel()
 
-	readiness := diagnosticsReadiness(MCP{Registration: &MCPRegistration{ID: "registration"}}, Readiness{}, false)
+	readiness := diagnosticsReadiness(MCP{Model: "platform_managed"}, Readiness{}, false)
 	category := setupCategoryFromReadiness(readiness)
 
 	require.Equal(t, ReadinessDegraded, readiness.State)

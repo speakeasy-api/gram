@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,9 +62,7 @@ func installFlatHooksFixture(t *testing.T, ctx context.Context, f *autoSyncFixtu
 		historical[filepath.ToSlash(relative)] = []byte(replacer.Replace(string(b)))
 		return nil
 	}))
-	for name, b := range historical {
-		f.mock.lastPushedFiles[name] = b
-	}
+	maps.Copy(f.mock.lastPushedFiles, historical)
 	f.mock.lastPushedFiles[".claude-plugin/marketplace.json"] = []byte(`{"name":"synthetic-marketplace","plugins":[{"name":"synthetic-example-observability","source":"./synthetic-example-observability"}]}`)
 	require.NoError(t, pluginsrepo.New(f.ti.conn).SetPublicationMetadataFixture(ctx, pluginsrepo.SetPublicationMetadataFixtureParams{ProjectID: f.projectID, McpFingerprints: original.PublishedMcpFingerprints, HooksConfig: []byte(`{"published_marketplace_name":"synthetic-marketplace"}`)}))
 	return historical

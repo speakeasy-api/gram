@@ -2181,19 +2181,6 @@ func (q *Queries) ForceSoftDeleteOrganizationUserRelationshipsFixture(ctx contex
 	return err
 }
 
-const forceSoftDeletePlatformMCPCatalogRegistrationFixture = `-- name: ForceSoftDeletePlatformMCPCatalogRegistrationFixture :exec
-UPDATE platform_mcp_catalog_registrations
-SET deleted_at = clock_timestamp()
-WHERE id = $1
-`
-
-// Test-only fixture for durable-provenance reads after registration lifecycle
-// state changes while the registered MCP and its plugin attachment remain live.
-func (q *Queries) ForceSoftDeletePlatformMCPCatalogRegistrationFixture(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, forceSoftDeletePlatformMCPCatalogRegistrationFixture, id)
-	return err
-}
-
 const forceSoftDeleteRemoteSessionIssuerFixture = `-- name: ForceSoftDeleteRemoteSessionIssuerFixture :exec
 UPDATE remote_session_issuers
 SET deleted_at = clock_timestamp()
@@ -2765,17 +2752,17 @@ func (q *Queries) GetOrganizationRoleAssignmentMembershipIDFixture(ctx context.C
 	return workos_membership_id, err
 }
 
-const getPlatformMCPReadinessFingerprintFixture = `-- name: GetPlatformMCPReadinessFingerprintFixture :one
+const getPlatformMCPServerReadinessFingerprintFixture = `-- name: GetPlatformMCPServerReadinessFingerprintFixture :one
 SELECT provider_authorization_fingerprint
-FROM platform_mcp_readiness
-WHERE registration_id = $1
+FROM platform_mcp_server_readiness
+WHERE mcp_server_id = $1
 ORDER BY checked_at DESC, id DESC
 LIMIT 1
 `
 
 // Test-only inspection of the non-secret identity fingerprint persisted by Platform MCP.
-func (q *Queries) GetPlatformMCPReadinessFingerprintFixture(ctx context.Context, registrationID uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getPlatformMCPReadinessFingerprintFixture, registrationID)
+func (q *Queries) GetPlatformMCPServerReadinessFingerprintFixture(ctx context.Context, mcpServerID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getPlatformMCPServerReadinessFingerprintFixture, mcpServerID)
 	var provider_authorization_fingerprint string
 	err := row.Scan(&provider_authorization_fingerprint)
 	return provider_authorization_fingerprint, err
@@ -8011,6 +7998,27 @@ func (q *Queries) SetMCPServerRequiresUpstreamAuthFixture(ctx context.Context, a
 	return err
 }
 
+const setMCPServerUserSessionIssuerFixture = `-- name: SetMCPServerUserSessionIssuerFixture :exec
+UPDATE mcp_servers
+SET user_session_issuer_id = $1
+WHERE id = $2
+  AND project_id = $3
+`
+
+type SetMCPServerUserSessionIssuerFixtureParams struct {
+	UserSessionIssuerID uuid.NullUUID
+	McpServerID         uuid.UUID
+	ProjectID           uuid.UUID
+}
+
+// Test-only fixture: puts an MCP server on a project issuer, the state servers
+// added before new MCP servers defaulted to the organization's MCP sign-in are
+// still in.
+func (q *Queries) SetMCPServerUserSessionIssuerFixture(ctx context.Context, arg SetMCPServerUserSessionIssuerFixtureParams) error {
+	_, err := q.db.Exec(ctx, setMCPServerUserSessionIssuerFixture, arg.UserSessionIssuerID, arg.McpServerID, arg.ProjectID)
+	return err
+}
+
 const setMCPServerVisibilityFixture = `-- name: SetMCPServerVisibilityFixture :exec
 UPDATE mcp_servers SET visibility = $1 WHERE id = $2 AND project_id = $3
 `
@@ -8298,32 +8306,6 @@ type SetPendingDirectoryReviewItemsStateFixtureParams struct {
 // Resolves an organization's pending items of one kind, as an admin would.
 func (q *Queries) SetPendingDirectoryReviewItemsStateFixture(ctx context.Context, arg SetPendingDirectoryReviewItemsStateFixtureParams) error {
 	_, err := q.db.Exec(ctx, setPendingDirectoryReviewItemsStateFixture, arg.State, arg.OrganizationID, arg.Kind)
-	return err
-}
-
-const setPlatformMCPRegistrationOwnedIssuerFixture = `-- name: SetPlatformMCPRegistrationOwnedIssuerFixture :exec
-WITH registration AS (
-  UPDATE platform_mcp_catalog_registrations
-  SET user_session_issuer_id = $1,
-      user_session_issuer_owned = TRUE
-  WHERE platform_mcp_catalog_registrations.id = $2
-  RETURNING mcp_server_id
-)
-UPDATE mcp_servers
-SET user_session_issuer_id = $1
-WHERE mcp_servers.id = (SELECT mcp_server_id FROM registration)
-`
-
-type SetPlatformMCPRegistrationOwnedIssuerFixtureParams struct {
-	UserSessionIssuerID uuid.NullUUID
-	RegistrationID      uuid.UUID
-}
-
-// Test-only fixture: puts a registration and its MCP server on a project issuer
-// the registration owns, the state registrations made before new MCP servers
-// defaulted to the organization's MCP sign-in are still in.
-func (q *Queries) SetPlatformMCPRegistrationOwnedIssuerFixture(ctx context.Context, arg SetPlatformMCPRegistrationOwnedIssuerFixtureParams) error {
-	_, err := q.db.Exec(ctx, setPlatformMCPRegistrationOwnedIssuerFixture, arg.UserSessionIssuerID, arg.RegistrationID)
 	return err
 }
 

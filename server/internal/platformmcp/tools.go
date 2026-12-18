@@ -148,10 +148,6 @@ type MCP struct {
 	UpstreamURL string         `json:"upstream_url,omitempty" jsonschema:"the remote MCP URL a remote-backed server proxies; absent for other backends and when the URL carries a credential"`
 	Source      MCPSource      `json:"source"`
 
-	// Registration is the Platform setup record behind a platform_managed
-	// server. It is internal: agents name the server by ID and every tool
-	// resolves this record itself, so it is never serialized.
-	Registration  *MCPRegistration  `json:"-"`
 	Readiness     MCPReadiness      `json:"readiness"`
 	Distributions []MCPDistribution `json:"distributions"`
 	Operations    []string          `json:"operations"`
@@ -168,12 +164,6 @@ type MCP struct {
 	// sourceURL is the remote URL the server proxies, whatever its model. It
 	// ranks an exact URL search first and is never part of the output.
 	sourceURL string
-}
-
-type MCPRegistration struct {
-	ID                 string `json:"id"`
-	Status             string `json:"status"`
-	ComponentsComplete bool   `json:"components_complete"`
 }
 
 type FindMCPOutput struct {
@@ -490,7 +480,7 @@ func newServerWithRiskMutations(reader Reader, catalog Catalog, registrations *R
 	if registrations == nil || registrations.readiness == nil || !registrations.budgets.Repair.valid() {
 		registerUnavailableReadinessTools(reg)
 	} else {
-		registerReadinessTools(reg, registrations.readiness)
+		registerReadinessTools(reg, registrations)
 	}
 	// Exact-plugin distribution is live once the distribution service is
 	// composed; without it the canonical descriptor stays visible as a stub
@@ -748,7 +738,7 @@ func operationBudgetToolResult(err error) (*mcp.CallToolResult, bool) {
 		result = mcpTargetRefusal(target)
 	case errors.Is(err, serverissuer.ErrMissingOrganizationIssuer):
 		result = operationBudgetResult{Code: "organization_sign_in_required", Message: organizationSignInRefusal(err)}
-	case errors.Is(err, ErrReadinessRegistrationNotFound):
+	case errors.Is(err, ErrReadinessMCPNotFound):
 		result = operationBudgetResult{Code: "registration_not_found", Message: "That MCP server is not one this project and caller can act on. Use the one returned when it was added to the project."}
 	case errors.Is(err, ErrRegistrationInvalid), errors.Is(err, ErrLifecycleMetadataInvalid), errors.Is(err, ErrLifecycleVisibilityInvalid), errors.Is(err, ErrReadinessInvalid), errors.Is(err, ErrCatalogConfigurationRejected), errors.Is(err, ErrCatalogRejected), errors.Is(err, ErrCatalogCursorInvalid):
 		result = operationBudgetResult{Code: "invalid_request", Message: "That request is not valid, or no longer matches how things are set up now. Read the current state again; do not retry the same input."}
@@ -791,12 +781,7 @@ func operationBudgetToolResult(err error) (*mcp.CallToolResult, bool) {
 // mcpTargetRefusal explains why the MCP server named by mcp_id cannot be acted
 // on, naming the refused tool.
 func mcpTargetRefusal(target *mcpTargetError) operationBudgetResult {
-	switch {
-	case errors.Is(target.err, ErrMCPNotAddedThroughSetup):
-		return operationBudgetResult{Code: "not_added_through_setup", Message: "This MCP server was not added through Platform setup, so " + target.operation + " does not apply to it. Manage it on its page in the dashboard instead."}
-	default:
-		return operationBudgetResult{Code: "mcp_not_found", Message: "No MCP server with that mcp_id is in this project. Use the id find_mcp or get_mcp returns for a server in the named project."}
-	}
+	return operationBudgetResult{Code: "mcp_not_found", Message: "No MCP server with that mcp_id is in this project, or it isn't one you can see, so " + target.operation + " cannot act on it. Use the id find_mcp or get_mcp returns for a server in the named project."}
 }
 
 func unavailableTool(feature string) mcp.ToolHandlerFor[map[string]any, featureUnavailableResult] {

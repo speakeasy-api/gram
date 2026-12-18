@@ -1005,7 +1005,7 @@ func (r *PostgresReader) getMCPInventory(ctx context.Context, principal Principa
 }
 
 func (r *PostgresReader) setInventoryVersion(mcp *MCP) {
-	if r == nil || mcp == nil || mcp.Registration == nil || len(r.metadataVersionKey) == 0 {
+	if r == nil || mcp == nil || mcp.Model != "platform_managed" || len(r.metadataVersionKey) == 0 {
 		return
 	}
 	mcp.Version = lifecycleMetadataVersion(r.metadataVersionKey, mcp.ID, mcp.ProjectID, inventoryMCPDisplayName(mcp), mcp.Slug, mcp.Visibility)

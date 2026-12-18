@@ -37,7 +37,7 @@ func registerSetupHandoffTool(reg *Registrar, registrations *RegistrationService
 		if err != nil {
 			return nil, GetSetupHandoffToolOutput{}, err
 		}
-		registrationID, err := registrations.registrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "get_setup_handoff")
+		mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, "get_setup_handoff", false)
 		if err != nil {
 			if budgetResult, ok := operationBudgetToolResult(err); ok {
 				return budgetResult, GetSetupHandoffToolOutput{}, nil
@@ -50,7 +50,7 @@ func registerSetupHandoffTool(reg *Registrar, registrations *RegistrationService
 			}
 			return nil, GetSetupHandoffToolOutput{}, err
 		}
-		setupURL, err := registrations.DashboardSetupURL(ctx, principal, DashboardSetupURLInput{ProjectSlug: input.ProjectSlug, RegistrationID: registrationID, NextAction: ""})
+		setupURL, err := registrations.DashboardSetupURL(ctx, principal, DashboardSetupURLInput{ProjectSlug: input.ProjectSlug, MCPID: mcpID, NextAction: ""})
 		if err != nil {
 			if budgetResult, ok := operationBudgetToolResult(err); ok {
 				return budgetResult, GetSetupHandoffToolOutput{}, nil

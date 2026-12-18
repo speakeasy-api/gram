@@ -26,7 +26,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 	"github.com/speakeasy-api/gram/server/internal/oops"
-	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/remotemcptest"
 	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -116,22 +115,8 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	}
 }
 
-func seedBlockedDirectRemoteDistribution(t *testing.T, ctx context.Context, ti *testInstance, serverID uuid.UUID) {
+func enableDistributionAdmission(t *testing.T, ti *testInstance) {
 	t.Helper()
-	authCtx, ok := contextvalues.GetAuthContext(ctx)
-	require.True(t, ok)
-	queries := platformrepo.New(ti.conn)
-	registration, err := queries.CreatePlatformMCPCatalogRegistration(ctx, platformrepo.CreatePlatformMCPCatalogRegistrationParams{
-		OrganizationID: authCtx.ActiveOrganizationID, ProjectID: *authCtx.ProjectID,
-		SourceKind: "remote", CatalogProvider: "direct-remote-url-v1",
-		CatalogReference: serverID.String(), Status: "registered",
-	})
-	require.NoError(t, err)
-	_, err = queries.UpdatePlatformMCPCatalogRegistrationComponents(ctx, platformrepo.UpdatePlatformMCPCatalogRegistrationComponentsParams{
-		ID: registration.ID, OrganizationID: authCtx.ActiveOrganizationID, ProjectID: *authCtx.ProjectID,
-		Status: "registered", McpServerID: uuid.NullUUID{UUID: serverID, Valid: true},
-	})
-	require.NoError(t, err)
 	ti.service.WithDistributionAdmission(admission.NewGuard())
 }
 

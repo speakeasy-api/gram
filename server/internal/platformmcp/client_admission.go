@@ -177,9 +177,8 @@ type IssuerAuthorizer func(ctx context.Context, issuer usersessionsrepo.UserSess
 
 // admissionTarget is one MCP server and the issuer it signs in through now.
 type admissionTarget struct {
-	registration platformrepo.PlatformMcpCatalogRegistration
-	serverID     uuid.UUID
-	issuer       usersessionsrepo.UserSessionIssuer
+	serverID uuid.UUID
+	issuer   usersessionsrepo.UserSessionIssuer
 
 	// sharing is what else signs in through the same issuer.
 	sharing IssuerSharing
@@ -194,8 +193,8 @@ func issuerProjectID(issuer usersessionsrepo.UserSessionIssuer) uuid.UUID {
 	return uuid.Nil
 }
 
-func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, proposedRedirectHosts []string, authorize IssuerAuthorizer) (ClientAdmission, error) {
-	if !s.valid() || authorize == nil || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
+func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID, proposedRedirectHosts []string, authorize IssuerAuthorizer) (ClientAdmission, error) {
+	if !s.valid() || authorize == nil || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || mcpServerID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
 	hosts, err := oauthwire.NormalizeRedirectHosts(proposedRedirectHosts)
@@ -211,7 +210,7 @@ func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, p
 		return ClientAdmission{}, fmt.Errorf("begin platform mcp client admission read: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	target, err := s.admissionTarget(ctx, tx, principal, project, registrationID, false)
+	target, err := s.admissionTarget(ctx, tx, principal, project, mcpServerID, false)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
@@ -267,8 +266,8 @@ func (s *ClientAdmissionService) Get(ctx context.Context, principal Principal, p
 // authorize against every server that signs in through the issuer, and either
 // mode set to disabled also withdraws that mechanism from the issuer's RFC 8414
 // metadata.
-func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, change ClientAdmissionChange, authorize IssuerAuthorizer) (ClientAdmission, error) {
-	if !s.valid() || authorize == nil || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
+func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID, change ClientAdmissionChange, authorize IssuerAuthorizer) (ClientAdmission, error) {
+	if !s.valid() || authorize == nil || principal.OrganizationID == "" || principal.UserID == "" || project.ID == uuid.Nil || mcpServerID == uuid.Nil {
 		return ClientAdmission{}, ErrClientAdmissionUnavailable
 	}
 	// Validated here as well as at the tool boundary: the enum documented on
@@ -290,7 +289,7 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 	// Hold the server's attachment through commit, taken before the issuer
 	// lock as a management update of the server does, so the issuer written
 	// and reported is still the one this MCP signs in through when it commits.
-	target, err := s.admissionTarget(ctx, tx, principal, project, registrationID, true)
+	target, err := s.admissionTarget(ctx, tx, principal, project, mcpServerID, true)
 	if err != nil {
 		return ClientAdmission{}, err
 	}
@@ -359,23 +358,20 @@ func (s *ClientAdmissionService) Set(ctx context.Context, principal Principal, p
 	return result, nil
 }
 
-// admissionTarget resolves a complete registration the caller may act on and
+// admissionTarget resolves a live MCP server the caller may act on and
 // the issuer its MCP server signs in through now. A server with no issuer
 // attached has no client admission to read or change. lock holds the server's
 // attachment until the transaction ends.
-func (s *ClientAdmissionService) admissionTarget(ctx context.Context, tx pgx.Tx, principal Principal, project ResolvedProject, registrationID uuid.UUID, lock bool) (admissionTarget, error) {
+func (s *ClientAdmissionService) admissionTarget(ctx context.Context, tx pgx.Tx, principal Principal, project ResolvedProject, mcpServerID uuid.UUID, lock bool) (admissionTarget, error) {
 	platform := platformrepo.New(tx)
-	registration, err := lifecycleRegistration(ctx, platform, principal, project.ID, registrationID)
+	server, err := lifecycleServer(ctx, platform, principal, project.ID, mcpServerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return admissionTarget{}, ErrRegistrationInvalid
 	}
 	if err != nil {
-		return admissionTarget{}, fmt.Errorf("load platform mcp client admission registration: %w", err)
+		return admissionTarget{}, fmt.Errorf("load platform mcp client admission server: %w", err)
 	}
-	if registration.Status != registrationStatusRegistered || !registration.McpServerID.Valid {
-		return admissionTarget{}, ErrRegistrationInvalid
-	}
-	serverID := registration.McpServerID.UUID
+	serverID := server.McpServerID
 	var attached uuid.NullUUID
 	if lock {
 		attached, err = platform.LockPlatformMCPServerIssuerAttachment(ctx, platformrepo.LockPlatformMCPServerIssuerAttachmentParams{ID: serverID, ProjectID: project.ID})
@@ -420,7 +416,7 @@ func (s *ClientAdmissionService) admissionTarget(ctx context.Context, tx pgx.Tx,
 		}
 		sharing.OrganizationGateway = gatewayIssuerID == issuer.ID
 	}
-	return admissionTarget{registration: registration, serverID: serverID, issuer: issuer, sharing: sharing}, nil
+	return admissionTarget{serverID: serverID, issuer: issuer, sharing: sharing}, nil
 }
 
 // lockedIssuer re-reads the issuer under its row lock, from the tier it

@@ -730,7 +730,6 @@ WHERE receipt.organization_id = @organization_id
 INSERT INTO platform_mcp_operation_receipts (
     organization_id,
     project_id,
-    registration_id,
     connection_id,
     connection_generation,
     user_id,
@@ -745,7 +744,6 @@ INSERT INTO platform_mcp_operation_receipts (
 ) VALUES (
     @organization_id,
     @project_id,
-    @registration_id,
     @connection_id,
     @connection_generation,
     @user_id,
@@ -760,18 +758,9 @@ INSERT INTO platform_mcp_operation_receipts (
 )
 RETURNING *;
 
--- name: AttachPlatformMCPOperationReceiptRegistration :one
-UPDATE platform_mcp_operation_receipts
-SET registration_id = @registration_id,
-    updated_at = clock_timestamp()
-WHERE id = @id
-  AND organization_id = @organization_id
-  AND status = 'pending'
-RETURNING *;
-
 -- name: CompletePlatformMCPOperationReceipt :one
 UPDATE platform_mcp_operation_receipts
-SET registration_id = @registration_id,
+SET mcp_server_id = @mcp_server_id,
     status = @status,
     result_code = @result_code,
     result_payload = @result_payload,
@@ -780,6 +769,78 @@ WHERE id = @id
   AND organization_id = @organization_id
 RETURNING *;
 
+-- name: LockPlatformMCPRemoteURLRegistration :exec
+-- Serializes Platform MCP registrations of one remote URL in one project, so
+-- two concurrent registrations of the same endpoint add one server. The key is
+-- the endpoint key catalog cards use to say a candidate is already added.
+SELECT pg_advisory_xact_lock(
+    hashtextextended(
+        jsonb_build_array('platform-mcp-remote-url-registration', @organization_id::text, @project_id::text, @endpoint_key::text)::text,
+        0
+    )
+);
+
+-- name: ListPlatformMCPProjectRemoteServerURLs :many
+-- Every live remote-backed MCP server in a project with the URL it proxies,
+-- oldest first, so registration can find a server already added for the same
+-- endpoint however it was added.
+SELECT s.id AS mcp_server_id, remote.url AS remote_url
+FROM mcp_servers s
+JOIN projects p ON p.id = s.project_id AND p.organization_id = @organization_id AND p.deleted IS FALSE
+JOIN remote_mcp_servers remote ON remote.id = s.remote_mcp_server_id AND remote.project_id = s.project_id AND remote.deleted IS FALSE
+WHERE s.project_id = @project_id
+  AND s.deleted IS FALSE
+ORDER BY s.created_at, s.id;
+
+-- name: GetPlatformMCPLifecycleServer :one
+-- A live MCP server in a project, as a Platform MCP tool that acts on it reads
+-- it: its remote source, its sign-in and its oldest live endpoint. Who may act
+-- on the server is decided by RBAC before this runs.
+--
+-- A caller acting through an OAuth connection must present its own live,
+-- unrevoked generation. A surface that holds no connection (the project
+-- assistant acts under assistant identity) passes a null connection and is
+-- authorized on every call upstream instead.
+SELECT
+    m.id AS mcp_server_id,
+    m.project_id,
+    m.remote_mcp_server_id,
+    m.user_session_issuer_id,
+    -- The nil UUID when the server has no live endpoint.
+    COALESCE(endpoint.id, '00000000-0000-0000-0000-000000000000'::uuid) AS mcp_endpoint_id,
+    m.name,
+    m.slug,
+    m.visibility
+FROM mcp_servers AS m
+JOIN projects AS project
+  ON project.id = m.project_id
+ AND project.organization_id = @organization_id
+ AND project.deleted IS FALSE
+LEFT JOIN platform_mcp_connections AS current_connection
+  ON current_connection.id = sqlc.narg(connection_id)
+ AND current_connection.organization_id = project.organization_id
+LEFT JOIN LATERAL (
+    SELECT e.id
+    FROM mcp_endpoints AS e
+    WHERE e.mcp_server_id = m.id
+      AND e.project_id = m.project_id
+      AND e.deleted IS FALSE
+    ORDER BY e.created_at, e.id
+    LIMIT 1
+) AS endpoint ON TRUE
+WHERE m.id = @mcp_server_id
+  AND m.project_id = @project_id
+  AND m.deleted IS FALSE
+  AND (
+    sqlc.narg(connection_id) IS NULL
+    OR (
+      current_connection.id IS NOT NULL
+      AND current_connection.subject_urn = @subject_urn
+      AND current_connection.active_generation = sqlc.narg(connection_generation)
+      AND current_connection.revoked_at IS NULL
+    )
+  );
+
 -- name: LockLivePlatformMCPProjectForRegistration :one
 SELECT id
 FROM projects
@@ -787,32 +848,6 @@ WHERE id = @project_id
   AND organization_id = @organization_id
   AND deleted IS FALSE
 FOR UPDATE;
-
--- name: LockPlatformMCPCatalogRegistration :exec
-SELECT pg_advisory_xact_lock(
-    hashtextextended(
-        jsonb_build_array('platform-mcp-registration', @organization_id::text, @project_id::text, @source_kind::text, @catalog_provider::text, @catalog_reference::text)::text,
-        0
-    )
-);
-
--- name: GetActivePlatformMCPCatalogRegistration :one
-SELECT *
-FROM platform_mcp_catalog_registrations
-WHERE organization_id = @organization_id
-  AND project_id = @project_id
-  AND source_kind = @source_kind
-  AND catalog_provider = @catalog_provider
-  AND catalog_reference = @catalog_reference
-  AND deleted IS FALSE;
-
--- name: GetPlatformMCPCatalogRegistrationByID :one
-SELECT *
-FROM platform_mcp_catalog_registrations
-WHERE id = @id
-  AND organization_id = @organization_id
-  AND project_id = @project_id
-  AND deleted IS FALSE;
 
 -- name: GetPlatformMCPServerProject :one
 -- The live project a live MCP server belongs to, so a caller can name a
@@ -826,37 +861,9 @@ JOIN projects AS project
 WHERE m.id = @mcp_server_id
   AND m.deleted IS FALSE;
 
--- name: GetPlatformMCPServerRegistrationForCaller :one
--- The Platform setup record behind an MCP server named by its ID: the newest
--- live registration of that server, as GetPlatformMCPInventoryItem picks it.
--- registration_id is the nil UUID when the server was not added through
--- Platform setup. Who added it does not matter: the caller is authorized by
--- RBAC before this runs.
-SELECT
-    m.id AS mcp_server_id,
-    COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id
-FROM mcp_servers AS m
-JOIN projects AS project
-  ON project.id = m.project_id
- AND project.organization_id = @organization_id
- AND project.deleted IS FALSE
-LEFT JOIN LATERAL (
-    SELECT registration.id
-    FROM platform_mcp_catalog_registrations AS registration
-    WHERE registration.organization_id = @organization_id
-      AND registration.project_id = m.project_id
-      AND registration.mcp_server_id = m.id
-      AND registration.deleted IS FALSE
-    ORDER BY registration.created_at DESC, registration.id DESC
-    LIMIT 1
-) AS registration ON TRUE
-WHERE m.id = @mcp_server_id
-  AND m.project_id = @project_id
-  AND m.deleted IS FALSE;
-
 -- name: LockPlatformMCPCatalogResourceOffers :many
--- A stale registration cannot claim a resource through a different MCP server
--- or a server that has moved to another source or sign-in. Hold the offer
+-- Only a live server that still proxies the source and has a sign-in can claim
+-- a resource through it. Hold the offer
 -- link while claiming/writing display so an explicit detach cannot interleave.
 SELECT m.id AS mcp_server_id, ac.remote_session_client_id
 FROM mcp_servers AS m
@@ -869,13 +876,7 @@ JOIN mcp_auth_clients AS ac ON ac.id = offer.auth_client_id AND ac.organization_
 WHERE m.project_id = @project_id
   AND m.remote_mcp_server_id = @remote_mcp_server_id
   AND m.deleted IS FALSE AND m.visibility <> 'disabled'
-  AND EXISTS (
-    SELECT 1 FROM platform_mcp_catalog_registrations AS r
-    WHERE r.mcp_server_id = m.id AND r.project_id = m.project_id
-      AND r.organization_id = p.organization_id AND r.remote_mcp_server_id = m.remote_mcp_server_id
-      AND r.user_session_issuer_id = m.user_session_issuer_id
-      AND r.status = 'registered' AND r.deleted IS FALSE
-  )
+  AND m.user_session_issuer_id IS NOT NULL
 ORDER BY m.id, offer.auth_client_id
 FOR SHARE OF offer;
 
@@ -949,13 +950,15 @@ SELECT
     m.unproxied_mcp_server_id,
     m.user_session_issuer_id,
     COALESCE(remote.url, '') AS upstream_url,
-    COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
-    COALESCE(registration.source_kind, '') AS source_kind,
-    COALESCE(registration.status, '') AS registration_status,
-    COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
-    COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
-    COALESCE(registration.mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_server_id,
-    COALESCE(registration.mcp_endpoint_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_endpoint_id,
+    -- A remote source added from the MCP Catalogue records the entry it came from.
+    (COALESCE(remote.registry_specifier, '') <> '')::boolean AS catalogue_origin,
+    EXISTS (
+        SELECT 1
+        FROM mcp_endpoints AS endpoint
+        WHERE endpoint.mcp_server_id = m.id
+          AND endpoint.project_id = m.project_id
+          AND endpoint.deleted IS FALSE
+    )::boolean AS has_live_endpoint,
     COALESCE(readiness.state, '') AS readiness_state,
     readiness.checked_at AS readiness_checked_at,
     readiness.expires_at AS readiness_expires_at
@@ -969,21 +972,11 @@ LEFT JOIN remote_mcp_servers AS remote
  AND remote.project_id = m.project_id
  AND remote.deleted IS FALSE
 LEFT JOIN LATERAL (
-    SELECT registration.*
-    FROM platform_mcp_catalog_registrations AS registration
-    WHERE registration.organization_id = @organization_id
-      AND registration.project_id = m.project_id
-      AND registration.mcp_server_id = m.id
-      AND registration.deleted IS FALSE
-    ORDER BY registration.created_at DESC, registration.id DESC
-    LIMIT 1
-) AS registration ON TRUE
-LEFT JOIN LATERAL (
     SELECT readiness.*
-    FROM platform_mcp_readiness AS readiness
+    FROM platform_mcp_server_readiness AS readiness
     WHERE readiness.organization_id = @organization_id
       AND readiness.project_id = m.project_id
-      AND readiness.registration_id = registration.id
+      AND readiness.mcp_server_id = m.id
       AND (
           (sqlc.narg(connection_id)::uuid IS NOT NULL
               AND readiness.connection_id = sqlc.narg(connection_id)::uuid
@@ -1018,7 +1011,7 @@ WHERE m.deleted IS FALSE
       OR COALESCE(
           NULLIF(readiness.state, ''),
           CASE
-              WHEN registration.id IS NOT NULL THEN 'unknown'
+              WHEN m.remote_mcp_server_id IS NOT NULL THEN 'unknown'
               ELSE 'unsupported'
           END
       ) = sqlc.narg(readiness_state)::text
@@ -1048,14 +1041,17 @@ FROM (
         m.tunneled_mcp_server_id,
         m.toolset_id,
         m.unproxied_mcp_server_id,
+        m.user_session_issuer_id,
         COALESCE(remote.url, '') AS upstream_url,
-        COALESCE(registration.id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_id,
-        COALESCE(registration.source_kind, '') AS source_kind,
-        COALESCE(registration.status, '') AS registration_status,
-        COALESCE(registration.remote_mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_remote_mcp_server_id,
-        COALESCE(registration.user_session_issuer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_user_session_issuer_id,
-        COALESCE(registration.mcp_server_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_server_id,
-        COALESCE(registration.mcp_endpoint_id, '00000000-0000-0000-0000-000000000000'::uuid) AS registration_mcp_endpoint_id,
+        -- A remote source added from the MCP Catalogue records the entry it came from.
+        (COALESCE(remote.registry_specifier, '') <> '')::boolean AS catalogue_origin,
+        EXISTS (
+            SELECT 1
+            FROM mcp_endpoints AS endpoint
+            WHERE endpoint.mcp_server_id = m.id
+              AND endpoint.project_id = m.project_id
+              AND endpoint.deleted IS FALSE
+        )::boolean AS has_live_endpoint,
         COALESCE(readiness.state, '') AS readiness_state,
         readiness.checked_at AS readiness_checked_at,
         readiness.expires_at AS readiness_expires_at
@@ -1069,21 +1065,11 @@ FROM (
      AND remote.project_id = m.project_id
      AND remote.deleted IS FALSE
     LEFT JOIN LATERAL (
-        SELECT registration.*
-        FROM platform_mcp_catalog_registrations AS registration
-        WHERE registration.organization_id = @organization_id
-          AND registration.project_id = m.project_id
-          AND registration.mcp_server_id = m.id
-          AND registration.deleted IS FALSE
-        ORDER BY registration.created_at DESC, registration.id DESC
-        LIMIT 1
-    ) AS registration ON TRUE
-    LEFT JOIN LATERAL (
         SELECT readiness.*
-        FROM platform_mcp_readiness AS readiness
+        FROM platform_mcp_server_readiness AS readiness
         WHERE readiness.organization_id = @organization_id
           AND readiness.project_id = m.project_id
-          AND readiness.registration_id = registration.id
+          AND readiness.mcp_server_id = m.id
           AND (
               (sqlc.narg(connection_id)::uuid IS NOT NULL
                   AND readiness.connection_id = sqlc.narg(connection_id)::uuid
@@ -1120,102 +1106,14 @@ WHERE plugin_server.deleted IS FALSE
   AND (sqlc.narg(project_id)::uuid IS NULL OR plugin.project_id = sqlc.narg(project_id)::uuid)
 ORDER BY plugin_server.mcp_server_id, plugin_server.id ASC;
 
--- name: GetPlatformMCPCatalogRegistrationForLifecycle :one
--- Registrations are project desired state, not owned by the member who created
--- them. Whoever may act on the server is decided by RBAC before this runs; any
--- caller it admits may act on the registration.
---
--- A caller acting through an OAuth connection must present its own live,
--- unrevoked generation. A surface that holds no connection — the project
--- assistant acts under assistant identity — passes a null connection and is
--- authorized on every call upstream instead.
-SELECT registration.*
-FROM platform_mcp_catalog_registrations AS registration
-LEFT JOIN platform_mcp_connections AS current_connection
-  ON current_connection.id = sqlc.narg(connection_id)
- AND current_connection.organization_id = registration.organization_id
-JOIN projects AS project
-  ON project.id = registration.project_id
- AND project.organization_id = registration.organization_id
- AND project.deleted IS FALSE
-WHERE registration.id = @registration_id
-  AND registration.organization_id = @organization_id
-  AND registration.project_id = @project_id
-  AND registration.deleted IS FALSE
-  AND (
-    sqlc.narg(connection_id) IS NULL
-    OR (
-      current_connection.id IS NOT NULL
-      AND current_connection.subject_urn = @subject_urn
-      AND current_connection.active_generation = sqlc.narg(connection_generation)
-      AND current_connection.revoked_at IS NULL
-    )
-  );
-
--- name: CreatePlatformMCPCatalogRegistration :one
-INSERT INTO platform_mcp_catalog_registrations (
-    organization_id,
-    project_id,
-    source_kind,
-    catalog_provider,
-    catalog_reference,
-    status,
-    connection_id,
-    connection_generation,
-    user_id,
-    acting_surface
-) VALUES (
-    @organization_id,
-    @project_id,
-    @source_kind,
-    @catalog_provider,
-    @catalog_reference,
-    @status,
-    @connection_id,
-    @connection_generation,
-    @user_id,
-    @acting_surface
-)
-RETURNING *;
-
--- name: RetirePlatformMCPCatalogRegistration :exec
--- Retires a registration whose MCP server was deleted outside Platform MCP, so
--- adding the same catalogue server again creates a fresh registration instead
--- of reusing one that points at a deleted server.
-UPDATE platform_mcp_catalog_registrations
-SET deleted_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE id = @id
-  AND organization_id = @organization_id
-  AND project_id = @project_id
-  AND deleted IS FALSE;
-
--- name: UpdatePlatformMCPCatalogRegistrationComponents :one
-UPDATE platform_mcp_catalog_registrations
-SET status = @status,
-    remote_mcp_server_id = @remote_mcp_server_id,
-    remote_mcp_server_owned = @remote_mcp_server_owned,
-    user_session_issuer_id = @user_session_issuer_id,
-    user_session_issuer_owned = @user_session_issuer_owned,
-    mcp_server_id = @mcp_server_id,
-    mcp_server_owned = @mcp_server_owned,
-    mcp_endpoint_id = @mcp_endpoint_id,
-    mcp_endpoint_owned = @mcp_endpoint_owned,
-    updated_at = clock_timestamp()
-WHERE id = @id
-  AND organization_id = @organization_id
-  AND project_id = @project_id
-  AND deleted IS FALSE
-RETURNING *;
-
 -- name: DeleteExpiredPlatformMCPReadiness :execrows
--- Retain the newest expired projection as stale repair evidence. Only an older
+-- Retain the newest expired evidence as stale repair evidence. Only an older
 -- expired row that has been superseded by later evidence is safe to remove.
--- A connectionless assistant projection is keyed by its real user and surface.
-DELETE FROM platform_mcp_readiness AS stale
+-- A connectionless assistant's evidence is keyed by its real user and surface.
+DELETE FROM platform_mcp_server_readiness AS stale
 WHERE stale.organization_id = @organization_id
   AND stale.project_id = @project_id
-  AND stale.registration_id = @registration_id
+  AND stale.mcp_server_id = @mcp_server_id
   AND (
       (sqlc.narg(connection_id)::uuid IS NOT NULL
           AND stale.connection_id = sqlc.narg(connection_id)::uuid
@@ -1229,10 +1127,10 @@ WHERE stale.organization_id = @organization_id
   AND stale.expires_at <= clock_timestamp()
   AND EXISTS (
       SELECT 1
-      FROM platform_mcp_readiness AS newer
+      FROM platform_mcp_server_readiness AS newer
       WHERE newer.organization_id = stale.organization_id
         AND newer.project_id = stale.project_id
-        AND newer.registration_id = stale.registration_id
+        AND newer.mcp_server_id = stale.mcp_server_id
         AND (
             (stale.connection_id IS NOT NULL
                 AND newer.connection_id = stale.connection_id
@@ -1248,19 +1146,18 @@ WHERE stale.organization_id = @organization_id
 
 -- name: GetPlatformMCPReadiness :one
 SELECT readiness.*
-FROM platform_mcp_readiness AS readiness
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.id = readiness.registration_id
- AND registration.organization_id = readiness.organization_id
- AND registration.project_id = readiness.project_id
- AND registration.deleted IS FALSE
+FROM platform_mcp_server_readiness AS readiness
+JOIN mcp_servers AS m
+  ON m.id = readiness.mcp_server_id
+ AND m.project_id = readiness.project_id
+ AND m.deleted IS FALSE
 JOIN projects AS project
   ON project.id = readiness.project_id
  AND project.organization_id = readiness.organization_id
  AND project.deleted IS FALSE
 WHERE readiness.organization_id = @organization_id
   AND readiness.project_id = @project_id
-  AND readiness.registration_id = @registration_id
+  AND readiness.mcp_server_id = @mcp_server_id
   AND readiness.provider_authorization_fingerprint = @provider_authorization_fingerprint
   AND (
       (sqlc.narg(connection_id)::uuid IS NOT NULL
@@ -1277,12 +1174,11 @@ WHERE readiness.organization_id = @organization_id
 -- External callers retain live connection/generation checks. A connectionless
 -- caller may only read evidence attributed to that same real user and surface.
 SELECT readiness.*
-FROM platform_mcp_readiness AS readiness
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.id = readiness.registration_id
- AND registration.organization_id = readiness.organization_id
- AND registration.project_id = readiness.project_id
- AND registration.deleted IS FALSE
+FROM platform_mcp_server_readiness AS readiness
+JOIN mcp_servers AS m
+  ON m.id = readiness.mcp_server_id
+ AND m.project_id = readiness.project_id
+ AND m.deleted IS FALSE
 JOIN projects AS project
   ON project.id = readiness.project_id
  AND project.organization_id = readiness.organization_id
@@ -1292,7 +1188,7 @@ LEFT JOIN platform_mcp_connections AS connection
  AND connection.organization_id = readiness.organization_id
 WHERE readiness.organization_id = @organization_id
   AND readiness.project_id = @project_id
-  AND readiness.registration_id = @registration_id
+  AND readiness.mcp_server_id = @mcp_server_id
   AND (
       (sqlc.narg(connection_id)::uuid IS NOT NULL
           AND readiness.connection_id = sqlc.narg(connection_id)::uuid
@@ -1310,13 +1206,12 @@ ORDER BY readiness.checked_at DESC, readiness.id DESC
 LIMIT 1;
 
 -- name: UpsertPlatformMCPReadinessExternal :one
--- External evidence remains connection/generation scoped. The predicate names
--- the expand-phase external partial index explicitly, so it never races with
--- connectionless assistant evidence on the legacy full binding index.
-INSERT INTO platform_mcp_readiness (
+-- Evidence written through an OAuth connection is scoped to that connection
+-- generation.
+INSERT INTO platform_mcp_server_readiness (
     organization_id,
     project_id,
-    registration_id,
+    mcp_server_id,
     connection_id,
     connection_generation,
     user_id,
@@ -1330,7 +1225,7 @@ INSERT INTO platform_mcp_readiness (
 SELECT
     @organization_id,
     @project_id,
-    @registration_id,
+    @mcp_server_id,
     @connection_id,
     @connection_generation,
     @user_id,
@@ -1342,17 +1237,16 @@ SELECT
     @expires_at
 WHERE EXISTS (
     SELECT 1
-     FROM platform_mcp_catalog_registrations AS registration
+     FROM mcp_servers AS m
      JOIN projects AS project
-       ON project.id = registration.project_id
-      AND project.organization_id = registration.organization_id
+       ON project.id = m.project_id
+      AND project.organization_id = @organization_id
       AND project.deleted IS FALSE
-     WHERE registration.id = @registration_id
-       AND registration.organization_id = @organization_id
-       AND registration.project_id = @project_id
-       AND registration.deleted IS FALSE
+     WHERE m.id = @mcp_server_id
+       AND m.project_id = @project_id
+       AND m.deleted IS FALSE
 )
-ON CONFLICT (registration_id, connection_id, connection_generation, provider_authorization_fingerprint)
+ON CONFLICT (mcp_server_id, connection_id, connection_generation, provider_authorization_fingerprint)
 WHERE connection_id IS NOT NULL
 DO UPDATE SET
     state = EXCLUDED.state,
@@ -1360,17 +1254,17 @@ DO UPDATE SET
     checked_at = EXCLUDED.checked_at,
     expires_at = EXCLUDED.expires_at,
     updated_at = clock_timestamp()
-WHERE platform_mcp_readiness.checked_at <= EXCLUDED.checked_at
+WHERE platform_mcp_server_readiness.checked_at <= EXCLUDED.checked_at
 RETURNING *;
 
 -- name: UpsertPlatformMCPReadinessAssistant :one
 -- A connectionless assistant is an actor, not an empty connection. Its unique
 -- binding includes the real user and trusted surface, preventing different
 -- assistants from overwriting or hiding each other's evidence.
-INSERT INTO platform_mcp_readiness (
+INSERT INTO platform_mcp_server_readiness (
     organization_id,
     project_id,
-    registration_id,
+    mcp_server_id,
     connection_id,
     connection_generation,
     user_id,
@@ -1384,7 +1278,7 @@ INSERT INTO platform_mcp_readiness (
 SELECT
     @organization_id,
     @project_id,
-    @registration_id,
+    @mcp_server_id,
     @connection_id,
     @connection_generation,
     @user_id,
@@ -1396,27 +1290,24 @@ SELECT
     @expires_at
 WHERE EXISTS (
     SELECT 1
-     FROM platform_mcp_catalog_registrations AS registration
+     FROM mcp_servers AS m
      JOIN projects AS project
-       ON project.id = registration.project_id
-      AND project.organization_id = registration.organization_id
+       ON project.id = m.project_id
+      AND project.organization_id = @organization_id
       AND project.deleted IS FALSE
-     WHERE registration.id = @registration_id
-       AND registration.organization_id = @organization_id
-       AND registration.project_id = @project_id
-       AND registration.deleted IS FALSE
+     WHERE m.id = @mcp_server_id
+       AND m.project_id = @project_id
+       AND m.deleted IS FALSE
 )
-ON CONFLICT (registration_id, user_id, acting_surface, provider_authorization_fingerprint)
+ON CONFLICT (mcp_server_id, user_id, acting_surface, provider_authorization_fingerprint)
 WHERE connection_id IS NULL
 DO UPDATE SET
-    user_id = EXCLUDED.user_id,
-    acting_surface = EXCLUDED.acting_surface,
     state = EXCLUDED.state,
     evidence_code = EXCLUDED.evidence_code,
     checked_at = EXCLUDED.checked_at,
     expires_at = EXCLUDED.expires_at,
     updated_at = clock_timestamp()
-WHERE platform_mcp_readiness.checked_at <= EXCLUDED.checked_at
+WHERE platform_mcp_server_readiness.checked_at <= EXCLUDED.checked_at
 RETURNING *;
 
 -- name: LockPlatformMCPFeedbackOrganization :exec
@@ -1704,33 +1595,24 @@ WHERE server.project_id = @project_id
 ORDER BY server.id;
 
 -- name: GetPlatformMCPDistributionTargetByServer :one
--- Resolves the MCP server a distribution names, by its ID as find_mcp reports
--- it, rather than the one the onboarding workflow last selected. Only a server
--- added through Platform MCP setup has a registration.
+-- Resolves the live MCP server a distribution names, by its ID as find_mcp
+-- reports it. Retired built-in servers are hidden, as in inventory.
 SELECT
-    registration.id AS registration_id,
     project.id AS project_id,
     project.name AS project_name,
     project.slug AS project_slug,
-    registration.mcp_server_id,
+    mcp_server.id AS mcp_server_id,
     COALESCE(mcp_server.name, mcp_server.slug, '')::text AS mcp_server_name,
     (mcp_server.visibility = 'disabled')::boolean AS mcp_server_disabled
-FROM platform_mcp_catalog_registrations AS registration
+FROM mcp_servers AS mcp_server
 JOIN projects AS project
-  ON project.id = registration.project_id
- AND project.organization_id = registration.organization_id
+  ON project.id = mcp_server.project_id
+ AND project.organization_id = @organization_id
  AND project.deleted IS FALSE
-JOIN mcp_servers AS mcp_server
-  ON mcp_server.id = registration.mcp_server_id
- AND mcp_server.project_id = registration.project_id
- AND mcp_server.deleted IS FALSE
-WHERE registration.organization_id = @organization_id
-  AND project.slug = @project_slug
-  AND registration.mcp_server_id = @mcp_server_id
-  AND registration.status = 'registered'
-  AND registration.deleted IS FALSE
-ORDER BY registration.created_at DESC, registration.id DESC
-LIMIT 1;
+WHERE project.slug = @project_slug
+  AND mcp_server.id = @mcp_server_id
+  AND mcp_server.builtin_backend IS NULL
+  AND mcp_server.deleted IS FALSE;
 
 -- name: ListPlatformMCPSubjectConnections :many
 SELECT
@@ -3099,20 +2981,6 @@ WHERE c.user_session_issuer_id = @user_session_issuer_id
 ORDER BY c.client_name, c.id
 LIMIT 500;
 
--- name: GetPlatformMCPRegistrationLogo :one
--- The stored logo of a registration's MCP server, for its result card. Every
--- join is pinned to the registration's organization and project.
-SELECT a.url, a.content_type, a.content_length
-FROM platform_mcp_catalog_registrations r
-JOIN mcp_metadata m ON m.mcp_server_id = r.mcp_server_id AND m.project_id = r.project_id
-JOIN assets a ON a.id = m.logo_id AND a.project_id = r.project_id
-WHERE r.id = @registration_id
-  AND r.organization_id = @organization_id
-  AND r.project_id = @project_id
-  AND r.deleted IS FALSE
-  AND a.kind = 'image'
-  AND a.deleted IS FALSE;
-
 -- name: ListPlatformMCPProjectRemoteServers :many
 -- The live remote-backed MCP servers a project has, however they were added,
 -- so catalog result cards can say which candidates are already in it and link
@@ -3179,8 +3047,7 @@ WHERE user_session_issuer_id = @user_session_issuer_id::uuid
   AND cardinality(redirect_uris) > 0;
 
 -- name: GetPlatformMCPServerIssuerAttachment :one
--- The sign-in issuer an MCP server is attached to now, which can differ from
--- the one its registration recorded.
+-- The sign-in issuer an MCP server is attached to now.
 SELECT user_session_issuer_id
 FROM mcp_servers
 WHERE id = @id
@@ -3291,17 +3158,11 @@ LIMIT @limit_value;
 -- name: GetPlatformMCPOnboardingReadiness :one
 -- The caller's latest current readiness check of one server: through one of
 -- their own connections at its active generation and not revoked, or under
--- their own identity on a connectionless surface. Readiness is keyed on the
--- registration that backs the server.
+-- their own identity on a connectionless surface.
 SELECT readiness.*
-FROM platform_mcp_readiness AS readiness
-JOIN platform_mcp_catalog_registrations AS registration
-  ON registration.id = readiness.registration_id
- AND registration.project_id = readiness.project_id
- AND registration.organization_id = readiness.organization_id
- AND registration.deleted IS FALSE
+FROM platform_mcp_server_readiness AS readiness
 WHERE readiness.organization_id = @organization_id
-  AND registration.mcp_server_id = @mcp_server_id
+  AND readiness.mcp_server_id = @mcp_server_id
   AND (
       (readiness.connection_id IS NULL AND readiness.user_id = @user_id)
       OR EXISTS (

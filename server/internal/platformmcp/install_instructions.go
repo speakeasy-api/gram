@@ -27,8 +27,8 @@ type GetMyInstallInstructionsInput struct {
 	// ProjectID replaces ProjectSlug before the handler runs: the ID of the project it names.
 	ProjectID string `json:"-"`
 	Plugin    string `json:"plugin,omitempty" jsonschema:"exact assigned plugin ID, slug, or name"`
-	// MCPID names its own project, so a server added through setup can be
-	// named without a find_mcp read, which the ChatGPT catalogue does not have.
+	// MCPID names its own project, so a server can be named without a
+	// find_mcp read, which the ChatGPT catalogue does not have.
 	MCPID        string                 `json:"mcp_id,omitempty" jsonschema:"exact MCP server ID: the id find_mcp or get_mcp returns, or the mcp_id setup returned; it names its own project, so the project may be omitted"`
 	ClientFamily OnboardingClientFamily `json:"client_family" jsonschema:"client receiving the installation guidance"`
 }

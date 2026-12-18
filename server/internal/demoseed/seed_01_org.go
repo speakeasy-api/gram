@@ -145,8 +145,8 @@ func (s *seeder) orgPurge(ctx context.Context) error {
 		{"delete network ingresses", func() error { return s.q.OrgDeleteNetworkIngresses(ctx, org) }},
 		{"delete network ingress feature", func() error { return s.q.OrgDeleteNetworkIngressFeature(ctx, org) }},
 
-		// Catalog registrations have NO ACTION children. Remove every
-		// registration child before replacing the canonical registrations.
+		// Platform MCP rows have NO ACTION children. Remove them before the
+		// MCP servers they reference are replaced.
 		{"delete platform mcp feedback", func() error {
 			return s.q.OrgDeletePlatformMCPFeedback(ctx, org)
 		}},
@@ -156,11 +156,8 @@ func (s *seeder) orgPurge(ctx context.Context) error {
 		{"delete platform mcp setup handoffs", func() error {
 			return s.q.OrgDeletePlatformMCPSetupHandoffs(ctx, org)
 		}},
-		{"delete platform mcp readiness", func() error {
-			return s.q.OrgDeletePlatformMCPReadiness(ctx, org)
-		}},
-		{"delete platform mcp catalog registrations", func() error {
-			return s.q.OrgDeletePlatformMCPCatalogRegistrations(ctx, org)
+		{"delete platform mcp server readiness", func() error {
+			return s.q.OrgDeletePlatformMCPServerReadiness(ctx, org)
 		}},
 
 		// Binding rows point at project resources; clear them by tenant and

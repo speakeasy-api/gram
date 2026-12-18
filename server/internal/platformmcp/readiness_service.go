@@ -18,8 +18,8 @@ const (
 )
 
 var (
-	ErrReadinessRateLimited          = errors.New("platform mcp readiness probe rate limited")
-	ErrReadinessRegistrationNotFound = errors.New("platform mcp readiness registration not found")
+	ErrReadinessRateLimited = errors.New("platform mcp readiness probe rate limited")
+	ErrReadinessMCPNotFound = errors.New("platform mcp readiness server not found")
 )
 
 type ReadinessService struct {
@@ -31,7 +31,7 @@ type ReadinessService struct {
 	telemetry    LifecycleTelemetry
 }
 
-// NewReadinessService probes registrations through prober, the generic
+// NewReadinessService probes MCP servers through prober, the generic
 // Remote MCP source path. A nil prober reports stored readiness only.
 func NewReadinessService(store *RegistrationStore, gate CatalogRegistrationGateChecker, forceLimiter Limiter, repairBudget OperationBudget, prober CatalogReadinessProber) *ReadinessService {
 	return &ReadinessService{
@@ -54,16 +54,16 @@ func (s *ReadinessService) WithTelemetry(telemetry LifecycleTelemetry) *Readines
 // CurrentReadiness loads existing, generation-bound readiness without probing a
 // provider or consuming a repair budget. It is safe for the dashboard's
 // authoritative projection to call while resuming after a reload.
-func (s *ReadinessService) CurrentReadiness(ctx context.Context, principal Principal, projectSlug, registrationID string) (ResolvedProject, Readiness, bool, error) {
-	return s.getReadiness(ctx, principal, projectSlug, registrationID, readStored, false)
+func (s *ReadinessService) CurrentReadiness(ctx context.Context, principal Principal, projectSlug, mcpID string) (ResolvedProject, Readiness, bool, error) {
+	return s.getReadiness(ctx, principal, projectSlug, mcpID, readStored, false)
 }
 
-func (s *ReadinessService) GetReadiness(ctx context.Context, principal Principal, projectSlug, registrationID string, force bool) (ResolvedProject, Readiness, bool, error) {
+func (s *ReadinessService) GetReadiness(ctx context.Context, principal Principal, projectSlug, mcpID string, force bool) (ResolvedProject, Readiness, bool, error) {
 	mode := readOrFirstProbe
 	if force {
 		mode = readForced
 	}
-	return s.getReadiness(ctx, principal, projectSlug, registrationID, mode, true)
+	return s.getReadiness(ctx, principal, projectSlug, mcpID, mode, true)
 }
 
 // readinessProbeMode says how much provider probing a readiness read may do.
@@ -79,8 +79,8 @@ const (
 	readForced
 )
 
-func (s *ReadinessService) getReadiness(ctx context.Context, principal Principal, projectSlug, registrationID string, mode readinessProbeMode, consumeBudget bool) (ResolvedProject, Readiness, bool, error) {
-	if s == nil || s.store == nil || s.gate == nil || (mode == readForced && !s.canProbe()) || (consumeBudget && !s.repairBudget.valid()) || projectSlug == "" || registrationID == "" {
+func (s *ReadinessService) getReadiness(ctx context.Context, principal Principal, projectSlug, mcpID string, mode readinessProbeMode, consumeBudget bool) (ResolvedProject, Readiness, bool, error) {
+	if s == nil || s.store == nil || s.gate == nil || (mode == readForced && !s.canProbe()) || (consumeBudget && !s.repairBudget.valid()) || projectSlug == "" || mcpID == "" {
 		return ResolvedProject{}, Readiness{}, false, ErrUnavailable
 	}
 	if consumeBudget {
@@ -99,19 +99,19 @@ func (s *ReadinessService) getReadiness(ctx context.Context, principal Principal
 	if !enabled {
 		return ResolvedProject{}, Readiness{}, false, ErrRegistrationUnavailable
 	}
-	parsedRegistrationID, err := uuid.Parse(registrationID)
+	mcpServerID, err := uuid.Parse(mcpID)
 	if err != nil {
 		return ResolvedProject{}, Readiness{}, false, ErrReadinessInvalid
 	}
-	if _, err := lifecycleRegistration(ctx, platformrepo.New(s.store.db), principal, project.ID, parsedRegistrationID); err != nil {
+	if _, err := lifecycleServer(ctx, platformrepo.New(s.store.db), principal, project.ID, mcpServerID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ResolvedProject{}, Readiness{}, false, ErrReadinessRegistrationNotFound
+			return ResolvedProject{}, Readiness{}, false, ErrReadinessMCPNotFound
 		}
-		return ResolvedProject{}, Readiness{}, false, fmt.Errorf("resolve platform mcp readiness registration: %w", err)
+		return ResolvedProject{}, Readiness{}, false, fmt.Errorf("resolve platform mcp readiness server: %w", err)
 	}
 
 	if mode != readForced {
-		readiness, found, err := s.store.GetProviderReadiness(ctx, principal, project.ID, parsedRegistrationID)
+		readiness, found, err := s.store.GetProviderReadiness(ctx, principal, project.ID, mcpServerID)
 		if err != nil || (found && readiness.Fresh) || mode != readOrFirstProbe || !s.canProbe() {
 			return project, readiness, found, err
 		}
@@ -122,14 +122,14 @@ func (s *ReadinessService) getReadiness(ctx context.Context, principal Principal
 		if found {
 			phase = "refresh_probe"
 		}
-		probed, err := s.probe(ctx, principal, project.ID, parsedRegistrationID, phase)
+		probed, err := s.probe(ctx, principal, project.ID, mcpServerID, phase)
 		if err != nil {
 			return project, readiness, found, nil
 		}
 		return project, probed, true, nil
 	}
 
-	readiness, err := s.probe(ctx, principal, project.ID, parsedRegistrationID, "forced_probe")
+	readiness, err := s.probe(ctx, principal, project.ID, mcpServerID, "forced_probe")
 	if err != nil {
 		return ResolvedProject{}, Readiness{}, false, err
 	}
@@ -142,13 +142,13 @@ func (s *ReadinessService) canProbe() bool {
 	return s.prober != nil
 }
 
-// probe runs one authenticated provider check under the per-registration
-// probe limit.
-func (s *ReadinessService) probe(ctx context.Context, principal Principal, projectID, registrationID uuid.UUID, phase string) (Readiness, error) {
+// probe runs one authenticated provider check under the per-server probe
+// limit.
+func (s *ReadinessService) probe(ctx context.Context, principal Principal, projectID, mcpServerID uuid.UUID, phase string) (Readiness, error) {
 	if s.forceLimiter == nil {
 		return Readiness{}, ErrUnavailable
 	}
-	limitKey := principal.OrganizationID + ":" + registrationID.String()
+	limitKey := principal.OrganizationID + ":" + mcpServerID.String()
 	decision, err := s.forceLimiter.Allow(ctx, limitKey)
 	if err != nil {
 		return Readiness{}, fmt.Errorf("limit platform mcp forced readiness probe: %w", ErrOperationBudgetUnavailable)
@@ -156,7 +156,7 @@ func (s *ReadinessService) probe(ctx context.Context, principal Principal, proje
 	if !decision.Allowed {
 		return Readiness{}, ErrReadinessRateLimited
 	}
-	readiness, err := s.store.ProbeProviderReadiness(ctx, principal, projectID, registrationID, s.prober)
+	readiness, err := s.store.ProbeProviderReadiness(ctx, principal, projectID, mcpServerID, s.prober)
 	if err != nil {
 		s.telemetry.Record(ctx, LifecycleEvent{Operation: "readiness", Phase: phase, Outcome: lifecycleOutcome(err), State: ""})
 		return Readiness{}, err
@@ -165,9 +165,9 @@ func (s *ReadinessService) probe(ctx context.Context, principal Principal, proje
 	return readiness, nil
 }
 
-func (s *ReadinessService) GetRepairPlan(ctx context.Context, principal Principal, projectSlug, registrationID string) (ResolvedProject, Readiness, bool, error) {
+func (s *ReadinessService) GetRepairPlan(ctx context.Context, principal Principal, projectSlug, mcpID string) (ResolvedProject, Readiness, bool, error) {
 	// The repair plan reads the last stored check and never probes.
-	project, readiness, found, err := s.getReadiness(ctx, principal, projectSlug, registrationID, readStored, true)
+	project, readiness, found, err := s.getReadiness(ctx, principal, projectSlug, mcpID, readStored, true)
 	if err != nil || found {
 		return project, readiness, found, err
 	}

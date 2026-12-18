@@ -5773,8 +5773,6 @@ type PlatformMcpOperationReceipt struct {
 	// @access: confidential
 	ProjectID uuid.UUID
 	// @access: confidential
-	RegistrationID uuid.NullUUID
-	// @access: confidential
 	McpServerID uuid.NullUUID
 	// @access: confidential
 	ConnectionID uuid.NullUUID

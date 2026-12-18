@@ -55,7 +55,7 @@ func TestOperationBudgetToolResultMapsRegistrationInputErrors(t *testing.T) {
 		},
 		{
 			name: "registration not found",
-			err:  ErrReadinessRegistrationNotFound,
+			err:  ErrReadinessMCPNotFound,
 			code: "registration_not_found",
 		},
 		{

@@ -816,9 +816,6 @@ func (s *Service) runIssuerMigration(ctx context.Context, dbtx pgx.Tx, caller Or
 		{name: "meta MCP servers", fn: func() (int64, error) {
 			return q.UpdateMetaMCPServersToUserSessionIssuer(ctx, repo.UpdateMetaMCPServersToUserSessionIssuerParams{TargetIssuerID: conv.ToNullUUID(target.ID), SourceIssuerID: conv.ToNullUUID(source.ID), OrganizationID: organizationID})
 		}},
-		{name: "Platform MCP registrations", fn: func() (int64, error) {
-			return q.UpdatePlatformMCPRegistrationsToUserSessionIssuer(ctx, repo.UpdatePlatformMCPRegistrationsToUserSessionIssuerParams{TargetIssuerID: conv.ToNullUUID(target.ID), SourceIssuerID: conv.ToNullUUID(source.ID), OrganizationID: organizationID})
-		}},
 	}
 	for _, operation := range ownerUpdates {
 		if _, err := operation.fn(); err != nil {

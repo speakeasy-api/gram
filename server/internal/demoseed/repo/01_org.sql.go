@@ -341,16 +341,6 @@ func (q *Queries) OrgDeleteOnboardingVendors(ctx context.Context, orgID string) 
 	return err
 }
 
-const orgDeletePlatformMCPCatalogRegistrations = `-- name: OrgDeletePlatformMCPCatalogRegistrations :exec
-DELETE FROM platform_mcp_catalog_registrations
-  WHERE organization_id = $1::text AND project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
-`
-
-func (q *Queries) OrgDeletePlatformMCPCatalogRegistrations(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgDeletePlatformMCPCatalogRegistrations, orgID)
-	return err
-}
-
 const orgDeletePlatformMCPFeedback = `-- name: OrgDeletePlatformMCPFeedback :exec
 DELETE FROM platform_mcp_feedback
   WHERE organization_id = $1::text
@@ -372,13 +362,13 @@ func (q *Queries) OrgDeletePlatformMCPOperationReceipts(ctx context.Context, org
 	return err
 }
 
-const orgDeletePlatformMCPReadiness = `-- name: OrgDeletePlatformMCPReadiness :exec
-DELETE FROM platform_mcp_readiness
+const orgDeletePlatformMCPServerReadiness = `-- name: OrgDeletePlatformMCPServerReadiness :exec
+DELETE FROM platform_mcp_server_readiness
   WHERE organization_id = $1::text AND project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
 `
 
-func (q *Queries) OrgDeletePlatformMCPReadiness(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgDeletePlatformMCPReadiness, orgID)
+func (q *Queries) OrgDeletePlatformMCPServerReadiness(ctx context.Context, orgID string) error {
+	_, err := q.db.Exec(ctx, orgDeletePlatformMCPServerReadiness, orgID)
 	return err
 }
 

@@ -591,14 +591,14 @@ func (s *DiagnosticsService) organizationProjectIDs(ctx context.Context, princip
 }
 
 // currentReadiness loads the persisted readiness result without probing the
-// provider or spending the repair budget. A missing registration or an
-// unavailable readiness service is reported as "not found", which
-// attributeFault treats as no evidence rather than as a healthy result.
+// provider or spending the repair budget. A server not backed by a remote
+// source or an unavailable readiness service is reported as "not found",
+// which attributeFault treats as no evidence rather than as a healthy result.
 func (s *DiagnosticsService) currentReadiness(ctx context.Context, principal Principal, mcp MCP) (Readiness, bool) {
-	if s.readiness == nil || mcp.Registration == nil || mcp.Registration.ID == "" || mcp.ProjectSlug == "" {
+	if s.readiness == nil || mcp.Model != "platform_managed" || mcp.ProjectSlug == "" {
 		return Readiness{}, false
 	}
-	_, readiness, found, err := s.readiness.CurrentReadiness(ctx, principal, mcp.ProjectSlug, mcp.Registration.ID)
+	_, readiness, found, err := s.readiness.CurrentReadiness(ctx, principal, mcp.ProjectSlug, mcp.ID)
 	if err != nil {
 		return Readiness{}, false
 	}
@@ -606,10 +606,10 @@ func (s *DiagnosticsService) currentReadiness(ctx context.Context, principal Pri
 }
 
 // diagnosticsReadiness preserves the inventory's unsupported state for MCPs
-// that are not managed by a Platform registration while normalizing missing
-// evidence for registered MCPs as a retryable gap.
+// that are not backed by a remote source while normalizing missing evidence
+// for remote-backed MCPs as a retryable gap.
 func diagnosticsReadiness(mcp MCP, readiness Readiness, found bool) Readiness {
-	if mcp.Registration == nil || mcp.Registration.ID == "" {
+	if mcp.Model != "platform_managed" {
 		return Readiness{State: ReadinessUnsupported, EvidenceCode: "readiness_not_managed"}
 	}
 	return normalizedReadiness(readiness, found)

@@ -83,21 +83,21 @@ func registerIdentityProviderTool(reg *Registrar, registrations *RegistrationSer
 			return identityProviderAttachmentUnavailableResult()
 		}
 
-		registrationID, err := registrations.registrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "attach_platform_mcp_identity_provider")
+		mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, "attach_platform_mcp_identity_provider", true)
 		if err != nil {
 			if result, ok := operationBudgetToolResult(err); ok {
 				return result, AttachPlatformMCPIdentityProviderToolOutput{}, nil
 			}
 			return identityProviderAttachmentUnavailableResult()
 		}
-		attachment, err := registrations.AttachDefaultIdentityProvider(ctx, principal, input.ProjectSlug, registrationID)
+		attachment, err := registrations.AttachDefaultIdentityProvider(ctx, principal, input.ProjectSlug, mcpID)
 		if err != nil {
 			if result, ok := identityProviderAttachmentError(err); ok {
 				return result, AttachPlatformMCPIdentityProviderToolOutput{}, nil
 			}
 			return identityProviderAttachmentUnavailableResult()
 		}
-		authorization, err := registrations.DashboardAuthorization(ctx, principal, input.ProjectSlug, registrationID)
+		authorization, err := registrations.DashboardAuthorization(ctx, principal, input.ProjectSlug, mcpID)
 		if err != nil {
 			return identityProviderAttachmentAuthorizationUnavailableResult()
 		}

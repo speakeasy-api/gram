@@ -25,7 +25,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthtest"
-	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -65,36 +64,6 @@ func seedAttachedResource(t *testing.T, ctx context.Context, ti *testInstance, s
 	slug := "catalogue-target-" + uuid.NewString()[:8]
 	target, err := mcpserversrepo.New(ti.conn).CreateMCPServer(ctx, mcpserversrepo.CreateMCPServerParams{ID: uuid.New(), ProjectID: projectID, Name: conv.ToPGText(slug), Slug: conv.ToPGText(slug), RemoteMcpServerID: conv.ToNullUUID(server.ID), UserSessionIssuerID: conv.ToNullUUID(usi.ID), Visibility: "private"})
 	require.NoError(t, err)
-	registrations := platformrepo.New(ti.conn)
-	registration, err := registrations.CreatePlatformMCPCatalogRegistration(ctx, platformrepo.CreatePlatformMCPCatalogRegistrationParams{
-		OrganizationID:       authCtx.ActiveOrganizationID,
-		ProjectID:            projectID,
-		SourceKind:           "remote_mcp",
-		CatalogProvider:      "direct-remote-url-v1",
-		CatalogReference:     server.Url,
-		Status:               "registered",
-		ConnectionID:         uuid.NullUUID{},
-		ConnectionGeneration: uuid.NullUUID{},
-		UserID:               conv.ToPGText(authCtx.UserID),
-		ActingSurface:        conv.ToPGText("dashboard"),
-	})
-	require.NoError(t, err)
-	_, err = registrations.UpdatePlatformMCPCatalogRegistrationComponents(ctx, platformrepo.UpdatePlatformMCPCatalogRegistrationComponentsParams{
-		Status:                 "registered",
-		RemoteMcpServerID:      conv.ToNullUUID(server.ID),
-		RemoteMcpServerOwned:   true,
-		UserSessionIssuerID:    conv.ToNullUUID(usi.ID),
-		UserSessionIssuerOwned: true,
-		McpServerID:            conv.ToNullUUID(target.ID),
-		McpServerOwned:         false,
-		McpEndpointID:          uuid.NullUUID{},
-		McpEndpointOwned:       false,
-		ID:                     registration.ID,
-		OrganizationID:         authCtx.ActiveOrganizationID,
-		ProjectID:              projectID,
-	})
-	require.NoError(t, err)
-
 	q := remotesessionsrepo.New(ti.conn)
 	issuer, err := q.CreateRemoteSessionIssuer(ctx, remotesessionsrepo.CreateRemoteSessionIssuerParams{
 		ProjectID:                         conv.ToNullUUID(projectID),

@@ -17,7 +17,7 @@ func TestCreateMcpEndpoint_DisabledDirectRemoteSkipsAdmission(t *testing.T) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	serverID := seedMcpServer(t, ctx, ti.conn, *authCtx.ProjectID)
-	seedBlockedDirectRemoteDistribution(t, ctx, ti, serverID)
+	enableDistributionAdmission(t, ti)
 	plugin, err := pluginsrepo.New(ti.conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{
 		OrganizationID: authCtx.ActiveOrganizationID, ProjectID: *authCtx.ProjectID,
 	})

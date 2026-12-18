@@ -54,38 +54,16 @@ func cardLogoDataURI(contentType string, body []byte) (template.URL, error) {
 	return template.URL("data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(body)), nil
 }
 
-// cardLogos reads the stored logo of a registration's MCP server.
+// cardLogos reads the stored logo of an MCP server.
 type cardLogos struct {
 	logger  *slog.Logger
 	db      *pgxpool.Pool
 	storage assets.BlobStore
 }
 
-// registrationLogo returns the card logo for a registration, or "" when it
-// has none or the stored one is not safe to inline. A card is decoration, so
-// failures are logged and never fail the tool result.
-func (l *cardLogos) registrationLogo(ctx context.Context, organizationID string, projectID uuid.UUID, registrationID string) template.URL {
-	if l == nil {
-		return ""
-	}
-	parsedID, err := uuid.Parse(registrationID)
-	if err != nil {
-		return ""
-	}
-	return l.logo(ctx, projectID, func() (cardLogoAsset, error) {
-		row, err := platformrepo.New(l.db).GetPlatformMCPRegistrationLogo(ctx, platformrepo.GetPlatformMCPRegistrationLogoParams{
-			RegistrationID: parsedID,
-			OrganizationID: organizationID,
-			ProjectID:      projectID,
-		})
-		if err != nil {
-			return cardLogoAsset{}, fmt.Errorf("load card logo row: %w", err)
-		}
-		return cardLogoAsset{url: row.Url, contentType: row.ContentType, contentLength: row.ContentLength}, nil
-	})
-}
-
-// serverLogo is registrationLogo for one MCP server in a project.
+// serverLogo returns the card logo for one MCP server in a project, or "" when
+// it has none or the stored one is not safe to inline. A card is decoration,
+// so failures are logged and never fail the tool result.
 func (l *cardLogos) serverLogo(ctx context.Context, organizationID string, projectID, mcpServerID uuid.UUID) template.URL {
 	if l == nil {
 		return ""

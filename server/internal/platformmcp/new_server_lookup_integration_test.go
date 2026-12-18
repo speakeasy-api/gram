@@ -30,7 +30,7 @@ type countingCatalogReadinessProber struct {
 	ttl time.Duration
 }
 
-func (p *countingCatalogReadinessProber) ProbeCatalogReadiness(_ context.Context, principal Principal, _, registrationID, _, _, _, _, _ uuid.UUID) (ProviderReadinessProbeResult, error) {
+func (p *countingCatalogReadinessProber) ProbeCatalogReadiness(_ context.Context, principal Principal, _, mcpServerID, _, _, _, _ uuid.UUID) (ProviderReadinessProbeResult, error) {
 	p.calls.Add(1)
 	if p.err != nil {
 		return ProviderReadinessProbeResult{}, p.err
@@ -44,7 +44,7 @@ func (p *countingCatalogReadinessProber) ProbeCatalogReadiness(_ context.Context
 		AuthorizationIdentity: ProviderAuthorizationIdentity{
 			OrganizationID: principal.OrganizationID,
 			Subject:        urn.NewUserSubject(principal.UserID),
-			RegistrationID: registrationID,
+			McpServerID:    mcpServerID,
 			Absence:        "no_client",
 		},
 		State:        ReadinessNeedsConfiguration,
@@ -56,15 +56,17 @@ func (p *countingCatalogReadinessProber) ProbeCatalogReadiness(_ context.Context
 
 // newRemoteRegistrar returns a registrar whose register_remote_mcp tool
 // resolves every URL to canonicalURL.
-func newRemoteRegistrar(store *RegistrationStore, gate *testRegistrationGate, canonicalURL string) *Registrar {
-	return newInspectedRemoteRegistrar(store, gate, namedRemoteInspector(canonicalURL, ""))
+func newRemoteRegistrar(t *testing.T, store *RegistrationStore, gate *testRegistrationGate, canonicalURL string) *Registrar {
+	t.Helper()
+	return newInspectedRemoteRegistrar(t, store, gate, namedRemoteInspector(canonicalURL, ""))
 }
 
 // newInspectedRemoteRegistrar returns a registrar whose register_remote_mcp
 // tool uses the given inspector, so a test can set or change the upstream's
 // own server name.
-func newInspectedRemoteRegistrar(store *RegistrationStore, gate *testRegistrationGate, inspector *testDirectRemoteInspector) *Registrar {
-	registrations := newRegistrationService(testCatalog{}, gate, store).WithDirectRemoteInspector(inspector)
+func newInspectedRemoteRegistrar(t *testing.T, store *RegistrationStore, gate *testRegistrationGate, inspector *testDirectRemoteInspector) *Registrar {
+	t.Helper()
+	registrations := newRegistrationService(testCatalog{}, gate, store).WithDirectRemoteInspector(inspector).WithCardReadAccess(testAuthzEngine(t, store.db))
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registerRemoteRegistrationTool(reg, registrations)
 	return reg
@@ -74,33 +76,34 @@ func namedRemoteInspector(canonicalURL, serverName string) *testDirectRemoteInsp
 	return &testDirectRemoteInspector{inspection: DirectRemoteInspection{CanonicalURL: canonicalURL, Transport: "streamable-http", Trust: "user_supplied_unreviewed", ServerName: serverName}}
 }
 
-// registrationOfMCP returns the Platform setup record behind an MCP server
-// the caller added. No tool returns it, so tests that inspect it look it up.
-func registrationOfMCP(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, mcpID string) platformrepo.PlatformMcpCatalogRegistration {
+// liveServerRegistrations returns a registration service whose tools resolve
+// an mcp_id to a live MCP server and check the caller's access to it.
+func liveServerRegistrations(t *testing.T, conn *pgxpool.Pool, store RegistrationPersistence, gate *testRegistrationGate, readiness *ReadinessService) *RegistrationService {
+	t.Helper()
+	return newRegistrationService(testCatalog{}, gate, store).
+		WithReadiness(readiness).
+		WithCardReadAccess(testAuthzEngine(t, conn))
+}
+
+// lifecycleServerOfMCP returns an MCP server the caller added, with its
+// remote source, sign-in and endpoint, as the lifecycle tools read it.
+func lifecycleServerOfMCP(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, mcpID string) platformrepo.GetPlatformMCPLifecycleServerRow {
 	t.Helper()
 
-	store, err := NewRegistrationStore(conn)
+	server, err := lifecycleServer(ctx, platformrepo.New(conn), principal, project.ID, uuid.MustParse(mcpID))
 	require.NoError(t, err)
-	registrationID, err := store.RegistrationIDForMCP(ctx, principal, project.Slug, mcpID, "test")
-	require.NoError(t, err)
-	registration, err := platformrepo.New(conn).GetPlatformMCPCatalogRegistrationByID(ctx, platformrepo.GetPlatformMCPCatalogRegistrationByIDParams{
-		ID:             uuid.MustParse(registrationID),
-		OrganizationID: principal.OrganizationID,
-		ProjectID:      project.ID,
-	})
-	require.NoError(t, err)
-	return registration
+	return server
 }
 
 // registeredServerAddress returns the name and slug of an added MCP server,
-// and the slug of the endpoint address its registration created.
+// and the slug of the endpoint address setup created for it.
 func registeredServerAddress(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, mcpID string) (string, string, string) {
 	t.Helper()
 
-	registration := registrationOfMCP(t, ctx, conn, principal, project, mcpID)
-	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: project.ID})
+	target := lifecycleServerOfMCP(t, ctx, conn, principal, project, mcpID)
+	server, err := mcpserversrepo.New(conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: target.McpServerID, ProjectID: project.ID})
 	require.NoError(t, err)
-	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{ID: registration.McpEndpointID.UUID, ProjectID: project.ID})
+	endpoint, err := mcpendpointsrepo.New(conn).GetMCPEndpointByID(ctx, mcpendpointsrepo.GetMCPEndpointByIDParams{ID: target.McpEndpointID, ProjectID: project.ID})
 	require.NoError(t, err)
 	return server.Name.String, server.Slug.String, endpoint.Slug
 }
@@ -125,8 +128,8 @@ func TestRemoteRegistrationUsesTheServerNameForItsAddress(t *testing.T) {
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
-	reg := newInspectedRemoteRegistrar(store, &testRegistrationGate{enabled: true}, namedRemoteInspector("https://remote.example.test/mcp", "Linear"))
-	callCtx := ContextWithPrincipal(ctx, principal)
+	reg := newInspectedRemoteRegistrar(t, store, &testRegistrationGate{enabled: true}, namedRemoteInspector("https://remote.example.test/mcp", "Linear"))
+	callCtx := liveServerCallContext(ctx, principal)
 
 	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, reg, "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,
@@ -155,9 +158,9 @@ func TestRemoteRegistrationKeepsTheWholeNameWhenItFits(t *testing.T) {
 	require.NoError(t, err)
 	orgSlug := organizationSlug(t, ctx, conn, principal)
 	name := strings.Repeat("a", maxPlatformEndpointSlugLength-len(orgSlug)-len("-"))
-	reg := newInspectedRemoteRegistrar(store, &testRegistrationGate{enabled: true}, namedRemoteInspector("https://remote.example.test/mcp", name))
+	reg := newInspectedRemoteRegistrar(t, store, &testRegistrationGate{enabled: true}, namedRemoteInspector("https://remote.example.test/mcp", name))
 
-	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, ContextWithPrincipal(ctx, principal), reg, "register_remote_mcp", map[string]any{
+	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, liveServerCallContext(ctx, principal), reg, "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,
 		"remote_url":      "https://remote.example.test/mcp",
 		"idempotency_key": "readable-full-name",
@@ -182,16 +185,16 @@ func TestRemoteRegistrationAddsASuffixWhenTheReadableAddressIsTaken(t *testing.T
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
 	gate := &testRegistrationGate{enabled: true}
-	callCtx := ContextWithPrincipal(ctx, principal)
+	callCtx := liveServerCallContext(ctx, principal)
 	orgSlug := organizationSlug(t, ctx, conn, principal)
 
-	first, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, newInspectedRemoteRegistrar(store, gate, namedRemoteInspector("https://remote.example.test/mcp", "Linear")), "register_remote_mcp", map[string]any{
+	first, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, newInspectedRemoteRegistrar(t, store, gate, namedRemoteInspector("https://remote.example.test/mcp", "Linear")), "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,
 		"remote_url":      "https://remote.example.test/mcp",
 		"idempotency_key": "readable-collision-first",
 	})
 	require.NoError(t, err)
-	second, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, newInspectedRemoteRegistrar(store, gate, namedRemoteInspector("https://mirror.example.test/mcp", "linear")), "register_remote_mcp", map[string]any{
+	second, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, newInspectedRemoteRegistrar(t, store, gate, namedRemoteInspector("https://mirror.example.test/mcp", "linear")), "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,
 		"remote_url":      "https://mirror.example.test/mcp",
 		"idempotency_key": "readable-collision-second",
@@ -220,8 +223,8 @@ func TestRemoteRegistrationRetryIgnoresAChangedServerName(t *testing.T) {
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
 	inspector := namedRemoteInspector("https://remote.example.test/mcp", "Linear")
-	reg := newInspectedRemoteRegistrar(store, &testRegistrationGate{enabled: true}, inspector)
-	callCtx := ContextWithPrincipal(ctx, principal)
+	reg := newInspectedRemoteRegistrar(t, store, &testRegistrationGate{enabled: true}, inspector)
+	callCtx := liveServerCallContext(ctx, principal)
 	args := map[string]any{
 		"project_slug":    project.Slug,
 		"remote_url":      "https://remote.example.test/mcp",
@@ -253,8 +256,8 @@ func TestInventorySearchFindsAServerNamedByItsUpstreamBySourceURL(t *testing.T) 
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
-	reg := newInspectedRemoteRegistrar(store, &testRegistrationGate{enabled: true}, namedRemoteInspector("https://remote.example.test/mcp", "Linear"))
-	callCtx := ContextWithPrincipal(ctx, principal)
+	reg := newInspectedRemoteRegistrar(t, store, &testRegistrationGate{enabled: true}, namedRemoteInspector("https://remote.example.test/mcp", "Linear"))
+	callCtx := liveServerCallContext(ctx, principal)
 
 	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, reg, "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,
@@ -289,9 +292,9 @@ func newNeverCheckedServer(t *testing.T, dbName string, limiter Limiter, prober 
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
 	gate := &testRegistrationGate{enabled: true}
-	reg := newRemoteRegistrar(store, gate, "https://remote.example.test/mcp")
-	registerReadinessTools(reg, NewReadinessService(store, gate, limiter, allowBudget(), prober))
-	callCtx := ContextWithPrincipal(ctx, principal)
+	reg := newRemoteRegistrar(t, store, gate, "https://remote.example.test/mcp")
+	registerReadinessTools(reg, liveServerRegistrations(t, conn, store, gate, NewReadinessService(store, gate, limiter, allowBudget(), prober)))
+	callCtx := liveServerCallContext(ctx, principal)
 
 	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, reg, "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,
@@ -383,9 +386,9 @@ func TestInventorySearchMatchesTheSourceURL(t *testing.T) {
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
 	gate := &testRegistrationGate{enabled: true}
-	reg := newRemoteRegistrar(store, gate, "https://remote.example.test/mcp")
-	mirrorReg := newRemoteRegistrar(store, gate, "https://mirror.example.test/mcp")
-	callCtx := ContextWithPrincipal(ctx, principal)
+	reg := newRemoteRegistrar(t, store, gate, "https://remote.example.test/mcp")
+	mirrorReg := newRemoteRegistrar(t, store, gate, "https://mirror.example.test/mcp")
+	callCtx := liveServerCallContext(ctx, principal)
 
 	// Added first so that, without exact URL ranking, it would sort first.
 	_, err = invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, mirrorReg, "register_remote_mcp", map[string]any{
@@ -450,8 +453,8 @@ func TestRemoteRegistrationToolReportsAServerAlreadyInTheProject(t *testing.T) {
 	principal, project := seedRegistrationLifecycle(t, ctx, conn)
 	store, err := NewRegistrationStore(conn)
 	require.NoError(t, err)
-	reg := newRemoteRegistrar(store, &testRegistrationGate{enabled: true}, "https://remote.example.test/mcp")
-	callCtx := ContextWithPrincipal(ctx, principal)
+	reg := newRemoteRegistrar(t, store, &testRegistrationGate{enabled: true}, "https://remote.example.test/mcp")
+	callCtx := liveServerCallContext(ctx, principal)
 	register := func(key string) RegisterRemoteMCPToolOutput {
 		out, err := invokeTool[RegisterRemoteMCPToolOutput](t, callCtx, reg, "register_remote_mcp", map[string]any{
 			"project_slug":    project.Slug,
@@ -510,11 +513,10 @@ func TestReadinessToolRechecksAServerWhoseCheckHasExpired(t *testing.T) {
 	require.Equal(t, int32(3), prober.calls.Load())
 }
 
-// Every tool names an MCP server by mcp_id and resolves its Platform setup
-// record itself. A server built outside Platform setup and an unknown ID are
-// each refused with their own reason, which names the refused tool, and nothing
-// is changed. Who added a server does not matter: any member the tool's RBAC
-// check admits acts on it.
+// Every tool names an MCP server by mcp_id and resolves the live server
+// itself. An unknown ID and a server the caller may not see are refused alike,
+// and nothing is changed. Who added a server does not matter: any member the
+// RBAC check on that server admits acts on it.
 func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 	t.Parallel()
 
@@ -532,13 +534,14 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 	registrations := newRegistrationService(testCatalog{}, gate, store).
 		WithDirectRemoteInspector(namedRemoteInspector("https://remote.example.test/mcp", "")).
 		WithIdentityProviderAttachment(attachment).
-		WithDashboardURL(dashboardURL)
+		WithDashboardURL(dashboardURL).
+		WithCardReadAccess(testAuthzEngine(t, conn))
 	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
 	registerRemoteRegistrationTool(reg, registrations)
 	registerIdentityProviderTool(reg, registrations)
-	registerReadinessTools(reg, NewReadinessService(store, gate, allowOperationLimiter{}, allowBudget(), &countingCatalogReadinessProber{}))
+	registerReadinessTools(reg, liveServerRegistrations(t, conn, store, gate, NewReadinessService(store, gate, allowOperationLimiter{}, allowBudget(), &countingCatalogReadinessProber{})))
 
-	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, ContextWithPrincipal(ctx, principal), reg, "register_remote_mcp", map[string]any{
+	remote, err := invokeTool[RegisterRemoteMCPToolOutput](t, liveServerCallContext(ctx, principal), reg, "register_remote_mcp", map[string]any{
 		"project_slug":    project.Slug,
 		"remote_url":      "https://remote.example.test/mcp",
 		"idempotency_key": "mcp-id-refusals",
@@ -546,25 +549,13 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, remote.MCPID)
 
-	// The seeded server was built in the dashboard, so it has no setup record.
-	rows, err := platformrepo.New(conn).ListPlatformMCPInventoryAuthorizationCandidates(ctx, principal.OrganizationID)
-	require.NoError(t, err)
-	var dashboardMCPID string
-	for _, row := range rows {
-		if row.ProjectID == project.ID && row.ID.String() != remote.MCPID {
-			dashboardMCPID = row.ID.String()
-			break
-		}
-	}
-	require.NotEmpty(t, dashboardMCPID)
-
 	otherMember := seedSecondMemberConnection(t, ctx, conn, principal)
 
 	type refusal struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
-	refuse := func(caller Principal, tool, mcpID string) refusal {
+	refuse := func(callCtx context.Context, tool, mcpID string) refusal {
 		t.Helper()
 		arguments := map[string]any{"project_slug": project.Slug, "mcp_id": mcpID}
 		if tool == "attach_platform_mcp_identity_provider" {
@@ -572,7 +563,7 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 		}
 		encoded, err := json.Marshal(arguments)
 		require.NoError(t, err)
-		_, err = descriptorByName(t, reg, tool).Invoke(ContextWithPrincipal(ctx, caller), encoded)
+		_, err = descriptorByName(t, reg, tool).Invoke(callCtx, encoded)
 		refused, ok := errors.AsType[*ToolRefusalError](err)
 		require.True(t, ok, "%s: expected a refusal, got %v", tool, err)
 		var payload refusal
@@ -581,23 +572,46 @@ func TestMCPIDToolsRefuseServersTheCallerCannotActOn(t *testing.T) {
 	}
 
 	for _, tool := range []string{"get_mcp_readiness", "get_mcp_repair_plan", "attach_platform_mcp_identity_provider"} {
-		notAdded := refuse(principal, tool, dashboardMCPID)
-		require.Equal(t, "not_added_through_setup", notAdded.Code, tool)
-		require.Contains(t, notAdded.Message, "not added through Platform setup, so "+tool+" does not apply", tool)
+		hidden := refuse(platformMemberContext(ctx, otherMember), tool, remote.MCPID)
+		require.Equal(t, "mcp_not_found", hidden.Code, tool)
+		require.Contains(t, hidden.Message, "so "+tool+" cannot act on it", tool)
 
-		require.Equal(t, "mcp_not_found", refuse(principal, tool, uuid.NewString()).Code, tool)
-		require.Equal(t, "mcp_not_found", refuse(principal, tool, "not-an-id").Code, tool)
+		admin := liveServerCallContext(ctx, principal)
+		require.Equal(t, "mcp_not_found", refuse(admin, tool, uuid.NewString()).Code, tool)
+		require.Equal(t, "mcp_not_found", refuse(admin, tool, "not-an-id").Code, tool)
 	}
 	require.Empty(t, attachment.attachedProjects(), "no refused call connects a sign-in provider")
 
 	// The member who added the server and another member both act on it by
 	// the same mcp_id.
 	for _, caller := range []Principal{principal, otherMember} {
-		readiness, err := invokeTool[GetMCPReadinessToolOutput](t, ContextWithPrincipal(ctx, caller), reg, "get_mcp_readiness", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID})
+		readiness, err := invokeTool[GetMCPReadinessToolOutput](t, liveServerCallContext(ctx, caller), reg, "get_mcp_readiness", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID})
 		require.NoError(t, err)
 		require.Equal(t, remote.MCPID, readiness.MCPID)
 	}
-	attached, err := invokeTool[AttachPlatformMCPIdentityProviderToolOutput](t, ContextWithPrincipal(ctx, principal), reg, "attach_platform_mcp_identity_provider", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID, "confirmed": true})
+
+	// A caller whose connection was rotated since it authenticated is refused,
+	// both on an existing server and when adding one.
+	stale := principal
+	rotated := uuid.New()
+	_, err = platformrepo.New(conn).RotatePlatformMCPConnectionGeneration(ctx, platformrepo.RotatePlatformMCPConnectionGenerationParams{
+		ActiveGeneration:       rotated,
+		ReauthorizedAt:         timestamp(time.Now().UTC()),
+		AuthorizationExpiresAt: timestamp(time.Now().UTC().Add(90 * 24 * time.Hour)),
+		ConnectionID:           connectionIDFromPrincipal(t, principal),
+		OrganizationID:         principal.OrganizationID,
+	})
+	require.NoError(t, err)
+	_, err = invokeTool[GetMCPReadinessToolOutput](t, liveServerCallContext(ctx, stale), reg, "get_mcp_readiness", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID})
+	require.Error(t, err)
+	_, err = invokeTool[RegisterRemoteMCPToolOutput](t, liveServerCallContext(ctx, stale), reg, "register_remote_mcp", map[string]any{
+		"project_slug":    project.Slug,
+		"remote_url":      "https://other.example.test/mcp",
+		"idempotency_key": "mcp-id-refusals-stale",
+	})
+	require.Error(t, err)
+	principal.Generation = rotated.String()
+	attached, err := invokeTool[AttachPlatformMCPIdentityProviderToolOutput](t, liveServerCallContext(ctx, principal), reg, "attach_platform_mcp_identity_provider", map[string]any{"project_slug": project.Slug, "mcp_id": remote.MCPID, "confirmed": true})
 	require.NoError(t, err)
 	require.Equal(t, remote.MCPID, attached.MCPID)
 	require.Equal(t, []string{project.Slug}, attachment.attachedProjects())

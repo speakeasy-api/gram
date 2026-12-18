@@ -16,10 +16,7 @@ import (
 // chained credential, not an interactive session, authorizes the caller.
 const ProviderAuthorizationIdentityChaining = "identity_chaining"
 
-const (
-	providerAuthorizationFingerprintDomain = "platform-mcp-provider-authorization-v1"
-	assistantReadinessFingerprintDomain    = "platform-mcp-assistant-readiness-v1"
-)
+const providerAuthorizationFingerprintDomain = "platform-mcp-provider-authorization-v1"
 
 // ProviderAuthorizationClientCredential is the Absence of an identity whose
 // authorization is the credential a self outbound session client holds for
@@ -64,11 +61,11 @@ func ClientCredentialProbeReadiness(authorization remotesessions.ResolvedAuthori
 }
 
 // ProviderAuthorizationIdentity contains the durable, non-secret identity of
-// the shared provider authorization used for one Platform MCP registration.
+// the shared provider authorization one caller uses for one MCP server.
 type ProviderAuthorizationIdentity struct {
 	OrganizationID         string
 	Subject                urn.SessionSubject
-	RegistrationID         uuid.UUID
+	McpServerID            uuid.UUID
 	RemoteSessionID        uuid.UUID
 	RemoteSessionUpdatedAt time.Time
 	RemoteSessionClientID  uuid.UUID
@@ -76,27 +73,17 @@ type ProviderAuthorizationIdentity struct {
 	Absence                string
 }
 
-// assistantReadinessFingerprint scopes a provider authorization fingerprint to
-// the connectionless assistant actor that observed it. The legacy readiness
-// unique index treats all NULL connections as identical, so this additional
-// opaque key prevents cross-user collisions until that index can be retired.
-func assistantReadinessFingerprint(providerFingerprint, userID string, surface ActingSurface) string {
-	payload := assistantReadinessFingerprintDomain + "\x00" + providerFingerprint + "\x00" + userID + "\x00" + string(surface)
-	digest := sha256.Sum256([]byte(payload))
-	return hex.EncodeToString(digest[:])
-}
-
 // ProviderAuthorizationFingerprint returns an opaque value suitable for
 // readiness persistence. It intentionally excludes access and refresh tokens.
 func ProviderAuthorizationFingerprint(identity ProviderAuthorizationIdentity) (string, error) {
-	if identity.OrganizationID == "" || identity.Subject.IsZero() || identity.RegistrationID == uuid.Nil {
+	if identity.OrganizationID == "" || identity.Subject.IsZero() || identity.McpServerID == uuid.Nil {
 		return "", ErrReadinessInvalid
 	}
 
 	payload := providerAuthorizationFingerprintDomain + "\x00" +
 		identity.OrganizationID + "\x00" +
 		identity.Subject.String() + "\x00" +
-		identity.RegistrationID.String() + "\x00"
+		identity.McpServerID.String() + "\x00"
 	switch identity.Absence {
 	case "":
 		if identity.RemoteSessionID == uuid.Nil || identity.RemoteSessionUpdatedAt.IsZero() || identity.RemoteSessionClientID == uuid.Nil || identity.RemoteSessionIssuerID == uuid.Nil {

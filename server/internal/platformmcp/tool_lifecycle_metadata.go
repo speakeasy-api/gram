@@ -37,7 +37,7 @@ func registerLifecycleMetadataTool(reg *Registrar, registrations *RegistrationSe
 		if err != nil {
 			return nil, UpdateMCPMetadataToolOutput{}, err
 		}
-		registrationID, err := registrations.registrationIDForMCP(ctx, principal, input.ProjectSlug, input.MCPID, "update_mcp_metadata")
+		mcpID, err := registrations.mcpServerIDForTool(ctx, principal, input.ProjectSlug, input.MCPID, "update_mcp_metadata", true)
 		if err != nil {
 			if toolResult, ok := operationBudgetToolResult(err); ok {
 				return toolResult, UpdateMCPMetadataToolOutput{}, nil
@@ -45,7 +45,7 @@ func registerLifecycleMetadataTool(reg *Registrar, registrations *RegistrationSe
 			return nil, UpdateMCPMetadataToolOutput{}, err
 		}
 		result, err := registrations.UpdateMCPMetadata(ctx, principal, UpdateMCPMetadataInput{
-			ProjectSlug: input.ProjectSlug, RegistrationID: registrationID, MCPID: input.MCPID,
+			ProjectSlug: input.ProjectSlug, MCPID: mcpID,
 			Name: input.Name, ExpectedVersion: input.ExpectedVersion, IdempotencyKey: input.IdempotencyKey,
 		})
 		if err != nil {

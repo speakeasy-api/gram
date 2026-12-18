@@ -562,7 +562,7 @@ func TestFirstRunToolsFitHostBudget(t *testing.T) {
 	registerCatalogRegistrationTool(reg, &RegistrationService{})
 	registerRemoteRegistrationTool(reg, &RegistrationService{})
 	registerFindMCPTool(reg, nil, "first-run-budget")
-	registerReadinessTools(reg, &ReadinessService{})
+	registerReadinessTools(reg, &RegistrationService{readiness: &ReadinessService{}})
 	registerPluginTools(reg, &PluginsService{})
 	registerSearchDocsTool(reg, nil, OperationBudget{})
 	catalogue, err := connectTestClient(t, reg.server).ListTools(t.Context(), nil)

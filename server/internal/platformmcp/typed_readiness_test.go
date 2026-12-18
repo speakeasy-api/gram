@@ -100,7 +100,7 @@ func TestCatalogReadinessRejectsStaleRegisteredTarget(t *testing.T) {
 	f := seedChainedCatalogFixtureClient(t, ctx, conn)
 	serverID := typedCatalogServer(t, ctx, conn, f, 1)
 	prober := NewRemoteMCPReadinessProber(aivendorstest.NewStore(), testenv.NewLogger(t), conn, testenv.NewEncryptionClient(t), f.policy, f.sessions)
-	_, err = prober.ProbeCatalogReadiness(ctx, f.principal, f.projectID, f.registrationID, serverID, f.remoteID, uuid.New(), uuid.New(), uuid.New())
+	_, err = prober.ProbeCatalogReadiness(ctx, f.principal, f.projectID, serverID, f.remoteID, uuid.New(), uuid.New(), uuid.New())
 	require.ErrorIs(t, err, ErrReadinessInvalid)
 }
 

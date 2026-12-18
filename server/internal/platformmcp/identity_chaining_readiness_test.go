@@ -73,7 +73,6 @@ type chainedCatalogFixture struct {
 	remoteURL           string
 	userSessionIssuerID uuid.UUID
 	remoteIssuerID      uuid.UUID
-	registrationID      uuid.UUID
 	serverID            uuid.UUID
 	sessions            *remotesessions.ChallengeManager
 	policy              *guardian.Policy
@@ -128,7 +127,7 @@ func seedChainedCatalogFixtureClient(t *testing.T, ctx context.Context, conn *pg
 
 	return chainedCatalogFixture{
 		principal: principal, projectID: project.ID, remoteID: remote.ID, remoteURL: remoteURL,
-		userSessionIssuerID: userIssuer.ID, remoteIssuerID: remoteIssuer.ID, registrationID: uuid.New(), sessions: sessions, policy: policy,
+		userSessionIssuerID: userIssuer.ID, remoteIssuerID: remoteIssuer.ID, sessions: sessions, policy: policy,
 	}
 }
 
@@ -138,7 +137,7 @@ func (f chainedCatalogFixture) probe(t *testing.T, conn *pgxpool.Pool, governor 
 	if governor != nil {
 		prober = prober.WithIdentityChaining(governor)
 	}
-	result, err := prober.ProbeCatalogReadiness(t.Context(), f.principal, f.projectID, f.registrationID, f.serverID, f.remoteID, f.userSessionIssuerID, uuid.New(), uuid.New())
+	result, err := prober.ProbeCatalogReadiness(t.Context(), f.principal, f.projectID, f.serverID, f.remoteID, f.userSessionIssuerID, uuid.New(), uuid.New())
 	require.NoError(t, err)
 	return result
 }

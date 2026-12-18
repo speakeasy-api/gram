@@ -3,6 +3,7 @@ package plugins_test
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,9 +59,7 @@ func TestShippedPreBootstrapHooksPublicationLifecycle(t *testing.T) {
 					return nil
 				}))
 			}
-			for name, content := range historical {
-				f.mock.lastPushedFiles[name] = content
-			}
+			maps.Copy(f.mock.lastPushedFiles, historical)
 			f.mock.lastPushedFiles[".claude-plugin/marketplace.json"] = []byte(`{"name":"synthetic-marketplace","plugins":[{"name":"synthetic-example-observability","source":"./synthetic-example-observability"}]}`)
 			q := pluginsrepo.New(f.ti.conn)
 			require.NoError(t, q.SetPublicationMetadataFixture(ctx, pluginsrepo.SetPublicationMetadataFixtureParams{ProjectID: f.projectID, McpFingerprints: original.PublishedMcpFingerprints, HooksConfig: []byte(`{"published_marketplace_name":"synthetic-marketplace"}`)}))

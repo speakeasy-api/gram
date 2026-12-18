@@ -12,11 +12,14 @@ import (
 
 	agentsrepo "github.com/speakeasy-api/gram/server/internal/agents/repo"
 	"github.com/speakeasy-api/gram/server/internal/authz"
+	"github.com/speakeasy-api/gram/server/internal/authztest"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	organizationsrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
+	"github.com/speakeasy-api/gram/server/internal/thirdparty/workos"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 	usersrepo "github.com/speakeasy-api/gram/server/internal/users/repo"
 )
@@ -103,6 +106,25 @@ func demoteScopedChat(t *testing.T, ctx context.Context, conn *pgxpool.Pool, pro
 		Title:          pgtype.Text{},
 	})
 	require.NoError(t, err)
+}
+
+// testAuthzEngine is the RBAC engine tools use to check a caller's access to
+// the MCP server an mcp_id names.
+func testAuthzEngine(t *testing.T, conn *pgxpool.Pool) *authz.Engine {
+	t.Helper()
+	return authz.NewEngine(testenv.NewLogger(t), conn, authztest.ChallengeLoggingAlwaysDisabled, workos.NewStubClient())
+}
+
+// liveServerCallContext is a tool call by an organization administrator who
+// may read and change every MCP server, with principal attached.
+func liveServerCallContext(ctx context.Context, principal Principal) context.Context {
+	ctx = contextvalues.WithAuthenticatedActor(ctx, &contextvalues.AuthContext{ActiveOrganizationID: principal.OrganizationID, UserID: principal.UserID}, urn.NewPrincipal(urn.PrincipalTypeUser, principal.UserID))
+	grants := []authz.Grant{
+		authz.NewGrant(authz.ScopeOrgAdmin, principal.OrganizationID),
+		authz.NewGrant(authz.ScopeMCPRead, authz.WildcardResource),
+		authz.NewGrant(authz.ScopeMCPWrite, authz.WildcardResource),
+	}
+	return ContextWithPrincipal(authz.GrantsToContext(ctx, grants), principal)
 }
 
 // platformMemberContext is the context the external Platform MCP endpoint

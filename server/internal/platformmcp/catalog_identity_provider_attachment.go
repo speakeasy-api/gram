@@ -58,7 +58,7 @@ type CatalogIdentityProviderAttachmentResult struct {
 // neither the tool caller nor the browser supplies a client id, client secret,
 // OAuth code, token, or other credential.
 type CatalogIdentityProviderAttachment interface {
-	Attach(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogIdentityProviderAttachmentResult, error)
+	Attach(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID) (CatalogIdentityProviderAttachmentResult, error)
 }
 
 type CatalogIdentityProviderAttachmentService struct {
@@ -82,13 +82,13 @@ func NewCatalogIdentityProviderAttachmentService(logger *slog.Logger, meterProvi
 // MCP source, creates a project-owned outbound session issuer/client when needed,
 // and offers it on the registered server. Retrying recognizes an existing
 // offer for the discovered provider on that exact server.
-func (s *CatalogIdentityProviderAttachmentService) Attach(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogIdentityProviderAttachmentResult, error) {
-	if s == nil || s.db == nil || s.identity == nil || s.policy == nil || s.serverURL == nil || principal.UserID == "" || principal.OrganizationID == "" || project.ID == uuid.Nil || registrationID == uuid.Nil {
+func (s *CatalogIdentityProviderAttachmentService) Attach(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID) (CatalogIdentityProviderAttachmentResult, error) {
+	if s == nil || s.db == nil || s.identity == nil || s.policy == nil || s.serverURL == nil || principal.UserID == "" || principal.OrganizationID == "" || project.ID == uuid.Nil || mcpServerID == uuid.Nil {
 		return CatalogIdentityProviderAttachmentResult{}, ErrIdentityProviderAttachmentUnavailable
 	}
 
 	// A dynamic registration may not have a portable delete API. Serialize the
-	// exact user/project/registration operation across server processes so two
+	// exact user/project/server operation across server processes so two
 	// simultaneous confirmations cannot register duplicate outbound session clients.
 	lockTx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -101,12 +101,12 @@ func (s *CatalogIdentityProviderAttachmentService) Attach(ctx context.Context, p
 		SubjectUrn:     userSubjectURN(principal.UserID),
 		ProjectID:      project.ID.String(),
 		Operation:      "attach_identity_provider",
-		IdempotencyKey: registrationID.String(),
+		IdempotencyKey: mcpServerID.String(),
 	}); err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("lock identity-provider attachment: %w", err)
 	}
 
-	result, err := s.attachLocked(ctx, lockQ, principal, project, registrationID)
+	result, err := s.attachLocked(ctx, lockQ, principal, project, mcpServerID)
 	if err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, err
 	}
@@ -116,19 +116,19 @@ func (s *CatalogIdentityProviderAttachmentService) Attach(ctx context.Context, p
 	return result, nil
 }
 
-func (s *CatalogIdentityProviderAttachmentService) attachLocked(ctx context.Context, lockQ *platformrepo.Queries, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogIdentityProviderAttachmentResult, error) {
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(s.db), principal, project.ID, registrationID)
+func (s *CatalogIdentityProviderAttachmentService) attachLocked(ctx context.Context, lockQ *platformrepo.Queries, principal Principal, project ResolvedProject, mcpServerID uuid.UUID) (CatalogIdentityProviderAttachmentResult, error) {
+	server, err := lifecycleServer(ctx, platformrepo.New(s.db), principal, project.ID, mcpServerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CatalogIdentityProviderAttachmentResult{}, ErrRegistrationInvalid
 	}
 	if err != nil {
-		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("load platform mcp identity-provider registration: %w", err)
+		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("load platform mcp identity-provider server: %w", err)
 	}
-	if (!isBrowserCatalogProviderKey(registration.CatalogProvider) && registration.CatalogProvider != directRemoteProviderKey) || registration.Status != registrationStatusRegistered || !registrationComponentsComplete(registration) {
+	if !lifecycleServerComplete(server) {
 		return CatalogIdentityProviderAttachmentResult{}, ErrIdentityProviderAttachmentUnsupported
 	}
 
-	remote, err := remotemcprepo.New(s.db).GetServerByID(ctx, remotemcprepo.GetServerByIDParams{ID: registration.RemoteMcpServerID.UUID, ProjectID: project.ID})
+	remote, err := remotemcprepo.New(s.db).GetServerByID(ctx, remotemcprepo.GetServerByIDParams{ID: server.RemoteMcpServerID.UUID, ProjectID: project.ID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CatalogIdentityProviderAttachmentResult{}, ErrRegistrationInvalid
 	}
@@ -155,7 +155,7 @@ func (s *CatalogIdentityProviderAttachmentService) attachLocked(ctx context.Cont
 		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("lock identity-provider issuer attachment: %w", err)
 	}
 
-	attached, err := s.checkExistingOffer(ctx, principal, project, registration, metadata.Issuer)
+	attached, err := s.checkExistingOffer(ctx, principal, project, server, metadata.Issuer)
 	if err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, err
 	}
@@ -179,7 +179,7 @@ func (s *CatalogIdentityProviderAttachmentService) attachLocked(ctx context.Cont
 	}
 	registrationResource.ScopesSupported = append([]string(nil), resourceMetadata.ScopesSupported...)
 	registrationResource.Live = true
-	commit := s.identity.Prepare(attachmentIdentityPlan(principal, project, registrationID, registration.UserSessionIssuerID.UUID, registration.McpServerID.UUID, metadata, existing, reuse, remote.Url, resourceMetadata, registrationResource))
+	commit := s.identity.Prepare(attachmentIdentityPlan(principal, project, mcpServerID, server.UserSessionIssuerID.UUID, server.McpServerID, metadata, existing, reuse, remote.Url, resourceMetadata, registrationResource))
 	if err := commit.Preflight(ctx); err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, attachmentCommitError("check identity-provider attachment", err)
 	}
@@ -198,10 +198,10 @@ func (s *CatalogIdentityProviderAttachmentService) attachLocked(ctx context.Cont
 	defer func() { _ = tx.Rollback(ctx) }()
 	// The server row is locked ahead of the issuer, the order MCP server
 	// updates take, because the commit associates the server with its client.
-	if err := lockCatalogOfferTarget(ctx, tx.DB(), principal, project.ID, registration); err != nil {
+	if err := lockCatalogOfferTarget(ctx, tx.DB(), principal, project.ID, server); err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, err
 	}
-	attached, err = s.matchingAttachment(ctx, tx.DB(), principal.OrganizationID, project, registration.McpServerID.UUID, metadata.Issuer)
+	attached, err = s.matchingAttachment(ctx, tx.DB(), principal.OrganizationID, project, server.McpServerID, metadata.Issuer)
 	if err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, err
 	}
@@ -252,7 +252,7 @@ func (s *CatalogIdentityProviderAttachmentService) discoverSupportedIssuerMetada
 
 // checkExistingOffer validates the target under the same writer locks as the
 // final commit before accepting an existing offer or registering a new client.
-func (s *CatalogIdentityProviderAttachmentService) checkExistingOffer(ctx context.Context, principal Principal, project ResolvedProject, registration platformrepo.PlatformMcpCatalogRegistration, issuerURL string) (bool, error) {
+func (s *CatalogIdentityProviderAttachmentService) checkExistingOffer(ctx context.Context, principal Principal, project ResolvedProject, server platformrepo.GetPlatformMCPLifecycleServerRow, issuerURL string) (bool, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("begin identity-provider offer check: %w", err)
@@ -261,31 +261,31 @@ func (s *CatalogIdentityProviderAttachmentService) checkExistingOffer(ctx contex
 	if err := authclientbackfill.LockEMAWriterScope(ctx, tx, principal.OrganizationID, []uuid.UUID{project.ID}); err != nil {
 		return false, fmt.Errorf("lock identity-provider offer scope: %w", err)
 	}
-	if err := lockCatalogOfferTarget(ctx, tx, principal, project.ID, registration); err != nil {
+	if err := lockCatalogOfferTarget(ctx, tx, principal, project.ID, server); err != nil {
 		return false, err
 	}
-	return s.matchingAttachment(ctx, tx, principal.OrganizationID, project, registration.McpServerID.UUID, issuerURL)
+	return s.matchingAttachment(ctx, tx, principal.OrganizationID, project, server.McpServerID, issuerURL)
 }
 
-func lockCatalogOfferTarget(ctx context.Context, tx pgx.Tx, principal Principal, projectID uuid.UUID, registration platformrepo.PlatformMcpCatalogRegistration) error {
-	current, err := lifecycleRegistration(ctx, platformrepo.New(tx), principal, projectID, registration.ID)
+func lockCatalogOfferTarget(ctx context.Context, tx pgx.Tx, principal Principal, projectID uuid.UUID, server platformrepo.GetPlatformMCPLifecycleServerRow) error {
+	current, err := lifecycleServer(ctx, platformrepo.New(tx), principal, projectID, server.McpServerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrRegistrationInvalid
 	}
 	if err != nil {
-		return fmt.Errorf("reload registered mcp source: %w", err)
+		return fmt.Errorf("reload mcp server: %w", err)
 	}
-	if current.Status != registrationStatusRegistered || current.McpServerID != registration.McpServerID || current.RemoteMcpServerID != registration.RemoteMcpServerID || current.UserSessionIssuerID != registration.UserSessionIssuerID || current.McpEndpointID != registration.McpEndpointID {
+	if !lifecycleServerComplete(current) || current.RemoteMcpServerID != server.RemoteMcpServerID || current.UserSessionIssuerID != server.UserSessionIssuerID || current.McpEndpointID != server.McpEndpointID {
 		return ErrIdentityProviderAttachmentConflict
 	}
-	locked, err := mcpserversrepo.New(tx).LockMCPServerByIDAndProjectID(ctx, mcpserversrepo.LockMCPServerByIDAndProjectIDParams{ID: registration.McpServerID.UUID, ProjectID: projectID})
+	locked, err := mcpserversrepo.New(tx).LockMCPServerByIDAndProjectID(ctx, mcpserversrepo.LockMCPServerByIDAndProjectIDParams{ID: server.McpServerID, ProjectID: projectID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrRegistrationInvalid
 	}
 	if err != nil {
 		return fmt.Errorf("lock registered mcp server: %w", err)
 	}
-	if locked.Visibility == "disabled" || locked.RemoteMcpServerID != registration.RemoteMcpServerID || locked.UserSessionIssuerID != registration.UserSessionIssuerID {
+	if locked.Visibility == "disabled" || locked.RemoteMcpServerID != server.RemoteMcpServerID || locked.UserSessionIssuerID != server.UserSessionIssuerID {
 		return ErrIdentityProviderAttachmentConflict
 	}
 	return nil
@@ -363,14 +363,14 @@ func (s *CatalogIdentityProviderAttachmentService) reusableIssuer(ctx context.Co
 // provider is set up through a Client ID Metadata Document when it supports
 // one, the same path the dashboard's automatic setup takes. A provider offering
 // neither leaves the registration needing manual setup.
-func attachmentIdentityPlan(principal Principal, project ResolvedProject, registrationID, userSessionIssuerID, mcpServerID uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata, existing remotesessionsrepo.RemoteSessionIssuer, reuse bool, resourceURL string, resourceMetadata wellknown.OAuthProtectedResourceMetadata, registrationResource remotesessions.ResourceScopes) remotesessions.IdentityPlan {
+func attachmentIdentityPlan(principal Principal, project ResolvedProject, attachmentKey, userSessionIssuerID, mcpServerID uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata, existing remotesessionsrepo.RemoteSessionIssuer, reuse bool, resourceURL string, resourceMetadata wellknown.OAuthProtectedResourceMetadata, registrationResource remotesessions.ResourceScopes) remotesessions.IdentityPlan {
 	var provider remotesessions.ProviderChoice
 	var allowCIMD bool
 	if reuse {
 		provider = remotesessions.UseProvider(existing.ID)
 		allowCIMD = !attachmentCanUseDynamicRegistration(existing.RegistrationEndpoint.String, existing.TokenEndpointAuthMethodsSupported)
 	} else {
-		provider = remotesessions.CreateProvider(discoveredIssuerParams(principal, project, registrationID, metadata))
+		provider = remotesessions.CreateProvider(discoveredIssuerParams(principal, project, attachmentKey, metadata))
 		allowCIMD = !attachmentCanUseDynamicRegistration(metadata.RegistrationEndpoint, metadata.TokenEndpointAuthMethodsSupported)
 	}
 	return remotesessions.IdentityPlan{
@@ -416,11 +416,11 @@ func attachmentCommitError(what string, err error) error {
 // discoveredIssuerParams describes a new project-owned issuer for a discovered
 // authorization server. It carries authorization-server data only; the
 // resource's display members live on the client.
-func discoveredIssuerParams(principal Principal, project ResolvedProject, registrationID uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata) remotesessionsrepo.CreateRemoteSessionIssuerParams {
+func discoveredIssuerParams(principal Principal, project ResolvedProject, attachmentKey uuid.UUID, metadata wellknown.DiscoveredIssuerMetadata) remotesessionsrepo.CreateRemoteSessionIssuerParams {
 	return remotesessionsrepo.CreateRemoteSessionIssuerParams{
 		ProjectID:                           conv.ToNullUUID(project.ID),
 		OrganizationID:                      conv.ToPGText(principal.OrganizationID),
-		Slug:                                attachmentIssuerSlug(registrationID),
+		Slug:                                attachmentIssuerSlug(attachmentKey),
 		Issuer:                              metadata.Issuer,
 		Name:                                conv.ToPGText("Authorization server"),
 		LogoAssetID:                         uuid.NullUUID{},
@@ -479,8 +479,8 @@ func identityProviderRegistrationError(reg remotesessions.Registration) error {
 	return fmt.Errorf("register identity-provider client: %w", ErrIdentityProviderAttachmentUnavailable)
 }
 
-func attachmentIssuerSlug(registrationID uuid.UUID) string {
-	sum := sha256.Sum256([]byte(registrationID.String()))
+func attachmentIssuerSlug(attachmentKey uuid.UUID) string {
+	sum := sha256.Sum256([]byte(attachmentKey.String()))
 	return "platform-mcp-auto-" + hex.EncodeToString(sum[:8])
 }
 

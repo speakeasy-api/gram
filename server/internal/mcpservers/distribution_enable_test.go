@@ -3,7 +3,6 @@ package mcpservers_test
 import (
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_servers"
@@ -18,7 +17,7 @@ func TestUpdateMcpServer_EnableEndpointlessDirectRemoteSkipsAdmission(t *testing
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	created, remoteID := createDisabledRemoteServer(t, ctx, ti, *authCtx.ProjectID, "Endpointless direct remote")
-	seedBlockedDirectRemoteDistribution(t, ctx, ti, uuid.MustParse(created.ID))
+	enableDistributionAdmission(t, ti)
 	plugin, err := pluginsrepo.New(ti.conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{
 		OrganizationID: authCtx.ActiveOrganizationID, ProjectID: *authCtx.ProjectID,
 	})

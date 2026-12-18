@@ -81,12 +81,12 @@ func registerCatalogRegistrationTool(reg *Registrar, registrations *Registration
 		dashboardSetupURL := ""
 		if isBrowserCatalogProviderKey(result.ProviderKey) {
 			dashboardSetupURL, err = registrations.DashboardSetupURL(ctx, principal, DashboardSetupURLInput{
-				ProjectSlug:    result.Project.Slug,
-				RegistrationID: result.Registration,
-				NextAction:     nextAction,
+				ProjectSlug: result.Project.Slug,
+				MCPID:       result.MCPID,
+				NextAction:  nextAction,
 			})
 			if err != nil {
-				// The registration has already committed. A failed setup link must
+				// The server has already been added. A failed setup link must
 				// not report the add as failed and prompt a duplicate retry; the
 				// caller can still continue setup from the dashboard.
 				registrations.telemetry.Record(ctx, LifecycleEvent{Operation: "registration", Phase: "complete", Outcome: lifecycleOutcome(err), State: ""})
@@ -96,7 +96,7 @@ func registerCatalogRegistrationTool(reg *Registrar, registrations *Registration
 				dashboardSetupURL = ""
 			}
 		}
-		return cardResult(serverCard(result.ServerName, registrations.cardLogo(ctx, principal, result.Project, result.Registration), result.Project, nextAction, dashboardSetupURL, result.Receipt.AlreadyRegistered, "")), RegisterCatalogMCPToolOutput{
+		return cardResult(serverCard(result.ServerName, registrations.cardLogo(ctx, principal, result.Project, result.MCPID), result.Project, nextAction, dashboardSetupURL, result.Receipt.AlreadyRegistered, "")), RegisterCatalogMCPToolOutput{
 			ProjectSlug:         result.Project.Slug,
 			ProviderKey:         result.ProviderKey,
 			CatalogRef:          result.CatalogRef,
@@ -139,7 +139,7 @@ func registerRemoteRegistrationTool(reg *Registrar, registrations *RegistrationS
 			}
 			return nil, RegisterRemoteMCPToolOutput{}, err
 		}
-		return cardResult(serverCard(result.ServerName, registrations.cardLogo(ctx, principal, result.Project, result.Registration), result.Project, result.NextAction, result.DashboardSetupURL, result.Receipt.AlreadyRegistered, result.RemoteURL)), RegisterRemoteMCPToolOutput{
+		return cardResult(serverCard(result.ServerName, registrations.cardLogo(ctx, principal, result.Project, result.MCPID), result.Project, result.NextAction, result.DashboardSetupURL, result.Receipt.AlreadyRegistered, result.RemoteURL)), RegisterRemoteMCPToolOutput{
 			ProjectSlug:                 result.Project.Slug,
 			CanonicalURL:                result.RemoteURL,
 			ReceiptID:                   result.Receipt.ID.String(),

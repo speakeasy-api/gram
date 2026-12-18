@@ -20,7 +20,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcpapproval"
 	approvalrepo "github.com/speakeasy-api/gram/server/internal/mcpapproval/repo"
-	platformrepo "github.com/speakeasy-api/gram/server/internal/platformmcp/repo"
 	pluginsrepo "github.com/speakeasy-api/gram/server/internal/plugins/repo"
 	riskrepo "github.com/speakeasy-api/gram/server/internal/risk/repo"
 	"github.com/speakeasy-api/gram/server/internal/shadowmcp"
@@ -50,23 +49,13 @@ func seedReadyDirectRemoteDistributionTarget(t *testing.T, ctx context.Context, 
 	}
 	receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
 	require.NoError(t, err)
-	receipt, err = store.ConvergeRegistration(ctx, principal, project, request, receipt)
+	receipt, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, shadowReviewFixtureURL)
 	require.NoError(t, err)
-	_, err = store.CompleteRegistrationWithRemoteURL(ctx, principal, project, request, receipt, shadowReviewFixtureURL)
-	require.NoError(t, err)
-	registration, err := platformrepo.New(conn).GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
-	require.NoError(t, err)
-	require.True(t, registration.McpServerID.Valid)
-	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{ProjectID: project.ID, RegistrationID: registration.ID, ProviderAuthorizationFingerprint: "fixture-readiness"}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
+	require.True(t, receipt.McpServerID.Valid)
+	_, err = store.RecordReadiness(ctx, principal, ReadinessBinding{ProjectID: project.ID, McpServerID: receipt.McpServerID.UUID, ProviderAuthorizationFingerprint: "fixture-readiness"}, ReadinessReady, "fixture", time.Now().UTC(), time.Now().UTC().Add(time.Hour))
 	require.NoError(t, err)
 	principal.Surface = SurfacePlatformMCP
-	return principal, project, registration.McpServerID.UUID
+	return principal, project, receipt.McpServerID.UUID
 }
 
 func seedBlockingShadowMCPPolicy(t *testing.T, ctx context.Context, conn *pgxpool.Pool, principal Principal, project ResolvedProject, name string) {
@@ -111,7 +100,7 @@ func signedInAs(ctx context.Context, principal Principal, admin bool) context.Co
 	if admin {
 		return authztest.WithAdminGrants(ctx)
 	}
-	return authz.GrantsToContext(ctx, []authz.Grant{})
+	return authz.GrantsToContext(ctx, []authz.Grant{authz.NewGrant(authz.ScopeMCPRead, authz.WildcardResource)})
 }
 
 // An organization administrator distributing a server added by URL is the
@@ -135,9 +124,10 @@ func TestDistributionByAnAdministratorIsRecordedAsTheShadowMCPApproval(t *testin
 
 	// A request without an acting user, and one from a signed-in member who is
 	// not an organization administrator, keep being refused: the Platform MCP
-	// surface alone proves nothing.
+	// surface alone proves nothing. Without an acting user the server's RBAC
+	// check refuses before Shadow MCP is consulted.
 	_, err = service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
-	require.ErrorIs(t, err, ErrDistributionBlockedPendingApproval)
+	require.Error(t, err)
 	_, err = service.Distribute(signedInAs(ctx, principal, false), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.ErrorIs(t, err, ErrDistributionBlockedPendingApproval)
 	servers, err := pluginsrepo.New(conn).ListPluginServers(ctx, plugin.ID)
@@ -198,7 +188,7 @@ func TestDistributionAdmitsADirectRemoteURLWithoutABlockPolicy(t *testing.T) {
 	require.NoError(t, err)
 	service, core := newShadowApprovalDistribution(t, conn, "open")
 
-	attached, err := service.Distribute(ctx, principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
+	attached, err := service.Distribute(signedInAs(ctx, principal, false), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: mcpServerID, Plugin: plugin.Slug})
 	require.NoError(t, err)
 	require.True(t, attached.AttachmentLive)
 	require.NotNil(t, attached.ShadowMCP)

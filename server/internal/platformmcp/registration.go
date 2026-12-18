@@ -72,17 +72,12 @@ var (
 	// ErrMCPServerNotFound is an mcp_id that names no live MCP server in the
 	// named project.
 	ErrMCPServerNotFound = errors.New("platform mcp server not found in project")
-
-	// ErrMCPNotAddedThroughSetup is an MCP server with no Platform setup
-	// record: it was built in the dashboard, from an OpenAPI document, or
-	// from functions, so the operations that act on that record do not apply.
-	ErrMCPNotAddedThroughSetup = errors.New("platform mcp server was not added through platform setup")
 )
 
 // mcpTargetError refuses an operation on the MCP server an agent named by
 // mcp_id, and names that operation so the refusal can say what was refused.
 type mcpTargetError struct {
-	// err is ErrMCPServerNotFound or ErrMCPNotAddedThroughSetup.
+	// err is ErrMCPServerNotFound.
 	err error
 
 	// operation is the name of the Platform MCP tool that was refused.
@@ -113,14 +108,16 @@ type ResolvedProject struct {
 }
 
 type OperationReceipt struct {
-	ID             uuid.UUID
-	RegistrationID uuid.NullUUID
-	Status         string
-	ResultCode     string
-	ResultPayload  []byte
-	InputHash      string
-	ExpiresAt      time.Time
-	Replayed       bool
+	ID uuid.UUID
+	// McpServerID is the MCP server a completed register operation added or
+	// found already added to the project.
+	McpServerID   uuid.NullUUID
+	Status        string
+	ResultCode    string
+	ResultPayload []byte
+	InputHash     string
+	ExpiresAt     time.Time
+	Replayed      bool
 	// AlreadyRegistered is set when this request found the MCP server already
 	// fully added to the project, so nothing new was created.
 	AlreadyRegistered bool
@@ -175,59 +172,30 @@ func (s *RegistrationStore) ResolveProject(ctx context.Context, organizationID, 
 	return ResolvedProject{ID: row.ID, Name: row.Name, Slug: row.Slug}, nil
 }
 
-// RegistrationIDForMCP resolves the Platform setup record behind the MCP
-// server an agent names by mcp_id, for the tool named by operation. Agents
-// never see that record: every tool that acts on it takes mcp_id and resolves
-// it here. The newest live record wins, as in the inventory. Who added the
-// server does not matter; the tool's RBAC check has already admitted the
-// caller. A server with no record is refused with a reason the agent can
-// relay. The operation itself still checks the caller's live connection.
-func (s *RegistrationStore) RegistrationIDForMCP(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (string, error) {
+// MCPServerForTool resolves the live MCP server an agent names by mcp_id, for
+// the tool named by operation. It checks only that the server is live in the
+// named project: the caller authorizes the tool's access to it.
+func (s *RegistrationStore) MCPServerForTool(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (ResolvedProject, uuid.UUID, error) {
 	if s == nil || s.db == nil {
-		return "", ErrRegistrationUnavailable
+		return ResolvedProject{}, uuid.Nil, ErrRegistrationUnavailable
 	}
 	project, err := s.ResolveProject(ctx, principal.OrganizationID, projectSlug)
 	if err != nil {
-		return "", err
+		return ResolvedProject{}, uuid.Nil, err
+	}
+	if err := requireLiveConnection(ctx, platformrepo.New(s.db), principal); err != nil {
+		return ResolvedProject{}, uuid.Nil, err
 	}
 	serverID, err := uuid.Parse(strings.TrimSpace(mcpID))
 	if err != nil {
-		return "", &mcpTargetError{err: ErrMCPServerNotFound, operation: operation}
+		return ResolvedProject{}, uuid.Nil, &mcpTargetError{err: ErrMCPServerNotFound, operation: operation}
 	}
-	row, err := platformrepo.New(s.db).GetPlatformMCPServerRegistrationForCaller(ctx, platformrepo.GetPlatformMCPServerRegistrationForCallerParams{
-		OrganizationID: principal.OrganizationID,
-		McpServerID:    serverID,
-		ProjectID:      project.ID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", &mcpTargetError{err: ErrMCPServerNotFound, operation: operation}
+	if _, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: serverID, ProjectID: project.ID}); errors.Is(err, pgx.ErrNoRows) {
+		return ResolvedProject{}, uuid.Nil, &mcpTargetError{err: ErrMCPServerNotFound, operation: operation}
+	} else if err != nil {
+		return ResolvedProject{}, uuid.Nil, fmt.Errorf("resolve platform mcp server: %w", err)
 	}
-	if err != nil {
-		return "", fmt.Errorf("resolve platform mcp server registration: %w", err)
-	}
-	if row.RegistrationID == uuid.Nil {
-		return "", &mcpTargetError{err: ErrMCPNotAddedThroughSetup, operation: operation}
-	}
-	return row.RegistrationID.String(), nil
-}
-
-// ResolveRegistrationMCPID returns the MCP server a lifecycle-bound
-// registration created, which is the ID agents use for it.
-func (s *RegistrationStore) ResolveRegistrationMCPID(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (uuid.UUID, error) {
-	if s == nil || s.db == nil || registrationID == uuid.Nil {
-		return uuid.Nil, ErrRegistrationInvalid
-	}
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(s.db), principal, project.ID, registrationID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, ErrRegistrationInvalid
-	}
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("resolve platform mcp registration server: %w", err)
-	}
-	if !registration.McpServerID.Valid {
-		return uuid.Nil, ErrRegistrationUnavailable
-	}
-	return registration.McpServerID.UUID, nil
+	return project, serverID, nil
 }
 
 // ServerName is the saved name of an MCP server, or fallback when it has none.
@@ -261,30 +229,30 @@ func (s *RegistrationStore) EligibleCatalogRegistrationTarget(ctx context.Contex
 	return eligible, nil
 }
 
-// ResolveRegistrationPendingSecretFields projects the persisted secret-header
-// state without reading or decrypting secret values. It is used for idempotent
-// registration replays so the agent is not sent back to dashboard setup after
-// the user has already completed it there.
-func (s *RegistrationStore) ResolveRegistrationPendingSecretFields(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID, declared []CatalogConfigurationField) ([]CatalogConfigurationField, error) {
-	if s == nil || s.db == nil || registrationID == uuid.Nil {
+// ResolveServerPendingSecretFields projects the persisted secret-header state
+// of an MCP server's remote source without reading or decrypting secret
+// values. It is used when a server was already added, so the agent is not sent
+// back to dashboard setup after the user has already completed it there.
+func (s *RegistrationStore) ResolveServerPendingSecretFields(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID, declared []CatalogConfigurationField) ([]CatalogConfigurationField, error) {
+	if s == nil || s.db == nil || mcpServerID == uuid.Nil {
 		return nil, ErrRegistrationInvalid
 	}
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(s.db), principal, project.ID, registrationID)
+	server, err := lifecycleServer(ctx, platformrepo.New(s.db), principal, project.ID, mcpServerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrRegistrationInvalid
 	}
 	if err != nil {
-		return nil, fmt.Errorf("resolve platform mcp registration secret setup state: %w", err)
+		return nil, fmt.Errorf("resolve platform mcp server secret setup state: %w", err)
 	}
-	if registration.Status != registrationStatusRegistered || !registrationComponentsComplete(registration) || !registration.RemoteMcpServerID.Valid {
+	if !server.RemoteMcpServerID.Valid {
 		return nil, ErrRegistrationInvalid
 	}
 	headers, err := remotemcprepo.New(s.db).ListServerHeaders(ctx, remotemcprepo.ListServerHeadersParams{
-		RemoteMcpServerID: registration.RemoteMcpServerID.UUID,
+		RemoteMcpServerID: server.RemoteMcpServerID.UUID,
 		ProjectID:         project.ID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list platform mcp registration headers: %w", err)
+		return nil, fmt.Errorf("list platform mcp server headers: %w", err)
 	}
 	configured := make(map[string]bool, len(headers))
 	for _, header := range headers {
@@ -299,58 +267,28 @@ func (s *RegistrationStore) ResolveRegistrationPendingSecretFields(ctx context.C
 	return pending, nil
 }
 
-func (s *RegistrationStore) ResolveRegistrationCatalogIdentity(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (CatalogCandidate, error) {
-	if s == nil || s.db == nil || registrationID == uuid.Nil {
-		return CatalogCandidate{}, ErrRegistrationInvalid
-	}
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(s.db), principal, project.ID, registrationID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return CatalogCandidate{}, ErrRegistrationInvalid
-	}
-	if err != nil {
-		return CatalogCandidate{}, fmt.Errorf("resolve platform mcp registration catalogue identity: %w", err)
-	}
-	if registration.CatalogProvider == "" || registration.CatalogReference == "" {
-		return CatalogCandidate{}, ErrRegistrationInvalid
-	}
-	return CatalogCandidate{ProviderKey: registration.CatalogProvider, CatalogRef: registration.CatalogReference}, nil
-}
-
-// ResolveRegistrationDashboardSetup derives the only dashboard continuation
-// target from the lifecycle-bound private resources. The agent never receives
-// the Remote MCP source URL or configuration values.
-func (s *RegistrationStore) ResolveRegistrationDashboardSetup(ctx context.Context, principal Principal, project ResolvedProject, registrationID uuid.UUID) (RegistrationDashboardSetup, error) {
-	if s == nil || s.db == nil || registrationID == uuid.Nil {
+// ResolveServerDashboardSetup derives the only dashboard continuation target
+// for a fully set-up MCP server. The agent never receives the Remote MCP source
+// URL or configuration values.
+func (s *RegistrationStore) ResolveServerDashboardSetup(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID) (RegistrationDashboardSetup, error) {
+	if s == nil || s.db == nil || mcpServerID == uuid.Nil {
 		return RegistrationDashboardSetup{}, ErrRegistrationInvalid
 	}
-	registration, err := lifecycleRegistration(ctx, platformrepo.New(s.db), principal, project.ID, registrationID)
+	server, err := lifecycleServer(ctx, platformrepo.New(s.db), principal, project.ID, mcpServerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RegistrationDashboardSetup{}, ErrRegistrationInvalid
 	}
 	if err != nil {
-		return RegistrationDashboardSetup{}, fmt.Errorf("resolve platform mcp dashboard setup registration: %w", err)
+		return RegistrationDashboardSetup{}, fmt.Errorf("resolve platform mcp dashboard setup server: %w", err)
 	}
-	if registration.Status != registrationStatusRegistered || !registrationComponentsComplete(registration) || !registration.McpServerID.Valid {
+	if !lifecycleServerComplete(server) {
 		return RegistrationDashboardSetup{}, ErrRegistrationInvalid
 	}
 	organization, err := organizationsrepo.New(s.db).GetOrganizationMetadata(ctx, principal.OrganizationID)
 	if err != nil {
 		return RegistrationDashboardSetup{}, fmt.Errorf("resolve platform mcp dashboard organization: %w", err)
 	}
-	server, err := mcpserversrepo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
-		ID:        registration.McpServerID.UUID,
-		ProjectID: project.ID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return RegistrationDashboardSetup{}, ErrRegistrationInvalid
-	}
-	if err != nil {
-		return RegistrationDashboardSetup{}, fmt.Errorf("resolve platform mcp dashboard server: %w", err)
-	}
-	if !server.RemoteMcpServerID.Valid || server.RemoteMcpServerID.UUID != registration.RemoteMcpServerID.UUID || !server.UserSessionIssuerID.Valid || server.UserSessionIssuerID.UUID != registration.UserSessionIssuerID.UUID {
-		return RegistrationDashboardSetup{}, ErrRegistrationInvalid
-	}
-	mcpServerRoute := mcpservers.DashboardRouteParam(server.Slug.String, server.ID)
+	mcpServerRoute := mcpservers.DashboardRouteParam(server.Slug.String, server.McpServerID)
 	if organization.Slug == "" || mcpServerRoute == "" {
 		return RegistrationDashboardSetup{}, ErrRegistrationInvalid
 	}
@@ -358,9 +296,8 @@ func (s *RegistrationStore) ResolveRegistrationDashboardSetup(ctx context.Contex
 }
 
 // BeginReceipt atomically establishes the 24-hour idempotency boundary. It
-// never creates a registration: callers first resolve catalog data outside a
-// transaction, then use ConvergeRegistration to create or reuse the desired
-// registration state.
+// never adds a server: callers first resolve catalog data outside a
+// transaction, then use CompleteRegistration to add or find the MCP server.
 func (s *RegistrationStore) BeginReceipt(ctx context.Context, principal Principal, project ResolvedProject, request CatalogRegistrationRequest, now time.Time) (OperationReceipt, error) {
 	if s == nil || s.db == nil {
 		return OperationReceipt{}, ErrUnavailable
@@ -422,7 +359,6 @@ func (s *RegistrationStore) BeginReceipt(ctx context.Context, principal Principa
 	receipt, err = q.CreatePlatformMCPOperationReceipt(ctx, platformrepo.CreatePlatformMCPOperationReceiptParams{
 		OrganizationID:       principal.OrganizationID,
 		ProjectID:            project.ID,
-		RegistrationID:       uuid.NullUUID{},
 		ConnectionID:         connectionID,
 		ConnectionGeneration: generation,
 		UserID:               conv.ToPGText(principal.UserID),
@@ -443,186 +379,21 @@ func (s *RegistrationStore) BeginReceipt(ctx context.Context, principal Principa
 	return operationReceiptFromRow(receipt, false), nil
 }
 
-// ConvergeRegistration creates or reuses the active desired-state registration
-// in one transaction. It intentionally leaves the receipt pending: only the
-// later private-component convergence can complete the receipt and record the
-// registration_succeeded milestone.
-func (s *RegistrationStore) ConvergeRegistration(ctx context.Context, principal Principal, project ResolvedProject, request CatalogRegistrationRequest, receipt OperationReceipt) (OperationReceipt, error) {
-	if s == nil || s.db == nil {
-		return OperationReceipt{}, ErrUnavailable
-	}
-	if err := validateCatalogRegistrationRequest(principal, project, request); err != nil {
-		return OperationReceipt{}, err
-	}
-	if receipt.ID == uuid.Nil {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-	connectionID, generation, err := principalConnection(principal)
-	if err != nil {
-		return OperationReceipt{}, err
-	}
-
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return OperationReceipt{}, fmt.Errorf("begin platform mcp registration convergence: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	q := platformrepo.New(tx)
-	receiptLock := platformrepo.LockPlatformMCPOperationReceiptParams{
-		OrganizationID: principal.OrganizationID,
-		SubjectUrn:     userSubjectURN(principal.UserID),
-		ProjectID:      project.ID.String(),
-		Operation:      operationRegisterCatalogMCP,
-		IdempotencyKey: request.IdempotencyKey,
-	}
-	if err := q.LockPlatformMCPOperationReceipt(ctx, receiptLock); err != nil {
-		return OperationReceipt{}, fmt.Errorf("lock platform mcp registration convergence receipt: %w", err)
-	}
-	storedReceipt, err := q.GetPlatformMCPOperationReceipt(ctx, platformrepo.GetPlatformMCPOperationReceiptParams{
-		OrganizationID: receiptLock.OrganizationID,
-		UserID:         conv.ToPGText(principal.UserID),
-		SubjectUrn:     receiptLock.SubjectUrn,
-		ProjectID:      project.ID,
-		Operation:      receiptLock.Operation,
-		IdempotencyKey: receiptLock.IdempotencyKey,
-	})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return OperationReceipt{}, fmt.Errorf("load platform mcp registration convergence receipt: %w", err)
-	}
-	if errors.Is(err, pgx.ErrNoRows) || storedReceipt.ID != receipt.ID || storedReceipt.InputHash != request.InputHash {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-	if storedReceipt.Status == receiptStatusSucceeded {
-		if err := tx.Commit(ctx); err != nil {
-			return OperationReceipt{}, fmt.Errorf("commit platform mcp registration convergence replay: %w", err)
-		}
-		return operationReceiptFromRow(storedReceipt, true), nil
-	}
-	if storedReceipt.Status != receiptStatusPending {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-	if _, err := q.LockLivePlatformMCPProjectForRegistration(ctx, platformrepo.LockLivePlatformMCPProjectForRegistrationParams{
-		ProjectID:      project.ID,
-		OrganizationID: principal.OrganizationID,
-	}); errors.Is(err, pgx.ErrNoRows) {
-		return OperationReceipt{}, ErrTargetIneligible
-	} else if err != nil {
-		return OperationReceipt{}, fmt.Errorf("lock live platform mcp registration project: %w", err)
-	}
-	if err := q.LockPlatformMCPCatalogRegistration(ctx, platformrepo.LockPlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID.String(),
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	}); err != nil {
-		return OperationReceipt{}, fmt.Errorf("lock platform mcp catalog registration: %w", err)
-	}
-	eligible, err := q.IsPlatformMCPCatalogRegistrationTargetEligible(ctx, platformrepo.IsPlatformMCPCatalogRegistrationTargetEligibleParams{
-		ProjectID:      project.ID,
-		OrganizationID: principal.OrganizationID,
-	})
-	if err != nil {
-		return OperationReceipt{}, fmt.Errorf("recheck platform mcp registration target eligibility: %w", err)
-	}
-	if !eligible {
-		return OperationReceipt{}, ErrTargetIneligible
-	}
-
-	registration, err := q.GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
-	if err == nil && registration.McpServerID.Valid {
-		// The MCP server may have been deleted outside Platform MCP, for example
-		// in the dashboard, which leaves this registration pointing at it.
-		// Reusing it would report a server nobody can see, so retire it and add
-		// the catalogue server again from scratch.
-		_, serverErr := mcpserversrepo.New(tx).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{
-			ID:        registration.McpServerID.UUID,
-			ProjectID: project.ID,
-		})
-		switch {
-		case errors.Is(serverErr, pgx.ErrNoRows):
-			// The same live-connection check as every other lifecycle action;
-			// a caller whose connection fails it falls through to the check
-			// below and is refused.
-			if _, lifecycleErr := lifecycleRegistration(ctx, q, principal, project.ID, registration.ID); errors.Is(lifecycleErr, pgx.ErrNoRows) {
-				break
-			} else if lifecycleErr != nil {
-				return OperationReceipt{}, fmt.Errorf("authorize retiring platform mcp catalog registration: %w", lifecycleErr)
-			}
-			if err := q.RetirePlatformMCPCatalogRegistration(ctx, platformrepo.RetirePlatformMCPCatalogRegistrationParams{
-				ID:             registration.ID,
-				OrganizationID: principal.OrganizationID,
-				ProjectID:      project.ID,
-			}); err != nil {
-				return OperationReceipt{}, fmt.Errorf("retire platform mcp catalog registration with deleted server: %w", err)
-			}
-			err = pgx.ErrNoRows
-		case serverErr != nil:
-			return OperationReceipt{}, fmt.Errorf("check platform mcp catalog registration server: %w", serverErr)
-		}
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		registration, err = q.CreatePlatformMCPCatalogRegistration(ctx, platformrepo.CreatePlatformMCPCatalogRegistrationParams{
-			OrganizationID:       principal.OrganizationID,
-			ProjectID:            project.ID,
-			SourceKind:           request.SourceKind,
-			CatalogProvider:      request.CatalogProvider,
-			CatalogReference:     request.CatalogReference,
-			Status:               registrationStatusPending,
-			ConnectionID:         connectionID,
-			ConnectionGeneration: generation,
-			UserID:               conv.ToPGText(principal.UserID),
-			ActingSurface:        conv.ToPGText(string(principal.surface())),
-		})
-		if err != nil {
-			return OperationReceipt{}, fmt.Errorf("create platform mcp catalog registration: %w", err)
-		}
-	} else if err != nil {
-		return OperationReceipt{}, fmt.Errorf("get active platform mcp catalog registration: %w", err)
-	}
-	ownedRegistration, err := lifecycleRegistration(ctx, q, principal, project.ID, registration.ID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-	if err != nil {
-		return OperationReceipt{}, fmt.Errorf("authorize platform mcp registration convergence: %w", err)
-	}
-	if ownedRegistration.ID != registration.ID {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-
-	attachedReceipt, err := q.AttachPlatformMCPOperationReceiptRegistration(ctx, platformrepo.AttachPlatformMCPOperationReceiptRegistrationParams{
-		RegistrationID: uuid.NullUUID{UUID: registration.ID, Valid: true},
-		ID:             storedReceipt.ID,
-		OrganizationID: principal.OrganizationID,
-	})
-	if err != nil {
-		return OperationReceipt{}, fmt.Errorf("attach platform mcp registration receipt: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return OperationReceipt{}, fmt.Errorf("commit platform mcp registration convergence: %w", err)
-	}
-	return operationReceiptFromRow(attachedReceipt, receipt.Replayed), nil
-}
-
-// CompleteRegistration creates the local, private component stack only after a
-// reviewed catalog adapter has validated the remote endpoint. It does not call
-// management handlers, create plugin rows, or publish packages.
-// CompleteRegistration resolves private resources from one server-validated
-// catalogue configuration. Tests and older internal callers use
-// CompleteRegistrationWithRemoteURL to build the equivalent empty configuration.
+// CompleteRegistration adds the local, private component stack for one
+// server-validated remote URL, or finds the live MCP server in the project that
+// already proxies the same endpoint. It does not call management handlers,
+// create plugin rows, or publish packages. Tests use
+// CompleteRegistrationWithRemoteURL to build the equivalent empty
+// configuration.
 func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal Principal, project ResolvedProject, request CatalogRegistrationRequest, receipt OperationReceipt, configuration resolvedCatalogConfiguration) (OperationReceipt, error) {
 	if s == nil || s.db == nil {
 		return OperationReceipt{}, ErrUnavailable
 	}
-	if err := validateCatalogRegistrationRequest(principal, project, request); err != nil || receipt.ID == uuid.Nil || !receipt.RegistrationID.Valid || !validRegistrationRemoteURL(configuration.remoteURL) || (request.SourceKind == directRemoteSourceKind && !validDirectRemoteRegistrationURL(configuration.remoteURL)) {
+	if err := validateCatalogRegistrationRequest(principal, project, request); err != nil || receipt.ID == uuid.Nil || !validRegistrationRemoteURL(configuration.remoteURL) || (request.SourceKind == directRemoteSourceKind && !validDirectRemoteRegistrationURL(configuration.remoteURL)) {
+		return OperationReceipt{}, ErrRegistrationInvalid
+	}
+	endpointKey, ok := catalogEndpointKey(configuration.remoteURL)
+	if !ok {
 		return OperationReceipt{}, ErrRegistrationInvalid
 	}
 	if _, _, err := principalConnection(principal); err != nil {
@@ -660,7 +431,7 @@ func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal 
 		}
 		return OperationReceipt{}, fmt.Errorf("load platform mcp component receipt: %w", err)
 	}
-	if storedReceipt.ID != receipt.ID || storedReceipt.InputHash != request.InputHash || !storedReceipt.RegistrationID.Valid || storedReceipt.RegistrationID.UUID != receipt.RegistrationID.UUID {
+	if storedReceipt.ID != receipt.ID || storedReceipt.InputHash != request.InputHash {
 		return OperationReceipt{}, ErrRegistrationInvalid
 	}
 	if storedReceipt.Status == receiptStatusSucceeded {
@@ -687,14 +458,19 @@ func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal 
 	} else if err != nil {
 		return OperationReceipt{}, fmt.Errorf("lock live platform mcp component project: %w", err)
 	}
-	if err := q.LockPlatformMCPCatalogRegistration(ctx, platformrepo.LockPlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID.String(),
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
+	// Two concurrent adds of the same endpoint serialize here, so the second
+	// finds the first's server rather than adding another.
+	if err := q.LockPlatformMCPRemoteURLRegistration(ctx, platformrepo.LockPlatformMCPRemoteURLRegistrationParams{
+		OrganizationID: principal.OrganizationID,
+		ProjectID:      project.ID.String(),
+		EndpointKey:    endpointKey,
 	}); err != nil {
-		return OperationReceipt{}, fmt.Errorf("lock platform mcp component registration: %w", err)
+		return OperationReceipt{}, fmt.Errorf("lock platform mcp remote url registration: %w", err)
+	}
+	// The request may have waited on inspection or a lock: recheck that the
+	// caller's connection was not revoked or rotated meanwhile.
+	if err := requireLiveConnection(ctx, q, principal); err != nil {
+		return OperationReceipt{}, err
 	}
 	eligible, err := q.IsPlatformMCPCatalogRegistrationTargetEligible(ctx, platformrepo.IsPlatformMCPCatalogRegistrationTargetEligibleParams{
 		ProjectID:      project.ID,
@@ -706,107 +482,103 @@ func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal 
 	if !eligible {
 		return OperationReceipt{}, ErrTargetIneligible
 	}
-	registration, err := q.GetActivePlatformMCPCatalogRegistration(ctx, platformrepo.GetActivePlatformMCPCatalogRegistrationParams{
-		OrganizationID:   principal.OrganizationID,
-		ProjectID:        project.ID,
-		SourceKind:       request.SourceKind,
-		CatalogProvider:  request.CatalogProvider,
-		CatalogReference: request.CatalogReference,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return OperationReceipt{}, ErrRegistrationInvalid
-		}
-		return OperationReceipt{}, fmt.Errorf("load platform mcp component registration: %w", err)
-	}
-	if registration.ID != storedReceipt.RegistrationID.UUID {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-	ownedRegistration, err := lifecycleRegistration(ctx, q, principal, project.ID, registration.ID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-	if err != nil {
-		return OperationReceipt{}, fmt.Errorf("authorize platform mcp component convergence: %w", err)
-	}
-	if ownedRegistration.ID != registration.ID {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
 
-	componentsCreated := false
-	if registrationComponentsComplete(registration) {
-		if registration.Status != registrationStatusRegistered {
-			return OperationReceipt{}, ErrRegistrationInvalid
-		}
-	} else if registrationComponentsEmpty(registration) && registration.Status == registrationStatusPending {
-		registration, err = s.createPrivateRegistrationComponents(ctx, tx, project, registration, configuration)
+	existing, err := liveServerForEndpoint(ctx, q, principal.OrganizationID, project.ID, endpointKey)
+	if err != nil {
+		return OperationReceipt{}, err
+	}
+	resultCode := receiptResultAlreadyRegistered
+	var created createdRegistrationComponents
+	serverID := existing
+	if serverID == uuid.Nil {
+		created, err = s.createPrivateRegistrationComponents(ctx, tx, principal.OrganizationID, project, request.SourceKind, configuration)
 		if err != nil {
 			return OperationReceipt{}, err
 		}
-		componentsCreated = true
-	} else {
-		return OperationReceipt{}, ErrRegistrationInvalid
-	}
-
-	resultCode := receiptResultRegistered
-	if !componentsCreated {
-		resultCode = receiptResultAlreadyRegistered
+		serverID = created.mcpServerID
+		resultCode = receiptResultRegistered
 	}
 	completedReceipt, err := q.CompletePlatformMCPOperationReceipt(ctx, platformrepo.CompletePlatformMCPOperationReceiptParams{
-		RegistrationID: storedReceipt.RegistrationID,
+		McpServerID:    uuid.NullUUID{UUID: serverID, Valid: true},
 		Status:         receiptStatusSucceeded,
 		ResultCode:     optionalText(resultCode),
+		ResultPayload:  nil,
 		ID:             storedReceipt.ID,
 		OrganizationID: principal.OrganizationID,
 	})
 	if err != nil {
 		return OperationReceipt{}, fmt.Errorf("complete platform mcp component receipt: %w", err)
 	}
-	if componentsCreated {
-		if err := audit.NewLogger().LogPlatformMcpRegistrationCreate(ctx, tx, audit.LogPlatformMcpRegistrationCreateEvent{
-			OrganizationID:             principal.OrganizationID,
-			ProjectID:                  project.ID,
-			Actor:                      urn.NewPrincipal(urn.PrincipalTypeUser, principal.UserID),
-			PlatformMcpRegistrationURN: urn.NewPlatformMcpRegistration(registration.ID),
-			CatalogProvider:            registration.CatalogProvider,
-			CatalogReference:           registration.CatalogReference,
-			RemoteMcpServerURN:         urn.NewRemoteMcpServer(registration.RemoteMcpServerID.UUID),
-			UserSessionIssuerURN:       urn.NewUserSessionIssuer(registration.UserSessionIssuerID.UUID),
-			McpServerURN:               urn.NewMcpServer(registration.McpServerID.UUID),
-			McpEndpointURN:             urn.NewMcpEndpoint(registration.McpEndpointID.UUID),
+	if existing == uuid.Nil {
+		if err := audit.NewLogger().LogMcpServerCreate(ctx, tx, audit.LogMcpServerCreateEvent{
+			OrganizationID:   principal.OrganizationID,
+			ProjectID:        project.ID,
+			Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, principal.UserID),
+			ActorDisplayName: nil,
+			ActorSlug:        nil,
+			McpServerURN:     urn.NewMcpServer(created.mcpServerID),
+			McpServerName:    created.name,
+			McpServerSlug:    created.slug,
 		}); err != nil {
-			return OperationReceipt{}, fmt.Errorf("record platform mcp component convergence audit event: %w", err)
+			return OperationReceipt{}, fmt.Errorf("record platform mcp server create audit event: %w", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return OperationReceipt{}, fmt.Errorf("commit platform mcp component convergence: %w", err)
 	}
-	if componentsCreated && s.icons != nil {
+	if existing == uuid.Nil && s.icons != nil {
 		// The result card shows the logo, so the fetch finishes before the
 		// card is built. It stores the image as a project asset, which needs
 		// the project-scoped auth context.
 		iconCtx := contextvalues.SetAuthContext(ctx, &contextvalues.AuthContext{ActiveOrganizationID: principal.OrganizationID, UserID: principal.UserID, ProjectID: &project.ID})
-		s.icons.SetDefaultRemoteServerIcon(iconCtx, project.ID, registration.McpServerID.UUID, registration.RemoteMcpServerID.UUID)
+		s.icons.SetDefaultRemoteServerIcon(iconCtx, project.ID, created.mcpServerID, created.remoteMCPServerID)
 	}
 	return operationReceiptFromRow(completedReceipt, receipt.Replayed), nil
+}
+
+// liveServerForEndpoint is the oldest live MCP server in the project whose
+// remote source names the same endpoint, or uuid.Nil when there is none.
+func liveServerForEndpoint(ctx context.Context, q *platformrepo.Queries, organizationID string, projectID uuid.UUID, endpointKey string) (uuid.UUID, error) {
+	rows, err := q.ListPlatformMCPProjectRemoteServerURLs(ctx, platformrepo.ListPlatformMCPProjectRemoteServerURLsParams{
+		OrganizationID: organizationID,
+		ProjectID:      projectID,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("list platform mcp project remote servers: %w", err)
+	}
+	for _, row := range rows {
+		if key, ok := catalogEndpointKey(row.RemoteUrl); ok && key == endpointKey {
+			return row.McpServerID, nil
+		}
+	}
+	return uuid.Nil, nil
+}
+
+// createdRegistrationComponents names the private stack one registration
+// added.
+type createdRegistrationComponents struct {
+	remoteMCPServerID uuid.UUID
+	mcpServerID       uuid.UUID
+	name              string
+	slug              string
 }
 
 func (s *RegistrationStore) CompleteRegistrationWithRemoteURL(ctx context.Context, principal Principal, project ResolvedProject, request CatalogRegistrationRequest, receipt OperationReceipt, remoteURL string) (OperationReceipt, error) {
 	return s.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: remoteURL})
 }
 
-func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Context, tx pgx.Tx, project ResolvedProject, registration platformrepo.PlatformMcpCatalogRegistration, configuration resolvedCatalogConfiguration) (platformrepo.PlatformMcpCatalogRegistration, error) {
+func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Context, tx pgx.Tx, organizationID string, project ResolvedProject, sourceKind string, configuration resolvedCatalogConfiguration) (createdRegistrationComponents, error) {
 	remoteID, err := uuid.NewV7()
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("generate platform mcp remote source id: %w", err)
+		return createdRegistrationComponents{}, fmt.Errorf("generate platform mcp remote source id: %w", err)
 	}
 	suffix, err := newRegistrationComponentSuffix()
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, err
+		return createdRegistrationComponents{}, err
 	}
-	organization, err := organizationsrepo.New(tx).GetOrganizationMetadata(ctx, registration.OrganizationID)
+	organization, err := organizationsrepo.New(tx).GetOrganizationMetadata(ctx, organizationID)
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("load platform mcp component organization: %w", err)
+		return createdRegistrationComponents{}, fmt.Errorf("load platform mcp component organization: %w", err)
 	}
 	remoteSlug := "platform-mcp-remote-" + suffix
 	displayName := configuration.displayName
@@ -817,7 +589,7 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 	if configuration.catalogRef != "" && configuration.version != "" {
 		origin, err = remotemcp.ResolveCatalogueOrigin(ctx, tx, &configuration.catalogRef, &configuration.version, configuration.remoteURL)
 		if err != nil {
-			return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("resolve platform mcp catalogue origin: %w", err)
+			return createdRegistrationComponents{}, fmt.Errorf("resolve platform mcp catalogue origin: %w", err)
 		}
 	}
 	remote, err := remotemcprepo.New(tx).CreateServer(ctx, remotemcprepo.CreateServerParams{
@@ -831,7 +603,7 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 		RegistryVersion:   origin.Version,
 	})
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp remote source: %w", err)
+		return createdRegistrationComponents{}, fmt.Errorf("create platform mcp remote source: %w", err)
 	}
 	for _, header := range configuration.headers {
 		// Secret header values are collected only by the secure dashboard path.
@@ -840,7 +612,7 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 		// it satisfies the database's value-source invariant and remains pending
 		// until the dashboard replaces it through the encryption boundary.
 		if header.secret && header.value != "" {
-			return platformrepo.PlatformMcpCatalogRegistration{}, ErrCatalogConfigurationRejected
+			return createdRegistrationComponents{}, ErrCatalogConfigurationRejected
 		}
 		value := optionalText(header.value)
 		if header.secret {
@@ -856,41 +628,40 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 			RemoteMcpServerID:      remote.ID,
 			ProjectID:              project.ID,
 		}); err != nil {
-			return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp non-secret configuration header: %w", err)
+			return createdRegistrationComponents{}, fmt.Errorf("create platform mcp non-secret configuration header: %w", err)
 		}
 	}
 	// The server signs in through the organization's MCP sign-in, and
 	// registration is refused when the organization has none or several.
-	// The registration does not own that issuer: it serves other MCPs, so
-	// nothing here may change or remove it.
-	defaultID, err := serverissuer.OrganizationDefault(ctx, tx, registration.OrganizationID)
+	// That issuer serves other MCPs, so nothing here may change or remove it.
+	defaultID, err := serverissuer.OrganizationDefault(ctx, tx, organizationID)
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("resolve platform mcp default session issuer: %w", err)
+		return createdRegistrationComponents{}, fmt.Errorf("resolve platform mcp default session issuer: %w", err)
 	}
-	if _, err := usersessionbindings.ValidateAndLock(ctx, tx, defaultID, project.ID, registration.OrganizationID); err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("lock platform mcp default session issuer: %w", err)
+	if _, err := usersessionbindings.ValidateAndLock(ctx, tx, defaultID, project.ID, organizationID); err != nil {
+		return createdRegistrationComponents{}, fmt.Errorf("lock platform mcp default session issuer: %w", err)
 	}
 	issuerID := uuid.NullUUID{UUID: defaultID, Valid: true}
 	serverID, err := uuid.NewV7()
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("generate platform mcp server id: %w", err)
+		return createdRegistrationComponents{}, fmt.Errorf("generate platform mcp server id: %w", err)
 	}
 	serverSlug := "platform-mcp-" + suffix
 	endpointSlug := ""
 	readableFound := false
-	if registration.SourceKind == directRemoteSourceKind {
-		readable, found, err := claimReadableRegistrationSlug(ctx, tx, project.ID, registration.OrganizationID, organization.Slug, displayName)
+	if sourceKind == directRemoteSourceKind {
+		readable, found, err := claimReadableRegistrationSlug(ctx, tx, project.ID, organizationID, organization.Slug, displayName)
 		if err != nil {
-			return platformrepo.PlatformMcpCatalogRegistration{}, err
+			return createdRegistrationComponents{}, err
 		}
 		if found {
 			serverSlug, endpointSlug, readableFound = readable, organization.Slug+"-"+readable, true
 		}
 	}
 	if !readableFound {
-		endpointSlug, err = claimFallbackRegistrationEndpointSlug(ctx, tx, project.ID, registration.OrganizationID, organization.Slug, suffix)
+		endpointSlug, err = claimFallbackRegistrationEndpointSlug(ctx, tx, project.ID, organizationID, organization.Slug, suffix)
 		if err != nil {
-			return platformrepo.PlatformMcpCatalogRegistration{}, err
+			return createdRegistrationComponents{}, err
 		}
 	}
 	server, err := mcpserversrepo.New(tx).CreateMCPServer(ctx, mcpserversrepo.CreateMCPServerParams{
@@ -903,44 +674,26 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 		Visibility:          "private",
 	})
 	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp server: %w", err)
+		return createdRegistrationComponents{}, fmt.Errorf("create platform mcp server: %w", err)
 	}
 	// The source's credential headers and the new server's reach decide the
 	// typed auth clients it offers, recorded here rather than left to the
 	// offline backfill.
-	if err := authclientbackfill.SyncEMAServers(ctx, tx, registration.OrganizationID, []uuid.UUID{server.ID}); err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("sync platform mcp server EMA clients: %w", err)
+	if err := authclientbackfill.SyncEMAServers(ctx, tx, organizationID, []uuid.UUID{server.ID}); err != nil {
+		return createdRegistrationComponents{}, fmt.Errorf("sync platform mcp server EMA clients: %w", err)
 	}
-	if err := authclientbackfill.SyncRemoteSource(ctx, tx, registration.OrganizationID, remote.ID); err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("sync platform mcp source auth clients: %w", err)
+	if err := authclientbackfill.SyncRemoteSource(ctx, tx, organizationID, remote.ID); err != nil {
+		return createdRegistrationComponents{}, fmt.Errorf("sync platform mcp source auth clients: %w", err)
 	}
 
-	endpoint, err := mcpendpointsrepo.New(tx).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{
+	if _, err := mcpendpointsrepo.New(tx).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{
 		ProjectID:   project.ID,
 		McpServerID: uuid.NullUUID{UUID: server.ID, Valid: true},
 		Slug:        endpointSlug,
-	})
-	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("create platform mcp endpoint: %w", err)
+	}); err != nil {
+		return createdRegistrationComponents{}, fmt.Errorf("create platform mcp endpoint: %w", err)
 	}
-	updatedRegistration, err := platformrepo.New(tx).UpdatePlatformMCPCatalogRegistrationComponents(ctx, platformrepo.UpdatePlatformMCPCatalogRegistrationComponentsParams{
-		Status:                 registrationStatusRegistered,
-		RemoteMcpServerID:      uuid.NullUUID{UUID: remote.ID, Valid: true},
-		RemoteMcpServerOwned:   true,
-		UserSessionIssuerID:    issuerID,
-		UserSessionIssuerOwned: false,
-		McpServerID:            uuid.NullUUID{UUID: server.ID, Valid: true},
-		McpServerOwned:         true,
-		McpEndpointID:          uuid.NullUUID{UUID: endpoint.ID, Valid: true},
-		McpEndpointOwned:       true,
-		ID:                     registration.ID,
-		OrganizationID:         registration.OrganizationID,
-		ProjectID:              project.ID,
-	})
-	if err != nil {
-		return platformrepo.PlatformMcpCatalogRegistration{}, fmt.Errorf("update platform mcp registration components: %w", err)
-	}
-	return updatedRegistration, nil
+	return createdRegistrationComponents{remoteMCPServerID: remote.ID, mcpServerID: server.ID, name: displayName, slug: serverSlug}, nil
 }
 
 func validRegistrationRemoteURL(rawURL string) bool {
@@ -1151,14 +904,6 @@ func newRegistrationComponentSuffix() (string, error) {
 	return hex.EncodeToString(value), nil
 }
 
-func registrationComponentsEmpty(registration platformrepo.PlatformMcpCatalogRegistration) bool {
-	return !registration.RemoteMcpServerID.Valid && !registration.UserSessionIssuerID.Valid && !registration.McpServerID.Valid && !registration.McpEndpointID.Valid
-}
-
-func registrationComponentsComplete(registration platformrepo.PlatformMcpCatalogRegistration) bool {
-	return registration.RemoteMcpServerID.Valid && registration.UserSessionIssuerID.Valid && registration.McpServerID.Valid && registration.McpEndpointID.Valid
-}
-
 func validateCatalogRegistrationRequest(principal Principal, project ResolvedProject, request CatalogRegistrationRequest) error {
 	if principal.UserID == "" || principal.OrganizationID == "" || project.ID == uuid.Nil || project.Slug == "" || request.ProjectSlug == "" || request.ProjectSlug != project.Slug || request.SourceKind == "" || request.CatalogProvider == "" || request.CatalogReference == "" || request.IdempotencyKey == "" || len(request.IdempotencyKey) > 128 || request.InputHash == "" || request.InputHash != catalogRegistrationInputHash(request.ProjectSlug, request.SourceKind, request.CatalogProvider, request.CatalogReference, request.ConfigurationHash) {
 		return ErrRegistrationInvalid
@@ -1179,6 +924,31 @@ func principalConnection(principal Principal) (uuid.NullUUID, uuid.NullUUID, err
 		return uuid.NullUUID{}, uuid.NullUUID{}, err
 	}
 	return uuid.NullUUID{UUID: connectionID, Valid: true}, uuid.NullUUID{UUID: generation, Valid: true}, nil
+}
+
+// requireLiveConnection refuses a caller acting through an OAuth connection
+// unless that connection is theirs, unrevoked, and still on the generation the
+// caller presented. A caller with no connection acts under its own identity
+// and passes.
+func requireLiveConnection(ctx context.Context, q *platformrepo.Queries, principal Principal) error {
+	if !principal.HasConnection() {
+		return nil
+	}
+	connectionID, generation, err := parseConnection(principal)
+	if err != nil {
+		return err
+	}
+	connection, err := q.GetActivePlatformMCPConnectionByID(ctx, platformrepo.GetActivePlatformMCPConnectionByIDParams{ID: connectionID, OrganizationID: principal.OrganizationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("platform mcp connection is no longer active: %w", ErrUnauthorized)
+	}
+	if err != nil {
+		return fmt.Errorf("read platform mcp connection: %w", err)
+	}
+	if connection.SubjectUrn != userSubjectURN(principal.UserID) || connection.ActiveGeneration != generation {
+		return fmt.Errorf("platform mcp connection is no longer active: %w", ErrUnauthorized)
+	}
+	return nil
 }
 
 // connectionPair is a connection pair as the repository takes it, absent for a
@@ -1231,7 +1001,7 @@ func userSubjectURN(userID string) string {
 func operationReceiptFromRow(row platformrepo.PlatformMcpOperationReceipt, replayed bool) OperationReceipt {
 	return OperationReceipt{
 		ID:                   row.ID,
-		RegistrationID:       row.RegistrationID,
+		McpServerID:          row.McpServerID,
 		Status:               row.Status,
 		ResultCode:           row.ResultCode.String,
 		ResultPayload:        slices.Clone(row.ResultPayload),
