@@ -89,7 +89,9 @@ func (rw *responseWriter) Unwrap() http.ResponseWriter {
 // binding a query parameter to a payload attribute.
 var redactedQueryParams = map[string]bool{
 	// Live capability token on public share and signed-asset URLs.
-	"token":           true,
+	"token": true,
+	// Invitation link token, which opens the invite confirmation page.
+	"invite_token":    true,
 	"code":            true,
 	"state":           true,
 	"code_verifier":   true,
@@ -168,19 +170,27 @@ func cleanRequestPath(p string) string {
 	return np
 }
 
-// logSafeURL renders a request URL for logs and observability context with
-// credentials and personal data redacted. Query parameters named in
+// redactURL returns u with credentials and personal data redacted, and
+// reports whether it changed anything. Query parameters named in
 // redactedQueryParams are replaced with a placeholder, and credential path
-// segments are redacted by redactCapabilityPath.
-func logSafeURL(u *url.URL) string {
-	safePath, changed := redactCapabilityPath(u)
-	safe := *safePath
+// segments are redacted by redactCapabilityPath. u itself is never modified,
+// and is returned as is when nothing needed redacting.
+func redactURL(u *url.URL) (*url.URL, bool) {
+	safe, changed := redactCapabilityPath(u)
 
 	if q, redacted := redactRawQuery(safe.RawQuery); redacted {
-		safe.RawQuery = q
-		changed = true
+		copied := *safe
+		copied.RawQuery = q
+		return &copied, true
 	}
 
+	return safe, changed
+}
+
+// logSafeURL renders a request URL for logs and observability context with
+// credentials and personal data redacted by redactURL.
+func logSafeURL(u *url.URL) string {
+	safe, changed := redactURL(u)
 	if !changed {
 		return u.String()
 	}

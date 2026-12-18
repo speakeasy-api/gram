@@ -229,6 +229,11 @@ func TestLogSafeURL(t *testing.T) {
 			want: "/rpc/auth.login?broken=%zz&email=REDACTED",
 		},
 		{
+			name: "invite token redacted",
+			in:   "/invite?invite_token=supersecret",
+			want: "/invite?invite_token=REDACTED",
+		},
+		{
 			name: "unrelated parameters keep their order and encoding",
 			in:   "/rpc/auth.login?redirect=%2Fhome&email=dev%40acme.corp&org_name=acme+corp",
 			want: "/rpc/auth.login?redirect=%2Fhome&email=REDACTED&org_name=acme+corp",

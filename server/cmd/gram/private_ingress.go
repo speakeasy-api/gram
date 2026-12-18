@@ -314,12 +314,10 @@ func newPrivateIngressHandler(
 	mux.Use(middleware.NetworkServingPolicyVersion)
 	mux.Use(netingress.RouteGuard)
 	mux.Use(middleware.DropInboundOTelBaggage)
-	mux.Use(func(h http.Handler) http.Handler {
-		return otelhttp.NewHandler(h, "http",
-			otelhttp.WithServerName("gram-netingress"),
-			otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
-		)
-	})
+	mux.Use(middleware.HTTPTracing("http",
+		otelhttp.WithServerName("gram-netingress"),
+		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }),
+	))
 	mux.Use(middleware.RouteLabelerMiddleware)
 	mux.Use(middleware.MCPProtocolVersionTelemetry)
 	mux.Use(middleware.NewHTTPLoggingMiddleware(logger))

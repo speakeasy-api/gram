@@ -111,6 +111,31 @@ func TestPublicHTTPTracingRedactsCapabilityPath(t *testing.T) {
 	require.Equal(t, "/marketplace/REDACTED/info/refs", urlPath.AsString())
 }
 
+func TestPublicHTTPTracingRedactsQuery(t *testing.T) {
+	t.Parallel()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	wrap := middleware.PublicHTTPTracing("test", otelhttp.WithTracerProvider(provider))
+
+	const query = "code=secret-code&state=secret-state&email=dev%40example.com&limit=10"
+	req := httptest.NewRequest(http.MethodGet, "/oauth/callback?"+query, nil)
+	var handled *http.Request
+	wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handled = r
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(httptest.NewRecorder(), req)
+
+	require.NotNil(t, handled)
+	require.Equal(t, query, handled.URL.RawQuery, "handlers must see the real query")
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	set := attribute.NewSet(spans[0].Attributes()...)
+	urlQuery, ok := set.Value(attribute.Key("url.query"))
+	require.True(t, ok)
+	require.Equal(t, "code=REDACTED&state=REDACTED&email=REDACTED&limit=10", urlQuery.AsString())
+}
+
 func TestPublicHTTPTracingClassifiesTrustFromOriginalPath(t *testing.T) {
 	t.Parallel()
 	recorder := tracetest.NewSpanRecorder()

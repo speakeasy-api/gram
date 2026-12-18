@@ -488,7 +488,7 @@ func (p *Policy) clientWithBaseTransport(transport *http.Transport, options ...f
 	// Retries sit outside the resilience layer so every attempt is admitted
 	// and counted individually, and resilience sits outside otelhttp so only
 	// requests that actually go out produce HTTP spans.
-	var roundTripper http.RoundTripper = otelhttp.NewTransport(base, otelOpts...)
+	roundTripper := otelhttp.NewTransport(base, otelOpts...)
 	if opts.resilience != nil {
 		roundTripper = &resilienceTransport{
 			next:    roundTripper,

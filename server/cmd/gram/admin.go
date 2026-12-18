@@ -505,9 +505,7 @@ func newAdminCommand() *cli.Command {
 
 			mux.Use(middleware.AdminCORS(adminAllowedOrigins))
 			mux.Use(middleware.AdminOriginCheck(adminAllowedOrigins))
-			mux.Use(func(h http.Handler) http.Handler {
-				return otelhttp.NewHandler(h, "http", otelhttp.WithServerName("gram"))
-			})
+			mux.Use(middleware.HTTPTracing("http", otelhttp.WithServerName("gram")))
 			mux.Use(middleware.RouteLabelerMiddleware)
 			mux.Use(middleware.NewHTTPLoggingMiddleware(logger))
 			mux.Use(middleware.NewRecovery(logger))

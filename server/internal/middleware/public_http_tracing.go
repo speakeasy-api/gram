@@ -58,9 +58,10 @@ func PublicHTTPTracing(serverName string, options ...otelhttp.Option) func(http.
 			ctx := requestip.WithContext(r.Context(), result)
 			ctx = context.WithValue(ctx, originalIPHeadersKey{}, &originalIPHeaders{header: r.Header, url: r.URL})
 			forTracing := r.WithContext(ctx)
-			// Spans record url.path, so credential path segments are redacted
-			// the same way as in request logs.
-			forTracing.URL, _ = redactCapabilityPath(r.URL)
+			// Spans record url.path and url.query, so credential path segments
+			// and sensitive query parameters are redacted the same way as in
+			// request logs.
+			forTracing.URL, _ = redactURL(r.URL)
 			forTracing.Header = r.Header.Clone()
 			if forTracing.Header == nil {
 				forTracing.Header = make(http.Header)
