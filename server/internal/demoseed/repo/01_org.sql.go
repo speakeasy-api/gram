@@ -351,46 +351,14 @@ func (q *Queries) OrgDeletePlatformMCPCatalogRegistrations(ctx context.Context, 
 	return err
 }
 
-const orgDeletePlatformMCPDistributions = `-- name: OrgDeletePlatformMCPDistributions :exec
-DELETE FROM platform_mcp_distributions
-  WHERE organization_id = $1::text AND project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
-`
-
-func (q *Queries) OrgDeletePlatformMCPDistributions(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgDeletePlatformMCPDistributions, orgID)
-	return err
-}
-
 const orgDeletePlatformMCPFeedback = `-- name: OrgDeletePlatformMCPFeedback :exec
 DELETE FROM platform_mcp_feedback
   WHERE organization_id = $1::text
-    AND (project_id IN (SELECT id FROM projects WHERE organization_id = $1::text) OR workflow_id IN
-      (SELECT id FROM platform_mcp_onboarding_workflows
-       WHERE organization_id = $1::text AND selected_project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)))
+    AND project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
 `
 
 func (q *Queries) OrgDeletePlatformMCPFeedback(ctx context.Context, orgID string) error {
 	_, err := q.db.Exec(ctx, orgDeletePlatformMCPFeedback, orgID)
-	return err
-}
-
-const orgDeletePlatformMCPOnboardingMilestones = `-- name: OrgDeletePlatformMCPOnboardingMilestones :exec
-DELETE FROM platform_mcp_onboarding_milestones
-  WHERE organization_id = $1::text AND project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
-`
-
-func (q *Queries) OrgDeletePlatformMCPOnboardingMilestones(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgDeletePlatformMCPOnboardingMilestones, orgID)
-	return err
-}
-
-const orgDeletePlatformMCPOnboardingWorkflows = `-- name: OrgDeletePlatformMCPOnboardingWorkflows :exec
-DELETE FROM platform_mcp_onboarding_workflows
-  WHERE organization_id = $1::text AND selected_project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
-`
-
-func (q *Queries) OrgDeletePlatformMCPOnboardingWorkflows(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgDeletePlatformMCPOnboardingWorkflows, orgID)
 	return err
 }
 
@@ -411,19 +379,6 @@ DELETE FROM platform_mcp_readiness
 
 func (q *Queries) OrgDeletePlatformMCPReadiness(ctx context.Context, orgID string) error {
 	_, err := q.db.Exec(ctx, orgDeletePlatformMCPReadiness, orgID)
-	return err
-}
-
-const orgDeletePlatformMCPSelectedUseEvidence = `-- name: OrgDeletePlatformMCPSelectedUseEvidence :exec
-DELETE FROM platform_mcp_selected_use_evidence
-  WHERE organization_id = $1::text
-    AND project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
-`
-
-// project_id is NOT NULL and pinned to an org project by the composite FK,
-// so this covers evidence for every workflow deleted below.
-func (q *Queries) OrgDeletePlatformMCPSelectedUseEvidence(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgDeletePlatformMCPSelectedUseEvidence, orgID)
 	return err
 }
 

@@ -145,24 +145,10 @@ func (s *seeder) orgPurge(ctx context.Context) error {
 		{"delete network ingresses", func() error { return s.q.OrgDeleteNetworkIngresses(ctx, org) }},
 		{"delete network ingress feature", func() error { return s.q.OrgDeleteNetworkIngressFeature(ctx, org) }},
 
-		// Catalog registrations have both direct and transitive NO ACTION
-		// children. Evidence pins its distribution and selected workflow;
-		// feedback also pins selected workflows. Remove those rows first, then
-		// every registration child, before replacing the canonical
-		// registrations. Keep the workflow subqueries
-		// organization-scoped so another tenant's rows cannot be reached even if
-		// identifiers are malformed.
-		{"delete platform mcp selected use evidence", func() error {
-			return s.q.OrgDeletePlatformMCPSelectedUseEvidence(ctx, org)
-		}},
+		// Catalog registrations have NO ACTION children. Remove every
+		// registration child before replacing the canonical registrations.
 		{"delete platform mcp feedback", func() error {
 			return s.q.OrgDeletePlatformMCPFeedback(ctx, org)
-		}},
-		{"delete platform mcp onboarding milestones", func() error {
-			return s.q.OrgDeletePlatformMCPOnboardingMilestones(ctx, org)
-		}},
-		{"delete platform mcp onboarding workflows", func() error {
-			return s.q.OrgDeletePlatformMCPOnboardingWorkflows(ctx, org)
 		}},
 		{"delete platform mcp operation receipts", func() error {
 			return s.q.OrgDeletePlatformMCPOperationReceipts(ctx, org)
@@ -172,9 +158,6 @@ func (s *seeder) orgPurge(ctx context.Context) error {
 		}},
 		{"delete platform mcp readiness", func() error {
 			return s.q.OrgDeletePlatformMCPReadiness(ctx, org)
-		}},
-		{"delete platform mcp distributions", func() error {
-			return s.q.OrgDeletePlatformMCPDistributions(ctx, org)
 		}},
 		{"delete platform mcp catalog registrations", func() error {
 			return s.q.OrgDeletePlatformMCPCatalogRegistrations(ctx, org)

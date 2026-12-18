@@ -111,12 +111,6 @@ func TestDemoSeedSafety(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, organizationMismatches,
 		"seeded project rows must carry the organization_id of their owning project")
-	milestoneCount, err := demoseedtest.CountReseedSafetyProjectMilestones(
-		ctx, db, otherTenantSpec.OrgID, otherTenantSpec.ProjectID(),
-	)
-	require.NoError(t, err)
-	require.Equal(t, 1, milestoneCount,
-		"MCP dependent fixture must plant one project-scoped onboarding milestone")
 
 	// A missing target server must not leave the fixture's assistant or plugin
 	// parents behind. Snapshot every table so the regression covers all orphans,
@@ -181,12 +175,6 @@ func TestDemoSeedSafety(t *testing.T) {
 	require.NoError(t, err)
 
 	requirePostgresRowsPreserved(t, pgBefore, pgAfter1)
-	milestoneCount, err = demoseedtest.CountReseedSafetyProjectMilestones(
-		ctx, db, otherTenantSpec.OrgID, otherTenantSpec.ProjectID(),
-	)
-	require.NoError(t, err)
-	require.Equal(t, 1, milestoneCount,
-		"demo seed modified or deleted another tenant's onboarding milestone")
 	requireNoLeakIntoOtherTenants(t, addedRows(pgBefore, pgAfter1), fixtureUUIDs)
 	requireClickHouseOutsideUnchanged(t, chBefore, chAfter1)
 
@@ -198,13 +186,6 @@ func TestDemoSeedSafety(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, planted, "reseed must remove custom-domain dependents")
-
-	milestoneCount, err = demoseedtest.CountReseedSafetyProjectMilestones(
-		ctx, db, constants.DemoOrganizationID, DefaultSpec().ProjectID(),
-	)
-	require.NoError(t, err)
-	require.Equal(t, 1, milestoneCount,
-		"demo tamper fixture must plant one project-scoped onboarding milestone")
 
 	// Second real seed run, as the deployed CronJob runs it: fresh stores with
 	// empty caches that open the existing key as their own identity and can
@@ -229,18 +210,6 @@ func TestDemoSeedSafety(t *testing.T) {
 		}
 	}
 	require.True(t, unlinked, "demo seeding linked another tenant's built-in decision")
-	milestoneCount, err = demoseedtest.CountReseedSafetyProjectMilestones(
-		ctx, db, otherTenantSpec.OrgID, otherTenantSpec.ProjectID(),
-	)
-	require.NoError(t, err)
-	require.Equal(t, 1, milestoneCount,
-		"demo reseed modified or deleted another tenant's onboarding milestone")
-	milestoneCount, err = demoseedtest.CountReseedSafetyProjectMilestones(
-		ctx, db, constants.DemoOrganizationID, DefaultSpec().ProjectID(),
-	)
-	require.NoError(t, err)
-	require.Zero(t, milestoneCount,
-		"demo reseed did not clean up the project-scoped onboarding milestone")
 	requireNoLeakIntoOtherTenants(t, addedRows(pgBefore, pgAfter2), fixtureUUIDs)
 	requireClickHouseOutsideUnchanged(t, chBefore, chAfter2)
 

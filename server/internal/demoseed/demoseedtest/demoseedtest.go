@@ -406,54 +406,16 @@ func PlantMCPServerDependents(ctx context.Context, db *pgxpool.Pool, orgID, proj
 				clock_timestamp() + interval '1 day'
 			FROM registration
 			RETURNING id
-		), workflow AS (
-			INSERT INTO platform_mcp_onboarding_workflows (
-				organization_id, initiating_subject_urn, source_surface, client_family,
-				selected_project_id, selected_registration_id, expires_at
-			)
-			SELECT $1, 'user:user_reseed_safety', 'dashboard', 'claude',
-				$2::uuid, registration.id, clock_timestamp() + interval '1 day'
-			FROM registration
-			RETURNING id
-		), milestone AS (
-			INSERT INTO platform_mcp_onboarding_milestones (
-				organization_id, milestone, project_id, mcp_key, attempt_id
-			)
-			SELECT $1, 'registration_succeeded', $2::uuid,
-				'reseed-safety:reseed-safety-server', registration.id
-			FROM registration
-			RETURNING id
-		), distribution AS (
-			INSERT INTO platform_mcp_distributions (
-				organization_id, project_id, registration_id, default_plugin_id, plugin_id,
-				plugin_server_id, state, version, attachment_was_created, publication_state,
-				user_id, acting_surface
-			)
-			SELECT $1, $2::uuid, registration.id, new_plugin.id, new_plugin.id,
-				plugin_attachment.id, 'installed', 1, true, 'published',
-				'user_reseed_safety', 'dashboard'
-			FROM registration CROSS JOIN new_plugin CROSS JOIN plugin_attachment
-			RETURNING id, registration_id, version
-		), feedback AS (
-			INSERT INTO platform_mcp_feedback (
-				organization_id, subject_urn, project_id, workflow_id, category,
-				idempotency_key, input_hash, rating, success, expires_at
-			)
-			SELECT $1, 'user:user_reseed_safety', $2::uuid, workflow.id, 'onboarding',
-				'reseed-safety-feedback', 'reseed-safety-feedback-input', 5, true,
-				clock_timestamp() + interval '1 day'
-			FROM workflow
-			RETURNING id
 		)
-		INSERT INTO platform_mcp_selected_use_evidence (
-			organization_id, project_id, registration_id, distribution_id,
-			distribution_version, workflow_id, tool_name, tool_category, succeeded_at
+		INSERT INTO platform_mcp_feedback (
+			organization_id, subject_urn, project_id, category,
+			idempotency_key, input_hash, rating, success, expires_at
 		)
-		SELECT $1, $2::uuid, distribution.registration_id, distribution.id,
-			distribution.version, workflow.id, 'reseed_safety_tool', 'productivity',
-			clock_timestamp()
-		FROM distribution CROSS JOIN workflow CROSS JOIN receipt CROSS JOIN feedback
-			CROSS JOIN assistant_attachment CROSS JOIN milestone`, orgID, projectID)
+		SELECT $1, 'user:user_reseed_safety', $2::uuid, 'onboarding',
+			'reseed-safety-feedback', 'reseed-safety-feedback-input', 5, true,
+			clock_timestamp() + interval '1 day'
+		FROM registration CROSS JOIN receipt CROSS JOIN assistant_attachment
+			CROSS JOIN plugin_attachment`, orgID, projectID)
 	if err != nil {
 		return fmt.Errorf("plant MCP server dependents: %w", err)
 	}
@@ -461,23 +423,6 @@ func PlantMCPServerDependents(ctx context.Context, db *pgxpool.Pool, orgID, proj
 		return fmt.Errorf("plant MCP server dependents: expected 1 complete dependent set, got %d", tag.RowsAffected())
 	}
 	return nil
-}
-
-// CountReseedSafetyProjectMilestones returns the number of project-scoped
-// onboarding milestones planted by PlantMCPServerDependents.
-func CountReseedSafetyProjectMilestones(ctx context.Context, db *pgxpool.Pool, orgID, projectID string) (int, error) {
-	var count int
-	err := db.QueryRow(ctx, `
-		SELECT count(*)
-		FROM platform_mcp_onboarding_milestones
-		WHERE organization_id = $1
-		  AND project_id = $2::uuid
-		  AND milestone = 'registration_succeeded'
-		  AND mcp_key = 'reseed-safety:reseed-safety-server'`, orgID, projectID).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("count reseed safety project milestones: %w", err)
-	}
-	return count, nil
 }
 
 // CreateProjectWithoutMCPServer adds a project used to prove the dependent

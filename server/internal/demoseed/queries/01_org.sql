@@ -101,27 +101,10 @@ DELETE FROM network_ingresses WHERE organization_id = @org_id::text;
 DELETE FROM organization_features
 WHERE organization_id = @org_id::text AND feature_name = 'network_ingress';
 
--- name: OrgDeletePlatformMCPSelectedUseEvidence :exec
--- project_id is NOT NULL and pinned to an org project by the composite FK,
--- so this covers evidence for every workflow deleted below.
-DELETE FROM platform_mcp_selected_use_evidence
-  WHERE organization_id = @org_id::text
-    AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
-
 -- name: OrgDeletePlatformMCPFeedback :exec
 DELETE FROM platform_mcp_feedback
   WHERE organization_id = @org_id::text
-    AND (project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text) OR workflow_id IN
-      (SELECT id FROM platform_mcp_onboarding_workflows
-       WHERE organization_id = @org_id::text AND selected_project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text)));
-
--- name: OrgDeletePlatformMCPOnboardingMilestones :exec
-DELETE FROM platform_mcp_onboarding_milestones
-  WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
-
--- name: OrgDeletePlatformMCPOnboardingWorkflows :exec
-DELETE FROM platform_mcp_onboarding_workflows
-  WHERE organization_id = @org_id::text AND selected_project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
+    AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
 
 -- name: OrgDeletePlatformMCPOperationReceipts :exec
 DELETE FROM platform_mcp_operation_receipts
@@ -133,10 +116,6 @@ DELETE FROM platform_mcp_setup_handoffs
 
 -- name: OrgDeletePlatformMCPReadiness :exec
 DELETE FROM platform_mcp_readiness
-  WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
-
--- name: OrgDeletePlatformMCPDistributions :exec
-DELETE FROM platform_mcp_distributions
   WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
 
 -- name: OrgDeletePlatformMCPCatalogRegistrations :exec
