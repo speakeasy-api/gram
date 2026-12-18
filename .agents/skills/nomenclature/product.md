@@ -21,6 +21,23 @@ Product nomenclature is the set of names customers see. Use it in anything a cus
 - The OAuth client Speakeasy registers at an Authorization Server is a **Client**, as the Authorization Servers page labels it (**Clients**, **Add Client**, **New Client**). In walkthroughs, use the exact control labels.
 - When the product has no name for something, describe it in plain words. Do not put a system term such as "outbound session client" in customer copy.
 
+## Headers
+
+Name a header for the object under it, not for a verb or a relationship. This covers page, section, card, and dialog-section titles, table column headers, and field-group labels. The reader infers the relationship from the structure: where the header sits already says what it relates to.
+
+| Where                                                    | Write                 | Not                 |
+| -------------------------------------------------------- | --------------------- | ------------------- |
+| The MCP servers that use an OAuth client, on that client | **MCP Servers**       | Used on             |
+| The people and agents a policy covers                    | **People and agents** | Who this applies to |
+
+- An interrogative pronoun or adverb (who, what, which, where, when, why, how) in a header is a red flag. Find the noun it stands for and use that. For explanatory prose, name the topic (**Setup steps**, not "How it works").
+- If a list holds only one kind of object, name that kind: **Roles**, not "People and agents", for a list of roles.
+- A column or field that holds an attribute of the row, such as a time or status, is named for that attribute: **Last used**, **Created**, and **Status** are fine. If the value is an object, use its noun: **Requester**, not "Requested by".
+- If the noun alone is ambiguous, because two sections on one page list the same kind of object, qualify the noun ("Allowed MCP Servers", "Blocked MCP Servers") instead of writing a phrase.
+- Buttons, menu items, and the titles of dialogs that perform an action are not headers in this sense. They keep their verbs (**Add Client**). So do headings over instructions or a task the reader performs there (**Connect an MCP server**).
+- A header does not explain or sell: not "See what your team's agents do". If the noun needs clarification, put it in the subheader text.
+- Use sentence case, except for names the product capitalizes, such as **MCP Servers**.
+
 ## Agent Security
 
 Use these definitions in product copy, marketing, demos, and API descriptions. **Agent Security is the product; intent-based policies are one feature, not the product name.** Leave room for other security capabilities.
@@ -81,3 +98,5 @@ For any other intentional use, put `brand-ok: <reason>` on the line.
 ## Reviewing
 
 Flag customer-facing text that uses a retired name as a current name, a system term, or an internal name where a product name exists. Do not flag an old name quoted to explain a rename or retirement ("Remote Identity Providers are now Authorization Servers").
+
+Flag a header that is a verb phrase, a relationship ("Used on", "Applies to"), or a question, and suggest the noun for the object it introduces. Do not flag attribute names such as "Last used" or "Created". Judge a participle by what it labels: a time or status is fine, but a person or object needs its noun.

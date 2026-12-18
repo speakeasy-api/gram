@@ -156,11 +156,11 @@ Each line is a sign the feature still describes the backend, not the outcome. Im
 **Words**
 
 - [ ] No table, enum, scope, protocol field, slug, or ID in primary UI. Technical detail sits behind "Technical details".
-- [ ] The header says what the user gets ("See what your team's agents do"), not how it works ("Configure PreToolUse hook ingestion endpoints").
+- [ ] Headers follow the "Headers" section of `.agents/skills/nomenclature/product.md`.
 - [ ] Errors say what happened in plain words and what to do next. Server text is never the main message.
 - [ ] No ID or ID fragment in visible text — not `agt_01J9…`, not "Person 3f9a12bc", not "Unnamed agent 9f3a2c". Show the name; when there is none, a plain noun ("Unnamed agent", "Former member") with the ID in a tooltip or copy button, and report missing names as a backend gap. Dates read "14 Aug" or "2h ago".
 - [ ] Each idea is explained once, next to where it applies. No intro that repeats the heading below it.
-- [ ] Sentence case for titles, labels, buttons, and alert titles.
+- [ ] Sentence case for labels, buttons, and alert titles, except names the product capitalizes.
 - [ ] Logic the user must know is spelled out (do these conditions combine with AND or OR?).
 - [ ] Every count, chart, and history names its time window ("in the last 7 days"), and one surface uses one window. "42 refused" alone means nothing.
 - [ ] One word per concept everywhere — tab, heading, button, toast ("cap" or "budget", not both).
