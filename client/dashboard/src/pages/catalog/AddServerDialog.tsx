@@ -5,6 +5,7 @@ import { supportsAutomaticOAuth } from "./hooks/serverMetadata";
 import {
   catalogServerHasGuidedSetup,
   providerSetupInstallTarget,
+  setupProviderForUrl,
 } from "@/pages/mcp/x/setup/provider-setup";
 import { salesforceSetupInstallServer } from "./provider-setup/salesforce";
 import { useNavigate } from "react-router";
@@ -99,7 +100,7 @@ export interface AddServerDialogProps {
   bulk?: boolean;
   /** Catalog-only handoff; headless and plugin callers retain their workflow. */
   openProviderSetup?: boolean;
-  /** Keep the selected gateway when native Snowflake needs guided setup first. */
+  /** Keep the selected gateway when a server needs guided setup before attachment. */
   attachToGatewayId?: string;
   /** When true, starts the install as soon as the default configuration is ready. */
   autoStartInstall?: boolean;
@@ -456,10 +457,12 @@ export function AddServerDialog({
     );
     if (!target) return;
     const status = releaseState.statuses[0]!;
-    const pendingAccount = pendingAccountProvider(status.remoteUrl);
-    if (!openProviderSetup && !(attachToGatewayId && pendingAccount)) return;
+    const preserveGateway =
+      !!pendingAccountProvider(status.remoteUrl) ||
+      setupProviderForUrl(status.remoteUrl) === "thoughtspot";
+    if (!openProviderSetup && !(attachToGatewayId && preserveGateway)) return;
     const params = new URLSearchParams();
-    if (attachToGatewayId && pendingAccount)
+    if (attachToGatewayId && preserveGateway)
       params.set("attachToGateway", attachToGatewayId);
     if (status.setupPolicy) {
       params.set("customizePolicy", "true");

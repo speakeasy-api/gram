@@ -90,6 +90,7 @@ vi.mock("@gram/client/react-query/getRemoteMcpServer", () => ({
       salesforce:
         "https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads",
       snowflake: mocks.snowflakeUrl,
+      thoughtspot: "https://agent.thoughtspot.app/mcp",
     };
     return { data: { url: urls[mocks.provider] } };
   },
@@ -530,6 +531,8 @@ it.each([
   ["snowflake", true],
   ["okta", false],
   ["okta", true],
+  ["thoughtspot", false],
+  ["thoughtspot", true],
 ] as const)(
   "keeps the %s server setup destination (customize=%s)",
   async (provider, customize) => {

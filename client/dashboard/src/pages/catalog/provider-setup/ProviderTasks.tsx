@@ -7,6 +7,7 @@ import { AirtableTask } from "./AirtableTask";
 import { HackerRankTask } from "./HackerRankTask";
 import { GCAITask } from "./GCAITask";
 import { OmniTask } from "./OmniTask";
+import { ThoughtSpotTask } from "./ThoughtSpotTask";
 import { PendoTask } from "./PendoTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
 import { BambooHRTask } from "./BambooHRTask";
@@ -108,6 +109,7 @@ function credentialInstructions(
     | "airtable"
     | "hackerrank"
     | "omni"
+    | "thoughtspot"
     | "pendo",
   existing: boolean,
 ): ReactNode[] {
@@ -116,6 +118,7 @@ function credentialInstructions(
     provider === "gc-ai" ||
     provider === "hackerrank" ||
     provider === "omni" ||
+    provider === "thoughtspot" ||
     provider === "pendo"
   )
     return [];
@@ -799,6 +802,7 @@ export function ProviderTask({
   if (s.provider === "hackerrank") return <HackerRankTask />;
   if (s.provider === "gc-ai") return <GCAITask />;
   if (s.provider === "omni") return <OmniTask />;
+  if (s.provider === "thoughtspot") return <ThoughtSpotTask />;
   if (s.provider === "pendo") return <PendoTask />;
   if (s.provider === "okta") return <OktaTask />;
   if (s.provider === "netsuite") return <NetSuiteTask />;

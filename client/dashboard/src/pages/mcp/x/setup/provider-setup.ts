@@ -43,6 +43,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     hackerrank: ["com.hackerrank/mcp"],
     "gc-ai": ["ai.gc/mcp"],
     omni: ["co.omni/mcp"],
+    thoughtspot: ["com.thoughtspot/mcp"],
     pendo: ["io.pendo/mcp"],
     bigquery: ["com.googleapis.bigquery/mcp"],
     "compute-engine": ["com.googleapis.compute/mcp"],
@@ -121,6 +122,8 @@ export function setupProviderForUrl(
       return "compute-engine";
     if (url.origin === "https://www.hackerrank.com" && path === "/work/mcp")
       return "hackerrank";
+    if (url.origin === "https://agent.thoughtspot.app" && path === "/mcp")
+      return "thoughtspot";
     if (url.origin === "https://app.gc.ai" && url.pathname === "/api/mcp")
       return "gc-ai";
     if (

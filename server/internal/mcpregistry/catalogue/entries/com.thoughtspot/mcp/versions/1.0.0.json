@@ -1,0 +1,20 @@
+{
+  "server": {
+    "name": "com.thoughtspot/mcp",
+    "title": "ThoughtSpot",
+    "description": "ThoughtSpot's hosted MCP server for search, analytics, and Liveboards.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.thoughtspot.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://agent.thoughtspot.app/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/thoughtspot"
+    }
+  }
+}

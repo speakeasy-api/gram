@@ -44,6 +44,18 @@ import {
   providerSourceFingerprint,
 } from "./provider-setup";
 
+const GATEWAY_HANDOFF_PROVIDERS = new Set<SetupProvider>([
+  "snowflake",
+  "okta",
+  "bamboohr",
+  "netsuite",
+  "thoughtspot",
+]);
+
+function supportsGatewayHandoff(provider: SetupProvider): boolean {
+  return GATEWAY_HANDOFF_PROVIDERS.has(provider);
+}
+
 export function ProviderSetupPage({
   mcpServer,
 }: {
@@ -272,14 +284,11 @@ function RetainedProviderSetup({
   const navigate = useNavigate();
   const routes = useRoutes();
   const [params] = useSearchParams();
-  const gatewayId = ["snowflake", "okta", "bamboohr", "netsuite"].includes(
-    provider,
-  )
+  const gatewayId = supportsGatewayHandoff(provider)
     ? params.get("attachToGateway")
     : null;
   const completionHref =
-    ["snowflake", "okta", "bamboohr", "netsuite"].includes(provider) &&
-    params.get("customizePolicy") === "true"
+    supportsGatewayHandoff(provider) && params.get("customizePolicy") === "true"
       ? routes.policyCenter.new.href() +
         policyNewPrefillQuery({
           ...parsePolicyNewPrefill(params),
@@ -357,9 +366,7 @@ function LiveSetupConnection({
   const sdk = useSdkClient();
   const cache = useQueryClient();
   const [params] = useSearchParams();
-  const gatewayId = ["snowflake", "okta", "bamboohr", "netsuite"].includes(
-    s.provider,
-  )
+  const gatewayId = supportsGatewayHandoff(s.provider)
     ? params.get("attachToGateway")
     : null;
   const live = useProviderConnection(

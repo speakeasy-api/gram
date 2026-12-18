@@ -217,6 +217,7 @@ describe("catalog Add identity defaults", () => {
       "https://{account_url}/api/v2/databases/{mcp_database}/schemas/{mcp_schema}/mcp-servers/{mcp_server_name}",
     ],
     ["com.okta/managed-mcp", "https://{yourOktaDomain}/mcp"],
+    ["com.thoughtspot/mcp", "https://agent.thoughtspot.app/mcp"],
   ] as const;
   function show(
     registrySpecifier: string,
@@ -265,6 +266,55 @@ describe("catalog Add identity defaults", () => {
       identityMode: "user",
     });
   });
+  it("keeps the selected gateway through ThoughtSpot setup", async () => {
+    const thoughtspot = {
+      ...server,
+      registrySpecifier: "com.thoughtspot/mcp",
+      title: "ThoughtSpot",
+      remotes: [
+        {
+          url: "https://agent.thoughtspot.app/mcp",
+          transportType: "streamable-http" as const,
+        },
+      ],
+    };
+    mocks.workflow.mockReturnValue({
+      phase: "complete",
+      reset: mocks.reset,
+      statuses: [
+        {
+          key: "thoughtspot",
+          name: "ThoughtSpot",
+          identityMode: "user",
+          remoteUrl: "https://agent.thoughtspot.app/mcp",
+          status: "failed",
+          setupRequired: "Finish ThoughtSpot setup.",
+          mcpServerId: "server",
+          mcpServerParam: "thoughtspot-installed",
+        },
+      ],
+    });
+    render(
+      <TooltipProvider>
+        <AddServerDialog
+          servers={[thoughtspot]}
+          open
+          openProviderSetup={false}
+          attachToGatewayId="gateway-id"
+          onOpenChange={(open) => {
+            mocks.onOpenChange(open);
+          }}
+        />
+      </TooltipProvider>,
+    );
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/acme/projects/default/mcp/thoughtspot-installed/setup?attachToGateway=gateway-id",
+      ),
+    );
+    expect(mocks.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it("defaults X to a shared credential", async () => {
     show("com.x/mcp", "https://api.x.com/mcp");
     await screen.findByRole("radio", { name: /User identity/ });

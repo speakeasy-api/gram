@@ -10,6 +10,7 @@ import {
   validate,
   type State,
   type Action,
+  steps,
 } from "./state";
 import { SetupContext } from "./setup-context";
 import { ProviderTask } from "./ProviderTasks";
@@ -1182,5 +1183,54 @@ describe("Clay setup tasks", () => {
     expect(
       screen.getByText(/Turn on a matching disabled credential/),
     ).toBeTruthy();
+  });
+});
+
+function ThoughtSpotFixture({ step }: { step: string }) {
+  const [s, dispatch] = useReducer(reduce, {
+    ...initialState("thoughtspot"),
+    step,
+  });
+  return (
+    <SetupContext value={{ s, dispatch, live: connectionFixture(dispatch) }}>
+      <ProviderTask serverName="ThoughtSpot" />
+    </SetupContext>
+  );
+}
+
+describe("ThoughtSpot setup", () => {
+  it("renders exact registration settings and warns about the one-time secret", () => {
+    render(<ThoughtSpotFixture step="app" />);
+    expect(
+      screen
+        .getByRole("link", { name: "Open ThoughtSpot" })
+        .getAttribute("href"),
+    ).toBe("https://agent.thoughtspot.app/clients");
+    expect(
+      screen.getByDisplayValue("https://current.example/callback"),
+    ).toBeDefined();
+    expect(document.body.textContent).toContain("client_secret_basic");
+    expect(document.body.textContent).toContain("Leave Scope blank");
+    expect(document.body.textContent).toContain("authorization_code");
+    expect(document.body.textContent).toMatch(
+      /shows the client secret only once/i,
+    );
+    expect(document.body.textContent).toMatch(
+      /does not currently publish protected-resource metadata/i,
+    );
+  });
+
+  it("collects both one-time credentials before connect and test", () => {
+    render(<ThoughtSpotFixture step="credentials" />);
+    expect(screen.getByLabelText("Client ID")).toBeDefined();
+    expect(screen.getByLabelText("Client Secret")).toBeDefined();
+    expect(
+      steps(initialState("thoughtspot")).map((step) => step.title),
+    ).toEqual([
+      "Setup plan",
+      "Register OAuth client",
+      "Enter app credentials",
+      "Connect and test",
+    ]);
   });
 });

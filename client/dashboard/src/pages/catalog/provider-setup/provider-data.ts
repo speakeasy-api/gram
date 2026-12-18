@@ -12,6 +12,12 @@ export const setupPlanCopy = {
     requirements:
       "You’ll need a Google Cloud project, permission to enable APIs and grant IAM roles, and access to configure the Google Auth platform. Each person signs in with their own Google Account and permissions.",
   },
+  thoughtspot: {
+    introduction:
+      "We’ll register Speakeasy as a ThoughtSpot OAuth client, add its one-time credentials, sign in, and test the connection.",
+    requirements:
+      "You’ll need a ThoughtSpot administrator who can register an MCP client. Each person signs in with their own account, and you should know the exact ThoughtSpot instance this connection is intended to access.",
+  },
   omni: {
     introduction:
       "We’ll enable Omni’s AI and MCP settings, sign in, and test the connection.",
@@ -188,6 +194,7 @@ export function taskTitle(s: State): string {
       "hackerrank",
       "gc-ai",
       "omni",
+      "thoughtspot",
       "pendo",
       "netsuite",
       "bigquery",

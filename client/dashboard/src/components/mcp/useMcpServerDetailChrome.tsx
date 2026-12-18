@@ -611,6 +611,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   hackerrank: "HackerRank",
   "gc-ai": "GC AI",
   omni: "Omni",
+  thoughtspot: "ThoughtSpot",
   pendo: "Pendo",
   clay: "Clay",
   greenhouse: "Greenhouse",

@@ -1217,6 +1217,24 @@ describe("Clay guided setup routing", () => {
   });
 });
 
+describe("ThoughtSpot guided setup routing", () => {
+  it("matches the catalogue entry and only the exact hosted MCP endpoint", () => {
+    expect(setupProviderForEntry("com.thoughtspot/mcp")).toBe("thoughtspot");
+    expect(setupProviderForUrl("https://agent.thoughtspot.app/mcp")).toBe(
+      "thoughtspot",
+    );
+    expect(setupProviderForUrl("https://agent.thoughtspot.app/mcp/")).toBe(
+      "thoughtspot",
+    );
+    for (const url of [
+      "https://agent.thoughtspot.app/other",
+      "https://agent.thoughtspot.app/mcp?instance=example",
+      "http://agent.thoughtspot.app/mcp",
+      "https://evil.example/agent.thoughtspot.app/mcp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
+  });
+});
 describe("GC AI guided setup routing", () => {
   it("matches the catalogue entry and only the exact official endpoint", () => {
     expect(setupProviderForEntry("ai.gc/mcp")).toBe("gc-ai");

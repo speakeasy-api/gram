@@ -3785,6 +3785,82 @@ describe("NetSuite OAuth contract", () => {
   );
 });
 
+describe("ThoughtSpot OAuth contract", () => {
+  it("creates the fixed authorization server and saves a blank-scope basic client", async () => {
+    mocks.provider.mockRejectedValue({ statusCode: 404 });
+    const initial = initialState("thoughtspot");
+    const { result } = mount("thoughtspot", {
+      step: "credentials",
+      values: {
+        ...initial.values,
+        clientId: "thoughtspot-client",
+        clientSecret: "one-time-secret",
+      },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+    expect(mocks.commit).toHaveBeenCalledWith({
+      commitServerIdentityConfigurationForm: expect.objectContaining({
+        createProvider: expect.objectContaining({
+          issuer: "https://agent.thoughtspot.app",
+          authorizationEndpoint: "https://agent.thoughtspot.app/authorize",
+          tokenEndpoint: "https://agent.thoughtspot.app/token",
+          tokenEndpointAuthMethodsSupported: ["client_secret_basic"],
+          responseTypesSupported: ["code"],
+          grantTypesSupported: ["authorization_code", "refresh_token"],
+        }),
+        clientMode: "manual",
+        clientConfiguration: {
+          clientId: "thoughtspot-client",
+          clientSecret: "one-time-secret",
+          tokenEndpointAuthMethod: "client_secret_basic",
+          scope: [],
+        },
+      }),
+    });
+    expect(result.current.state.step).toBe("test");
+  });
+
+  it("routes a saved client through shared sign-in and connection testing", async () => {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://agent.thoughtspot.app",
+          remoteSessionClientId: "thoughtspot-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "thoughtspot-client",
+      clientId: "thoughtspot-client-id",
+      scope: [],
+      callbackUrl: "https://platform.example/callback",
+      tokenEndpointAuthMethod: "client_secret_basic",
+    });
+    const popup = {
+      closed: true,
+      location: { href: "" },
+      focus: vi.fn(),
+      close: vi.fn(),
+    };
+    vi.mocked(window.open).mockReturnValue(popup as unknown as Window);
+    const { result } = mount("thoughtspot", { step: "test" });
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+    act(() => result.current.signIn());
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(result.current.state.authorized).toBe(true));
+
+    act(() => result.current.testConnection());
+    await waitFor(() => expect(result.current.state.tested).toBe(true));
+    expect(result.current.toolCount).toBe(2);
+    expect(mocks.probe).toHaveBeenCalled();
+  });
+});
 describe("GC AI automatic registration", () => {
   function setCredential(authMethod = "client_secret_basic") {
     mocks.associations.mockResolvedValue({

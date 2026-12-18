@@ -117,6 +117,8 @@ function savedClientIsCompatible(
     );
   if (provider === "okta")
     return client.tokenEndpointAuthMethod === oktaAuthMethod;
+  if (provider === "thoughtspot")
+    return client.tokenEndpointAuthMethod === "client_secret_basic";
   if (provider === "gc-ai")
     return (
       client.tokenEndpointAuthMethod === "client_secret_basic" ||
@@ -150,6 +152,12 @@ function recoveryFor(result: {
 }
 
 const providers = {
+  thoughtspot: {
+    name: "ThoughtSpot",
+    issuer: "https://agent.thoughtspot.app",
+    authorizationEndpoint: "https://agent.thoughtspot.app/authorize",
+    tokenEndpoint: "https://agent.thoughtspot.app/token",
+  },
   omni: {
     name: "Omni",
     issuer: "https://callbacks.omniapp.co",
@@ -236,6 +244,7 @@ function selectedProviderConnection(
     case "hackerrank":
     case "gc-ai":
     case "omni":
+    case "thoughtspot":
     case "github":
     case "slack":
     case "clay":
@@ -297,6 +306,7 @@ function providerOAuthConfig(
     case "hackerrank":
     case "gc-ai":
     case "omni":
+    case "thoughtspot":
     case "github":
     case "slack":
     case "clay":
@@ -329,6 +339,7 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return ["mcp:hrw"];
     case "omni":
       return ["mcp:access"];
+    case "thoughtspot":
     case "pendo":
       return [];
     case "greenhouse":
@@ -363,6 +374,8 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "omni":
     case "pendo":
       return ["none", "client_secret_post"];
+    case "thoughtspot":
+      return ["client_secret_basic"];
     case "github":
     case "slack":
     case "snowflake":
@@ -396,6 +409,7 @@ function sourceValues(
     case "hackerrank":
     case "gc-ai":
     case "omni":
+    case "thoughtspot":
     case "github":
     case "slack":
     case "clay":
@@ -1421,7 +1435,9 @@ export function useProviderConnection(
               tokenEndpointAuthMethod:
                 providerKey === "lattice"
                   ? "none"
-                  : (selectedConnection?.authMethod ?? "client_secret_post"),
+                  : providerKey === "thoughtspot"
+                    ? "client_secret_basic"
+                    : (selectedConnection?.authMethod ?? "client_secret_post"),
               scope: providerKey === "okta" ? undefined : requestedScopes,
             },
           },

@@ -32,6 +32,7 @@ export type Provider =
   | "hackerrank"
   | "gc-ai"
   | "omni"
+  | "thoughtspot"
   | "pendo"
   | "bigquery"
   | "compute-engine";
@@ -50,6 +51,7 @@ export const names = {
   hackerrank: "HackerRank",
   "gc-ai": "GC AI",
   omni: "Omni",
+  thoughtspot: "ThoughtSpot",
   pendo: "Pendo",
   bigquery: "Google BigQuery",
   "compute-engine": "Google Compute Engine",
@@ -173,6 +175,13 @@ export function steps(s: State): { id: string; title: string }[] {
     return [
       { id: "begin", title: "Setup plan" },
       { id: "access", title: "Confirm MCP access" },
+      { id: "test", title: "Connect and test" },
+    ];
+  if (s.provider === "thoughtspot")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "app", title: "Register OAuth client" },
+      { id: "credentials", title: "Enter app credentials" },
       { id: "test", title: "Connect and test" },
     ];
   if (s.provider === "omni")
