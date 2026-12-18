@@ -1144,3 +1144,18 @@ describe("Clay guided setup routing", () => {
       expect(setupProviderForUrl(url)).toBeNull();
   });
 });
+
+describe("GC AI guided setup routing", () => {
+  it("matches the catalogue entry and only the exact official endpoint", () => {
+    expect(setupProviderForEntry("ai.gc/mcp")).toBe("gc-ai");
+    expect(setupProviderForUrl("https://app.gc.ai/api/mcp")).toBe("gc-ai");
+    for (const url of [
+      "https://app.gc.ai/api/mcp/",
+      "https://app.gc.ai/api/other",
+      "https://app.gc.ai/api/mcp?x=1",
+      "http://app.gc.ai/api/mcp",
+      "https://evil.example/app.gc.ai/api/mcp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
+  });
+});

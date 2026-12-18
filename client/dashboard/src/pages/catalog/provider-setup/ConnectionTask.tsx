@@ -5,15 +5,8 @@ import { SquareCheck, SquareDashed } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { names, ready } from "./state";
+import { usesAutomaticRegistration } from "./provider-data";
 import { Correction } from "./shared";
-const usesAutomaticRegistration = (provider: string) =>
-  provider === "clay" ||
-  provider === "greenhouse" ||
-  provider === "airtable" ||
-  provider === "hackerrank" ||
-  provider === "omni" ||
-  provider === "pendo";
-
 function LiveConnectionError() {
   const { s, live } = useSetup();
   return (

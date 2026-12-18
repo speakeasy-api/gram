@@ -30,6 +30,7 @@ export type Provider =
   | "bamboohr"
   | "airtable"
   | "hackerrank"
+  | "gc-ai"
   | "omni"
   | "pendo"
   | "bigquery"
@@ -47,6 +48,7 @@ export const names = {
   bamboohr: "BambooHR",
   airtable: "Airtable",
   hackerrank: "HackerRank",
+  "gc-ai": "GC AI",
   omni: "Omni",
   pendo: "Pendo",
   bigquery: "Google BigQuery",
@@ -160,6 +162,12 @@ export function steps(s: State): { id: string; title: string }[] {
     return [
       { id: "begin", title: "Setup plan" },
       { id: "access", title: "Allow the integration" },
+      { id: "test", title: "Connect and test" },
+    ];
+  if (s.provider === "gc-ai")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Enable MCP" },
       { id: "test", title: "Connect and test" },
     ];
   if (s.provider === "hackerrank")

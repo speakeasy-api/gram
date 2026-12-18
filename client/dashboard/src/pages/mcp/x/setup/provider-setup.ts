@@ -41,6 +41,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     netsuite: ["com.netsuite/mcp"],
     airtable: ["com.airtable/mcp"],
     hackerrank: ["com.hackerrank/mcp"],
+    "gc-ai": ["ai.gc/mcp"],
     omni: ["co.omni/mcp"],
     pendo: ["io.pendo/mcp"],
     bigquery: ["com.googleapis.bigquery/mcp"],
@@ -120,6 +121,8 @@ export function setupProviderForUrl(
       return "compute-engine";
     if (url.origin === "https://www.hackerrank.com" && path === "/work/mcp")
       return "hackerrank";
+    if (url.origin === "https://app.gc.ai" && url.pathname === "/api/mcp")
+      return "gc-ai";
     if (
       url.origin === "https://callbacks.omniapp.co" &&
       path === "/callback/mcp"

@@ -1,0 +1,24 @@
+{
+  "server": {
+    "name": "ai.gc/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "description": "GC AI's hosted MCP server for files, projects, playbooks, and legal questions.",
+    "remotes": [
+      {
+        "url": "https://app.gc.ai/api/mcp",
+        "type": "streamable-http"
+      }
+    ],
+    "title": "GC AI",
+    "version": "1.0.0",
+    "websiteUrl": "https://gc.ai"
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/gc-ai",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsDcr": true
+    }
+  }
+}

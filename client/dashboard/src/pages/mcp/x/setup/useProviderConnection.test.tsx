@@ -3,6 +3,7 @@ import { accountSetupUrls } from "@/pages/catalog/account-provider";
 import { snowflakeSetupUrl } from "@/pages/catalog/snowflake-install";
 import { loadProviderProgress, saveProviderProgress } from "./provider-setup";
 import { queryKeyRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
+import { queryKeyMcpServerAuthentication } from "@gram/client/react-query/mcpServerAuthentication";
 import { useReducer, type PropsWithChildren } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1299,6 +1300,27 @@ describe("live provider setup", () => {
     await waitFor(() => expect(result.current.error).toBeTruthy());
     expect(result.current.state.tested).toBe(false);
   });
+});
+
+it("does not wait on cached credential offers for manual providers", async () => {
+  const { result } = mount("salesforce", { step: "begin" });
+  const cache = clients.at(-1)!;
+  await act(async () => {
+    cache.setQueryData(
+      queryKeyMcpServerAuthentication({ mcpServerId: server.id }),
+      {
+        clients: [
+          {
+            enabled: true,
+            remoteSessionClientId: "personal-client",
+            servers: [{ id: server.id }],
+          },
+        ],
+      },
+    );
+  });
+
+  await waitFor(() => expect(result.current.loading).toBe(false));
 });
 
 it("invalidates verification when Settings updates the canonical client cache", async () => {
@@ -3097,9 +3119,21 @@ describe("Pendo regional automatic registration", () => {
     mocks.authentication.mockResolvedValue({
       clients: [{ enabled: true, remoteSessionClientId: "pendo-us-cimd" }],
     });
+    mocks.client.mockResolvedValue({
+      id: "pendo-us-cimd",
+      clientId: "https://platform.example/cimd/pendo",
+      clientIdMetadataUri: "https://platform.example/cimd/pendo",
+      remoteSessionIssuerId: "pendo-us-issuer",
+      tokenEndpointAuthMethod: "none",
+      scope: [],
+    });
+    mocks.provider.mockResolvedValue({
+      id: "pendo-us-issuer",
+      issuer: "https://app.pendo.io",
+    });
 
     const { result } = mount("pendo", pendingEuState(), source);
-    await waitFor(() => expect(mocks.associations).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.loading).toBe(false));
     await waitFor(() =>
       expect(result.current.state.sourceFingerprint).toBeTruthy(),
     );
@@ -3686,4 +3720,177 @@ describe("NetSuite OAuth contract", () => {
       expect(result.current.state.configChanged).toBe(true);
     },
   );
+});
+
+describe("GC AI automatic registration", () => {
+  function setCredential(authMethod = "client_secret_basic") {
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://app.gc.ai/",
+          remoteSessionClientId: "gc-ai-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [{ enabled: true, remoteSessionClientId: "gc-ai-client" }],
+    });
+    mocks.client.mockResolvedValue({
+      id: "gc-ai-client",
+      clientId: "registered-client",
+      remoteSessionIssuerId: "gc-ai-issuer",
+      tokenEndpointAuthMethod: authMethod,
+      scope: [],
+      callbackUrl: "https://platform.example/callback",
+    });
+  }
+
+  it.each(["client_secret_basic", "client_secret_post"])(
+    "preserves the issuer slash and reuses a confidential %s DCR credential",
+    async (authMethod) => {
+      setCredential(authMethod);
+      const { result } = mount("gc-ai", { step: "access" });
+
+      await waitFor(() => expect(result.current.state.saved).toBe(true));
+      act(() => result.current.next());
+      await waitFor(() => expect(result.current.state.step).toBe("test"));
+
+      expect(mocks.commit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("recognizes an enabled personal offer without a legacy association", async () => {
+    mocks.associations.mockResolvedValue({ associations: [] });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: true,
+          remoteSessionClientId: "gc-ai-client",
+          servers: [{ id: server.id }],
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "gc-ai-client",
+      clientId: "registered-client",
+      remoteSessionIssuerId: "gc-ai-issuer",
+      tokenEndpointAuthMethod: "client_secret_basic",
+      scope: [],
+    });
+    mocks.provider.mockResolvedValue({
+      id: "gc-ai-issuer",
+      issuer: "https://app.gc.ai/",
+    });
+
+    const { result } = mount("gc-ai", { step: "access" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(mocks.provider).toHaveBeenCalledWith({ id: "gc-ai-issuer" });
+  });
+
+  it("refreshes an offer-only credential without changing its ID", async () => {
+    let authMethod = "client_secret_basic";
+    mocks.associations.mockResolvedValue({ associations: [] });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: true,
+          remoteSessionClientId: "gc-ai-client",
+          servers: [{ id: server.id }],
+        },
+      ],
+    });
+    mocks.client.mockImplementation(async () => ({
+      id: "gc-ai-client",
+      clientId: "registered-client",
+      remoteSessionIssuerId: "gc-ai-issuer",
+      tokenEndpointAuthMethod: authMethod,
+      scope: [],
+    }));
+    mocks.provider.mockResolvedValue({
+      id: "gc-ai-issuer",
+      issuer: "https://app.gc.ai/",
+    });
+    const { result } = mount("gc-ai", { step: "test" });
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+    authMethod = "none";
+    act(() => result.current.retryLoad());
+
+    await waitFor(() => expect(result.current.state.saved).toBe(false));
+    expect(result.current.state.configChanged).toBe(true);
+  });
+
+  it("selects a confidential offer when an older public offer is enabled", async () => {
+    mocks.associations.mockResolvedValue({ associations: [] });
+    mocks.authentication.mockResolvedValue({
+      clients: [
+        {
+          enabled: true,
+          remoteSessionClientId: "public-client",
+          servers: [{ id: server.id }],
+        },
+        {
+          enabled: true,
+          remoteSessionClientId: "confidential-client",
+          servers: [{ id: server.id }],
+        },
+      ],
+    });
+    mocks.client.mockImplementation(async ({ id }: { id: string }) => ({
+      id,
+      clientId: `${id}-id`,
+      remoteSessionIssuerId: `${id}-issuer`,
+      tokenEndpointAuthMethod:
+        id === "public-client" ? "none" : "client_secret_post",
+      scope: [],
+    }));
+    mocks.provider.mockImplementation(async ({ id }: { id: string }) => ({
+      id,
+      issuer: "https://app.gc.ai/",
+    }));
+
+    const { result } = mount("gc-ai", { step: "access" });
+
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.savedClientId).toBe("confidential-client-id");
+  });
+
+  it("recomputes confidential compatibility after credential refreshes", async () => {
+    setCredential("client_secret_basic");
+    const { result } = mount("gc-ai", {
+      step: "test",
+      authorized: true,
+      tested: true,
+    });
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+
+    setCredential("none");
+    act(() => result.current.retryLoad());
+    await waitFor(() => expect(result.current.state.saved).toBe(false));
+    expect(result.current.state.authorized).toBe(false);
+    expect(result.current.state.tested).toBe(false);
+    expect(result.current.state.configChanged).toBe(true);
+
+    setCredential("client_secret_post");
+    act(() => result.current.retryLoad());
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.state.configChanged).toBe(false);
+  });
+
+  it("rejects a non-confidential credential and offers DCR recovery", async () => {
+    setCredential("none");
+    const { result } = mount("gc-ai", { step: "access" });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.state.saved).toBe(false);
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.recovery).toBe("settings"));
+
+    expect(result.current.error).toMatch(
+      /confidential Dynamic Client Registration/,
+    );
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
 });

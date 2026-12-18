@@ -360,33 +360,42 @@ it.each([
   screen.getByText(copy);
 });
 
-it("links to identity settings when Airtable registration is not ready on the test step", () => {
-  const dispatch = vi.fn<() => void>();
-  render(
-    <MemoryRouter>
-      <SetupContext
-        value={{
-          s: { ...initialState("airtable"), step: "test", saved: false },
-          dispatch,
-          live: connectionFixture(dispatch),
-        }}
-      >
-        <ConnectionTask />
-      </SetupContext>
-    </MemoryRouter>,
-  );
+it.each(["airtable", "gc-ai"] as const)(
+  "links to identity settings when %s registration is not ready on the test step",
+  (provider) => {
+    const dispatch = vi.fn<() => void>();
+    render(
+      <MemoryRouter>
+        <SetupContext
+          value={{
+            s: { ...initialState(provider), step: "test", saved: false },
+            dispatch,
+            live: connectionFixture(dispatch),
+          }}
+        >
+          <ConnectionTask />
+        </SetupContext>
+      </MemoryRouter>,
+    );
 
-  expect(
-    screen.getByText(/No enabled Airtable credential is ready/i),
-  ).toBeTruthy();
-  expect(
-    screen
-      .getByRole("link", { name: "Open identity settings" })
-      .getAttribute("href"),
-  ).toBe("/settings#authentication");
-});
+    expect(
+      screen.getByText(
+        new RegExp(
+          `No enabled ${provider === "airtable" ? "Airtable" : "GC AI"} credential is ready`,
+          "i",
+        ),
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Open identity settings" })
+        .getAttribute("href"),
+    ).toBe("/settings#authentication");
+    expect(screen.queryByText("Enter credentials")).toBeNull();
+  },
+);
 
-it.each(["clay", "airtable"] as const)(
+it.each(["clay", "airtable", "gc-ai"] as const)(
   "shows %s automatic registration, browser sign-in, and connection testing",
   (provider) => {
     const state = initialState(provider);
@@ -405,7 +414,11 @@ it.each(["clay", "airtable"] as const)(
     expect(screen.getByText("Automatic registration")).toBeTruthy();
     expect(
       screen.getByText(
-        provider === "clay" ? "Clay sign-in" : "Airtable sign-in",
+        provider === "clay"
+          ? "Clay sign-in"
+          : provider === "airtable"
+            ? "Airtable sign-in"
+            : "GC AI sign-in",
       ),
     ).toBeTruthy();
     expect(screen.getByText("Connection test")).toBeTruthy();

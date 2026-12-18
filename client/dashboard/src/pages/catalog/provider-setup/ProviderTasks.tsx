@@ -5,6 +5,7 @@ import {
 } from "./ComputeEngineTask";
 import { AirtableTask } from "./AirtableTask";
 import { HackerRankTask } from "./HackerRankTask";
+import { GCAITask } from "./GCAITask";
 import { OmniTask } from "./OmniTask";
 import { PendoTask } from "./PendoTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
@@ -99,6 +100,7 @@ function credentialInstructions(
   provider:
     | "slack"
     | "github"
+    | "gc-ai"
     | "greenhouse"
     | "salesforce"
     | "lattice"
@@ -111,6 +113,7 @@ function credentialInstructions(
 ): ReactNode[] {
   if (
     provider === "airtable" ||
+    provider === "gc-ai" ||
     provider === "hackerrank" ||
     provider === "omni" ||
     provider === "pendo"
@@ -777,6 +780,7 @@ export function ProviderTask({
   if (s.provider === "compute-engine") return <ComputeEngineTask />;
   if (s.provider === "airtable") return <AirtableTask />;
   if (s.provider === "hackerrank") return <HackerRankTask />;
+  if (s.provider === "gc-ai") return <GCAITask />;
   if (s.provider === "omni") return <OmniTask />;
   if (s.provider === "pendo") return <PendoTask />;
   if (s.provider === "okta") return <OktaTask />;

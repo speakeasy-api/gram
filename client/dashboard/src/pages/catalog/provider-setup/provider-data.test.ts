@@ -26,6 +26,12 @@ describe("guided setup titles", () => {
     );
   });
 
+  it("uses the GC AI access-step title", () => {
+    expect(taskTitle({ ...initialState("gc-ai"), step: "access" })).toBe(
+      "Enable MCP",
+    );
+  });
+
   describe("Clay setup copy", () => {
     it("uses the current guided-step title", () => {
       expect(taskTitle({ ...initialState("clay"), step: "access" })).toBe(

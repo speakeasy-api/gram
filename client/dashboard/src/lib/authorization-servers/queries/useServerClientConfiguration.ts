@@ -50,6 +50,17 @@ function matchesIssuer(value: string, issuer: string): boolean {
   }
 }
 
+function acceptsTokenMethod(
+  client: RemoteSessionClient,
+  acceptedMethods: readonly string[] | undefined,
+): boolean {
+  return (
+    acceptedMethods === undefined ||
+    (client.tokenEndpointAuthMethod !== undefined &&
+      acceptedMethods.includes(client.tokenEndpointAuthMethod))
+  );
+}
+
 type ClientConfiguration = { client: RemoteSessionClient; serverCount: number };
 
 /** A secret-free configuration view backed by the same queries as Identity Settings. */
@@ -57,6 +68,7 @@ export function useServerClientConfiguration(
   serverId: string,
   issuer: string,
   requireEnabledCredential = false,
+  acceptedTokenEndpointAuthMethods?: readonly string[],
 ): {
   data: ClientConfiguration | null;
   isSuccess: boolean;
@@ -78,14 +90,14 @@ export function useServerClientConfiguration(
     retry: false,
     throwOnError: false,
   });
+  const enabledOffers =
+    authentication.data?.clients.filter(
+      (credential) => credential.enabled && credential.remoteSessionClientId,
+    ) ?? [];
   const enabledClientIds = new Set(
-    authentication.data?.clients
-      .filter((credential) => credential.enabled)
-      .flatMap((credential) =>
-        credential.remoteSessionClientId
-          ? [credential.remoteSessionClientId]
-          : [],
-      ) ?? [],
+    enabledOffers.map(
+      (credential) => credential.remoteSessionClientId as string,
+    ),
   );
   const association = associations.data?.associations.find(
     (candidate) =>
@@ -99,58 +111,187 @@ export function useServerClientConfiguration(
     retry: false,
     throwOnError: false,
   });
+  const associationIsCompatible =
+    !!association &&
+    !!client.data &&
+    acceptsTokenMethod(client.data, acceptedTokenEndpointAuthMethods);
+  const offeredConfigurationKey = [
+    "enabled-server-client-configuration",
+    serverId,
+    issuer,
+    enabledOffers.map((credential) => [
+      credential.remoteSessionClientId,
+      credential.updatedAt,
+    ]),
+    acceptedTokenEndpointAuthMethods,
+  ] as const;
+  const offeredConfiguration = useQuery({
+    queryKey: offeredConfigurationKey,
+    queryFn: async (): Promise<ClientConfiguration | null> => {
+      let incompatibleConfiguration: ClientConfiguration | null = null;
+      for (const credential of enabledOffers) {
+        const candidate = await cache.fetchQuery(
+          clientOptions(sdk, credential.remoteSessionClientId as string),
+        );
+        const candidateIssuer = await sdk.remoteSessionIssuers.get({
+          id: candidate.remoteSessionIssuerId,
+        });
+        if (!matchesIssuer(candidateIssuer.issuer, issuer)) continue;
+        const configuration = {
+          client: candidate,
+          serverCount: credential.servers.length,
+        };
+        if (acceptsTokenMethod(candidate, acceptedTokenEndpointAuthMethods))
+          return configuration;
+        incompatibleConfiguration ??= configuration;
+      }
+      return incompatibleConfiguration;
+    },
+    enabled:
+      requireEnabledCredential &&
+      associations.isSuccess &&
+      authentication.isSuccess &&
+      (!association || (client.isSuccess && !associationIsCompatible)) &&
+      enabledOffers.length > 0,
+    retry: false,
+    throwOnError: false,
+    staleTime: 0,
+  });
   // Sensitive writes need a fresh read even when Settings has populated the cache.
   const refetch = useCallback(async () => {
     const associations = associationOptions(sdk, serverId);
     // Do not join a request started before an identity/configuration change.
     await cache.cancelQueries({ queryKey: associations.queryKey, exact: true });
     const fresh = await cache.fetchQuery(associations);
+    const authentication = authenticationOptions(sdk, serverId);
+    if (requireEnabledCredential)
+      await cache.cancelQueries({
+        queryKey: authentication.queryKey,
+        exact: true,
+      });
+    const freshAuthentication = requireEnabledCredential
+      ? await cache.fetchQuery(authentication)
+      : null;
+    const freshEnabledOffers =
+      freshAuthentication?.clients.filter(
+        (credential) => credential.enabled && credential.remoteSessionClientId,
+      ) ?? [];
     const enabledClientIds = requireEnabledCredential
       ? new Set(
-          (await cache.fetchQuery(authenticationOptions(sdk, serverId))).clients
-            .filter((credential) => credential.enabled)
-            .flatMap((credential) =>
-              credential.remoteSessionClientId
-                ? [credential.remoteSessionClientId]
-                : [],
-            ),
+          freshEnabledOffers.map(
+            (credential) => credential.remoteSessionClientId as string,
+          ),
         )
       : null;
-    const association = fresh.associations.find(
-      (candidate) =>
-        matchesIssuer(candidate.issuerUrl, issuer) &&
-        (!enabledClientIds ||
-          enabledClientIds.has(candidate.remoteSessionClientId)),
+    let incompatibleConfiguration: ClientConfiguration | null = null;
+    for (const association of fresh.associations) {
+      if (
+        !matchesIssuer(association.issuerUrl, issuer) ||
+        (enabledClientIds &&
+          !enabledClientIds.has(association.remoteSessionClientId))
+      )
+        continue;
+      const client = clientOptions(sdk, association.remoteSessionClientId);
+      await cache.cancelQueries({ queryKey: client.queryKey, exact: true });
+      const candidate = await cache.fetchQuery(client);
+      const configuration = {
+        client: candidate,
+        serverCount: association.serverCount,
+      };
+      if (acceptsTokenMethod(candidate, acceptedTokenEndpointAuthMethods))
+        return configuration;
+      incompatibleConfiguration ??= configuration;
+    }
+    for (const credential of freshEnabledOffers) {
+      const client = clientOptions(
+        sdk,
+        credential.remoteSessionClientId as string,
+      );
+      await cache.cancelQueries({ queryKey: client.queryKey, exact: true });
+      const candidate = await cache.fetchQuery(client);
+      const candidateIssuer = await sdk.remoteSessionIssuers.get({
+        id: candidate.remoteSessionIssuerId,
+      });
+      if (matchesIssuer(candidateIssuer.issuer, issuer)) {
+        const result = {
+          client: candidate,
+          serverCount: credential.servers.length,
+        };
+        if (!acceptsTokenMethod(candidate, acceptedTokenEndpointAuthMethods)) {
+          incompatibleConfiguration ??= result;
+          continue;
+        }
+        cache.setQueryData(
+          [
+            "enabled-server-client-configuration",
+            serverId,
+            issuer,
+            freshEnabledOffers.map((offer) => [
+              offer.remoteSessionClientId,
+              offer.updatedAt,
+            ]),
+            acceptedTokenEndpointAuthMethods,
+          ],
+          result,
+        );
+        return result;
+      }
+    }
+    cache.setQueryData(
+      [
+        "enabled-server-client-configuration",
+        serverId,
+        issuer,
+        freshEnabledOffers.map((offer) => [
+          offer.remoteSessionClientId,
+          offer.updatedAt,
+        ]),
+        acceptedTokenEndpointAuthMethods,
+      ],
+      incompatibleConfiguration,
     );
-    if (!association) return null;
-    const client = clientOptions(sdk, association.remoteSessionClientId);
-    await cache.cancelQueries({ queryKey: client.queryKey, exact: true });
-    return {
-      client: await cache.fetchQuery(client),
-      serverCount: association.serverCount,
-    };
-  }, [cache, sdk, serverId, issuer, requireEnabledCredential]);
+    return incompatibleConfiguration;
+  }, [
+    cache,
+    sdk,
+    serverId,
+    issuer,
+    requireEnabledCredential,
+    acceptedTokenEndpointAuthMethods,
+  ]);
   return {
     data:
-      association && client.data
+      association && client.data && associationIsCompatible
         ? { client: client.data, serverCount: association.serverCount }
-        : null,
+        : (offeredConfiguration.data ?? null),
     isSuccess:
       associations.isSuccess &&
       (!requireEnabledCredential || authentication.isSuccess) &&
-      (!association || client.isSuccess),
+      (association && (!client.isSuccess || associationIsCompatible)
+        ? client.isSuccess
+        : !requireEnabledCredential ||
+          enabledOffers.length === 0 ||
+          offeredConfiguration.isSuccess),
     isLoading:
       associations.isPending ||
       (requireEnabledCredential && authentication.isPending) ||
-      (!!association && client.isPending),
+      (!!association && client.isPending) ||
+      (requireEnabledCredential &&
+        (!association || (client.isSuccess && !associationIsCompatible)) &&
+        enabledOffers.length > 0 &&
+        offeredConfiguration.isPending),
     isError:
       associations.isError ||
       (requireEnabledCredential && authentication.isError) ||
-      (!!association && client.isError),
+      (!!association && client.isError) ||
+      ((!association || (client.isSuccess && !associationIsCompatible)) &&
+        offeredConfiguration.isError),
     error:
       associations.error ??
       (requireEnabledCredential ? authentication.error : null) ??
-      (association ? client.error : null),
+      (association && (client.isError || associationIsCompatible)
+        ? client.error
+        : offeredConfiguration.error),
     refetch,
   };
 }

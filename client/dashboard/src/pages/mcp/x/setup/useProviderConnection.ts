@@ -66,6 +66,7 @@ import { DEFAULT_USER_SESSION_LIMITS } from "@/lib/externalMcpUserSessions";
 import {
   latticeScopes,
   scopesFor,
+  usesAutomaticRegistration,
 } from "@/pages/catalog/provider-setup/provider-data";
 import {
   validate,
@@ -85,14 +86,6 @@ import { invalidateAllRemoteSessionClients } from "@gram/client/react-query/remo
 import { invalidateAllMcpServers } from "@gram/client/react-query/mcpServers";
 import { invalidateAllUserSessionIssuers } from "@gram/client/react-query/userSessionIssuers";
 import { invalidateAllRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
-
-const usesAutomaticRegistration = (provider: State["provider"]) =>
-  provider === "clay" ||
-  provider === "greenhouse" ||
-  provider === "airtable" ||
-  provider === "hackerrank" ||
-  provider === "omni" ||
-  provider === "pendo";
 
 const sameScopes = (
   left: readonly string[] | undefined,
@@ -124,6 +117,11 @@ function savedClientIsCompatible(
     );
   if (provider === "okta")
     return client.tokenEndpointAuthMethod === oktaAuthMethod;
+  if (provider === "gc-ai")
+    return (
+      client.tokenEndpointAuthMethod === "client_secret_basic" ||
+      client.tokenEndpointAuthMethod === "client_secret_post"
+    );
   if (provider === "netsuite")
     return (
       sameScopes(client.scope, ["mcp"]) &&
@@ -131,6 +129,11 @@ function savedClientIsCompatible(
     );
   return true;
 }
+
+const GC_AI_CONFIDENTIAL_AUTH_METHODS = [
+  "client_secret_basic",
+  "client_secret_post",
+] as const;
 
 class ConfigurationChanged extends Error {}
 
@@ -153,6 +156,12 @@ const providers = {
     authorizationEndpoint:
       "https://callbacks.omniapp.co/callback/mcp/oauth/authorize",
     tokenEndpoint: "https://callbacks.omniapp.co/callback/mcp/oauth/token",
+  },
+  "gc-ai": {
+    name: "GC AI",
+    issuer: "https://app.gc.ai/",
+    authorizationEndpoint: "https://app.gc.ai/api/mcp/oauth/authorize",
+    tokenEndpoint: "https://app.gc.ai/api/mcp/oauth/token",
   },
   hackerrank: {
     name: "HackerRank",
@@ -225,6 +234,7 @@ function selectedProviderConnection(
       return pendoConnection(values);
     case "airtable":
     case "hackerrank":
+    case "gc-ai":
     case "omni":
     case "github":
     case "slack":
@@ -285,6 +295,7 @@ function providerOAuthConfig(
       return pendoConnection({ pendoRegion: "us" })!;
     case "airtable":
     case "hackerrank":
+    case "gc-ai":
     case "omni":
     case "github":
     case "slack":
@@ -310,6 +321,7 @@ function providerScopes(provider: State["provider"], access: string): string[] {
     case "snowflake":
       return ["session:role:all"];
     case "airtable":
+    case "gc-ai":
     case "github":
     case "clay":
       return [];
@@ -341,6 +353,8 @@ function providerTokenMethods(provider: State["provider"]): string[] {
       return ["none", "client_secret_post"];
     case "airtable":
       return ["none", "client_secret_basic"];
+    case "gc-ai":
+      return ["client_secret_basic", "client_secret_post"];
     case "lattice":
     case "clay":
     case "greenhouse":
@@ -380,6 +394,7 @@ function sourceValues(
       return pendoSelectionForUrl(source.url) ?? {};
     case "airtable":
     case "hackerrank":
+    case "gc-ai":
     case "omni":
     case "github":
     case "slack":
@@ -582,6 +597,7 @@ export function useProviderConnection(
     server.id,
     config.issuer,
     usesAutomaticRegistration(providerKey),
+    providerKey === "gc-ai" ? GC_AI_CONFIDENTIAL_AUTH_METHODS : undefined,
   );
   const loadConfiguration = configuration.refetch;
   const status = {
@@ -613,7 +629,7 @@ export function useProviderConnection(
   useEffect(() => {
     if (!status.isSuccess) return;
     const fingerprint = JSON.stringify(
-      providerKey === "netsuite"
+      providerKey === "netsuite" || providerKey === "gc-ai"
         ? [
             status.data?.client.id,
             status.data?.client.scope,
@@ -631,10 +647,24 @@ export function useProviderConnection(
       observedClient.current !== fingerprint
     ) {
       setToolCount(null);
+      const refreshedClientCompatible =
+        !!status.data &&
+        savedClientIsCompatible(
+          providerKey,
+          status.data.client,
+          requestedScopes,
+          oktaAuthMethod,
+        );
       dispatch({
         type: "connection",
         authorized: false,
         tested: false,
+        ...(providerKey === "gc-ai" && status.data
+          ? {
+              saved: refreshedClientCompatible,
+              configChanged: !refreshedClientCompatible,
+            }
+          : {}),
         ...(providerKey === "airtable"
           ? {
               saved: !!status.data && !status.data.client.clientIdMetadataUri,
@@ -650,12 +680,7 @@ export function useProviderConnection(
           "compute-engine",
         ].includes(providerKey) &&
         status.data &&
-        !savedClientIsCompatible(
-          providerKey,
-          status.data.client,
-          requestedScopes,
-          oktaAuthMethod,
-        )
+        !refreshedClientCompatible
           ? { saved: false, configChanged: true }
           : {}),
       });
@@ -1211,11 +1236,13 @@ export function useProviderConnection(
               : "Airtable registration is not ready. In Settings, open Sign-in > Credentials and turn on a matching DCR credential, or add one with Each person’s own account > New from scratch > Dynamic Client Registration (DCR), then return to Setup."
             : providerKey === "hackerrank"
               ? "HackerRank automatic registration is not ready. Open identity settings and turn on the matching HackerRank credential, or add one with Dynamic Client Registration (DCR), then return to Setup."
-              : providerKey === "omni"
-                ? "Omni automatic registration is not ready. Open identity settings and turn on the matching Omni credential, or add one with Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), then return to Setup."
-                : providerKey === "pendo"
-                  ? "Pendo automatic registration is not ready. Open identity settings and turn on a credential whose issuer matches the selected Pendo region, or add one with Client ID Metadata Document (CIMD), then return to Setup."
-                  : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
+              : providerKey === "gc-ai"
+                ? "GC AI automatic registration is not ready. Open identity settings and turn on the matching GC AI credential, or add one with confidential Dynamic Client Registration (DCR), then return to Setup."
+                : providerKey === "omni"
+                  ? "Omni automatic registration is not ready. Open identity settings and turn on the matching Omni credential, or add one with Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), then return to Setup."
+                  : providerKey === "pendo"
+                    ? "Pendo automatic registration is not ready. Open identity settings and turn on a credential whose issuer matches the selected Pendo region, or add one with Client ID Metadata Document (CIMD), then return to Setup."
+                    : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
       fail("save", message, "settings");
       return;
     }
@@ -1656,6 +1683,7 @@ export function useProviderConnection(
       ((providerKey === "clay" ||
         providerKey === "airtable" ||
         providerKey === "hackerrank" ||
+        providerKey === "gc-ai" ||
         providerKey === "omni" ||
         providerKey === "pendo") &&
         s.step === "access") ||

@@ -378,3 +378,14 @@ describe("Clay setup state", () => {
     ]);
   });
 });
+
+describe("GC AI setup state", () => {
+  it("uses the concise enablement and connection flow", () => {
+    const state = initialState("gc-ai");
+    expect(steps(state)).toEqual([
+      { id: "begin", title: "Setup plan" },
+      { id: "access", title: "Enable MCP" },
+      { id: "test", title: "Connect and test" },
+    ]);
+  });
+});

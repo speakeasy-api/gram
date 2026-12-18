@@ -18,6 +18,12 @@ export const setupPlanCopy = {
     requirements:
       "You’ll need an Omni Organization Admin to enable AI, the MCP server, and Omni Agent for query and AI tools. Each person signs in with their own Omni account and permissions.",
   },
+  "gc-ai": {
+    introduction:
+      "We’ll check GC AI’s MCP setting, use automatic registration, sign in, and test the connection.",
+    requirements:
+      "You’ll need a paid GC AI plan and a GC AI account. An organization admin must separately enable MCP under Settings > API before tools can run, but you can add the server and sign in first.",
+  },
   pendo: {
     introduction:
       "We’ll choose your Pendo region, enable read-only MCP access, sign in, and test the connection.",
@@ -101,6 +107,20 @@ export const setupPlanCopy = {
   { introduction: string; requirements: string }
 >;
 
+export function usesAutomaticRegistration(
+  provider: State["provider"],
+): boolean {
+  return (
+    provider === "clay" ||
+    provider === "greenhouse" ||
+    provider === "airtable" ||
+    provider === "hackerrank" ||
+    provider === "gc-ai" ||
+    provider === "omni" ||
+    provider === "pendo"
+  );
+}
+
 export const latticeScopes = [
   "offline_access",
   "mcp:employees.read",
@@ -166,6 +186,7 @@ export function taskTitle(s: State): string {
       "bamboohr",
       "airtable",
       "hackerrank",
+      "gc-ai",
       "omni",
       "pendo",
       "netsuite",
