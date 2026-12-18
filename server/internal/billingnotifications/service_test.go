@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/billing"
 	"github.com/speakeasy-api/gram/server/internal/email"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
@@ -32,7 +33,7 @@ type captureSender struct {
 	sends []capturedEmail
 }
 
-func (s *captureSender) SendIdempotent(_ context.Context, recipient, key string, template email.Template) error {
+func (s *captureSender) SendIdempotentForOrganization(_ context.Context, organizationID, recipient, key string, template email.Template) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sends = append(s.sends, capturedEmail{recipient: recipient, key: key, template: template})
@@ -106,6 +107,7 @@ func TestSendTrialEndingSoonUsesConfiguredBillingEmailAndStableTrialIdentity(t *
 	result, err := service.SendTrialEndingSoon(t.Context(), SendTrialEndingSoonInput{
 		OrganizationID: organizationID,
 		TrialCreatedAt: state.TrialCreatedAt,
+		TrialQueuedAt:  state.TrialQueuedAt,
 		TrialEndsAt:    state.TrialEndsAt,
 	})
 	require.NoError(t, err)
@@ -184,6 +186,7 @@ func TestSendTrialEndingSoonDeliversResolvedRecipientsBeforeReturningResolutionE
 	_, err = service.SendTrialEndingSoon(t.Context(), SendTrialEndingSoonInput{
 		OrganizationID: organizationID,
 		TrialCreatedAt: state.TrialCreatedAt,
+		TrialQueuedAt:  state.TrialQueuedAt,
 		TrialEndsAt:    state.TrialEndsAt,
 	})
 	require.ErrorIs(t, err, resolutionErr)
@@ -357,4 +360,129 @@ func TestSendAccessPausedLeavesActionURLEmptyWithoutDashboardURL(t *testing.T) {
 	template, ok := sender.sends[0].template.(email.AccessPaused)
 	require.True(t, ok)
 	require.Empty(t, template.ActionURL)
+}
+
+func TestDeliverSuppressionWinsOverEmptyAudienceResolutionFailure(t *testing.T) {
+	t.Parallel()
+	service, sender, organizationID := newNotificationTestService(t, "enterprise", true)
+	queuedAt := time.Now().Add(-time.Minute)
+	resolutionErr := errors.New("recipient lookup unavailable")
+	err := adminrepo.New(service.db).SetOrganizationEmailSuppression(t.Context(), adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: true})
+	require.NoError(t, err)
+	require.NoError(t, service.deliver(t.Context(), organizationID, "", nil, resolutionErr, email.TrialEndingSoon{}, queuedAt))
+	require.Empty(t, sender.sends)
+	err = adminrepo.New(service.db).SetOrganizationEmailSuppression(t.Context(), adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: false})
+	require.NoError(t, err)
+	require.NoError(t, service.deliver(t.Context(), organizationID, "", nil, resolutionErr, email.TrialEndingSoon{}, queuedAt), "old queued work stays terminal after clearing suppression")
+	require.ErrorIs(t, service.deliver(t.Context(), organizationID, "", nil, resolutionErr, email.TrialEndingSoon{}, time.Now()), resolutionErr, "fresh eligible work retains retryable lookup errors")
+	require.ErrorIs(t, service.deliver(t.Context(), organizationID, "", nil, resolutionErr, email.AccessPaused{}, queuedAt), resolutionErr, "critical exceptions retain retryable lookup errors")
+}
+
+func TestTrialReminderRearmCreatesFreshOccurrenceAndRetriesStaySuppressed(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	service, sender, organizationID := newNotificationTestService(t, "enterprise", true)
+	trials := trialsrepo.New(service.db)
+	now := time.Now().UTC()
+	require.NoError(t, trials.InsertTrialFixture(ctx, trialsrepo.InsertTrialFixtureParams{
+		OrganizationID: organizationID,
+		Tier:           "enterprise",
+		CreatedAt:      pgtype.Timestamptz{Time: now.Add(-24 * time.Hour), Valid: true},
+		EndsAt:         pgtype.Timestamptz{Time: now.Add(7 * 24 * time.Hour), Valid: true},
+	}))
+	_, err := usagerepo.New(service.db).UpsertBillingEmail(ctx, usagerepo.UpsertBillingEmailParams{
+		OrganizationID: organizationID,
+		AlertEmail:     pgtype.Text{String: "billing@example.test", Valid: true},
+	})
+	require.NoError(t, err)
+	old, err := service.ResolveTrialReminder(ctx, organizationID)
+	require.NoError(t, err)
+	err = adminrepo.New(service.db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: true})
+	require.NoError(t, err)
+	err = adminrepo.New(service.db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: false})
+	require.NoError(t, err)
+	retry, err := service.ResolveTrialReminder(ctx, organizationID)
+	require.NoError(t, err)
+	require.True(t, old.TrialQueuedAt.Equal(retry.TrialQueuedAt), "resolving again must not refresh old work")
+	oldInput := SendTrialEndingSoonInput{OrganizationID: organizationID, TrialCreatedAt: old.TrialCreatedAt, TrialQueuedAt: old.TrialQueuedAt, TrialEndsAt: old.TrialEndsAt}
+	result, err := service.SendTrialEndingSoon(ctx, oldInput)
+	require.NoError(t, err)
+	require.False(t, result.Reschedule)
+	require.Empty(t, sender.sends, "old queued reminder remains suppressed after clearing")
+
+	_, err = trials.ExpireAndDemoteTrialFixture(ctx, organizationID)
+	require.NoError(t, err)
+	_, err = trials.RearmTrial(ctx, trialsrepo.RearmTrialParams{OrganizationID: organizationID, RearmForDays: 14})
+	require.NoError(t, err)
+	fresh, err := service.ResolveTrialReminder(ctx, organizationID)
+	require.NoError(t, err)
+	require.True(t, old.TrialCreatedAt.Equal(fresh.TrialCreatedAt), "the row identity survives rearm")
+	require.True(t, fresh.TrialQueuedAt.After(old.TrialQueuedAt), "the reminder window gets a fresh occurrence")
+	freshInput := SendTrialEndingSoonInput{OrganizationID: organizationID, TrialCreatedAt: fresh.TrialCreatedAt, TrialQueuedAt: fresh.TrialQueuedAt, TrialEndsAt: fresh.TrialEndsAt}
+	result, err = service.SendTrialEndingSoon(ctx, freshInput)
+	require.NoError(t, err)
+	require.False(t, result.Reschedule)
+	require.Len(t, sender.sends, 1, "a new trial window is eligible after rearm")
+
+	err = adminrepo.New(service.db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: true})
+	require.NoError(t, err)
+	err = adminrepo.New(service.db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: false})
+	require.NoError(t, err)
+	result, err = service.SendTrialEndingSoon(ctx, freshInput)
+	require.NoError(t, err)
+	require.False(t, result.Reschedule)
+	require.Len(t, sender.sends, 1, "retrying the new window cannot bypass a later cutoff")
+}
+
+func TestTrialReminderFirstResolutionAfterSuppressionKeepsOriginalGeneration(t *testing.T) {
+	t.Parallel()
+	for _, legacy := range []bool{false, true} {
+		t.Run(map[bool]string{false: "current", true: "legacy"}[legacy], func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			service, sender, organizationID := newNotificationTestService(t, "enterprise", true)
+			now := time.Now().UTC()
+			trials := trialsrepo.New(service.db)
+			require.NoError(t, trials.InsertTrialFixture(ctx, trialsrepo.InsertTrialFixtureParams{
+				OrganizationID: organizationID,
+				Tier:           "enterprise",
+				CreatedAt:      pgtype.Timestamptz{Time: now.Add(-24 * time.Hour), Valid: true},
+				EndsAt:         pgtype.Timestamptz{Time: now.Add(7 * 24 * time.Hour), Valid: true},
+			}))
+			if legacy {
+				err := trials.ClearTrialReminderGenerationFixture(ctx, organizationID)
+				require.NoError(t, err)
+			}
+			original, err := trials.GetTrial(ctx, organizationID)
+			require.NoError(t, err)
+			_, err = usagerepo.New(service.db).UpsertBillingEmail(ctx, usagerepo.UpsertBillingEmailParams{
+				OrganizationID: organizationID,
+				AlertEmail:     pgtype.Text{String: "billing@example.test", Valid: true},
+			})
+			require.NoError(t, err)
+			err = adminrepo.New(service.db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: true})
+			require.NoError(t, err)
+			err = adminrepo.New(service.db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: organizationID, Suppressed: false})
+			require.NoError(t, err)
+			err = trials.TouchTrialFixture(ctx, organizationID)
+			require.NoError(t, err)
+			// No resolution or occurrence recording happened before suppression.
+			state, err := service.ResolveTrialReminder(ctx, organizationID)
+			require.NoError(t, err)
+			if legacy {
+				require.True(t, state.TrialQueuedAt.Equal(original.CreatedAt.Time))
+			} else {
+				require.True(t, state.TrialQueuedAt.Equal(original.ReminderGenerationAt.Time))
+			}
+			result, err := service.SendTrialEndingSoon(ctx, SendTrialEndingSoonInput{
+				OrganizationID: organizationID,
+				TrialCreatedAt: state.TrialCreatedAt,
+				TrialQueuedAt:  state.TrialQueuedAt,
+				TrialEndsAt:    state.TrialEndsAt,
+			})
+			require.NoError(t, err)
+			require.False(t, result.Reschedule)
+			require.Empty(t, sender.sends, "late first resolution cannot revive an unchanged generation")
+		})
+	}
 }

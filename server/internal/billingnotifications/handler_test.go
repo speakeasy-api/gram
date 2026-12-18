@@ -67,6 +67,7 @@ func TestEventHandlerRoutesBillingTransitionsByAuditedAction(t *testing.T) {
 	require.Len(t, scheduler.activated, 1)
 	require.Equal(t, "<EVENT_ID>", scheduler.activated[0].EventID)
 	require.Equal(t, "<ORGANIZATION_ID>", scheduler.activated[0].OrganizationID)
+	require.Equal(t, "2026-08-15T12:00:00Z", scheduler.activated[0].QueuedAt.UTC().Format("2006-01-02T15:04:05Z07:00"))
 
 	require.NoError(t, handler.Handle(t.Context(), billingNotificationEvent(t, string(events.OrganizationBillingV1.EventType()), audit.ActionOrganizationWebhooksEnabled), metadata))
 	require.Len(t, scheduler.inputs, 2)

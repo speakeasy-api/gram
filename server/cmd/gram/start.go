@@ -75,6 +75,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/deviceagentversions"
 	"github.com/speakeasy-api/gram/server/internal/deviceintegrations"
 	"github.com/speakeasy-api/gram/server/internal/deviceprofiles"
+	"github.com/speakeasy-api/gram/server/internal/email"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/environments"
 	"github.com/speakeasy-api/gram/server/internal/external"
@@ -901,7 +902,7 @@ func newStartCommand() *cli.Command {
 			}
 			aiProviderKeys := orgEncryption.AIProviderKeys(logger, encryptionClient)
 
-			emailService, err := newEmailService(ctx, c, logger, guardianPolicy, redisClient)
+			emailService, err := newEmailService(ctx, c, logger, guardianPolicy, redisClient, email.WithEligibility(email.NewDatabaseEligibility(db)))
 			if err != nil {
 				return err
 			}

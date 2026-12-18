@@ -296,6 +296,9 @@ type OrganizationGateway struct {
 // OrganizationInvitation is the result type of the organizations service
 // sendInvite method.
 type OrganizationInvitation struct {
+	// Delivery outcome of this send operation; omitted when reading an existing
+	// invitation. A suppressed or disabled email leaves the invitation pending.
+	EmailDelivery *string
 	// WorkOS invitation ID.
 	ID string
 	// Invitee email address.

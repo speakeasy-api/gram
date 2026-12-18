@@ -135,6 +135,11 @@ func newAdminCommand() *cli.Command {
 			EnvVars: []string{"GRAM_ADMIN_MCP_SIGNING_KEY"},
 		},
 		&cli.BoolFlag{
+			Name:    "admin-email-suppression-writes-enabled",
+			Usage:   "Enable manual email suppression writes after all senders enforce suppression. Off by default",
+			EnvVars: []string{"GRAM_ADMIN_EMAIL_SUPPRESSION_WRITES_ENABLED"},
+		},
+		&cli.BoolFlag{
 			Name:    "admin-mcp-writes-enabled",
 			Usage:   "Switch for staff Admin MCP writes. Off by default",
 			EnvVars: []string{"GRAM_ADMIN_MCP_WRITES_ENABLED"},
@@ -582,6 +587,7 @@ func newAdminCommand() *cli.Command {
 				return fmt.Errorf("sync onboarding steps: %w", err)
 			}
 			adminService := admin.NewService(logger, tracerProvider, db, redisClient, adminOIDCClient, adminEncryption, adminAllowedOrigins, adminWorkOSClient, adminOpenRouter, trialNotifier, productFeatures, chatAnalysisSignaler, openRouterSpendCap, billingOperations, telemetry.NewSupportCoverage(db, chReadDB), telemetry.NewMCPServerHealth(db, chReadDB), siteURL, registryService, staffOrg)
+			adminService.SetEmailSuppressionWritesEnabled(c.Bool("admin-email-suppression-writes-enabled"))
 			// The admin server's assets location is optional. Without it, a local
 			// stack has no fixture publisher, so repository migration is
 			// unavailable while the rest of the admin server starts.
@@ -707,7 +713,7 @@ func newAdminCommand() *cli.Command {
 				}
 				staffOAuth.Attach(mux)
 				staffAuth := adminmcp.NewStaffAuthenticator(signer, db, adminEncryption, adminService.Verifier(), staffOAuth.Issuer(), staffOAuth.Resource())
-				writeDeps := adminmcp.WriteDependencies{Features: productFeatures, Registry: registryService, ImageUploads: nil, ProjectRedeployer: projectRedeployer, CustomDomainLifecycle: customDomainLifecycle, PublicationRequests: publicationRequests, AssistantIdentities: assistantIdentities, ApplicationEncryption: applicationEncryption, AICatalog: adminService}
+				writeDeps := adminmcp.WriteDependencies{RequireEmailSuppressionWrites: adminService.RequireEmailSuppressionWrites, Features: productFeatures, Registry: registryService, ImageUploads: nil, ProjectRedeployer: projectRedeployer, CustomDomainLifecycle: customDomainLifecycle, PublicationRequests: publicationRequests, AssistantIdentities: assistantIdentities, ApplicationEncryption: applicationEncryption, AICatalog: adminService}
 				if platformAssets != nil {
 					imageUploads, err := assets.NewPlatformImageUploads(platformAssets, staffCache, adminServerURL, siteURL, logger)
 					if err != nil {

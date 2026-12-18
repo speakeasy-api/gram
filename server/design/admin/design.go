@@ -101,6 +101,8 @@ var AdminOrganization = Type("AdminOrganization", func() {
 	// the server and validates responses, so a required field would make it
 	// reject every organization a not-yet-upgraded server returns.
 	Attribute("internal", Boolean, "Whether staff have marked this organization as internal: owned by Speakeasy employees for testing or dogfooding. A label for analytics; it grants nothing.", func() { Default(false) })
+	Attribute("non_marketing_email_suppressed_at", String, "Manual suppression of routine nonmarketing email, independent of trial status.", func() { Format(FormatDateTime) })
+	Attribute("non_marketing_email_automatically_suppressed", Boolean, "Whether an unconverted demoted trial suppresses routine nonmarketing email.")
 	Attribute("disabled_at", String, func() {
 		Description("The time at which the organization was disabled, if any.")
 		Format(FormatDateTime)
@@ -723,6 +725,21 @@ var _ = Service("admin", func() {
 		})
 
 		Meta("openapi:operationId", "adminGetProject")
+	})
+
+	Method("setOrganizationEmailSuppression", func() {
+		Description("Sets or clears manual routine nonmarketing email suppression. Clearing it never changes automatic trial suppression, trial state, or marketing consent.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("id", String, "Exact canonical organization ID.")
+			Attribute("suppressed", Boolean, "Desired manual suppression setting.")
+			Required("id", "suppressed")
+		})
+		Result(AdminOrganization)
+		HTTP(func() { POST("/admin/organization.emailSuppression.set"); Response(StatusOK) })
+		Meta("openapi:operationId", "adminSetOrganizationEmailSuppression")
+		Meta("openapi:extension:x-speakeasy-name-override", "setOrganizationEmailSuppression")
+		Meta("openapi:extension:x-speakeasy-react-hook", `{"name":"SetOrganizationEmailSuppression"}`)
 	})
 
 	Method("updateOrganization", func() {

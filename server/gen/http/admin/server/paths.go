@@ -62,6 +62,11 @@ func GetProjectAdminPath() string {
 	return "/admin/project.get"
 }
 
+// SetOrganizationEmailSuppressionAdminPath returns the URL path to the admin service setOrganizationEmailSuppression HTTP endpoint.
+func SetOrganizationEmailSuppressionAdminPath() string {
+	return "/admin/organization.emailSuppression.set"
+}
+
 // UpdateOrganizationAdminPath returns the URL path to the admin service updateOrganization HTTP endpoint.
 func UpdateOrganizationAdminPath() string {
 	return "/admin/organization.update"

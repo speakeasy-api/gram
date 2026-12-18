@@ -139,6 +139,9 @@ type GetProjectGatewayResponseBody struct {
 // SendInviteResponseBody is the type of the "organizations" service
 // "sendInvite" endpoint HTTP response body.
 type SendInviteResponseBody struct {
+	// Delivery outcome of this send operation; omitted when reading an existing
+	// invitation. A suppressed or disabled email leaves the invitation pending.
+	EmailDelivery *string `form:"email_delivery,omitempty" json:"email_delivery,omitempty" xml:"email_delivery,omitempty"`
 	// WorkOS invitation ID.
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// Invitee email address.
@@ -162,6 +165,9 @@ type SendInviteResponseBody struct {
 // UpdateInviteRoleResponseBody is the type of the "organizations" service
 // "updateInviteRole" endpoint HTTP response body.
 type UpdateInviteRoleResponseBody struct {
+	// Delivery outcome of this send operation; omitted when reading an existing
+	// invitation. A suppressed or disabled email leaves the invitation pending.
+	EmailDelivery *string `form:"email_delivery,omitempty" json:"email_delivery,omitempty" xml:"email_delivery,omitempty"`
 	// WorkOS invitation ID.
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// Invitee email address.
@@ -4077,6 +4083,9 @@ type SubmitOnboardingSurveyGatewayErrorResponseBody struct {
 // OrganizationInvitationResponseBody is used to define fields on response body
 // types.
 type OrganizationInvitationResponseBody struct {
+	// Delivery outcome of this send operation; omitted when reading an existing
+	// invitation. A suppressed or disabled email leaves the invitation pending.
+	EmailDelivery *string `form:"email_delivery,omitempty" json:"email_delivery,omitempty" xml:"email_delivery,omitempty"`
 	// WorkOS invitation ID.
 	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
 	// Invitee email address.
@@ -4803,6 +4812,7 @@ func NewGetProjectGatewayGatewayError(body *GetProjectGatewayGatewayErrorRespons
 // "sendInvite" endpoint result from a HTTP "OK" response.
 func NewSendInviteOrganizationInvitationOK(body *SendInviteResponseBody) *organizations.OrganizationInvitation {
 	v := &organizations.OrganizationInvitation{
+		EmailDelivery: body.EmailDelivery,
 		ID:            *body.ID,
 		Email:         *body.Email,
 		State:         *body.State,
@@ -5137,6 +5147,7 @@ func NewRevokeInviteGatewayError(body *RevokeInviteGatewayErrorResponseBody) *go
 // "updateInviteRole" endpoint result from a HTTP "OK" response.
 func NewUpdateInviteRoleOrganizationInvitationOK(body *UpdateInviteRoleResponseBody) *organizations.OrganizationInvitation {
 	v := &organizations.OrganizationInvitation{
+		EmailDelivery: body.EmailDelivery,
 		ID:            *body.ID,
 		Email:         *body.Email,
 		State:         *body.State,
@@ -7665,6 +7676,11 @@ func ValidateSendInviteResponseBody(body *SendInviteResponseBody) (err error) {
 	if body.UpdatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
 	}
+	if body.EmailDelivery != nil {
+		if !(*body.EmailDelivery == "sent" || *body.EmailDelivery == "suppressed" || *body.EmailDelivery == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.email_delivery", *body.EmailDelivery, []any{"sent", "suppressed", "disabled"}))
+		}
+	}
 	if body.State != nil {
 		if !(*body.State == "pending" || *body.State == "accepted" || *body.State == "expired" || *body.State == "revoked") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.state", *body.State, []any{"pending", "accepted", "expired", "revoked"}))
@@ -7705,6 +7721,11 @@ func ValidateUpdateInviteRoleResponseBody(body *UpdateInviteRoleResponseBody) (e
 	}
 	if body.UpdatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.EmailDelivery != nil {
+		if !(*body.EmailDelivery == "sent" || *body.EmailDelivery == "suppressed" || *body.EmailDelivery == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.email_delivery", *body.EmailDelivery, []any{"sent", "suppressed", "disabled"}))
+		}
 	}
 	if body.State != nil {
 		if !(*body.State == "pending" || *body.State == "accepted" || *body.State == "expired" || *body.State == "revoked") {
@@ -12777,6 +12798,11 @@ func ValidateOrganizationInvitationResponseBody(body *OrganizationInvitationResp
 	}
 	if body.UpdatedAt == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.EmailDelivery != nil {
+		if !(*body.EmailDelivery == "sent" || *body.EmailDelivery == "suppressed" || *body.EmailDelivery == "disabled") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.email_delivery", *body.EmailDelivery, []any{"sent", "suppressed", "disabled"}))
+		}
 	}
 	if body.State != nil {
 		if !(*body.State == "pending" || *body.State == "accepted" || *body.State == "expired" || *body.State == "revoked") {

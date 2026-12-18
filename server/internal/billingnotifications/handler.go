@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"time"
 
 	webhooksv1 "github.com/speakeasy-api/gram/infra/gen/gram/webhooks/v1"
 	"github.com/speakeasy-api/gram/infra/pkg/gcp"
@@ -68,7 +69,11 @@ func (h *EventHandler) Handle(ctx context.Context, event *webhooksv1.Event, _ gc
 	switch {
 	case eventType == billingEvent && action == audit.ActionOrganizationPaygActivated:
 		schedule = func(ctx context.Context) error {
-			return h.schedulePaygActivated(ctx, eventID, organizationID)
+			queuedAt, err := time.Parse(time.RFC3339Nano, event.GetCreatedAt())
+			if err != nil {
+				return fmt.Errorf("parse billing event creation time: %w", err)
+			}
+			return h.schedulePaygActivated(ctx, eventID, organizationID, queuedAt)
 		}
 	case eventType == billingEvent && action == audit.ActionOrganizationPaygDeactivated:
 		schedule = func(ctx context.Context) error {
@@ -95,8 +100,9 @@ func (h *EventHandler) Handle(ctx context.Context, event *webhooksv1.Event, _ gc
 	return schedule(ctx)
 }
 
-func (h *EventHandler) schedulePaygActivated(ctx context.Context, eventID, organizationID string) error {
+func (h *EventHandler) schedulePaygActivated(ctx context.Context, eventID, organizationID string, queuedAt time.Time) error {
 	if err := h.scheduler.SchedulePaygActivated(ctx, SendPaygActivatedInput{
+		QueuedAt:       queuedAt,
 		EventID:        eventID,
 		OrganizationID: organizationID,
 	}); err != nil {

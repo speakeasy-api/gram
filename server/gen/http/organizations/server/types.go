@@ -139,6 +139,9 @@ type GetProjectGatewayResponseBody struct {
 // SendInviteResponseBody is the type of the "organizations" service
 // "sendInvite" endpoint HTTP response body.
 type SendInviteResponseBody struct {
+	// Delivery outcome of this send operation; omitted when reading an existing
+	// invitation. A suppressed or disabled email leaves the invitation pending.
+	EmailDelivery *string `form:"email_delivery,omitempty" json:"email_delivery,omitempty" xml:"email_delivery,omitempty"`
 	// WorkOS invitation ID.
 	ID string `form:"id" json:"id" xml:"id"`
 	// Invitee email address.
@@ -162,6 +165,9 @@ type SendInviteResponseBody struct {
 // UpdateInviteRoleResponseBody is the type of the "organizations" service
 // "updateInviteRole" endpoint HTTP response body.
 type UpdateInviteRoleResponseBody struct {
+	// Delivery outcome of this send operation; omitted when reading an existing
+	// invitation. A suppressed or disabled email leaves the invitation pending.
+	EmailDelivery *string `form:"email_delivery,omitempty" json:"email_delivery,omitempty" xml:"email_delivery,omitempty"`
 	// WorkOS invitation ID.
 	ID string `form:"id" json:"id" xml:"id"`
 	// Invitee email address.
@@ -4077,6 +4083,9 @@ type SubmitOnboardingSurveyGatewayErrorResponseBody struct {
 // OrganizationInvitationResponseBody is used to define fields on response body
 // types.
 type OrganizationInvitationResponseBody struct {
+	// Delivery outcome of this send operation; omitted when reading an existing
+	// invitation. A suppressed or disabled email leaves the invitation pending.
+	EmailDelivery *string `form:"email_delivery,omitempty" json:"email_delivery,omitempty" xml:"email_delivery,omitempty"`
 	// WorkOS invitation ID.
 	ID string `form:"id" json:"id" xml:"id"`
 	// Invitee email address.
@@ -4263,6 +4272,7 @@ func NewGetProjectGatewayResponseBody(res *organizations.ProjectGateway) *GetPro
 // the "sendInvite" endpoint of the "organizations" service.
 func NewSendInviteResponseBody(res *organizations.OrganizationInvitation) *SendInviteResponseBody {
 	body := &SendInviteResponseBody{
+		EmailDelivery: res.EmailDelivery,
 		ID:            res.ID,
 		Email:         res.Email,
 		State:         res.State,
@@ -4281,6 +4291,7 @@ func NewSendInviteResponseBody(res *organizations.OrganizationInvitation) *SendI
 // result of the "updateInviteRole" endpoint of the "organizations" service.
 func NewUpdateInviteRoleResponseBody(res *organizations.OrganizationInvitation) *UpdateInviteRoleResponseBody {
 	body := &UpdateInviteRoleResponseBody{
+		EmailDelivery: res.EmailDelivery,
 		ID:            res.ID,
 		Email:         res.Email,
 		State:         res.State,

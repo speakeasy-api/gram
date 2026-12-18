@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authztest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
+	"github.com/speakeasy-api/gram/server/internal/email"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/loops"
@@ -280,6 +281,8 @@ func TestService_SendInvite_EmailSuccessReturnsInvite(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, invite)
 	require.Equal(t, "emailok@example.com", invite.Email)
+	require.NotNil(t, invite.EmailDelivery)
+	require.Equal(t, "sent", *invite.EmailDelivery)
 	require.Equal(t, "pending", invite.State)
 }
 
@@ -379,4 +382,30 @@ func TestService_SendInvite_InviteLinkUsesOrganizationDefaultHost(t *testing.T) 
 
 	_, err := ti.service.SendInvite(ctx, &gen.SendInvitePayload{Email: "platform-host@example.com"})
 	require.NoError(t, err)
+}
+
+func TestService_SendInvite_SuppressedDeliveryRemainsPending(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestOrganizationsServiceWithEmail(t)
+	ti.loops.On("SendTransactional", mock.Anything, mock.Anything).Return(email.ErrSuppressed).Once()
+	invite, err := ti.service.SendInvite(ctx, &gen.SendInvitePayload{Email: "suppressed-invite@example.com"})
+	require.NoError(t, err)
+	require.Equal(t, "pending", invite.State)
+	require.NotNil(t, invite.EmailDelivery)
+	require.Equal(t, "suppressed", *invite.EmailDelivery)
+	pending, err := ti.service.ListInvites(ctx, &gen.ListInvitesPayload{})
+	require.NoError(t, err)
+	require.Len(t, pending.Invitations, 1)
+	require.Equal(t, invite.ID, pending.Invitations[0].ID)
+	require.Nil(t, pending.Invitations[0].EmailDelivery, "reading a pending invitation must not claim delivery")
+}
+
+func TestService_SendInvite_DisabledDeliveryRemainsPending(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestOrganizationsServiceWithEmailEnabled(t, false)
+	invite, err := ti.service.SendInvite(ctx, &gen.SendInvitePayload{Email: "disabled-invite@example.com"})
+	require.NoError(t, err)
+	require.Equal(t, "pending", invite.State)
+	require.NotNil(t, invite.EmailDelivery)
+	require.Equal(t, "disabled", *invite.EmailDelivery)
 }

@@ -205,6 +205,7 @@ export const AUDIT_ACTIONS = [
   "organization:whitelist_updated",
   "organization:internal_updated",
   "organization:lifecycle_changed",
+  "organization:non_marketing_email_suppression_updated",
   "organization:account_type_changed",
   "organization:inference_key_repaired",
   "organization:enterprise_trial_armed",
@@ -848,6 +849,8 @@ export function staticActionPhrase(action: AuditAction): string {
     // organization. It is listed because every action has a phrase.
     case "organization:internal_updated":
       return "changed the internal label for";
+    case "organization:non_marketing_email_suppression_updated":
+      return "changed routine email suppression for";
     case "organization:lifecycle_changed":
       return "changed the lifecycle state for";
     case "organization:webhooks_enabled":

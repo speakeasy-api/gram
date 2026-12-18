@@ -63,6 +63,7 @@ const (
 	subjectTypeOktaServerSuggestion             subjectType = "okta_server_suggestion"
 	subjectTypeOpenRouterAPIKey                 subjectType = "openrouter_api_key"
 	subjectTypeOtelDestination                  subjectType = "otel_destination"
+	subjectTypeOrganization                     subjectType = "organization"
 	subjectTypeOrganizationEncryptionConfig     subjectType = "organization_encryption_config"
 	subjectTypeOrganizationEncryptionTransition subjectType = "organization_encryption_transition"
 	subjectTypeOrganizationInvite               subjectType = "organization_invitation"

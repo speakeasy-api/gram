@@ -29,11 +29,3 @@ ALTER TABLE trusted_issuer_sessions DROP COLUMN nonce_encrypted;
 -- name the column would then fail every API key lookup. Remove this statement in
 -- the change that first reads the column.
 ALTER TABLE api_keys DROP COLUMN grants_enforced;
-
--- Pending email suppression columns: keep existing images compatible with the
--- pre-migration database. Remove these exclusions in the application change
--- that first reads suppression state, after the migrations have deployed.
-DROP TRIGGER organization_manual_email_suppression_cutoff ON organization_metadata;
-ALTER TABLE organization_metadata DROP COLUMN non_marketing_email_suppressed_at;
-ALTER TABLE organization_metadata DROP COLUMN non_marketing_email_suppression_cutoff_at;
-ALTER TABLE trials DROP COLUMN reminder_generation_at;

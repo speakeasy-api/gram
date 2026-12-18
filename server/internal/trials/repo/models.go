@@ -15,6 +15,9 @@ type Trial struct {
 	Tier string
 	// @access: confidential
 	EndsAt pgtype.Timestamptz
+	// Durable start time of the current reminder window; null for legacy windows.
+	// @access: confidential
+	ReminderGenerationAt pgtype.Timestamptz
 	// @access: confidential
 	ConvertedAt pgtype.Timestamptz
 	// @access: confidential

@@ -4649,6 +4649,7 @@ func DecodeSubmitOnboardingSurveyResponse(decoder func(*http.Response) goahttp.D
 // type *OrganizationInvitationResponseBody.
 func unmarshalOrganizationInvitationResponseBodyToOrganizationsOrganizationInvitation(v *OrganizationInvitationResponseBody) *organizations.OrganizationInvitation {
 	res := &organizations.OrganizationInvitation{
+		EmailDelivery: v.EmailDelivery,
 		ID:            *v.ID,
 		Email:         *v.Email,
 		State:         *v.State,

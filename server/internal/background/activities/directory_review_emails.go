@@ -110,6 +110,11 @@ func (d *DirectoryReviewEmails) Send(ctx context.Context, args SendDirectoryRevi
 }
 
 func (d *DirectoryReviewEmails) sendOne(ctx context.Context, candidate repo.ListDirectoryReviewEmailCandidatesRow, kind directoryReviewEmailKind, now time.Time) error {
+	queuedAt := candidate.LastEmailedAt.Time
+	if kind == directoryReviewEmailAnnouncement {
+		queuedAt = candidate.NewestUnannouncedAt.Time
+	}
+	ctx = email.WithQueuedAt(ctx, queuedAt)
 	organizationID := candidate.OrganizationID
 	total := candidate.NewGroupCount + candidate.NewAttributeValueCount + candidate.SourceMissingCount
 
@@ -127,9 +132,19 @@ func (d *DirectoryReviewEmails) sendOne(ctx context.Context, candidate repo.List
 		IsReminder:             strconv.FormatBool(kind == directoryReviewEmailReminder),
 	}
 
+	// Suppression is an organization outcome, even with no resolvable admins.
+	// Dispatch still rechecks eligibility under its admission lease.
+	if err := email.NewDatabaseEligibility(d.db).Check(ctx, organizationID, tmpl, queuedAt); err != nil {
+		if errors.Is(err, email.ErrSuppressed) {
+			email.LogSuppressed(ctx, d.logger, organizationID, tmpl, err)
+			return nil
+		}
+		return fmt.Errorf("check directory review email eligibility: %w", err)
+	}
+
 	// The key names the send window: an announcement by the newest item it
 	// covers and how many, a reminder by its number and the email before it.
-	// A retry of the same window reuses the key, so Loops sends it once.
+	// Retries of the same window reuse the provider idempotency key.
 	window := []string{"directory-review-pending", organizationID, string(kind)}
 	switch kind {
 	case directoryReviewEmailAnnouncement:
@@ -156,16 +171,32 @@ func (d *DirectoryReviewEmails) sendOne(ctx context.Context, candidate repo.List
 	}
 	for _, recipient := range recipients {
 		key := recipientEmailIdempotencyKey(recipient, window...)
-		if err := d.emails.SendIdempotent(ctx, recipient, key, tmpl); err != nil {
+		if err := d.emails.SendIdempotentForOrganization(ctx, organizationID, recipient, key, tmpl); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				return nil
+			}
 			sendErrs = append(sendErrs, fmt.Errorf("send directory review email: %w", err))
 		}
+	}
+	if err := email.NewDatabaseEligibility(d.db).Check(ctx, organizationID, tmpl, queuedAt); err != nil {
+		if errors.Is(err, email.ErrSuppressed) {
+			email.LogSuppressed(ctx, d.logger, organizationID, tmpl, err)
+			return nil
+		}
+		return fmt.Errorf("recheck directory review email eligibility: %w", err)
 	}
 	if err := errors.Join(sendErrs...); err != nil {
 		return err
 	}
 
-	if err := d.recordSend(ctx, candidate, kind, now); err != nil {
-		return err
+	if err := email.NewDatabaseEligibility(d.db).DispatchWrite(ctx, organizationID, tmpl, queuedAt, func(ctx context.Context) error {
+		return d.recordSend(ctx, candidate, kind, now)
+	}); err != nil {
+		if errors.Is(err, email.ErrSuppressed) {
+			email.LogSuppressed(ctx, d.logger, organizationID, tmpl, err)
+			return nil
+		}
+		return fmt.Errorf("record directory review email dispatch: %w", err)
 	}
 
 	d.logger.InfoContext(ctx, "emailed organization admins about directory review",
@@ -179,13 +210,11 @@ func (d *DirectoryReviewEmails) sendOne(ctx context.Context, candidate repo.List
 // items marked announced without the announcement that restarts reminders.
 func (d *DirectoryReviewEmails) recordSend(ctx context.Context, candidate repo.ListDirectoryReviewEmailCandidatesRow, kind directoryReviewEmailKind, now time.Time) error {
 	organizationID := candidate.OrganizationID
-	tx, err := d.db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin directory review email record: %w", err)
+	db := email.Connection(ctx)
+	if db == nil {
+		return errors.New("directory review bookkeeping requires email admission transaction")
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	q := repo.New(tx)
+	q := repo.New(db)
 	emailedAt := conv.ToPGTimestamptz(now)
 	switch kind {
 	case directoryReviewEmailAnnouncement:
@@ -207,9 +236,6 @@ func (d *DirectoryReviewEmails) recordSend(ctx context.Context, candidate repo.L
 		}
 	case directoryReviewEmailNone:
 		return nil
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit directory review email record: %w", err)
 	}
 	return nil
 }

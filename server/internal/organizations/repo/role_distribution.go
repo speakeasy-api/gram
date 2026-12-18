@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -160,10 +161,12 @@ func organizationMetadata(result UpsertOrganizationMetadataWithRequestsRow) Orga
 		DefaultHost:        result.DefaultHost,
 		// The WorkOS upsert does not return these staff-only columns, and no
 		// caller of this path reads them.
-		AdoptionDashboardUrl: pgtype.Text{String: "", Valid: false},
-		Internal:             false,
-		CreatedAt:            result.CreatedAt,
-		UpdatedAt:            result.UpdatedAt,
-		DisabledAt:           result.DisabledAt,
+		AdoptionDashboardUrl:                 pgtype.Text{String: "", Valid: false},
+		Internal:                             false,
+		NonMarketingEmailSuppressedAt:        pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		NonMarketingEmailSuppressionCutoffAt: pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+		CreatedAt:                            result.CreatedAt,
+		UpdatedAt:                            result.UpdatedAt,
+		DisabledAt:                           result.DisabledAt,
 	}
 }

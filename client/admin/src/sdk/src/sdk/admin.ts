@@ -142,6 +142,7 @@ import { adminSetHooksRolloutDefault } from "../funcs/adminSetHooksRolloutDefaul
 import { adminSetInferenceKeyMonthlyLimit } from "../funcs/adminSetInferenceKeyMonthlyLimit.js";
 import { adminSetMcpServerScopePin } from "../funcs/adminSetMcpServerScopePin.js";
 import { adminSetOrganizationChatAnalysisSettings } from "../funcs/adminSetOrganizationChatAnalysisSettings.js";
+import { adminSetOrganizationEmailSuppression } from "../funcs/adminSetOrganizationEmailSuppression.js";
 import { adminSetOrganizationFeature } from "../funcs/adminSetOrganizationFeature.js";
 import { adminSetOrganizationHooksRollout } from "../funcs/adminSetOrganizationHooksRollout.js";
 import { adminSetOrganizationOnboardingStack } from "../funcs/adminSetOrganizationOnboardingStack.js";
@@ -320,6 +321,7 @@ import { SetHooksRolloutDefaultRequestBody } from "../models/components/sethooks
 import { SetInferenceKeyMonthlyLimitRequestBody } from "../models/components/setinferencekeymonthlylimitrequestbody.js";
 import { SetMcpServerScopePinRequestBody } from "../models/components/setmcpserverscopepinrequestbody.js";
 import { SetOrganizationChatAnalysisSettingsRequestBody } from "../models/components/setorganizationchatanalysissettingsrequestbody.js";
+import { SetOrganizationEmailSuppressionRequestBody } from "../models/components/setorganizationemailsuppressionrequestbody.js";
 import { SetOrganizationFeatureRequestBody } from "../models/components/setorganizationfeaturerequestbody.js";
 import { SetOrganizationHooksRolloutRequestBody } from "../models/components/setorganizationhooksrolloutrequestbody.js";
 import { SetOrganizationOnboardingStackRequestBody } from "../models/components/setorganizationonboardingstackrequestbody.js";
@@ -1488,6 +1490,23 @@ export class Admin extends ClientSDK {
     options?: RequestOptions,
   ): Promise<AdminOrganization> {
     return unwrapAsync(adminDisableOrganization(
+      this,
+      request,
+      options,
+    ));
+  }
+
+  /**
+   * setOrganizationEmailSuppression admin
+   *
+   * @remarks
+   * Sets or clears manual routine nonmarketing email suppression. Clearing it never changes automatic trial suppression, trial state, or marketing consent.
+   */
+  async setOrganizationEmailSuppression(
+    request: SetOrganizationEmailSuppressionRequestBody,
+    options?: RequestOptions,
+  ): Promise<AdminOrganization> {
+    return unwrapAsync(adminSetOrganizationEmailSuppression(
       this,
       request,
       options,

@@ -475,6 +475,9 @@ var _ = Service("organizations", func() {
 
 // OrganizationInvitation is a non-sensitive admin view (no invitation token or accept URL).
 var OrganizationInvitation = Type("OrganizationInvitation", func() {
+	Attribute("email_delivery", String, "Delivery outcome of this send operation; omitted when reading an existing invitation. A suppressed or disabled email leaves the invitation pending.", func() {
+		Enum("sent", "suppressed", "disabled")
+	})
 	Attribute("id", String, "WorkOS invitation ID.")
 	Attribute("email", String, "Invitee email address.")
 	Attribute("state", String, "Invitation lifecycle state.", func() {

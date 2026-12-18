@@ -120,6 +120,7 @@ func TestTrialLifecycleEmailWorkflowWaitsUntilThreeDaysBeforeEnd(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	now := env.Now().UTC()
 	trialCreatedAt := now.Add(-24 * time.Hour)
+	trialQueuedAt := now.Add(-time.Hour)
 	trialEndsAt := now.Add(7 * 24 * time.Hour)
 	var sentAt time.Time
 
@@ -132,6 +133,7 @@ func TestTrialLifecycleEmailWorkflowWaitsUntilThreeDaysBeforeEnd(t *testing.T) {
 			return billingnotifications.TrialReminderState{
 				Active:         true,
 				TrialCreatedAt: trialCreatedAt,
+				TrialQueuedAt:  trialQueuedAt,
 				TrialEndsAt:    trialEndsAt,
 				SendAt:         trialEndsAt.Add(-72 * time.Hour),
 			}, nil
@@ -142,6 +144,7 @@ func TestTrialLifecycleEmailWorkflowWaitsUntilThreeDaysBeforeEnd(t *testing.T) {
 		func(_ context.Context, input billingnotifications.SendTrialEndingSoonInput) (billingnotifications.SendTrialEndingSoonResult, error) {
 			sentAt = env.Now()
 			require.Equal(t, trialCreatedAt, input.TrialCreatedAt)
+			require.Equal(t, trialQueuedAt, input.TrialQueuedAt)
 			require.Equal(t, trialEndsAt, input.TrialEndsAt)
 			return billingnotifications.SendTrialEndingSoonResult{}, nil
 		},

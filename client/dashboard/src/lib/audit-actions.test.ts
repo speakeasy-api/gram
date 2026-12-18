@@ -123,6 +123,14 @@ describe("AUDIT_ACTIONS", () => {
     );
   });
 
+  it("describes staff changes to routine email suppression", () => {
+    const action = "organization:non_marketing_email_suppression_updated";
+    expect(isAuditAction(action)).toBe(true);
+    expect(staticActionPhrase(action)).toBe(
+      "changed routine email suppression for",
+    );
+  });
+
   it("describes changed trial end dates", () => {
     expect(
       staticActionPhrase("organization:enterprise_trial_end_changed"),

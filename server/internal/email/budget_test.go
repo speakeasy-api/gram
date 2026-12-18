@@ -375,3 +375,22 @@ func TestSendBudget_ClaimRecognizesOwnReservationAfterLostReply(t *testing.T) {
 	require.False(t, skip)
 	require.NotNil(t, claim)
 }
+
+func TestSendBudget_SuppressionPrecedesReservation(t *testing.T) {
+	t.Parallel()
+	ctx, db := newEmailTestDatabase(t)
+	const org = "org-budget"
+	seedEmailOrganization(t, ctx, db, org)
+	budgeted, captured := newBudgetedTestService(t, 1, 1)
+	svc := NewService(testenv.NewLogger(t), captured, NewTemplateIDs(map[string]string{string(TemplateKeySetupTaskAssignment): "setup-task-id"}), true, WithEligibility(NewDatabaseEligibility(db))).WithSendBudget(budgeted.budget)
+	send := func(key string) error {
+		return svc.SendIdempotentForOrganization(ctx, org, "person@example.com", key, SetupTaskAssignment{})
+	}
+	setEmailSuppression(t, ctx, db, org, true)
+	require.ErrorIs(t, send("assignment"), ErrSuppressed)
+	require.Empty(t, captured.Sent())
+	setEmailSuppression(t, ctx, db, org, false)
+	require.NoError(t, send("assignment"))
+	require.ErrorIs(t, send("another"), ErrSendBudgetExceeded)
+	require.Len(t, captured.Sent(), 1)
+}

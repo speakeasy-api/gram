@@ -23,7 +23,7 @@ import (
 const trialEndingSoonLeadTime = 72 * time.Hour
 
 type Sender interface {
-	SendIdempotent(context.Context, string, string, email.Template) error
+	SendIdempotentForOrganization(context.Context, string, string, string, email.Template) error
 }
 
 type Service struct {
@@ -47,39 +47,51 @@ func NewService(logger *slog.Logger, db *pgxpool.Pool, sender Sender, orgHosts *
 type TrialReminderState struct {
 	Active         bool
 	TrialCreatedAt time.Time
-	TrialEndsAt    time.Time
-	SendAt         time.Time
+	// TrialQueuedAt is the durable lifecycle generation time of this reminder window.
+	TrialQueuedAt time.Time
+	TrialEndsAt   time.Time
+	SendAt        time.Time
 }
 
 func (s *Service) ResolveTrialReminder(ctx context.Context, organizationID string) (TrialReminderState, error) {
-	trial, err := trialsrepo.New(s.db).GetActiveTrial(ctx, organizationID)
+	trial, err := trialsrepo.New(s.db).GetTrial(ctx, organizationID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return TrialReminderState{Active: false, TrialCreatedAt: time.Time{}, TrialEndsAt: time.Time{}, SendAt: time.Time{}}, nil
+		return TrialReminderState{Active: false, TrialCreatedAt: time.Time{}, TrialQueuedAt: time.Time{}, TrialEndsAt: time.Time{}, SendAt: time.Time{}}, nil
 	}
 	if err != nil {
 		return TrialReminderState{}, fmt.Errorf("get active trial: %w", err)
 	}
+
+	if trial.ConvertedAt.Valid || trial.DemotedAt.Valid || !trial.EndsAt.Time.After(time.Now()) {
+		return TrialReminderState{Active: false, TrialCreatedAt: time.Time{}, TrialQueuedAt: time.Time{}, TrialEndsAt: time.Time{}, SendAt: time.Time{}}, nil
+	}
+	state := TrialReminderState{Active: false, TrialCreatedAt: trial.CreatedAt.Time, TrialQueuedAt: time.Time{}, TrialEndsAt: trial.EndsAt.Time, SendAt: time.Time{}}
 
 	metadata, err := usagerepo.New(s.db).GetBillingMetadata(ctx, organizationID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return TrialReminderState{}, fmt.Errorf("get billing metadata: %w", err)
 	}
 	if err == nil && metadata.StripeSubscriptionID.Valid {
-		return TrialReminderState{Active: false, TrialCreatedAt: time.Time{}, TrialEndsAt: time.Time{}, SendAt: time.Time{}}, nil
+		return TrialReminderState{Active: false, TrialCreatedAt: time.Time{}, TrialQueuedAt: time.Time{}, TrialEndsAt: time.Time{}, SendAt: time.Time{}}, nil
 	}
 
-	return TrialReminderState{
-		Active:         true,
-		TrialCreatedAt: trial.CreatedAt.Time,
-		TrialEndsAt:    trial.EndsAt.Time,
-		SendAt:         trial.EndsAt.Time.Add(-trialEndingSoonLeadTime),
-	}, nil
+	// The lifecycle transaction dates this generation before any scheduling can
+	// fail. Legacy rows stay conservatively tied to their original creation.
+	state.TrialQueuedAt = trial.CreatedAt.Time
+	if trial.ReminderGenerationAt.Valid {
+		state.TrialQueuedAt = trial.ReminderGenerationAt.Time
+	}
+	state.Active = true
+	state.SendAt = state.TrialEndsAt.Add(-trialEndingSoonLeadTime)
+	return state, nil
 }
 
 type SendTrialEndingSoonInput struct {
 	OrganizationID string
 	TrialCreatedAt time.Time
-	TrialEndsAt    time.Time
+	// TrialQueuedAt is the durable lifecycle generation time of this reminder window.
+	TrialQueuedAt time.Time
+	TrialEndsAt   time.Time
 }
 
 type SendTrialEndingSoonResult struct {
@@ -87,11 +99,18 @@ type SendTrialEndingSoonResult struct {
 }
 
 func (s *Service) SendTrialEndingSoon(ctx context.Context, input SendTrialEndingSoonInput) (SendTrialEndingSoonResult, error) {
+	queuedAt := input.TrialQueuedAt
+	if queuedAt.IsZero() {
+		// Work queued before window identity was introduced keeps its original age.
+		queuedAt = input.TrialCreatedAt
+	}
+	ctx = email.WithQueuedAt(ctx, queuedAt)
 	state, err := s.ResolveTrialReminder(ctx, input.OrganizationID)
 	if err != nil || !state.Active {
 		return SendTrialEndingSoonResult{}, err
 	}
-	if !state.TrialCreatedAt.Equal(input.TrialCreatedAt) || !state.TrialEndsAt.Equal(input.TrialEndsAt) {
+	if !state.TrialCreatedAt.Equal(input.TrialCreatedAt) || !state.TrialEndsAt.Equal(input.TrialEndsAt) ||
+		(!input.TrialQueuedAt.IsZero() && !state.TrialQueuedAt.Equal(input.TrialQueuedAt)) {
 		return SendTrialEndingSoonResult{Reschedule: true}, nil
 	}
 
@@ -110,7 +129,7 @@ func (s *Service) SendTrialEndingSoon(ctx context.Context, input SendTrialEnding
 		TrialEndDate:     state.TrialEndsAt.UTC().Format("January 2, 2006"),
 		ActionURL:        s.actionURL(organization, "billing"),
 	}
-	return SendTrialEndingSoonResult{}, s.deliver(ctx, input.OrganizationID, "", recipients, resolutionErr, template,
+	return SendTrialEndingSoonResult{}, s.deliver(ctx, input.OrganizationID, "", recipients, resolutionErr, template, queuedAt,
 		"trial-ending-soon", input.OrganizationID, state.TrialCreatedAt.UTC().Format(time.RFC3339Nano), state.TrialEndsAt.UTC().Format(time.RFC3339Nano))
 }
 
@@ -174,15 +193,23 @@ func (s *Service) SendAccessPaused(ctx context.Context, input SendAccessPausedIn
 		OrganizationName: organization.Name,
 		ActionURL:        s.actionURL(organization),
 	}
-	return s.deliver(ctx, input.OrganizationID, input.EventID, recipients, resolutionErr, template, "access-paused", input.EventID)
+	return s.deliver(ctx, input.OrganizationID, input.EventID, recipients, resolutionErr, template, time.Time{}, "access-paused", input.EventID)
 }
 
 type SendPaygActivatedInput struct {
+	QueuedAt       time.Time
 	EventID        string
 	OrganizationID string
 }
 
 func (s *Service) SendPaygActivated(ctx context.Context, input SendPaygActivatedInput) error {
+	queuedAt := input.QueuedAt
+	if queuedAt.IsZero() {
+		// Activities already scheduled by the older workflow have no event time.
+		// Treat them as backlog so a retained suppression cutoff cannot be bypassed.
+		queuedAt = time.Unix(0, 0)
+	}
+	ctx = email.WithQueuedAt(ctx, queuedAt)
 	organization, err := orgrepo.New(s.db).GetOrganizationMetadata(ctx, input.OrganizationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -216,7 +243,7 @@ func (s *Service) SendPaygActivated(ctx context.Context, input SendPaygActivated
 		TumPricePerMillionUsd: billing.TUMPricePerMillionUSD,
 		ActionURL:             s.actionURL(organization, "billing"),
 	}
-	return s.deliver(ctx, input.OrganizationID, input.EventID, recipients, resolutionErr, template, "payg-activated", input.EventID)
+	return s.deliver(ctx, input.OrganizationID, input.EventID, recipients, resolutionErr, template, queuedAt, "payg-activated", input.EventID)
 }
 
 // actionURL links to a page of the organization's dashboard on its default
@@ -233,14 +260,26 @@ func (s *Service) actionURL(organization orgrepo.OrganizationMetadatum, page ...
 // deliver sends one template to every resolved recipient. A recipient
 // resolution failure never skips the addresses that did resolve: the send
 // happens first and the failure joins the per-recipient errors.
-func (s *Service) deliver(ctx context.Context, organizationID, eventID string, recipients []string, resolutionErr error, template email.Template, keyParts ...string) error {
+func (s *Service) deliver(ctx context.Context, organizationID, eventID string, recipients []string, resolutionErr error, template email.Template, queuedAt time.Time, keyParts ...string) error {
+	// A suppressed organization is terminal even when recipient resolution failed
+	// or produced no addresses. The sender rechecks admission before delivery.
+	if err := email.NewDatabaseEligibility(s.db).Check(ctx, organizationID, template, queuedAt); err != nil {
+		if errors.Is(err, email.ErrSuppressed) {
+			email.LogSuppressed(ctx, s.logger, organizationID, template, err)
+			return nil
+		}
+		return fmt.Errorf("check billing email eligibility: %w", err)
+	}
 	sendErrors := make([]error, 0, len(recipients)+1)
 	if resolutionErr != nil {
 		sendErrors = append(sendErrors, resolutionErr)
 	}
 	for _, recipient := range recipients {
 		key := RecipientIdempotencyKey(recipient, keyParts...)
-		if err := s.sender.SendIdempotent(ctx, recipient, key, template); err != nil {
+		if err := s.sender.SendIdempotentForOrganization(ctx, organizationID, recipient, key, template); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				return nil
+			}
 			logAttrs := []any{
 				attr.SlogOrganizationID(organizationID),
 				attr.SlogEvent(string(template.Key())),

@@ -657,6 +657,7 @@ SELECT
     om.whitelisted,
     om.internal,
     om.disabled_at,
+    om.non_marketing_email_suppressed_at,
     -- The lifecycle state calculation must stay identical to AdminListOrganizations.
     CASE
         WHEN t.organization_id IS NULL THEN 'none'
@@ -2583,3 +2584,24 @@ SELECT slug FROM projects
 WHERE id = @project_id
     AND organization_id = @organization_id
     AND deleted IS FALSE;
+
+-- name: LockOrganizationEmailSuppression :one
+SELECT id FROM organization_metadata WHERE id = @id FOR UPDATE;
+
+-- name: GetOrganizationEmailSuppression :one
+SELECT o.id, o.non_marketing_email_suppressed_at,
+  EXISTS (
+    SELECT 1 FROM trials t WHERE t.organization_id = o.id
+      AND t.demoted_at IS NOT NULL AND t.converted_at IS NULL
+  ) AS automatically_suppressed
+FROM organization_metadata o WHERE o.id = @id;
+
+-- name: SetOrganizationEmailSuppression :exec
+-- The caller already holds the organization row lock. Capture one wall clock
+-- value after that lock, rather than the transaction start time.
+WITH mutation_time AS MATERIALIZED (SELECT clock_timestamp() AS at)
+UPDATE organization_metadata
+SET non_marketing_email_suppressed_at = CASE WHEN @suppressed::boolean THEN mutation_time.at ELSE NULL END,
+    updated_at = mutation_time.at
+FROM mutation_time
+WHERE id = @id;

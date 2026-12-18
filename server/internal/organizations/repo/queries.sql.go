@@ -387,7 +387,7 @@ INSERT INTO organization_metadata (
     -- Keep the key in step with platformswitches.KeySelfServeDisabled.
     (SELECT CASE WHEN ps.engaged THEN (SELECT at FROM inserted_at) END FROM platform_switches ps WHERE ps.key = 'self_serve_disabled')
 )
-RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
+RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
 )
 SELECT
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('bootstrap_organization_id', id)), '[]'::jsonb) FROM written WHERE inserted)::jsonb AS requests,
@@ -501,7 +501,7 @@ const createOrganizationMetadataWithRequests = `-- name: CreateOrganizationMetad
 WITH written AS (
 INSERT INTO organization_metadata (id, name, slug, default_host)
 VALUES ($1, $2, $3, $4::text)
-RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at, TRUE AS inserted
+RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at, TRUE AS inserted
 )
 SELECT
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('bootstrap_organization_id', id)), '[]'::jsonb) FROM written WHERE inserted)::jsonb AS requests,
@@ -880,6 +880,19 @@ func (q *Queries) ExpireInvitationForTest(ctx context.Context, id uuid.UUID) err
 	return err
 }
 
+const expireOnboardingEmailOccurrencesFixture = `-- name: ExpireOnboardingEmailOccurrencesFixture :exec
+UPDATE organization_email_occurrences
+SET created_at = clock_timestamp() - interval '25 hours'
+WHERE organization_id = $1
+  AND starts_with(event_key, 'enterprise-admin-onboarding:')
+`
+
+// Test-only: advance past the rolling suppression window without waiting a day.
+func (q *Queries) ExpireOnboardingEmailOccurrencesFixture(ctx context.Context, organizationID pgtype.Text) error {
+	_, err := q.db.Exec(ctx, expireOnboardingEmailOccurrencesFixture, organizationID)
+	return err
+}
+
 const expireStaleInvitations = `-- name: ExpireStaleInvitations :exec
 UPDATE organization_invitations
 SET state = 'expired',
@@ -1080,6 +1093,17 @@ func (q *Queries) GetOnboardingDefaultPlaybook(ctx context.Context, useCaseID uu
 	return i, err
 }
 
+const getOnboardingEmailObservationTime = `-- name: GetOnboardingEmailObservationTime :one
+SELECT clock_timestamp()::timestamptz AS observed_at
+`
+
+func (q *Queries) GetOnboardingEmailObservationTime(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getOnboardingEmailObservationTime)
+	var observed_at pgtype.Timestamptz
+	err := row.Scan(&observed_at)
+	return observed_at, err
+}
+
 const getOnboardingPlaybook = `-- name: GetOnboardingPlaybook :one
 SELECT p.id, p.use_case_id, p.organization_id, p.name, p.description, p.is_default,
   u.slug AS use_case_slug, u.name AS use_case_name,
@@ -1175,7 +1199,7 @@ func (q *Queries) GetOnboardingUseCaseBySlug(ctx context.Context, slug string) (
 }
 
 const getOrganizationByWorkosID = `-- name: GetOrganizationByWorkosID :one
-SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 FROM organization_metadata
 WHERE workos_id = $1
 `
@@ -1203,6 +1227,8 @@ func (q *Queries) GetOrganizationByWorkosID(ctx context.Context, workosID pgtype
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -1211,7 +1237,7 @@ func (q *Queries) GetOrganizationByWorkosID(ctx context.Context, workosID pgtype
 }
 
 const getOrganizationMetadata = `-- name: GetOrganizationMetadata :one
-SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 FROM organization_metadata
 WHERE id = $1
 `
@@ -1239,6 +1265,8 @@ func (q *Queries) GetOrganizationMetadata(ctx context.Context, id string) (Organ
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -1247,7 +1275,7 @@ func (q *Queries) GetOrganizationMetadata(ctx context.Context, id string) (Organ
 }
 
 const getOrganizationMetadataBySlug = `-- name: GetOrganizationMetadataBySlug :one
-SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 FROM organization_metadata
 WHERE slug = $1
 `
@@ -1275,6 +1303,8 @@ func (q *Queries) GetOrganizationMetadataBySlug(ctx context.Context, slug string
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -1489,6 +1519,35 @@ func (q *Queries) GetOrganizationUserRelationship(ctx context.Context, arg GetOr
 		&i.AdminRemovedAt,
 		&i.Deleted,
 	)
+	return i, err
+}
+
+const getRecentOnboardingEmailOccurrence = `-- name: GetRecentOnboardingEmailOccurrence :one
+SELECT event_key, created_at
+FROM organization_email_occurrences
+WHERE organization_id = $1
+  AND starts_with(event_key, $2::text)
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type GetRecentOnboardingEmailOccurrenceParams struct {
+	OrganizationID pgtype.Text
+	EventPrefix    string
+}
+
+type GetRecentOnboardingEmailOccurrenceRow struct {
+	EventKey  string
+	CreatedAt pgtype.Timestamptz
+}
+
+// The organization row lock serializes rolling-window allocation. A stable
+// prefix contains only a recipient hash; suffixes identify distinct operations.
+// Include expired windows so only the first allocation reuses the legacy provider key.
+func (q *Queries) GetRecentOnboardingEmailOccurrence(ctx context.Context, arg GetRecentOnboardingEmailOccurrenceParams) (GetRecentOnboardingEmailOccurrenceRow, error) {
+	row := q.db.QueryRow(ctx, getRecentOnboardingEmailOccurrence, arg.OrganizationID, arg.EventPrefix)
+	var i GetRecentOnboardingEmailOccurrenceRow
+	err := row.Scan(&i.EventKey, &i.CreatedAt)
 	return i, err
 }
 
@@ -2838,7 +2897,7 @@ func (q *Queries) LockOnboardingSteps(ctx context.Context) error {
 }
 
 const lockOrganizationForAdminConfiguration = `-- name: LockOrganizationForAdminConfiguration :one
-SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 FROM organization_metadata
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -2869,6 +2928,8 @@ func (q *Queries) LockOrganizationForAdminConfiguration(ctx context.Context, id 
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -2877,7 +2938,7 @@ func (q *Queries) LockOrganizationForAdminConfiguration(ctx context.Context, id 
 }
 
 const lockOrganizationForInviteAcceptance = `-- name: LockOrganizationForInviteAcceptance :one
-SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 FROM organization_metadata
 WHERE id = $1
 FOR UPDATE
@@ -2906,6 +2967,8 @@ func (q *Queries) LockOrganizationForInviteAcceptance(ctx context.Context, id st
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -2914,7 +2977,7 @@ func (q *Queries) LockOrganizationForInviteAcceptance(ctx context.Context, id st
 }
 
 const lockOrganizationForSetupTaskUpdate = `-- name: LockOrganizationForSetupTaskUpdate :one
-SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+SELECT id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 FROM organization_metadata
 WHERE id = $1
 FOR UPDATE
@@ -2943,6 +3006,8 @@ func (q *Queries) LockOrganizationForSetupTaskUpdate(ctx context.Context, organi
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -3499,7 +3564,7 @@ SET gram_account_type = $1,
 WHERE id = $2
   AND gram_account_type = $3
   AND gram_account_type NOT IN ('payg', 'enterprise')
-RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 `
 
 type SetAccountTypeIfUnchangedSourceParams struct {
@@ -3531,6 +3596,8 @@ func (q *Queries) SetAccountTypeIfUnchangedSource(ctx context.Context, arg SetAc
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -3577,7 +3644,7 @@ SET workos_id = $1,
     updated_at = clock_timestamp()
 WHERE id = $2 AND
     workos_id IS NULL
-RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 `
 
 type SetOrgWorkosIDParams struct {
@@ -3608,6 +3675,8 @@ func (q *Queries) SetOrgWorkosID(ctx context.Context, arg SetOrgWorkosIDParams) 
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -4187,7 +4256,7 @@ SET name = $1,
     verified_domains = $5::text[],
     updated_at = clock_timestamp()
 WHERE id = $6
-RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at
+RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at
 `
 
 type UpdateOrganizationMetadataFromWorkOSParams struct {
@@ -4233,6 +4302,8 @@ func (q *Queries) UpdateOrganizationMetadataFromWorkOS(ctx context.Context, arg 
 		&i.DefaultHost,
 		&i.AdoptionDashboardUrl,
 		&i.Internal,
+		&i.NonMarketingEmailSuppressedAt,
+		&i.NonMarketingEmailSuppressionCutoffAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisabledAt,
@@ -4310,7 +4381,7 @@ ON CONFLICT (id) DO UPDATE SET
     workos_updated_at = EXCLUDED.workos_updated_at,
     workos_last_event_id = EXCLUDED.workos_last_event_id,
     updated_at = clock_timestamp()
-RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
+RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
 )
 SELECT
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('bootstrap_organization_id', id)), '[]'::jsonb) FROM written WHERE inserted)::jsonb AS requests,
@@ -4459,7 +4530,7 @@ ON CONFLICT (id) DO UPDATE SET
     -- is created, and a later upsert must not move an existing organization's
     -- URLs to another host.
     updated_at = clock_timestamp()
-RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
+RETURNING id, name, slug, gram_account_type, workos_id, workos_updated_at, workos_last_event_id, svix_app_id, webhooks_enabled, whitelisted, free_trial_started_at, free_trial_ends_at, scim_enabled, sso_enabled, verified_domains, creation_source, default_host, adoption_dashboard_url, internal, non_marketing_email_suppressed_at, non_marketing_email_suppression_cutoff_at, created_at, updated_at, disabled_at, (xmax = 0) AS inserted
 )
 SELECT
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('bootstrap_organization_id', id)), '[]'::jsonb) FROM written WHERE inserted)::jsonb AS requests,

@@ -79,6 +79,8 @@ import (
 )
 
 type Service struct {
+	emailSuppressionWritesEnabled bool
+
 	pluginRepositoryGitHub      *plugins.GitHubConfig
 	pluginRepositoryGitHubLimit *ratelimit.Limiter
 
@@ -352,7 +354,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, connectionProblems: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{emailSuppressionWritesEnabled: false, organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, connectionProblems: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},
@@ -629,6 +631,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.GetOrganizationDcrUsage = service.preauthorizeAdmin(server.GetOrganizationDcrUsage)
 	server.PreviewDcrAdmissionChange = service.preauthorizeAdmin(service.rejectEmptyDCRIssuerID(server.PreviewDcrAdmissionChange))
 	server.SetDcrAdmissionMode = service.strictAdminJSON(server.SetDcrAdmissionMode, func() any { return new(adminserver.SetDcrAdmissionModeRequestBody) })
+	server.SetOrganizationEmailSuppression = service.strictAdminJSON(server.SetOrganizationEmailSuppression, func() any { return new(adminserver.SetOrganizationEmailSuppressionRequestBody) })
 	server.GetOrganizationChatAnalysisSettings = service.preauthorizeAdmin(server.GetOrganizationChatAnalysisSettings)
 	server.GetStripeCustomer = service.preauthorizeAdmin(server.GetStripeCustomer)
 	server.GetMeterUsage = service.preauthorizeAdmin(server.GetMeterUsage)
@@ -2389,55 +2392,59 @@ func trialCardSharingOrganizations(rows []trialsRepo.ListOrganizationsSharingTri
 // sharing its trial card need a second read, which adminOrganizationDetail adds.
 func (s *Service) adminOrganizationFromGetRow(row repo.AdminGetOrganizationRow) *gen.AdminOrganization {
 	return &gen.AdminOrganization{
-		ID:                             row.ID,
-		Name:                           row.Name,
-		Slug:                           row.Slug,
-		AccountType:                    row.AccountType,
-		WorkosID:                       conv.FromPGText[string](row.WorkosID),
-		WorkosDashboardURL:             s.workosDashboardURL(row.WorkosID),
-		StripeCustomerID:               conv.FromPGText[string](row.StripeCustomerID),
-		StripeSubscriptionID:           conv.FromPGText[string](row.StripeSubscriptionID),
-		StripeCustomerDashboardURL:     s.stripeCustomerDashboardURL(row.StripeCustomerID),
-		StripeSubscriptionDashboardURL: s.stripeSubscriptionDashboardURL(row.StripeSubscriptionID),
-		Whitelisted:                    row.Whitelisted,
-		Internal:                       row.Internal,
-		DisabledAt:                     pgTimestampPtr(row.DisabledAt),
-		TrialState:                     &row.TrialState,
-		TrialTier:                      conv.FromPGText[string](row.TrialTier),
-		TrialEndsAt:                    pgTimestampPtr(row.TrialEndsAt),
-		TrialConvertedAt:               pgTimestampPtr(row.TrialConvertedAt),
-		TrialDemotedAt:                 pgTimestampPtr(row.TrialDemotedAt),
-		TrialCardAddedAt:               pgTimestampPtr(row.TrialCardAddedAt),
-		TrialCardRejectionReason:       conv.FromPGText[string](row.TrialCardRejectionReason),
-		OrganizationsSharingTrialCard:  nil,
-		CreationSource:                 conv.FromPGText[string](row.CreationSource),
-		AdoptionDashboardURL:           conv.FromPGText[string](row.AdoptionDashboardUrl),
-		MemberCount:                    int(row.MemberCount),
-		CreatedAt:                      row.CreatedAt.Time.Format(time.RFC3339),
-		UpdatedAt:                      row.UpdatedAt.Time.Format(time.RFC3339),
+		ID:                                       row.ID,
+		Name:                                     row.Name,
+		Slug:                                     row.Slug,
+		AccountType:                              row.AccountType,
+		WorkosID:                                 conv.FromPGText[string](row.WorkosID),
+		WorkosDashboardURL:                       s.workosDashboardURL(row.WorkosID),
+		StripeCustomerID:                         conv.FromPGText[string](row.StripeCustomerID),
+		StripeSubscriptionID:                     conv.FromPGText[string](row.StripeSubscriptionID),
+		StripeCustomerDashboardURL:               s.stripeCustomerDashboardURL(row.StripeCustomerID),
+		StripeSubscriptionDashboardURL:           s.stripeSubscriptionDashboardURL(row.StripeSubscriptionID),
+		Whitelisted:                              row.Whitelisted,
+		NonMarketingEmailSuppressedAt:            pgTimestampPtr(row.NonMarketingEmailSuppressedAt),
+		NonMarketingEmailAutomaticallySuppressed: new(row.TrialDemotedAt.Valid && !row.TrialConvertedAt.Valid),
+		DisabledAt:                               pgTimestampPtr(row.DisabledAt),
+		TrialState:                               &row.TrialState,
+		TrialTier:                                conv.FromPGText[string](row.TrialTier),
+		TrialEndsAt:                              pgTimestampPtr(row.TrialEndsAt),
+		TrialConvertedAt:                         pgTimestampPtr(row.TrialConvertedAt),
+		TrialDemotedAt:                           pgTimestampPtr(row.TrialDemotedAt),
+		TrialCardAddedAt:                         pgTimestampPtr(row.TrialCardAddedAt),
+		TrialCardRejectionReason:                 conv.FromPGText[string](row.TrialCardRejectionReason),
+		OrganizationsSharingTrialCard:            nil,
+		CreationSource:                           conv.FromPGText[string](row.CreationSource),
+		AdoptionDashboardURL:                     conv.FromPGText[string](row.AdoptionDashboardUrl),
+		MemberCount:                              int(row.MemberCount),
+		CreatedAt:                                row.CreatedAt.Time.Format(time.RFC3339),
+		UpdatedAt:                                row.UpdatedAt.Time.Format(time.RFC3339),
+		Internal:                                 row.Internal,
 	}
 }
 
 func (s *Service) adminOrganizationFromRow(row repo.AdminListOrganizationsRow) *gen.AdminOrganization {
 	return &gen.AdminOrganization{
-		ID:                             row.ID,
-		Name:                           row.Name,
-		Slug:                           row.Slug,
-		AccountType:                    row.AccountType,
-		WorkosID:                       conv.FromPGText[string](row.WorkosID),
-		WorkosDashboardURL:             s.workosDashboardURL(row.WorkosID),
-		StripeCustomerID:               conv.FromPGText[string](row.StripeCustomerID),
-		StripeSubscriptionID:           conv.FromPGText[string](row.StripeSubscriptionID),
-		StripeCustomerDashboardURL:     s.stripeCustomerDashboardURL(row.StripeCustomerID),
-		StripeSubscriptionDashboardURL: s.stripeSubscriptionDashboardURL(row.StripeSubscriptionID),
-		Whitelisted:                    row.Whitelisted,
-		Internal:                       row.Internal,
-		DisabledAt:                     pgTimestampPtr(row.DisabledAt),
-		TrialState:                     &row.TrialState,
-		TrialTier:                      nil,
-		TrialEndsAt:                    pgTimestampPtr(row.TrialEndsAt),
-		TrialConvertedAt:               nil,
-		TrialDemotedAt:                 nil,
+		ID:                                       row.ID,
+		Name:                                     row.Name,
+		Slug:                                     row.Slug,
+		AccountType:                              row.AccountType,
+		WorkosID:                                 conv.FromPGText[string](row.WorkosID),
+		WorkosDashboardURL:                       s.workosDashboardURL(row.WorkosID),
+		StripeCustomerID:                         conv.FromPGText[string](row.StripeCustomerID),
+		StripeSubscriptionID:                     conv.FromPGText[string](row.StripeSubscriptionID),
+		StripeCustomerDashboardURL:               s.stripeCustomerDashboardURL(row.StripeCustomerID),
+		StripeSubscriptionDashboardURL:           s.stripeSubscriptionDashboardURL(row.StripeSubscriptionID),
+		Whitelisted:                              row.Whitelisted,
+		NonMarketingEmailSuppressedAt:            nil,
+		NonMarketingEmailAutomaticallySuppressed: nil,
+		DisabledAt:                               pgTimestampPtr(row.DisabledAt),
+		TrialState:                               &row.TrialState,
+		TrialTier:                                nil,
+		TrialEndsAt:                              pgTimestampPtr(row.TrialEndsAt),
+		TrialConvertedAt:                         nil,
+		TrialDemotedAt:                           nil,
+		Internal:                                 row.Internal,
 		// The list reads neither. Each sharing lookup is a second query, so
 		// only the record view pays for it.
 		TrialCardAddedAt:              nil,

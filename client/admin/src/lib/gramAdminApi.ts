@@ -317,6 +317,8 @@ export type AdminOrganization = {
   // unvalidated, and a server that predates the label leaves it out. Absent
   // reads as not internal.
   internal?: boolean;
+  non_marketing_email_suppressed_at?: string;
+  non_marketing_email_automatically_suppressed?: boolean;
   disabled_at?: string;
   trial_state?: TrialState;
   trial_ends_at?: string;
@@ -517,6 +519,20 @@ export function getProject(
 export function getOrganization(idOrSlug: string): Promise<AdminOrganization> {
   const qs = toSearchParams({ id_or_slug: idOrSlug });
   return gramAdminFetch<AdminOrganization>(`/admin/organization.get?${qs}`);
+}
+
+export function setOrganizationEmailSuppression(body: {
+  id: string;
+  suppressed: boolean;
+}): Promise<AdminOrganization> {
+  return gramAdminFetch<AdminOrganization>(
+    "/admin/organization.emailSuppression.set",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 export type UpdateOrganizationRequest = {

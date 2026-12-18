@@ -77,6 +77,12 @@ type OrganizationMetadatum struct {
 	// Staff-set label for organizations owned by Speakeasy employees for testing and dogfooding.
 	// @access: confidential
 	Internal bool
+	// Manual email suppression.
+	// @access: confidential
+	NonMarketingEmailSuppressedAt pgtype.Timestamptz
+	// Discard queued noncritical email at or before this durable cutoff.
+	// @access: confidential
+	NonMarketingEmailSuppressionCutoffAt pgtype.Timestamptz
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential

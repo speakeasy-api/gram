@@ -83,7 +83,10 @@ func (l *LeakedAPIKeyEmails) Send(ctx context.Context, input keys.LeakedAPIKeyEm
 	sent := 0
 	for _, recipient := range recipients {
 		idempotencyKey := email.RecipientIdempotencyKey(recipient, "leaked-api-key-revoked", keyID.String())
-		if err := l.emails.SendIdempotent(ctx, recipient, idempotencyKey, tmpl); err != nil {
+		if err := l.emails.SendIdempotentForOrganization(ctx, input.OrganizationID, recipient, idempotencyKey, tmpl); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				continue
+			}
 			errs = append(errs, fmt.Errorf("send leaked api key email: %w", err))
 			continue
 		}

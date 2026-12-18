@@ -1,3 +1,4 @@
+import { EmailSuppression } from "@/pages/organization/EmailSuppression";
 import { useRef, useState, type JSX, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
@@ -515,6 +516,9 @@ export function Overview({
           <TrialFacts org={org} />
         </Panel>
 
+        <Panel title="Routine email suppression">
+          <EmailSuppression key={org.id} org={org} />
+        </Panel>
         <Panel title="Onboarding">
           <p className="text-muted-foreground text-sm">
             Configure the setup wizard cards this organization sees, including

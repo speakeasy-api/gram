@@ -35,6 +35,22 @@ func (q *Queries) CountDeletedDirectorySourcesFixture(ctx context.Context, arg C
 	return i, err
 }
 
+const countNotifiedPendingDirectoryReviewItemsFixture = `-- name: CountNotifiedPendingDirectoryReviewItemsFixture :one
+SELECT COUNT(*)::bigint
+FROM directory_review_items
+WHERE organization_id = $1
+  AND state = 'pending'
+  AND notified_at IS NOT NULL
+`
+
+// Verifies suppression does not mark pending decisions as emailed.
+func (q *Queries) CountNotifiedPendingDirectoryReviewItemsFixture(ctx context.Context, organizationID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countNotifiedPendingDirectoryReviewItemsFixture, organizationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getDirectoryGroupLifecycleFixture = `-- name: GetDirectoryGroupLifecycleFixture :one
 SELECT id, directory_id, deleted, workos_deleted, workos_last_event_id
 FROM directory_groups

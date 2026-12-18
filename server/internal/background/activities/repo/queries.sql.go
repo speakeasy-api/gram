@@ -717,6 +717,13 @@ func (q *Queries) GetOpenRouterCreditsAlertRecipients(ctx context.Context, organ
 
 const getOpenRouterCreditsMonitoringTargets = `-- name: GetOpenRouterCreditsMonitoringTargets :many
 SELECT
+    -- Snapshot suppression and the poll start together. A staff clear can
+    -- have stamped its cutoff but still be invisible until after collection.
+    statement_timestamp()::timestamptz AS observed_at,
+    (om.non_marketing_email_suppressed_at IS NOT NULL OR EXISTS (
+        SELECT 1 FROM trials t WHERE t.organization_id = om.id
+          AND t.demoted_at IS NOT NULL AND t.converted_at IS NULL
+    ))::boolean AS email_suppressed,
     om.id AS organization_id,
     om.slug AS organization_slug,
     om.gram_account_type,
@@ -733,6 +740,8 @@ ORDER BY om.slug
 `
 
 type GetOpenRouterCreditsMonitoringTargetsRow struct {
+	ObservedAt       pgtype.Timestamptz
+	EmailSuppressed  bool
 	OrganizationID   string
 	OrganizationSlug string
 	GramAccountType  string
@@ -757,6 +766,8 @@ func (q *Queries) GetOpenRouterCreditsMonitoringTargets(ctx context.Context, acc
 	for rows.Next() {
 		var i GetOpenRouterCreditsMonitoringTargetsRow
 		if err := rows.Scan(
+			&i.ObservedAt,
+			&i.EmailSuppressed,
 			&i.OrganizationID,
 			&i.OrganizationSlug,
 			&i.GramAccountType,

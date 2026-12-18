@@ -84,6 +84,14 @@ export type AdminOrganization = {
    */
   name: string;
   /**
+   * Whether an unconverted demoted trial suppresses routine nonmarketing email.
+   */
+  nonMarketingEmailAutomaticallySuppressed?: boolean | undefined;
+  /**
+   * Manual suppression of routine nonmarketing email, independent of trial status.
+   */
+  nonMarketingEmailSuppressedAt?: Date | undefined;
+  /**
    * Other organizations that offered the same card as this organization's latest card, oldest first, with whether it started their trial. Absent when none did or no card was offered, and absent on list rows.
    */
   organizationsSharingTrialCard?:
@@ -184,6 +192,10 @@ export const AdminOrganization$inboundSchema: z.ZodMiniType<
     internal: z._default(z.boolean(), false),
     member_count: z.int(),
     name: z.string(),
+    non_marketing_email_automatically_suppressed: z.optional(z.boolean()),
+    non_marketing_email_suppressed_at: z.optional(
+      z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
+    ),
     organizations_sharing_trial_card: z.optional(
       z.array(AdminTrialCardSharingOrganization$inboundSchema),
     ),
@@ -225,6 +237,9 @@ export const AdminOrganization$inboundSchema: z.ZodMiniType<
       "creation_source": "creationSource",
       "disabled_at": "disabledAt",
       "member_count": "memberCount",
+      "non_marketing_email_automatically_suppressed":
+        "nonMarketingEmailAutomaticallySuppressed",
+      "non_marketing_email_suppressed_at": "nonMarketingEmailSuppressedAt",
       "organizations_sharing_trial_card": "organizationsSharingTrialCard",
       "stripe_customer_dashboard_url": "stripeCustomerDashboardUrl",
       "stripe_customer_id": "stripeCustomerId",

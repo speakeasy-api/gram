@@ -24,6 +24,7 @@ const (
 	OperationRetryRegistryPromotionDocs           WriteOperation = "retry_registry_promotion_docs"
 	OperationPromoteRegistryCandidate             WriteOperation = "promote_registry_candidate"
 	OperationSetOrganizationFeature               WriteOperation = "set_organization_feature"
+	OperationSetOrganizationEmailSuppression      WriteOperation = "set_organization_email_suppression"
 	OperationSetOrganizationWhitelist             WriteOperation = "set_organization_whitelist"
 	OperationAssignOrganizationOnboardingPlaybook WriteOperation = "assign_organization_onboarding_playbook"
 	OperationSetChatAnalysisSettings              WriteOperation = "set_organization_chat_analysis_settings"
@@ -62,6 +63,7 @@ var AllWriteOperations = []WriteOperation{
 	OperationPromoteRegistryCandidate,
 	OperationSetOrganizationFeature,
 	OperationSetOrganizationWhitelist,
+	OperationSetOrganizationEmailSuppression,
 	OperationAssignOrganizationOnboardingPlaybook,
 	OperationSetChatAnalysisSettings,
 	OperationExtendOrganizationTrial,

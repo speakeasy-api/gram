@@ -101,13 +101,24 @@ func (a *WeeklyUsageSummary) ListTargets(ctx context.Context) ([]WeeklyUsageSumm
 
 // Send computes one organization's cycle-to-date usage and dispatches the
 // summary email. Organizations on their first cycle day, or with no usage in
-// either compared window, are skipped. Retries are safe: the Loops idempotency
+// either compared window, are skipped. Retries are safe: the provider idempotency
 // key is derived from the organization and the sweep's run date.
 func (a *WeeklyUsageSummary) Send(ctx context.Context, args SendWeeklyUsageSummaryArgs) error {
+	ctx = email.WithQueuedAt(ctx, args.RunTime)
 	target := args.Target
 	now := args.RunTime.UTC()
 	reportingDay := utcMidnight(now)
 	logger := a.logger.With(attr.SlogOrganizationID(target.OrganizationID))
+
+	// Consume suppressed work before usage or audience lookups can cause retries.
+	var eligibilityTemplate email.WeeklyUsageSummary
+	if err := a.emails.CheckEligibility(ctx, target.OrganizationID, eligibilityTemplate); err != nil {
+		if errors.Is(err, email.ErrSuppressed) {
+			email.LogSuppressed(ctx, a.logger, target.OrganizationID, eligibilityTemplate, err)
+			return nil
+		}
+		return fmt.Errorf("check weekly usage summary eligibility: %w", err)
+	}
 
 	cycles := usage.BillingCycles(now, target.AnchorDay, 2)
 	previous, current := cycles[0], cycles[1]
@@ -198,7 +209,10 @@ func (a *WeeklyUsageSummary) Send(ctx context.Context, args SendWeeklyUsageSumma
 	deliveryErrors := []error{resolutionErr}
 	for _, recipient := range recipients {
 		idempotencyKey := recipientEmailIdempotencyKey(recipient, "weekly-usage-summary", target.OrganizationID, now.Format(time.DateOnly))
-		if err := a.emails.SendIdempotent(ctx, recipient, idempotencyKey, tmpl); err != nil {
+		if err := a.emails.SendIdempotentForOrganization(ctx, target.OrganizationID, recipient, idempotencyKey, tmpl); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				return nil
+			}
 			deliveryErrors = append(deliveryErrors, fmt.Errorf("dispatch weekly usage summary email: %w", err))
 		}
 	}

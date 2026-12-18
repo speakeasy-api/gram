@@ -1,4 +1,5 @@
 import { useIsSupportSession } from "@/hooks/useIsSupportSession";
+import { notifyInviteDelivery } from "./inviteDelivery";
 import { IdentityLink } from "@/components/identity-link";
 import { AnyField } from "@/components/moon/any-field";
 import { InputField } from "@/components/moon/input-field";
@@ -467,10 +468,10 @@ function TeamInner() {
         },
       },
       {
-        onSuccess: () => {
+        onSuccess: (result) => {
           void (async () => {
             await invalidateTeamData();
-            toast.success(`Invite sent to ${submittedEmail}`);
+            notifyInviteDelivery(result, submittedEmail, false);
             setInviteEmail("");
             setInviteEmailTouched(false);
             setInviteRoleId(undefined);
@@ -573,10 +574,10 @@ function TeamInner() {
               },
             },
             {
-              onSuccess: () => {
+              onSuccess: (result) => {
                 void (async () => {
                   await invalidateTeamData();
-                  toast.success(`Invite resent to ${invite.email}`);
+                  notifyInviteDelivery(result, invite.email, true);
                 })();
               },
               onError: () => {

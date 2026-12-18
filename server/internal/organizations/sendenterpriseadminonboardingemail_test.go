@@ -20,6 +20,7 @@ import (
 
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	gen "github.com/speakeasy-api/gram/server/gen/organizations"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/auth/sessions"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/authztest"
@@ -713,4 +714,29 @@ func TestService_SendEnterpriseAdminOnboardingEmail_OverlappingPendingSendReturn
 	})
 	require.NoError(t, retryErr)
 	require.Equal(t, 1, retryRes.SentCount)
+}
+
+func TestService_SendEnterpriseAdminOnboardingEmail_SuppressedNeverEnrollsBeforeAcceptance(t *testing.T) {
+	t.Parallel()
+	logger := testenv.NewLogger(t)
+	sender := &captureResendClient{}
+	audience := &captureAudienceClient{}
+	emailService := email.NewResendService(logger, sender, audience, "platform@notifications.example.com", "platform@example.com", true)
+	ctx, ti := newTestOrganizationsServiceWithEmailSender(t, logger, emailService)
+	staffCtx := platformAdminContext(t, ctx)
+	ac, ok := contextvalues.GetAuthContext(staffCtx)
+	require.True(t, ok)
+	require.NoError(t, adminrepo.New(ti.conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: ac.ActiveOrganizationID, Suppressed: true}))
+	payload := &gen.SendEnterpriseAdminOnboardingEmailPayload{Recipients: []string{"suppressed-audience@example.com", "suppressed-audience@example.com"}}
+	result, err := ti.service.SendEnterpriseAdminOnboardingEmail(staffCtx, payload)
+	require.NoError(t, err)
+	require.Zero(t, result.SentCount)
+	require.Empty(t, sender.Sent())
+	require.Empty(t, audience.Updated())
+	require.NoError(t, adminrepo.New(ti.conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: ac.ActiveOrganizationID, Suppressed: false}))
+	result, err = ti.service.SendEnterpriseAdminOnboardingEmail(staffCtx, payload)
+	require.NoError(t, err)
+	require.Zero(t, result.SentCount)
+	require.Empty(t, sender.Sent())
+	require.Empty(t, audience.Updated())
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	redisCache "github.com/go-redis/cache/v9"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -70,7 +71,7 @@ func highestCrossedOpenRouterCreditsThreshold(used float64, limit int64) int {
 // candidate selection, dedup, backoff, and recipient resolution are all
 // key-type agnostic.
 type openRouterCreditsAlertConfig struct {
-	// template builds the Loops email for a crossed threshold of this key.
+	// template builds the email for a crossed threshold of this key.
 	template func(orgName string, thresholdPercent string, exhausted bool) email.Template
 }
 
@@ -185,11 +186,10 @@ func openRouterCreditsAlertKey(orgID string, keyType openrouter.KeyType, thresho
 	return key
 }
 
-// openRouterCreditsAlertCycle keeps provider idempotency on the prior month
-// during the same 48-hour rollover grace used by the Redis reservation. A
-// partial-audience retry crossing midnight on the first cannot mint new keys.
-func openRouterCreditsAlertCycle(now time.Time) string {
-	return now.Add(-openRouterCreditsAlertGrace).Format("2006-01")
+// openRouterCreditsAlertCycle uses the collection month, never the delivery
+// clock or Redis grace period, for provider idempotency and occurrence identity.
+func openRouterCreditsAlertCycle(observedAt time.Time) string {
+	return observedAt.UTC().Format("2006-01")
 }
 
 func openRouterCreditsAlertRecipientKey(idempotencyKey string) string {
@@ -199,12 +199,15 @@ func openRouterCreditsAlertRecipientKey(idempotencyKey string) string {
 // openRouterCreditsAlertCandidate is one (org, key type) pair that crossed a
 // threshold this tick and holds a fresh dedup reservation.
 type openRouterCreditsAlertCandidate struct {
-	orgID           string
-	keyType         openrouter.KeyType
-	threshold       int
-	generation      string
-	generationAware bool
-	creditLimit     int64
+	orgID                   string
+	keyType                 openrouter.KeyType
+	threshold               int
+	generation              string
+	generationAware         bool
+	creditLimit             int64
+	queuedAt                time.Time
+	observedAt              time.Time
+	suppressedAtObservation bool
 }
 
 type openRouterCreditsAlertGeneration struct {
@@ -222,8 +225,14 @@ func (a *MaybeSendOpenRouterCreditsAlerts) readGeneration(
 ) (openRouterCreditsAlertGeneration, error) {
 	var generation openRouterCreditsAlertGeneration
 	err := a.cache.Get(ctx, openRouterCreditsAlertGenerationKey(orgID, keyType), &generation)
-	if errors.Is(err, redisCache.ErrCacheMiss) {
-		latest, err := a.auditRepo.GetLatestOpenRouterSpendCapAuditOperation(ctx, auditrepo.GetLatestOpenRouterSpendCapAuditOperationParams{
+	// Before recording, Redis is only an optimization. A failed read must
+	// still identify the durable cap generation, just like an evicted entry.
+	if errors.Is(err, redisCache.ErrCacheMiss) || (err != nil && !restoreCache) {
+		queries := a.auditRepo
+		if db := email.Connection(ctx); db != nil {
+			queries = auditrepo.New(db)
+		}
+		latest, err := queries.GetLatestOpenRouterSpendCapAuditOperation(ctx, auditrepo.GetLatestOpenRouterSpendCapAuditOperationParams{
 			OrganizationID: orgID,
 			SubjectID:      urn.NewOpenRouterAPIKey(orgID, string(keyType)).ID,
 		})
@@ -250,12 +259,31 @@ func (a *MaybeSendOpenRouterCreditsAlerts) readGeneration(
 }
 
 func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []OpenRouterCreditsMetric) error {
+	now := time.Now().UTC()
+	var failures []error
+	// A failed target must not leave a reservation that hides its next retry.
+	abandon := func(c openRouterCreditsAlertCandidate, err error) {
+		// Deleted organizations are terminal skips, not retryable policy failures.
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		if err != nil {
+			a.recordFailure(ctx, c.orgID, c.keyType)
+		}
+		if combined := errors.Join(err, a.releaseAlertReservation(ctx, c)); combined != nil {
+			failures = append(failures, combined)
+		}
+	}
 	// Collapse the tick's metrics down to the (org, key type) pairs that have
 	// crossed a threshold on an alertable key. Everything below the lowest
 	// threshold, every unconfigured key type, and every unprovisioned
 	// (zero-limit) key drops out here.
 	candidates := make([]openRouterCreditsAlertCandidate, 0, len(metrics))
 	for _, m := range metrics {
+		if !validCreditsObservation(m.ObservedAt, now) {
+			a.recordFailure(ctx, m.OrganizationID, openrouter.KeyType(m.KeyType))
+			continue
+		}
 		keyType := openrouter.KeyType(m.KeyType)
 		if _, ok := openRouterCreditsAlertConfigs[keyType]; !ok {
 			continue
@@ -278,36 +306,73 @@ func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []Ope
 			generation = loadedGeneration
 		}
 		candidates = append(candidates, openRouterCreditsAlertCandidate{
-			orgID:           m.OrganizationID,
-			keyType:         keyType,
-			threshold:       threshold,
-			generation:      generation.OperationID,
-			generationAware: generationAware,
-			creditLimit:     m.CreditLimit,
+			orgID:                   m.OrganizationID,
+			keyType:                 keyType,
+			threshold:               threshold,
+			generation:              generation.OperationID,
+			generationAware:         generationAware,
+			creditLimit:             m.CreditLimit,
+			queuedAt:                time.Time{},
+			observedAt:              m.ObservedAt,
+			suppressedAtObservation: m.EmailSuppressed,
 		})
 	}
 	if len(candidates) == 0 {
-		return nil
+		return errors.Join(failures...)
 	}
 
-	// Reserve before any DB work. At steady state — every crossed threshold
-	// already alerted or backing off — all candidates drop out on this cheap
-	// Redis check and the tick does no recipient lookups at all. The short
-	// reservation is extended to month length only after a successful send.
+	// A reservation controls delivery, not whether an observed suppression is
+	// durable. Never release or extend a reservation owned by a different poll.
 	pending := make([]openRouterCreditsAlertCandidate, 0, len(candidates))
 	for _, c := range candidates {
 		won, err := a.cache.Add(ctx, openRouterCreditsAlertKey(c.orgID, c.keyType, c.threshold, c.generation), openRouterCreditsAlertRetryTTL)
 		if err != nil {
 			a.logger.ErrorContext(ctx, "failed to reserve openrouter credits alert",
 				attr.SlogOrganizationID(c.orgID), attr.SlogOpenRouterKeyType(string(c.keyType)), attr.SlogError(err))
+		}
+		if err != nil || !won {
+			if persistErr := a.retainUnreservedSuppression(ctx, c); persistErr != nil {
+				a.recordFailure(ctx, c.orgID, c.keyType)
+				failures = append(failures, persistErr)
+			}
 			continue
 		}
-		if won {
-			pending = append(pending, c)
+		// Preserve the first observation across poll retries, including failures
+		// before recipient resolution. A suppression cutoff must not be bypassed
+		// by a later poll's wall clock.
+		c.queuedAt, err = a.alertQueuedAt(ctx, c)
+		if errors.Is(err, errOpenRouterCreditsAlertGenerationChanged) {
+			abandon(c, nil)
+			continue
 		}
+		if errors.Is(err, email.ErrSuppressed) {
+			tmpl := openRouterCreditsAlertConfigs[c.keyType].template("", strconv.Itoa(c.threshold), c.threshold >= 100)
+			email.LogSuppressed(ctx, a.logger, c.orgID, tmpl, err)
+			if err := a.retireAlert(ctx, c, now); err != nil {
+				abandon(c, err)
+				continue
+			}
+			continue
+		}
+		if err != nil {
+			abandon(c, err)
+			continue
+		}
+		if err := a.checkAlertEligibility(ctx, c); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				if err := a.retireAlert(ctx, c, now); err != nil {
+					abandon(c, err)
+					continue
+				}
+				continue
+			}
+			abandon(c, err)
+			continue
+		}
+		pending = append(pending, c)
 	}
 	if len(pending) == 0 {
-		return nil
+		return errors.Join(failures...)
 	}
 
 	// Resolve billing routing metadata in one round-trip. Ineligible orgs keep
@@ -324,10 +389,13 @@ func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []Ope
 	recipients, err := a.repo.GetOpenRouterCreditsAlertRecipients(ctx, orgIDs)
 	if err != nil {
 		a.recordFailure(ctx, "", "")
-		return fmt.Errorf("get openrouter credits alert recipients: %w", err)
+		failures = append(failures, fmt.Errorf("get openrouter credits alert recipients: %w", err))
+		for _, c := range pending {
+			abandon(c, nil)
+		}
+		return errors.Join(failures...)
 	}
 
-	now := time.Now().UTC()
 	eligible := make(map[string]repo.GetOpenRouterCreditsAlertRecipientsRow, len(recipients))
 	for _, r := range recipients {
 		eligible[r.OrganizationID] = r
@@ -345,6 +413,17 @@ func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []Ope
 		)
 		r, ok := eligible[c.orgID]
 		if !ok {
+			// A deletion after occurrence admission must not leave a phantom claim.
+			if err := a.checkAlertEligibility(ctx, c); err != nil {
+				if errors.Is(err, email.ErrSuppressed) {
+					if retireErr := a.retireAlert(ctx, c, now); retireErr != nil {
+						abandon(c, retireErr)
+					}
+				} else {
+					abandon(c, err)
+				}
+				continue
+			}
 			// Naturally rate-limited to once per reservation TTL.
 			logger.InfoContext(ctx, "skipping openrouter credits alert without eligible recipient")
 			continue
@@ -356,52 +435,46 @@ func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []Ope
 			audience.recipients, audience.err = resolveBillingNotificationRecipients(ctx, a.db, c.orgID, r.GramAccountType, configuredEmail)
 			audiences[c.orgID] = audience
 		}
+		// Resolution can take remote work; suppression wins over its errors.
+		if err := a.checkAlertEligibility(ctx, c); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				if err := a.retireAlert(ctx, c, now); err != nil {
+					abandon(c, err)
+					continue
+				}
+				continue
+			}
+			abandon(c, err)
+			continue
+		}
 		if len(audience.recipients) == 0 {
 			if audience.err != nil {
 				logger.ErrorContext(ctx, "failed to resolve openrouter credits alert recipients", attr.SlogError(audience.err))
-				a.recordFailure(ctx, c.orgID, c.keyType)
+				abandon(c, audience.err)
 			} else {
 				logger.InfoContext(ctx, "skipping openrouter credits alert without eligible recipient")
 			}
 			continue
 		}
 
-		deliver := func(queries *repo.Queries) error {
-			// Cap writes and alert delivery share one per-org/key lock. The final
-			// generation check therefore orders an in-flight poll either wholly
-			// before the cap change, or skips it after the new ladder is installed.
+		deliveryStarted := false
+		retirementFailed := false
+		deliver := func(ctx context.Context, queries *repo.Queries) error {
 			if c.generationAware {
-				generation, err := a.readGeneration(ctx, c.orgID, c.keyType, true)
-				if err != nil {
+				if err := a.validateAlertGeneration(ctx, queries, c, true); err != nil {
 					return err
-				}
-				if generation.OperationID != c.generation {
-					return errOpenRouterCreditsAlertGenerationChanged
-				}
-				if generation.OperationID != "" && generation.MonthlyCredits != c.creditLimit {
-					currentLimit, err := queries.GetOpenRouterInferenceKeyLimit(ctx, repo.GetOpenRouterInferenceKeyLimitParams{
-						OrganizationID: c.orgID,
-						KeyType:        string(c.keyType),
-					})
-					if err != nil {
-						return fmt.Errorf("read current OpenRouter inference cap: %w", err)
-					}
-					if currentLimit != c.creditLimit {
-						return errOpenRouterCreditsAlertGenerationChanged
-					}
-
-					generation.MonthlyCredits = currentLimit
-					now := time.Now().UTC()
-					_, cycleEnd := usage.CurrentBillingCycle(now, 1)
-					if err := a.cache.Set(ctx, openRouterCreditsAlertGenerationKey(c.orgID, c.keyType), generation, cycleEnd.Sub(now)+openRouterCreditsAlertGrace); err != nil {
-						return fmt.Errorf("rebase OpenRouter credits alert generation: %w", err)
-					}
 				}
 			}
 
 			deliveryErrors := []error{audience.err}
 			for _, recipient := range audience.recipients {
+				deliveryStarted = true
 				if err := a.sendOne(ctx, c, r.OrganizationName, recipient, now); err != nil {
+					if errors.Is(err, email.ErrSuppressed) {
+						err := a.retireAlert(ctx, c, now)
+						retirementFailed = err != nil
+						return err
+					}
 					deliveryErrors = append(deliveryErrors, err)
 				}
 			}
@@ -431,28 +504,29 @@ func (a *MaybeSendOpenRouterCreditsAlerts) Do(ctx context.Context, metrics []Ope
 
 		var deliveryErr error
 		if c.generationAware {
-			deliveryErr = withOpenRouterKeyBillingLock(ctx, a.logger, a.db, c.orgID, c.keyType, func(queries *repo.Queries) error {
-				return deliver(queries)
+			deliveryErr = withOpenRouterKeyBillingConnectionLock(ctx, a.logger, a.db, c.orgID, c.keyType, func(conn *pgxpool.Conn, queries *repo.Queries) error {
+				return deliver(email.WithConnection(ctx, conn), queries)
 			})
 		} else {
-			deliveryErr = deliver(nil)
+			deliveryErr = deliver(ctx, nil)
 		}
 		if errors.Is(deliveryErr, errOpenRouterCreditsAlertGenerationChanged) {
 			logger.InfoContext(ctx, "skipping stale OpenRouter credits alert generation")
-			if err := a.cache.Delete(ctx, openRouterCreditsAlertKey(c.orgID, c.keyType, c.threshold, c.generation)); err != nil {
-				logger.ErrorContext(ctx, "release stale OpenRouter credits alert reservation", attr.SlogError(err))
-				a.recordFailure(ctx, c.orgID, c.keyType)
-			}
+			abandon(c, nil)
 			continue
 		}
 		if deliveryErr != nil {
+			if !deliveryStarted || retirementFailed || errors.Is(deliveryErr, pgx.ErrNoRows) {
+				abandon(c, deliveryErr)
+				continue
+			}
 			logger.ErrorContext(ctx, "failed to deliver openrouter credits alert audience", attr.SlogError(deliveryErr))
 			a.recordFailure(ctx, c.orgID, c.keyType)
 			continue
 		}
 	}
 
-	return nil
+	return errors.Join(failures...)
 }
 
 // sendOne dispatches one recipient's threshold alert. The caller holds the
@@ -472,7 +546,7 @@ func (a *MaybeSendOpenRouterCreditsAlerts) sendOne(
 		strconv.Itoa(c.threshold),
 		c.threshold >= 100,
 	)
-	idempotencyParts := []string{"openrouter-credits-alert", c.orgID, string(c.keyType), strconv.Itoa(c.threshold), openRouterCreditsAlertCycle(now)}
+	idempotencyParts := []string{"openrouter-credits-alert", c.orgID, string(c.keyType), strconv.Itoa(c.threshold), openRouterCreditsAlertCycle(c.observedAt)}
 	if c.generation != "" {
 		idempotencyParts = append(idempotencyParts, c.generation)
 	}
@@ -486,7 +560,9 @@ func (a *MaybeSendOpenRouterCreditsAlerts) sendOne(
 		return nil
 	}
 
-	if err := a.emails.SendIdempotent(ctx, recipient, idempotencyKey, tmpl); err != nil {
+	sendErr := a.emails.SendIdempotentForOrganization(email.WithQueuedAt(ctx, c.queuedAt), c.orgID, recipient, idempotencyKey, tmpl)
+	suppressed := errors.Is(sendErr, email.ErrSuppressed)
+	if err := sendErr; err != nil && !suppressed {
 		sendErr := fmt.Errorf("send openrouter credits alert: %w", err)
 		if deleteErr := a.cache.Delete(ctx, recipientKey); deleteErr != nil {
 			return errors.Join(sendErr, fmt.Errorf("release openrouter credits alert recipient: %w", deleteErr))
@@ -502,6 +578,9 @@ func (a *MaybeSendOpenRouterCreditsAlerts) sendOne(
 		return fmt.Errorf("persist openrouter credits alert recipient delivery: %w", err)
 	}
 
+	if suppressed {
+		return email.ErrSuppressed
+	}
 	if a.alertsSent != nil {
 		a.alertsSent.Add(ctx, 1, metric.WithAttributes(
 			attr.OrganizationID(c.orgID),
@@ -528,4 +607,142 @@ func (a *MaybeSendOpenRouterCreditsAlerts) recordFailure(ctx context.Context, or
 		attrs = append(attrs, attr.OpenRouterKeyType(string(keyType)))
 	}
 	a.alertsFailed.Add(ctx, 1, metric.WithAttributes(attrs...))
+}
+
+// retainUnreservedSuppression handles an unavailable cache or a reservation
+// left by a previous poll (including the previous billing month's grace key).
+// Keep healthy duplicates out of the ledger and never dispatch without a claim.
+func (a *MaybeSendOpenRouterCreditsAlerts) retainUnreservedSuppression(ctx context.Context, c openRouterCreditsAlertCandidate) error {
+	tmpl := openRouterCreditsAlertConfigs[c.keyType].template("", strconv.Itoa(c.threshold), c.threshold >= 100)
+	if !c.suppressedAtObservation {
+		err := email.NewDatabaseEligibility(a.db).Check(ctx, c.orgID, tmpl, c.observedAt)
+		if err == nil || errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if !errors.Is(err, email.ErrSuppressed) {
+			return fmt.Errorf("check unreserved credit alert: %w", err)
+		}
+		c.suppressedAtObservation = true
+	}
+	// Reuse the locked cap check and sticky SQL decision without writing Redis.
+	_, err := a.alertQueuedAt(ctx, c)
+	switch {
+	case errors.Is(err, email.ErrSuppressed):
+		email.LogSuppressed(ctx, a.logger, c.orgID, tmpl, err)
+		return nil
+	case errors.Is(err, errOpenRouterCreditsAlertGenerationChanged), errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("retain unreserved credit alert suppression: %w", err)
+	default:
+		return nil
+	}
+}
+
+// validateAlertGeneration runs under the billing lock both before recording
+// an occurrence and before delivery. A stale metric must not consume a later
+// cap's threshold even when suppression prevents reaching the delivery check.
+func (a *MaybeSendOpenRouterCreditsAlerts) validateAlertGeneration(ctx context.Context, queries *repo.Queries, c openRouterCreditsAlertCandidate, restoreCache bool) error {
+	generation, err := a.readGeneration(ctx, c.orgID, c.keyType, restoreCache)
+	if err != nil {
+		return err
+	}
+	if generation.OperationID != c.generation {
+		return errOpenRouterCreditsAlertGenerationChanged
+	}
+	if generation.OperationID != "" && generation.MonthlyCredits != c.creditLimit {
+		currentLimit, err := queries.GetOpenRouterInferenceKeyLimit(ctx, repo.GetOpenRouterInferenceKeyLimitParams{
+			OrganizationID: c.orgID,
+			KeyType:        string(c.keyType),
+		})
+		if err != nil {
+			return fmt.Errorf("read current OpenRouter inference cap: %w", err)
+		}
+		if currentLimit != c.creditLimit {
+			return errOpenRouterCreditsAlertGenerationChanged
+		}
+
+		if !restoreCache {
+			return nil
+		}
+		generation.MonthlyCredits = currentLimit
+		now := time.Now().UTC()
+		_, cycleEnd := usage.CurrentBillingCycle(now, 1)
+		if err := a.cache.Set(ctx, openRouterCreditsAlertGenerationKey(c.orgID, c.keyType), generation, cycleEnd.Sub(now)+openRouterCreditsAlertGrace); err != nil {
+			return fmt.Errorf("rebase OpenRouter credits alert generation: %w", err)
+		}
+	}
+	return nil
+}
+
+func (a *MaybeSendOpenRouterCreditsAlerts) alertQueuedAt(ctx context.Context, c openRouterCreditsAlertCandidate) (time.Time, error) {
+	record := func(ctx context.Context) (time.Time, error) {
+		return email.NewDatabaseEligibility(a.db).RecordObservedOccurrence(ctx, c.orgID, openRouterCreditsAlertOccurrenceKey(c, c.observedAt), c.observedAt, c.suppressedAtObservation)
+	}
+	if !c.generationAware {
+		return record(ctx)
+	}
+	var queuedAt time.Time
+	err := withOpenRouterKeyBillingConnectionLock(ctx, a.logger, a.db, c.orgID, c.keyType, func(conn *pgxpool.Conn, queries *repo.Queries) error {
+		lockedCtx := email.WithConnection(ctx, conn)
+		if err := a.validateAlertGeneration(lockedCtx, queries, c, false); err != nil {
+			return err
+		}
+		var err error
+		queuedAt, err = record(lockedCtx)
+		return err
+	})
+	return queuedAt, err
+}
+
+// A monthly threshold is a new occurrence even when its cap generation is unchanged.
+// Redis reservations can delay polling through rollover grace, but do not define
+// durable occurrence identity or make an old same-month threshold fresh again.
+func openRouterCreditsAlertOccurrenceKey(c openRouterCreditsAlertCandidate, now time.Time) string {
+	return openRouterCreditsAlertKey(c.orgID, c.keyType, c.threshold, c.generation) + ":billing-month:" + now.UTC().Format("2006-01")
+}
+
+func (a *MaybeSendOpenRouterCreditsAlerts) checkAlertEligibility(ctx context.Context, c openRouterCreditsAlertCandidate) error {
+	tmpl := openRouterCreditsAlertConfigs[c.keyType].template("", strconv.Itoa(c.threshold), c.threshold >= 100)
+	err := email.NewDatabaseEligibility(a.db).Check(ctx, c.orgID, tmpl, c.queuedAt)
+	email.LogSuppressed(ctx, a.logger, c.orgID, tmpl, err)
+	if err != nil {
+		return fmt.Errorf("check credits alert eligibility: %w", err)
+	}
+	return nil
+}
+
+// retireAlert consumes the organization occurrence irrespective of its audience.
+// It does not record successful delivery or mutate customer routing preferences.
+func (a *MaybeSendOpenRouterCreditsAlerts) retireAlert(ctx context.Context, c openRouterCreditsAlertCandidate, now time.Time) error {
+	if err := email.NewDatabaseEligibility(a.db).SuppressOccurrence(ctx, c.orgID, openRouterCreditsAlertOccurrenceKey(c, c.observedAt)); err != nil {
+		return fmt.Errorf("persist suppressed credits alert occurrence: %w", err)
+	}
+	_, cycleEnd := usage.CurrentBillingCycle(now, 1)
+	ttl := cycleEnd.Sub(now) + openRouterCreditsAlertGrace
+	if err := a.cache.Set(ctx, openRouterCreditsAlertKey(c.orgID, c.keyType, c.threshold, c.generation), true, ttl); err != nil {
+		return fmt.Errorf("retire suppressed credits alert: %w", err)
+	}
+	if c.generation != "" {
+		if err := a.cache.Expire(ctx, openRouterCreditsAlertGenerationKey(c.orgID, c.keyType), ttl); err != nil {
+			return fmt.Errorf("retain suppressed credits alert generation: %w", err)
+		}
+	}
+	return nil
+}
+
+// validCreditsObservation refuses legacy payloads and prior-month replays rather
+// than turning old usage into a fresh threshold occurrence after rollover.
+func validCreditsObservation(observedAt, now time.Time) bool {
+	return !observedAt.IsZero() && !observedAt.After(now) && observedAt.UTC().Format("2006-01") == now.UTC().Format("2006-01")
+}
+
+// Cleanup survives caller cancellation, but never waits indefinitely on Redis.
+func (a *MaybeSendOpenRouterCreditsAlerts) releaseAlertReservation(ctx context.Context, c openRouterCreditsAlertCandidate) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if err := a.cache.Delete(cleanupCtx, openRouterCreditsAlertKey(c.orgID, c.keyType, c.threshold, c.generation)); err != nil {
+		return fmt.Errorf("release abandoned credits alert reservation: %w", err)
+	}
+	return nil
 }

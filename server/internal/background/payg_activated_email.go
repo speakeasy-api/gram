@@ -18,6 +18,10 @@ func (s *TemporalBillingEmailScheduler) SchedulePaygActivated(ctx context.Contex
 }
 
 func PaygActivatedEmailWorkflow(ctx workflow.Context, input billingnotifications.SendPaygActivatedInput) error {
+	// Older serialized inputs lack event time; workflow time is replay-stable.
+	if input.QueuedAt.IsZero() {
+		input.QueuedAt = workflow.Now(ctx)
+	}
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: trialLifecycleEmailActivityTimeout,
 		RetryPolicy:         billingEmailRetryPolicy(),

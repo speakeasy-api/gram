@@ -40,6 +40,15 @@ type TriggerOrganizationChatAnalysisRequestBody struct {
 	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
 }
 
+// SetOrganizationEmailSuppressionRequestBody is the type of the "admin"
+// service "setOrganizationEmailSuppression" endpoint HTTP request body.
+type SetOrganizationEmailSuppressionRequestBody struct {
+	// Exact canonical organization ID.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Desired manual suppression setting.
+	Suppressed bool `form:"suppressed" json:"suppressed" xml:"suppressed"`
+}
+
 // UpdateOrganizationRequestBody is the type of the "admin" service
 // "updateOrganization" endpoint HTTP request body.
 type UpdateOrganizationRequestBody struct {
@@ -1244,6 +1253,84 @@ type GetProjectResponseBody struct {
 	UpdatedAt      *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
 }
 
+// SetOrganizationEmailSuppressionResponseBody is the type of the "admin"
+// service "setOrganizationEmailSuppression" endpoint HTTP response body.
+type SetOrganizationEmailSuppressionResponseBody struct {
+	// The ID of the organization
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// The name of the organization
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// The slug of the organization
+	Slug *string `form:"slug,omitempty" json:"slug,omitempty" xml:"slug,omitempty"`
+	// Speakeasy account type (e.g. free, pro, payg, enterprise).
+	AccountType *string `form:"account_type,omitempty" json:"account_type,omitempty" xml:"account_type,omitempty"`
+	// WorkOS organization ID, if linked.
+	WorkosID *string `form:"workos_id,omitempty" json:"workos_id,omitempty" xml:"workos_id,omitempty"`
+	// Link to the organization in the WorkOS dashboard. Absent when the
+	// organization is not linked to WorkOS or the deployment has no WorkOS
+	// environment configured.
+	WorkosDashboardURL *string `form:"workos_dashboard_url,omitempty" json:"workos_dashboard_url,omitempty" xml:"workos_dashboard_url,omitempty"`
+	// Stripe customer ID, if billing metadata has a customer.
+	StripeCustomerID *string `form:"stripe_customer_id,omitempty" json:"stripe_customer_id,omitempty" xml:"stripe_customer_id,omitempty"`
+	// Current Stripe subscription ID, if subscribed.
+	StripeSubscriptionID *string `form:"stripe_subscription_id,omitempty" json:"stripe_subscription_id,omitempty" xml:"stripe_subscription_id,omitempty"`
+	// Link to the Stripe customer in the Stripe dashboard. Absent when the
+	// organization has no Stripe customer or the deployment has no Stripe API key
+	// configured.
+	StripeCustomerDashboardURL *string `form:"stripe_customer_dashboard_url,omitempty" json:"stripe_customer_dashboard_url,omitempty" xml:"stripe_customer_dashboard_url,omitempty"`
+	// Link to the Stripe subscription in the Stripe dashboard. Absent when the
+	// organization has no Stripe subscription or the deployment has no Stripe API
+	// key configured.
+	StripeSubscriptionDashboardURL *string `form:"stripe_subscription_dashboard_url,omitempty" json:"stripe_subscription_dashboard_url,omitempty" xml:"stripe_subscription_dashboard_url,omitempty"`
+	// Whether the organization is whitelisted for full access.
+	Whitelisted *bool `form:"whitelisted,omitempty" json:"whitelisted,omitempty" xml:"whitelisted,omitempty"`
+	// Whether staff have marked this organization as internal: owned by Speakeasy
+	// employees for testing or dogfooding. A label for analytics; it grants
+	// nothing.
+	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
+	// The time at which the organization was disabled, if any.
+	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
+	// Lifecycle state of the organization's enterprise trial.
+	TrialState *string `form:"trial_state,omitempty" json:"trial_state,omitempty" xml:"trial_state,omitempty"`
+	// The trial tier. Absent when the organization never trialled.
+	TrialTier *string `form:"trial_tier,omitempty" json:"trial_tier,omitempty" xml:"trial_tier,omitempty"`
+	// The time at which the enterprise trial ends. Absent when the organization
+	// never trialled.
+	TrialEndsAt *string `form:"trial_ends_at,omitempty" json:"trial_ends_at,omitempty" xml:"trial_ends_at,omitempty"`
+	// The time at which the trial converted to a paid plan, if any.
+	TrialConvertedAt *string `form:"trial_converted_at,omitempty" json:"trial_converted_at,omitempty" xml:"trial_converted_at,omitempty"`
+	// The time at which the organization was demoted after its trial, if any.
+	TrialDemotedAt *string `form:"trial_demoted_at,omitempty" json:"trial_demoted_at,omitempty" xml:"trial_demoted_at,omitempty"`
+	// The time at which the organization last offered a card to start its
+	// self-serve trial. Absent when it never offered one, and absent on list rows.
+	TrialCardAddedAt *string `form:"trial_card_added_at,omitempty" json:"trial_card_added_at,omitempty" xml:"trial_card_added_at,omitempty"`
+	// Why the organization's latest card could not start its self-serve trial.
+	// Absent when that card started the trial or no card was offered, and absent
+	// on list rows.
+	TrialCardRejectionReason *string `form:"trial_card_rejection_reason,omitempty" json:"trial_card_rejection_reason,omitempty" xml:"trial_card_rejection_reason,omitempty"`
+	// Other organizations that offered the same card as this organization's latest
+	// card, oldest first, with whether it started their trial. Absent when none
+	// did or no card was offered, and absent on list rows.
+	OrganizationsSharingTrialCard []*AdminTrialCardSharingOrganizationResponseBody `form:"organizations_sharing_trial_card,omitempty" json:"organizations_sharing_trial_card,omitempty" xml:"organizations_sharing_trial_card,omitempty"`
+	// Staff-entered link to the organization's adoption dashboard. Absent when
+	// none has been set.
+	AdoptionDashboardURL *string `form:"adoption_dashboard_url,omitempty" json:"adoption_dashboard_url,omitempty" xml:"adoption_dashboard_url,omitempty"`
+	// Number of active members in the organization.
+	MemberCount *int `form:"member_count,omitempty" json:"member_count,omitempty" xml:"member_count,omitempty"`
+	// The flow that created the organization (e.g. signup, assistants,
+	// platform_admin). Absent when nothing recorded one. Informational only.
+	CreationSource *string `form:"creation_source,omitempty" json:"creation_source,omitempty" xml:"creation_source,omitempty"`
+	// The creation date of the organization.
+	CreatedAt *string `form:"created_at,omitempty" json:"created_at,omitempty" xml:"created_at,omitempty"`
+	// The last update date of the organization.
+	UpdatedAt *string `form:"updated_at,omitempty" json:"updated_at,omitempty" xml:"updated_at,omitempty"`
+}
+
 // UpdateOrganizationResponseBody is the type of the "admin" service
 // "updateOrganization" endpoint HTTP response body.
 type UpdateOrganizationResponseBody struct {
@@ -1279,6 +1366,11 @@ type UpdateOrganizationResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1363,6 +1455,11 @@ type DisableOrganizationResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1436,6 +1533,11 @@ type EnableOrganizationResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1532,6 +1634,11 @@ type GetOrganizationResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1666,6 +1773,11 @@ type ExtendTrialResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1739,6 +1851,11 @@ type CreateOrganizationResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1812,6 +1929,11 @@ type RearmTrialResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -1942,6 +2064,11 @@ type SetStripeCustomerResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -2015,6 +2142,11 @@ type SetAdoptionDashboardURLResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -2553,6 +2685,11 @@ type StartTrialResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -2626,6 +2763,11 @@ type ChangeTrialEndDateResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -3820,6 +3962,11 @@ type SetStripeSubscriptionResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -6791,6 +6938,196 @@ type GetProjectUnexpectedResponseBody struct {
 // GetProjectGatewayErrorResponseBody is the type of the "admin" service
 // "getProject" endpoint HTTP response body for the "gateway_error" error.
 type GetProjectGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionUnauthorizedResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "unauthorized" error.
+type SetOrganizationEmailSuppressionUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionForbiddenResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "forbidden" error.
+type SetOrganizationEmailSuppressionForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionBadRequestResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "bad_request" error.
+type SetOrganizationEmailSuppressionBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionNotFoundResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "not_found" error.
+type SetOrganizationEmailSuppressionNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionConflictResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "conflict" error.
+type SetOrganizationEmailSuppressionConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionUnsupportedMediaResponseBody is the type of
+// the "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "unsupported_media" error.
+type SetOrganizationEmailSuppressionUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionInvalidResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "invalid" error.
+type SetOrganizationEmailSuppressionInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionInvariantViolationResponseBody is the type of
+// the "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "invariant_violation" error.
+type SetOrganizationEmailSuppressionInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionUnexpectedResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "unexpected" error.
+type SetOrganizationEmailSuppressionUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetOrganizationEmailSuppressionGatewayErrorResponseBody is the type of the
+// "admin" service "setOrganizationEmailSuppression" endpoint HTTP response
+// body for the "gateway_error" error.
+type SetOrganizationEmailSuppressionGatewayErrorResponseBody struct {
 	// Name is the name of this class of errors.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// ID is a unique identifier for this particular occurrence of the problem.
@@ -37237,6 +37574,11 @@ type AdminOrganizationResponseBody struct {
 	// employees for testing or dogfooding. A label for analytics; it grants
 	// nothing.
 	Internal *bool `form:"internal,omitempty" json:"internal,omitempty" xml:"internal,omitempty"`
+	// Manual suppression of routine nonmarketing email, independent of trial
+	// status.
+	NonMarketingEmailSuppressedAt *string `form:"non_marketing_email_suppressed_at,omitempty" json:"non_marketing_email_suppressed_at,omitempty" xml:"non_marketing_email_suppressed_at,omitempty"`
+	// Whether an unconverted demoted trial suppresses routine nonmarketing email.
+	NonMarketingEmailAutomaticallySuppressed *bool `form:"non_marketing_email_automatically_suppressed,omitempty" json:"non_marketing_email_automatically_suppressed,omitempty" xml:"non_marketing_email_automatically_suppressed,omitempty"`
 	// The time at which the organization was disabled, if any.
 	DisabledAt *string `form:"disabled_at,omitempty" json:"disabled_at,omitempty" xml:"disabled_at,omitempty"`
 	// Lifecycle state of the organization's enterprise trial.
@@ -39519,6 +39861,17 @@ func NewSetOrganizationChatAnalysisSettingsRequestBody(p *admin.SetOrganizationC
 func NewTriggerOrganizationChatAnalysisRequestBody(p *admin.TriggerOrganizationChatAnalysisPayload) *TriggerOrganizationChatAnalysisRequestBody {
 	body := &TriggerOrganizationChatAnalysisRequestBody{
 		OrganizationID: p.OrganizationID,
+	}
+	return body
+}
+
+// NewSetOrganizationEmailSuppressionRequestBody builds the HTTP request body
+// from the payload of the "setOrganizationEmailSuppression" endpoint of the
+// "admin" service.
+func NewSetOrganizationEmailSuppressionRequestBody(p *admin.SetOrganizationEmailSuppressionPayload) *SetOrganizationEmailSuppressionRequestBody {
+	body := &SetOrganizationEmailSuppressionRequestBody{
+		ID:         p.ID,
+		Suppressed: p.Suppressed,
 	}
 	return body
 }
@@ -42594,34 +42947,238 @@ func NewGetProjectGatewayError(body *GetProjectGatewayErrorResponseBody) *goa.Se
 	return v
 }
 
+// NewSetOrganizationEmailSuppressionAdminOrganizationOK builds a "admin"
+// service "setOrganizationEmailSuppression" endpoint result from a HTTP "OK"
+// response.
+func NewSetOrganizationEmailSuppressionAdminOrganizationOK(body *SetOrganizationEmailSuppressionResponseBody) *admin.AdminOrganization {
+	v := &admin.AdminOrganization{
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
+	}
+	if body.Internal != nil {
+		v.Internal = *body.Internal
+	}
+	if body.Internal == nil {
+		v.Internal = false
+	}
+	if body.OrganizationsSharingTrialCard != nil {
+		v.OrganizationsSharingTrialCard = make([]*admin.AdminTrialCardSharingOrganization, len(body.OrganizationsSharingTrialCard))
+		for i, val := range body.OrganizationsSharingTrialCard {
+			if val == nil {
+				v.OrganizationsSharingTrialCard[i] = nil
+				continue
+			}
+			v.OrganizationsSharingTrialCard[i] = unmarshalAdminTrialCardSharingOrganizationResponseBodyToAdminAdminTrialCardSharingOrganization(val)
+		}
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionUnauthorized builds a admin service
+// setOrganizationEmailSuppression endpoint unauthorized error.
+func NewSetOrganizationEmailSuppressionUnauthorized(body *SetOrganizationEmailSuppressionUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionForbidden builds a admin service
+// setOrganizationEmailSuppression endpoint forbidden error.
+func NewSetOrganizationEmailSuppressionForbidden(body *SetOrganizationEmailSuppressionForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionBadRequest builds a admin service
+// setOrganizationEmailSuppression endpoint bad_request error.
+func NewSetOrganizationEmailSuppressionBadRequest(body *SetOrganizationEmailSuppressionBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionNotFound builds a admin service
+// setOrganizationEmailSuppression endpoint not_found error.
+func NewSetOrganizationEmailSuppressionNotFound(body *SetOrganizationEmailSuppressionNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionConflict builds a admin service
+// setOrganizationEmailSuppression endpoint conflict error.
+func NewSetOrganizationEmailSuppressionConflict(body *SetOrganizationEmailSuppressionConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionUnsupportedMedia builds a admin service
+// setOrganizationEmailSuppression endpoint unsupported_media error.
+func NewSetOrganizationEmailSuppressionUnsupportedMedia(body *SetOrganizationEmailSuppressionUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionInvalid builds a admin service
+// setOrganizationEmailSuppression endpoint invalid error.
+func NewSetOrganizationEmailSuppressionInvalid(body *SetOrganizationEmailSuppressionInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionInvariantViolation builds a admin service
+// setOrganizationEmailSuppression endpoint invariant_violation error.
+func NewSetOrganizationEmailSuppressionInvariantViolation(body *SetOrganizationEmailSuppressionInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionUnexpected builds a admin service
+// setOrganizationEmailSuppression endpoint unexpected error.
+func NewSetOrganizationEmailSuppressionUnexpected(body *SetOrganizationEmailSuppressionUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetOrganizationEmailSuppressionGatewayError builds a admin service
+// setOrganizationEmailSuppression endpoint gateway_error error.
+func NewSetOrganizationEmailSuppressionGatewayError(body *SetOrganizationEmailSuppressionGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
 // NewUpdateOrganizationAdminOrganizationOK builds a "admin" service
 // "updateOrganization" endpoint result from a HTTP "OK" response.
 func NewUpdateOrganizationAdminOrganizationOK(body *UpdateOrganizationResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -42963,30 +43520,32 @@ func NewBulkUpdateAccountTypeGatewayError(body *BulkUpdateAccountTypeGatewayErro
 // "disableOrganization" endpoint result from a HTTP "OK" response.
 func NewDisableOrganizationAdminOrganizationOK(body *DisableOrganizationResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -43162,30 +43721,32 @@ func NewDisableOrganizationGatewayError(body *DisableOrganizationGatewayErrorRes
 // "enableOrganization" endpoint result from a HTTP "OK" response.
 func NewEnableOrganizationAdminOrganizationOK(body *EnableOrganizationResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -43702,30 +44263,32 @@ func NewBulkDisableOrganizationsGatewayError(body *BulkDisableOrganizationsGatew
 // "getOrganization" endpoint result from a HTTP "OK" response.
 func NewGetOrganizationAdminOrganizationOK(body *GetOrganizationResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -45080,30 +45643,32 @@ func NewListOrganizationsGatewayError(body *ListOrganizationsGatewayErrorRespons
 // endpoint result from a HTTP "OK" response.
 func NewExtendTrialAdminOrganizationOK(body *ExtendTrialResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -45279,30 +45844,32 @@ func NewExtendTrialGatewayError(body *ExtendTrialGatewayErrorResponseBody) *goa.
 // "createOrganization" endpoint result from a HTTP "OK" response.
 func NewCreateOrganizationAdminOrganizationOK(body *CreateOrganizationResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -45478,30 +46045,32 @@ func NewCreateOrganizationGatewayError(body *CreateOrganizationGatewayErrorRespo
 // endpoint result from a HTTP "OK" response.
 func NewRearmTrialAdminOrganizationOK(body *RearmTrialResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -46857,30 +47426,32 @@ func NewGetStripeCustomerGatewayError(body *GetStripeCustomerGatewayErrorRespons
 // "setStripeCustomer" endpoint result from a HTTP "OK" response.
 func NewSetStripeCustomerAdminOrganizationOK(body *SetStripeCustomerResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -47071,30 +47642,32 @@ func NewSetStripeCustomerGatewayError(body *SetStripeCustomerGatewayErrorRespons
 // "setAdoptionDashboardUrl" endpoint result from a HTTP "OK" response.
 func NewSetAdoptionDashboardURLAdminOrganizationOK(body *SetAdoptionDashboardURLResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -50581,30 +51154,32 @@ func NewServeImageGatewayError(body *ServeImageGatewayErrorResponseBody) *goa.Se
 // endpoint result from a HTTP "OK" response.
 func NewStartTrialAdminOrganizationOK(body *StartTrialResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -50780,30 +51355,32 @@ func NewStartTrialGatewayError(body *StartTrialGatewayErrorResponseBody) *goa.Se
 // "changeTrialEndDate" endpoint result from a HTTP "OK" response.
 func NewChangeTrialEndDateAdminOrganizationOK(body *ChangeTrialEndDateResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -61629,30 +62206,32 @@ func NewGetStripeSubscriptionCandidateGatewayError(body *GetStripeSubscriptionCa
 // "setStripeSubscription" endpoint result from a HTTP "OK" response.
 func NewSetStripeSubscriptionAdminOrganizationOK(body *SetStripeSubscriptionResponseBody) *admin.AdminOrganization {
 	v := &admin.AdminOrganization{
-		ID:                             *body.ID,
-		Name:                           *body.Name,
-		Slug:                           *body.Slug,
-		AccountType:                    *body.AccountType,
-		WorkosID:                       body.WorkosID,
-		WorkosDashboardURL:             body.WorkosDashboardURL,
-		StripeCustomerID:               body.StripeCustomerID,
-		StripeSubscriptionID:           body.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     body.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: body.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *body.Whitelisted,
-		DisabledAt:                     body.DisabledAt,
-		TrialState:                     body.TrialState,
-		TrialTier:                      body.TrialTier,
-		TrialEndsAt:                    body.TrialEndsAt,
-		TrialConvertedAt:               body.TrialConvertedAt,
-		TrialDemotedAt:                 body.TrialDemotedAt,
-		TrialCardAddedAt:               body.TrialCardAddedAt,
-		TrialCardRejectionReason:       body.TrialCardRejectionReason,
-		AdoptionDashboardURL:           body.AdoptionDashboardURL,
-		MemberCount:                    *body.MemberCount,
-		CreationSource:                 body.CreationSource,
-		CreatedAt:                      *body.CreatedAt,
-		UpdatedAt:                      *body.UpdatedAt,
+		ID:                                       *body.ID,
+		Name:                                     *body.Name,
+		Slug:                                     *body.Slug,
+		AccountType:                              *body.AccountType,
+		WorkosID:                                 body.WorkosID,
+		WorkosDashboardURL:                       body.WorkosDashboardURL,
+		StripeCustomerID:                         body.StripeCustomerID,
+		StripeSubscriptionID:                     body.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               body.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           body.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *body.Whitelisted,
+		NonMarketingEmailSuppressedAt:            body.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: body.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               body.DisabledAt,
+		TrialState:                               body.TrialState,
+		TrialTier:                                body.TrialTier,
+		TrialEndsAt:                              body.TrialEndsAt,
+		TrialConvertedAt:                         body.TrialConvertedAt,
+		TrialDemotedAt:                           body.TrialDemotedAt,
+		TrialCardAddedAt:                         body.TrialCardAddedAt,
+		TrialCardRejectionReason:                 body.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     body.AdoptionDashboardURL,
+		MemberCount:                              *body.MemberCount,
+		CreationSource:                           body.CreationSource,
+		CreatedAt:                                *body.CreatedAt,
+		UpdatedAt:                                *body.UpdatedAt,
 	}
 	if body.Internal != nil {
 		v.Internal = *body.Internal
@@ -71149,6 +71728,89 @@ func ValidateGetProjectResponseBody(body *GetProjectResponseBody) (err error) {
 	return
 }
 
+// ValidateSetOrganizationEmailSuppressionResponseBody runs the validations
+// defined on SetOrganizationEmailSuppressionResponseBody
+func ValidateSetOrganizationEmailSuppressionResponseBody(body *SetOrganizationEmailSuppressionResponseBody) (err error) {
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.Slug == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("slug", "body"))
+	}
+	if body.AccountType == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("account_type", "body"))
+	}
+	if body.Whitelisted == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("whitelisted", "body"))
+	}
+	if body.MemberCount == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("member_count", "body"))
+	}
+	if body.CreatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("created_at", "body"))
+	}
+	if body.UpdatedAt == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("updated_at", "body"))
+	}
+	if body.WorkosDashboardURL != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.workos_dashboard_url", *body.WorkosDashboardURL, goa.FormatURI))
+	}
+	if body.StripeCustomerDashboardURL != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_customer_dashboard_url", *body.StripeCustomerDashboardURL, goa.FormatURI))
+	}
+	if body.StripeSubscriptionDashboardURL != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
+	}
+	if body.DisabledAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
+	}
+	if body.TrialState != nil {
+		if !(*body.TrialState == "none" || *body.TrialState == "running" || *body.TrialState == "ending_soon" || *body.TrialState == "expired" || *body.TrialState == "demoted" || *body.TrialState == "converted") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.trial_state", *body.TrialState, []any{"none", "running", "ending_soon", "expired", "demoted", "converted"}))
+		}
+	}
+	if body.TrialEndsAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trial_ends_at", *body.TrialEndsAt, goa.FormatDateTime))
+	}
+	if body.TrialConvertedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trial_converted_at", *body.TrialConvertedAt, goa.FormatDateTime))
+	}
+	if body.TrialDemotedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trial_demoted_at", *body.TrialDemotedAt, goa.FormatDateTime))
+	}
+	if body.TrialCardAddedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.trial_card_added_at", *body.TrialCardAddedAt, goa.FormatDateTime))
+	}
+	if body.TrialCardRejectionReason != nil {
+		if !(*body.TrialCardRejectionReason == "prepaid_card" || *body.TrialCardRejectionReason == "card_used") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.trial_card_rejection_reason", *body.TrialCardRejectionReason, []any{"prepaid_card", "card_used"}))
+		}
+	}
+	for _, e := range body.OrganizationsSharingTrialCard {
+		if e != nil {
+			if err2 := ValidateAdminTrialCardSharingOrganizationResponseBody(e); err2 != nil {
+				err = goa.MergeErrors(err, err2)
+			}
+		}
+	}
+	if body.AdoptionDashboardURL != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.adoption_dashboard_url", *body.AdoptionDashboardURL, goa.FormatURI))
+	}
+	if body.CreatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.created_at", *body.CreatedAt, goa.FormatDateTime))
+	}
+	if body.UpdatedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.updated_at", *body.UpdatedAt, goa.FormatDateTime))
+	}
+	return
+}
+
 // ValidateUpdateOrganizationResponseBody runs the validations defined on
 // UpdateOrganizationResponseBody
 func ValidateUpdateOrganizationResponseBody(body *UpdateOrganizationResponseBody) (err error) {
@@ -71184,6 +71846,9 @@ func ValidateUpdateOrganizationResponseBody(body *UpdateOrganizationResponseBody
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
@@ -71277,6 +71942,9 @@ func ValidateDisableOrganizationResponseBody(body *DisableOrganizationResponseBo
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
 	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
+	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
 	}
@@ -71356,6 +72024,9 @@ func ValidateEnableOrganizationResponseBody(body *EnableOrganizationResponseBody
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
@@ -71470,6 +72141,9 @@ func ValidateGetOrganizationResponseBody(body *GetOrganizationResponseBody) (err
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
@@ -71687,6 +72361,9 @@ func ValidateExtendTrialResponseBody(body *ExtendTrialResponseBody) (err error) 
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
 	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
+	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
 	}
@@ -71767,6 +72444,9 @@ func ValidateCreateOrganizationResponseBody(body *CreateOrganizationResponseBody
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
 	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
+	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
 	}
@@ -71846,6 +72526,9 @@ func ValidateRearmTrialResponseBody(body *RearmTrialResponseBody) (err error) {
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
@@ -72031,6 +72714,9 @@ func ValidateSetStripeCustomerResponseBody(body *SetStripeCustomerResponseBody) 
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
 	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
+	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
 	}
@@ -72110,6 +72796,9 @@ func ValidateSetAdoptionDashboardURLResponseBody(body *SetAdoptionDashboardURLRe
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
@@ -72661,6 +73350,9 @@ func ValidateStartTrialResponseBody(body *StartTrialResponseBody) (err error) {
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
 	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
+	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
 	}
@@ -72740,6 +73432,9 @@ func ValidateChangeTrialEndDateResponseBody(body *ChangeTrialEndDateResponseBody
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
@@ -75029,6 +75724,9 @@ func ValidateSetStripeSubscriptionResponseBody(body *SetStripeSubscriptionRespon
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))
@@ -79214,6 +79912,254 @@ func ValidateGetProjectUnexpectedResponseBody(body *GetProjectUnexpectedResponse
 // ValidateGetProjectGatewayErrorResponseBody runs the validations defined on
 // getProject_gateway_error_response_body
 func ValidateGetProjectGatewayErrorResponseBody(body *GetProjectGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionUnauthorizedResponseBody runs the
+// validations defined on
+// setOrganizationEmailSuppression_unauthorized_response_body
+func ValidateSetOrganizationEmailSuppressionUnauthorizedResponseBody(body *SetOrganizationEmailSuppressionUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionForbiddenResponseBody runs the
+// validations defined on
+// setOrganizationEmailSuppression_forbidden_response_body
+func ValidateSetOrganizationEmailSuppressionForbiddenResponseBody(body *SetOrganizationEmailSuppressionForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionBadRequestResponseBody runs the
+// validations defined on
+// setOrganizationEmailSuppression_bad_request_response_body
+func ValidateSetOrganizationEmailSuppressionBadRequestResponseBody(body *SetOrganizationEmailSuppressionBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionNotFoundResponseBody runs the
+// validations defined on
+// setOrganizationEmailSuppression_not_found_response_body
+func ValidateSetOrganizationEmailSuppressionNotFoundResponseBody(body *SetOrganizationEmailSuppressionNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionConflictResponseBody runs the
+// validations defined on setOrganizationEmailSuppression_conflict_response_body
+func ValidateSetOrganizationEmailSuppressionConflictResponseBody(body *SetOrganizationEmailSuppressionConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionUnsupportedMediaResponseBody runs the
+// validations defined on
+// setOrganizationEmailSuppression_unsupported_media_response_body
+func ValidateSetOrganizationEmailSuppressionUnsupportedMediaResponseBody(body *SetOrganizationEmailSuppressionUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionInvalidResponseBody runs the
+// validations defined on setOrganizationEmailSuppression_invalid_response_body
+func ValidateSetOrganizationEmailSuppressionInvalidResponseBody(body *SetOrganizationEmailSuppressionInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionInvariantViolationResponseBody runs
+// the validations defined on
+// setOrganizationEmailSuppression_invariant_violation_response_body
+func ValidateSetOrganizationEmailSuppressionInvariantViolationResponseBody(body *SetOrganizationEmailSuppressionInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionUnexpectedResponseBody runs the
+// validations defined on
+// setOrganizationEmailSuppression_unexpected_response_body
+func ValidateSetOrganizationEmailSuppressionUnexpectedResponseBody(body *SetOrganizationEmailSuppressionUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetOrganizationEmailSuppressionGatewayErrorResponseBody runs the
+// validations defined on
+// setOrganizationEmailSuppression_gateway_error_response_body
+func ValidateSetOrganizationEmailSuppressionGatewayErrorResponseBody(body *SetOrganizationEmailSuppressionGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}
@@ -118655,6 +119601,9 @@ func ValidateAdminOrganizationResponseBody(body *AdminOrganizationResponseBody) 
 	}
 	if body.StripeSubscriptionDashboardURL != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.stripe_subscription_dashboard_url", *body.StripeSubscriptionDashboardURL, goa.FormatURI))
+	}
+	if body.NonMarketingEmailSuppressedAt != nil {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.non_marketing_email_suppressed_at", *body.NonMarketingEmailSuppressedAt, goa.FormatDateTime))
 	}
 	if body.DisabledAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.disabled_at", *body.DisabledAt, goa.FormatDateTime))

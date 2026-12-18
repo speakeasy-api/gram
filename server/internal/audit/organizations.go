@@ -1367,3 +1367,42 @@ func (l *Logger) LogOrganizationInferenceKeyRepaired(ctx context.Context, dbtx r
 	return l.log(ctx, dbtx, auditEntry{Params: repo.InsertAuditLogParams{
 		IsInternal: false, ProjectID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, ActorSlug: conv.ToPGTextEmpty(""), SubjectSlug: conv.ToPGTextEmpty(""), ActingSurface: conv.ToPGTextEmpty(""), ActingClientID: conv.ToPGTextEmpty(""), OrganizationID: event.OrganizationID, ActorID: event.Actor.ID, ActorType: string(event.Actor.Type), ActorDisplayName: conv.PtrToPGTextEmpty(event.ActorDisplayName), Action: string(ActionOrganizationInferenceKeyRepaired), SubjectID: event.OrganizationID, SubjectType: "organization", SubjectDisplayName: conv.ToPGText("Organization"), Metadata: metadata, BeforeSnapshot: before, AfterSnapshot: after}, OutboxEvent: events.OrganizationAccountTypeV1})
 }
+
+const ActionOrganizationEmailSuppressionUpdated Action = "organization:non_marketing_email_suppression_updated"
+
+// OrganizationEmailSuppressionSnapshot keeps manual and automatic suppression independent.
+type OrganizationEmailSuppressionSnapshot struct {
+	OrganizationID string     `json:"organization_id"`
+	ManualAt       *time.Time `json:"manual_suppressed_at"`
+	Automatic      bool       `json:"automatically_suppressed"`
+}
+
+type LogOrganizationEmailSuppressionUpdatedEvent struct {
+	OrganizationID             string
+	Actor                      urn.Principal
+	ActorDisplayName           *string
+	OrganizationSnapshotBefore *OrganizationEmailSuppressionSnapshot
+	OrganizationSnapshotAfter  *OrganizationEmailSuppressionSnapshot
+}
+
+func (l *Logger) LogOrganizationEmailSuppressionUpdated(ctx context.Context, dbtx repo.DBTX, event LogOrganizationEmailSuppressionUpdatedEvent) error {
+	before, err := marshalAuditPayload(event.OrganizationSnapshotBefore)
+	if err != nil {
+		return fmt.Errorf("marshal email suppression before snapshot: %w", err)
+	}
+	after, err := marshalAuditPayload(event.OrganizationSnapshotAfter)
+	if err != nil {
+		return fmt.Errorf("marshal email suppression after snapshot: %w", err)
+	}
+	entry := repo.InsertAuditLogParams{
+		OrganizationID: event.OrganizationID, IsInternal: true,
+		ActorID: event.Actor.ID, ActorType: string(event.Actor.Type), ActorDisplayName: conv.PtrToPGTextEmpty(event.ActorDisplayName),
+		Action: string(ActionOrganizationEmailSuppressionUpdated), SubjectID: event.OrganizationID, SubjectType: string(subjectTypeOrganization),
+		BeforeSnapshot: before, AfterSnapshot: after,
+		ProjectID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		ActorSlug: conv.ToPGTextEmpty(""), SubjectDisplayName: conv.ToPGTextEmpty(""), SubjectSlug: conv.ToPGTextEmpty(""), Metadata: nil,
+		ActingSurface: conv.ToPGTextEmpty(""), ActingClientID: conv.ToPGTextEmpty(""),
+	}
+	// This staff-only setting never publishes customer webhooks.
+	return l.log(ctx, dbtx, auditEntry{Params: entry, OutboxEvent: nil})
+}

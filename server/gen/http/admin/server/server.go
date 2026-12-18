@@ -32,6 +32,7 @@ type Server struct {
 	TriggerOrganizationChatAnalysis            http.Handler
 	OpenOrganizationInDashboard                http.Handler
 	GetProject                                 http.Handler
+	SetOrganizationEmailSuppression            http.Handler
 	UpdateOrganization                         http.Handler
 	BulkUpdateAccountType                      http.Handler
 	DisableOrganization                        http.Handler
@@ -229,6 +230,7 @@ func New(
 			{"TriggerOrganizationChatAnalysis", "POST", "/admin/organization.chatAnalysisTrigger"},
 			{"OpenOrganizationInDashboard", "POST", "/admin/organization.open-dashboard"},
 			{"GetProject", "GET", "/admin/project.get"},
+			{"SetOrganizationEmailSuppression", "POST", "/admin/organization.emailSuppression.set"},
 			{"UpdateOrganization", "POST", "/admin/organization.update"},
 			{"BulkUpdateAccountType", "POST", "/admin/organizations.bulkUpdateAccountType"},
 			{"DisableOrganization", "POST", "/admin/organization.disable"},
@@ -398,6 +400,7 @@ func New(
 		TriggerOrganizationChatAnalysis:            NewTriggerOrganizationChatAnalysisHandler(e.TriggerOrganizationChatAnalysis, mux, decoder, encoder, errhandler, formatter),
 		OpenOrganizationInDashboard:                NewOpenOrganizationInDashboardHandler(e.OpenOrganizationInDashboard, mux, decoder, encoder, errhandler, formatter),
 		GetProject:                                 NewGetProjectHandler(e.GetProject, mux, decoder, encoder, errhandler, formatter),
+		SetOrganizationEmailSuppression:            NewSetOrganizationEmailSuppressionHandler(e.SetOrganizationEmailSuppression, mux, decoder, encoder, errhandler, formatter),
 		UpdateOrganization:                         NewUpdateOrganizationHandler(e.UpdateOrganization, mux, decoder, encoder, errhandler, formatter),
 		BulkUpdateAccountType:                      NewBulkUpdateAccountTypeHandler(e.BulkUpdateAccountType, mux, decoder, encoder, errhandler, formatter),
 		DisableOrganization:                        NewDisableOrganizationHandler(e.DisableOrganization, mux, decoder, encoder, errhandler, formatter),
@@ -574,6 +577,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.TriggerOrganizationChatAnalysis = m(s.TriggerOrganizationChatAnalysis)
 	s.OpenOrganizationInDashboard = m(s.OpenOrganizationInDashboard)
 	s.GetProject = m(s.GetProject)
+	s.SetOrganizationEmailSuppression = m(s.SetOrganizationEmailSuppression)
 	s.UpdateOrganization = m(s.UpdateOrganization)
 	s.BulkUpdateAccountType = m(s.BulkUpdateAccountType)
 	s.DisableOrganization = m(s.DisableOrganization)
@@ -749,6 +753,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountTriggerOrganizationChatAnalysisHandler(mux, h.TriggerOrganizationChatAnalysis)
 	MountOpenOrganizationInDashboardHandler(mux, h.OpenOrganizationInDashboard)
 	MountGetProjectHandler(mux, h.GetProject)
+	MountSetOrganizationEmailSuppressionHandler(mux, h.SetOrganizationEmailSuppression)
 	MountUpdateOrganizationHandler(mux, h.UpdateOrganization)
 	MountBulkUpdateAccountTypeHandler(mux, h.BulkUpdateAccountType)
 	MountDisableOrganizationHandler(mux, h.DisableOrganization)
@@ -1478,6 +1483,60 @@ func NewGetProjectHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "getProject")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSetOrganizationEmailSuppressionHandler configures the mux to serve the
+// "admin" service "setOrganizationEmailSuppression" endpoint.
+func MountSetOrganizationEmailSuppressionHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/organization.emailSuppression.set", f)
+}
+
+// NewSetOrganizationEmailSuppressionHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "setOrganizationEmailSuppression" endpoint.
+func NewSetOrganizationEmailSuppressionHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetOrganizationEmailSuppressionRequest(mux, decoder)
+		encodeResponse = EncodeSetOrganizationEmailSuppressionResponse(encoder)
+		encodeError    = EncodeSetOrganizationEmailSuppressionError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setOrganizationEmailSuppression")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

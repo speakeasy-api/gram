@@ -281,7 +281,15 @@ SELECT
 FROM directory_review_org_states AS s
 JOIN organization_metadata AS o ON o.id = s.organization_id
 JOIN directory_review_items AS i ON i.organization_id = s.organization_id AND i.state = 'pending'
+LEFT JOIN trials AS t ON t.organization_id = s.organization_id
 WHERE s.emails_disabled_at IS NULL
+  -- Match GetOrganizationEmailEligibility before counting or collecting IDs.
+  -- A legacy conversion can predate the organization cutoff trigger.
+  AND i.created_at > COALESCE(GREATEST(
+    o.non_marketing_email_suppression_cutoff_at,
+    CASE WHEN t.demoted_at IS NOT NULL AND t.converted_at > t.demoted_at
+      THEN t.converted_at END
+  ), '-infinity'::timestamptz)
 GROUP BY s.organization_id, o.name, o.slug, o.default_host, s.last_emailed_at, s.reminders_sent
 ORDER BY s.organization_id
 `

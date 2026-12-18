@@ -149,13 +149,14 @@ func (s *Service) syncTrialAdmins(ctx context.Context, organizationID string, ad
 		if contact != nil && !contact.Subscribed {
 			continue
 		}
-		if err := s.workflows.SendEvent(ctx, loops.SendEventInput{
+		err = s.workflows.SendEvent(ctx, loops.SendEventInput{
 			Email:           admin.Email,
 			UserID:          admin.ID,
 			EventName:       trialStartedEventName,
 			EventProperties: properties,
 			IdempotencyKey:  trialStartedIdempotencyKey(organizationID, admin.ID, trialCreatedAt),
-		}); err != nil {
+		})
+		if err != nil {
 			s.logger.ErrorContext(ctx, "send trial workflow event", attr.SlogOrganizationID(organizationID), attr.SlogUserID(admin.ID), attr.SlogError(err))
 			syncErrors = append(syncErrors, err)
 		}

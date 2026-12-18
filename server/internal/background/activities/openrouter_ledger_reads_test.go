@@ -174,6 +174,7 @@ func TestCollectOpenRouterCreditsMetrics_PolicyOnlyRowsReportLedgerUsage(t *test
 		}
 	}
 	require.NotNil(t, found, "a policy-only row is monitored")
+	require.False(t, found.ObservedAt.IsZero(), "collection must preserve its observation timestamp")
 	require.Equal(t, "chat", found.KeyType)
 	require.InDelta(t, 4.5, found.CreditsUsed, 1e-9)
 	require.Equal(t, int64(5), found.CreditLimit)

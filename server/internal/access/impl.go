@@ -1906,13 +1906,15 @@ func (s *Service) requestAccess(ctx context.Context, ac *contextvalues.AuthConte
 	}
 
 	// Send emails to all admins
-	emailCtx := email.WithOrganization(ctx, ac.ActiveOrganizationID)
 	sentCount := 0
 	for _, admin := range admins {
 		if admin.Email == "" {
 			continue
 		}
-		if err := s.email.Send(emailCtx, admin.Email, tmpl); err != nil {
+		if err := s.email.SendForOrganization(ctx, ac.ActiveOrganizationID, admin.Email, tmpl); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				continue
+			}
 			if errors.Is(err, email.ErrSendBudgetExceeded) {
 				logger.WarnContext(ctx, "access request email suppressed by send budget",
 					attr.SlogAccessRequestRecipientUserID(admin.ID),

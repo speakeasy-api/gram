@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/metric"
@@ -40,6 +41,10 @@ func NewCollectOpenRouterCreditsMetrics(
 }
 
 type OpenRouterCreditsMetric struct {
+	// ObservedAt identifies the original observation and UTC billing month.
+	// Missing timestamps from older activity payloads cannot authorize alerts.
+	ObservedAt       time.Time
+	EmailSuppressed  bool
 	OrganizationID   string
 	OrganizationSlug string
 	AccountType      string
@@ -74,6 +79,7 @@ func (c *CollectOpenRouterCreditsMetrics) Do(ctx context.Context, args CollectOp
 		g.Go(func() error {
 			// The usage ledger is the organization's complete usage, and the
 			// row's limit is the limit it is held to.
+			observedAt := row.ObservedAt.Time.UTC()
 			used, limit, err := c.openRouter.GetCreditsUsed(gctx, row.OrganizationID, openrouter.KeyType(row.KeyType))
 			if err != nil {
 				// Skip on a per-key failure so one bad row does not blank the
@@ -85,7 +91,13 @@ func (c *CollectOpenRouterCreditsMetrics) Do(ctx context.Context, args CollectOp
 				)
 				return nil
 			}
+			// A read spanning rollover cannot safely identify its usage month.
+			if observedAt.Format("2006-01") != time.Now().UTC().Format("2006-01") {
+				return nil
+			}
 			results[i] = OpenRouterCreditsMetric{
+				ObservedAt:       observedAt,
+				EmailSuppressed:  row.EmailSuppressed,
 				OrganizationID:   row.OrganizationID,
 				OrganizationSlug: row.OrganizationSlug,
 				AccountType:      row.GramAccountType,

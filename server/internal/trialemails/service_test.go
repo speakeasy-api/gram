@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/speakeasy-api/gram/server/internal/access/repo"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/orghost"
@@ -222,7 +223,7 @@ func newTestService(t *testing.T) (context.Context, *testInstance) {
 	return newTestServiceWithTrial(t, true)
 }
 
-func newTestServiceWithTrial(t *testing.T, active bool) (context.Context, *testInstance) {
+func newTestServiceWithTrial(t *testing.T, active bool, organizationIDs ...string) (context.Context, *testInstance) {
 	t.Helper()
 
 	ctx := t.Context()
@@ -235,7 +236,10 @@ func newTestServiceWithTrial(t *testing.T, active bool) (context.Context, *testI
 		endsAt = time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 		createdAt = endsAt.Add(-14 * 24 * time.Hour)
 	}
-	const organizationID = "<ORGANIZATION_ID>"
+	organizationID := "<ORGANIZATION_ID>"
+	if len(organizationIDs) > 0 {
+		organizationID = organizationIDs[0]
+	}
 	require.NoError(t, testrepo.New(conn).CreateOrganizationMetadataFixture(ctx, testrepo.CreateOrganizationMetadataFixtureParams{
 		ID:                 organizationID,
 		Name:               "<ORGANIZATION_NAME>",
@@ -407,7 +411,13 @@ func (c *fakeWorkflowClient) UpdateContact(_ context.Context, input loops.Update
 	if err := c.updateErrors[input.UserID]; err != nil {
 		return err
 	}
-	contact := &loops.Contact{Email: input.Email, Subscribed: true}
+	// Profile updates do not change the provider subscription preference.
+	existing := c.contactsByUserID[input.UserID]
+	if existing == nil {
+		existing = c.contactsByEmail[input.Email]
+	}
+	subscribed := existing == nil || existing.Subscribed
+	contact := &loops.Contact{Email: input.Email, Subscribed: subscribed}
 	c.contactsByEmail[input.Email] = contact
 	if input.UserID != "" {
 		contact.UserID = &input.UserID
@@ -439,4 +449,32 @@ func (c *fakeWorkflowClient) events() []loops.SendEventInput {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]loops.SendEventInput(nil), c.eventInputs...)
+}
+
+func TestTrialStartedMarketingSubscribedUnaffectedBySuppression(t *testing.T) {
+	t.Parallel()
+	testTrialStartedMarketingUnaffectedBySuppression(t, true, 2)
+}
+
+func TestTrialStartedMarketingUnsubscribedUnaffectedBySuppression(t *testing.T) {
+	t.Parallel()
+	testTrialStartedMarketingUnaffectedBySuppression(t, false, 0)
+}
+
+func testTrialStartedMarketingUnaffectedBySuppression(t *testing.T, subscribed bool, expectedEvents int) {
+	t.Helper()
+	ctx, ti := newTestService(t)
+	admin := ti.seedAdmin(t, ctx, "<ADMIN_USER_ID>", "admin@example.test", "Admin")
+	ti.client.contactsByEmail[admin.email] = &loops.Contact{Email: admin.email, Subscribed: subscribed}
+	err := adminrepo.New(ti.conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: ti.organizationID, Suppressed: true})
+	require.NoError(t, err)
+	require.NoError(t, ti.service.TrialStarted(ctx, ti.organizationID))
+	require.Len(t, ti.client.updates(), 1, "marketing contact synchronization ignores transactional suppression")
+	require.Equal(t, subscribed, ti.client.contactsByEmail[admin.email].Subscribed)
+	err = adminrepo.New(ti.conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: ti.organizationID, Suppressed: false})
+	require.NoError(t, err)
+	require.NoError(t, ti.service.AdminAdded(ctx, ti.organizationID, "<ADMIN_USER_ID>"))
+	require.Len(t, ti.client.updates(), 2, "the retained cutoff does not gate marketing synchronization")
+	require.Equal(t, subscribed, ti.client.contactsByEmail[admin.email].Subscribed)
+	require.Len(t, ti.client.events(), expectedEvents, "marketing consent still controls enrollment")
 }

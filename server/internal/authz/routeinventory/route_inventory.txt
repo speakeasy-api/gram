@@ -197,6 +197,7 @@ admin.setHooksRolloutDefault | admin_auth | none
 admin.setInferenceKeyMonthlyLimit | admin_auth | none
 admin.setMcpServerScopePin | admin_auth | none
 admin.setOrganizationChatAnalysisSettings | admin_auth | none
+admin.setOrganizationEmailSuppression | admin_auth | none
 admin.setOrganizationFeature | admin_auth | none
 admin.setOrganizationHooksRollout | admin_auth | none
 admin.setOrganizationOnboardingStack | admin_auth | none

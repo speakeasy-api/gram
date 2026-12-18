@@ -287,6 +287,9 @@ func registerWriteTools(server *mcp.Server, tools *writeTools) {
 
 // WriteDependencies are the domain services that implemented writes call.
 type WriteDependencies struct {
+	// RequireEmailSuppressionWrites shares the staff HTTP rollout gate. Nil denies writes.
+	RequireEmailSuppressionWrites func() error
+
 	Features *productfeatures.Client
 	Registry *mcpregistry.Service
 	// ImageUploads is nil when the admin server has no asset storage, which
@@ -335,6 +338,7 @@ func AttachWrites(runtime *Runtime, oauth *StaffOAuth, deps WriteDependencies, w
 		OperationSetOrganizationFeature:               &featureWriter{runner: runner, mutator: productfeatures.NewMutator(features, auditLogger), writes: writes},
 		OperationAssignOrganizationOnboardingPlaybook: &onboardingPlaybookWriter{runner: runner, audit: auditLogger, writes: writes},
 		OperationSetOrganizationWhitelist:             &organizationWhitelistWriter{runner: runner, audit: auditLogger, writes: writes},
+		OperationSetOrganizationEmailSuppression:      &organizationEmailSuppressionWriter{runner: runner, writes: writes, requireEnabled: deps.RequireEmailSuppressionWrites},
 		OperationExtendOrganizationTrial:              &trialWriter{runner: runner, audit: auditLogger, writes: writes},
 		OperationSetChatAnalysisSettings:              &chatAnalysisWriter{runner: runner, audit: auditLogger, writes: writes},
 		OperationEnableOrganization:                   &organizationAccessWriter{runner: runner, audit: auditLogger, writes: writes, operation: OperationEnableOrganization},

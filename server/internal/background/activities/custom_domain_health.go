@@ -278,7 +278,17 @@ func (c *CustomDomainHealth) Check(ctx context.Context, args CheckCustomDomainHe
 
 // NotifyOrgAdmins returns delivery failures for Temporal retry; recipient keys make retries idempotent.
 func (c *CustomDomainHealth) NotifyOrgAdmins(ctx context.Context, args NotifyCustomDomainUnhealthyArgs) error {
+	ctx = email.WithQueuedAt(ctx, args.CheckedAt)
 	organizationID := args.OrganizationID
+	// Suppression is terminal even when the audience is empty or unavailable.
+	var eligibilityTemplate email.CustomDomainUnhealthy
+	if err := c.emails.CheckEligibility(ctx, organizationID, eligibilityTemplate); err != nil {
+		if errors.Is(err, email.ErrSuppressed) {
+			email.LogSuppressed(ctx, c.logger, organizationID, eligibilityTemplate, err)
+			return nil
+		}
+		return fmt.Errorf("check custom domain health notification eligibility: %w", err)
+	}
 	repository := customdomainsrepo.New(c.db)
 
 	organization, err := repository.GetOrganizationForHealthNotification(ctx, organizationID)
@@ -304,7 +314,10 @@ func (c *CustomDomainHealth) NotifyOrgAdmins(ctx context.Context, args NotifyCus
 			DomainLink: domainLink,
 		}
 		idempotencyKey := recipientEmailIdempotencyKey(recipient, "custom-domain-unhealthy", args.CustomDomainID.String(), strconv.FormatInt(args.CheckedAt.UnixMicro(), 10))
-		if err := c.emails.SendIdempotent(ctx, recipient, idempotencyKey, tmpl); err != nil {
+		if err := c.emails.SendIdempotentForOrganization(ctx, organizationID, recipient, idempotencyKey, tmpl); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				return nil
+			}
 			notificationErrors = append(notificationErrors, fmt.Errorf("send custom domain health notification: %w", err))
 		}
 	}

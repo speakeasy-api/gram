@@ -1,18 +1,24 @@
 package activities_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
 
+	redisCache "github.com/go-redis/cache/v9"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	accessrepo "github.com/speakeasy-api/gram/server/internal/access/repo"
+	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
+	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/background/activities"
@@ -20,6 +26,8 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/email"
+	emailrepo "github.com/speakeasy-api/gram/server/internal/email/repo"
+	killswitchrepo "github.com/speakeasy-api/gram/server/internal/killswitches/repo"
 	orgrepo "github.com/speakeasy-api/gram/server/internal/organizations/repo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -183,6 +191,8 @@ func seedAlertAdminRecipient(t *testing.T, conn *pgxpool.Pool, organizationID, u
 
 func chatCreditsMetric(orgID string, used float64, limit int64) activities.OpenRouterCreditsMetric {
 	return activities.OpenRouterCreditsMetric{
+		ObservedAt:       time.Now().UTC(),
+		EmailSuppressed:  false,
 		OrganizationID:   orgID,
 		OrganizationSlug: orgID,
 		AccountType:      "enterprise",
@@ -429,6 +439,58 @@ func TestMaybeSendOpenRouterCreditsAlerts_CapChangeRearmsAdjustedLadder(t *testi
 	}
 }
 
+type observedCreditsProvisioner struct {
+	openrouter.Provisioner
+}
+
+func (observedCreditsProvisioner) GetCreditsUsed(context.Context, string, openrouter.KeyType) (float64, int, error) {
+	return 95, 100, nil
+}
+
+func TestCreditsAlertObservedBeforeManualClearCommits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	act, db, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "credits_alert_inflight_clear")
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, db, "billing@example.test", billing.TierPayg)
+	createAlertInferenceKey(t, ctx, db, orgID, openrouter.KeyTypeChat, 100)
+	require.NoError(t, adminrepo.New(db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: true}))
+	tx := testenv.BeginTx(t, ctx, db)
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	require.NoError(t, adminrepo.New(tx).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: false}))
+	// Collect after the trigger stamped the cutoff, before the audit/commit.
+	collector := activities.NewCollectOpenRouterCreditsMetrics(testenv.NewLogger(t), db, observedCreditsProvisioner{Provisioner: nil})
+	metrics, err := collector.Do(ctx, activities.CollectOpenRouterCreditsMetricsArgs{AccountTypes: []string{string(billing.TierPayg)}})
+	require.NoError(t, err)
+	require.Len(t, metrics, 1)
+	require.NoError(t, tx.Commit(ctx))
+	// Temporal may hand the observation to the alert activity after commit.
+	require.NoError(t, act.Do(ctx, metrics))
+	require.Empty(t, captured.Sent())
+	deleteAlertReservation(t, ctx, cacheAdapter, orgID, openrouter.KeyTypeChat, 90)
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 95, 100)}))
+	require.Empty(t, captured.Sent(), "a later poll cannot revive the suppressed occurrence")
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 100, 100)}))
+	require.Len(t, captured.Sent(), 1, "a fresh threshold remains eligible")
+}
+
+func TestCreditsAlertStaleCapCannotRetireFreshGeneration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	act, db, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "credits_alert_stale_cap_clear")
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, db, "billing@example.test", billing.TierPayg)
+	stale := paygCreditsMetric(orgID, 95, 100)
+	for _, suppressed := range []bool{true, false} {
+		require.NoError(t, adminrepo.New(db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: suppressed}))
+	}
+	setAlertGeneration(t, ctx, cacheAdapter, orgID, "operation_new_cap_placeholder", 200)
+	createAlertInferenceKey(t, ctx, db, orgID, openrouter.KeyTypeChat, 200)
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{stale}))
+	require.Empty(t, captured.Sent())
+	require.NoError(t, cacheAdapter.DeleteByPrefix(ctx, "openrouter-credits-alert:"+orgID+":"))
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 180, 200)}))
+	require.Len(t, captured.Sent(), 1)
+}
+
 func TestMaybeSendOpenRouterCreditsAlerts_SkipsMetricCollectedBeforeCapChange(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -665,4 +727,323 @@ func TestMaybeSendOpenRouterCreditsAlerts_IneligibleOrgRecheckedAfterReservation
 	deleteAlertReservation(t, ctx, cacheAdapter, orgID, openrouter.KeyTypeChat, 90)
 	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 95, 100)}))
 	require.Len(t, captured.Sent(), 1, "alert sent once the reservation lapses")
+}
+
+func TestMaybeSendOpenRouterCreditsAlerts_SuppressionRetiresUnresolvedAudience(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "credits_suppressed_resolution_failure")
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	act := activities.NewMaybeSendOpenRouterCreditsAlerts(logger, conn, cacheAdapter,
+		email.NewService(logger, captured, email.NewTemplateIDs(map[string]string{
+			"openrouter_chat_credits_threshold": "chat-credits-test-id",
+		}), true), testenv.NewMeterProvider(t))
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "", billing.TierPayg)
+	seedAlertAdminRecipient(t, conn, orgID, "admin-suppressed", "admin@example.test")
+	metrics := []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 95, 100)}
+	require.NoError(t, testrepo.New(conn).ForceSoftDeleteOrganizationUserRelationshipsFixture(ctx, orgID))
+	seedInvalidActivityNotificationPrincipal(t, conn, orgID)
+	_, resolutionErr := authz.ResolveOrganizationAdminEmails(ctx, conn, orgID)
+	require.Error(t, resolutionErr)
+	// The first occurrence is persisted even though no audience can be resolved.
+	// Unsuppressed resolution failures surface for retry; suppression below wins
+	// over the same broken audience and becomes a successful terminal outcome.
+	require.ErrorContains(t, act.Do(ctx, metrics), "resolve billing notification recipients")
+	require.Empty(t, captured.Sent())
+	err := adminrepo.New(conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: true})
+	require.NoError(t, err)
+	deleteAlertReservation(t, ctx, cacheAdapter, orgID, openrouter.KeyTypeChat, 90)
+	require.NoError(t, act.Do(ctx, metrics), "suppression retires before the broken audience lookup")
+	var retired bool
+	require.NoError(t, cacheAdapter.Get(ctx, fmt.Sprintf("openrouter-credits-alert:%s:chat:90", orgID), &retired))
+	require.True(t, retired)
+	require.Contains(t, logs.String(), `"msg":"email suppressed"`)
+	require.Contains(t, logs.String(), `"`+string(attr.OrganizationIDKey)+`":"`+orgID+`"`)
+	require.Contains(t, logs.String(), `"`+string(attr.EmailTemplateKey)+`":"openrouter_chat_credits_threshold"`)
+	require.Contains(t, logs.String(), `"`+string(attr.EmailSuppressionReasonKey)+`":"manual"`)
+	require.NoError(t, testrepo.New(conn).ForceSoftDeleteOrganizationUserRelationshipsFixture(ctx, orgID))
+	seedAlertAdminRecipient(t, conn, orgID, "admin-restored", "restored@example.test")
+	err = adminrepo.New(conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: false})
+	require.NoError(t, err)
+	// Even if the short reservation is lost/expired, the original occurrence
+	// timestamp remains and cannot be replaced with this poll's wall clock.
+	deleteAlertReservation(t, ctx, cacheAdapter, orgID, openrouter.KeyTypeChat, 90)
+	require.NoError(t, act.Do(ctx, metrics))
+	require.Empty(t, captured.Sent(), "restoring audience resolution cannot replay the suppressed threshold")
+}
+
+func TestMaybeSendOpenRouterCreditsAlerts_SuppressedOccurrenceSurvivesRedisLoss_Chat(t *testing.T) {
+	t.Parallel()
+	assertOpenRouterCreditsSuppressedOccurrenceSurvivesRedisLoss(t, openrouter.KeyTypeChat)
+}
+
+func TestMaybeSendOpenRouterCreditsAlerts_SuppressedOccurrenceSurvivesRedisLoss_Internal(t *testing.T) {
+	t.Parallel()
+	assertOpenRouterCreditsSuppressedOccurrenceSurvivesRedisLoss(t, openrouter.KeyTypeInternal)
+}
+
+func assertOpenRouterCreditsSuppressedOccurrenceSurvivesRedisLoss(t *testing.T, keyType openrouter.KeyType) {
+	t.Helper()
+	ctx := t.Context()
+	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "credits_suppressed_cache_loss_"+string(keyType))
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, conn, "billing@example.test", billing.TierPayg)
+	operationID := "operation_suppressed_placeholder"
+	require.NoError(t, audit.NewLogger().LogOpenRouterAPIKeySetSpendCap(ctx, conn, audit.LogOpenRouterAPIKeySetSpendCapEvent{
+		OrganizationID:   orgID,
+		Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, "user_placeholder"),
+		ActorDisplayName: nil, ActorSlug: nil,
+		OpenRouterAPIKeyURN: urn.NewOpenRouterAPIKey(orgID, string(keyType)),
+		KeyType:             string(keyType), OperationIdentifier: operationID,
+		OpenRouterAPIKeySnapshotBefore: &audit.OpenRouterAPIKeySpendCapSnapshot{MonthlyCredits: 100},
+		OpenRouterAPIKeySnapshotAfter:  &audit.OpenRouterAPIKeySpendCapSnapshot{MonthlyCredits: 200},
+	}))
+	err := adminrepo.New(conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: true})
+	require.NoError(t, err)
+	metric := paygCreditsMetric(orgID, 180, 200)
+	metric.KeyType = string(keyType)
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{metric}))
+	require.Empty(t, captured.Sent())
+	err = adminrepo.New(conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: false})
+	require.NoError(t, err)
+	// Drop all Redis state scoped to this organization, including the legacy
+	// timestamp namespace. First-observed time and generation must survive in SQL.
+	require.NoError(t, cacheAdapter.DeleteByPrefix(ctx, "openrouter-credits-alert:"+orgID+":"))
+	require.NoError(t, cacheAdapter.DeleteByPrefix(ctx, "openrouter-credits-alert-generation:"+orgID+":"))
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{metric}))
+	require.Empty(t, captured.Sent(), "Redis loss cannot revive this month's suppressed threshold")
+}
+
+func TestCreditsAlertsDeletedTargetDoesNotStrandHealthyPendingWork(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "credits_target_isolation")
+	orgID, _ := createAlertOrg(t, ctx, conn, "healthy@example.com")
+	deletedID, _ := createAlertOrg(t, ctx, conn, "deleted@example.com")
+	deletedMetric := chatCreditsMetric(deletedID, 95, 100)
+	require.NoError(t, killswitchrepo.New(conn).DeleteKillswitchOrganizationFixture(ctx, deletedID))
+	err := act.Do(ctx, []activities.OpenRouterCreditsMetric{
+		deletedMetric,
+		chatCreditsMetric(orgID, 95, 100),
+	})
+	require.NoError(t, err)
+	var marker bool
+	require.ErrorIs(t, cacheAdapter.Get(ctx, fmt.Sprintf("openrouter-credits-alert:%s:chat:90", deletedID), &marker), redisCache.ErrCacheMiss)
+	require.Len(t, captured.Sent(), 1)
+	require.Equal(t, "healthy@example.com", captured.Sent()[0].Email)
+}
+
+func TestCreditsAlertsRejectLegacyAndPriorMonthPayloads(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	act, conn, captured, _ := setupOpenRouterCreditsAlertsTest(t, "credits_old_payload")
+	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com")
+	metric := chatCreditsMetric(orgID, 95, 100)
+	metric.ObservedAt = time.Time{}
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{metric}))
+	metric.ObservedAt = time.Now().UTC().AddDate(0, -1, 0)
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{metric}))
+	require.Empty(t, captured.Sent())
+	metric.ObservedAt = time.Now().UTC()
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{metric}))
+	require.Len(t, captured.Sent(), 1, "rejected observations must not reserve a fresh month")
+}
+
+type suppressCreditDelivery struct{}
+
+func (suppressCreditDelivery) Check(context.Context, string, email.Template, time.Time) error {
+	return email.ErrSuppressed
+}
+
+func TestPaygCreditsDeliveryReusesSingleBillingConnection(t *testing.T) {
+	t.Parallel()
+
+	for _, suppressed := range []bool{false, true} {
+		t.Run(fmt.Sprint(suppressed), func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, db, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, fmt.Sprintf("credits_single_connection_%t", suppressed))
+			orgID, _ := createAlertOrgWithAccountType(t, ctx, db, "billing@example.com", billing.TierPayg)
+			config := db.Config()
+			config.MaxConns = 1
+			single, err := pgxpool.NewWithConfig(ctx, config)
+			require.NoError(t, err)
+			defer single.Close()
+			var eligibility email.Eligibility = email.NewDatabaseEligibility(single)
+			if suppressed {
+				eligibility = suppressCreditDelivery{}
+			}
+			act := activities.NewMaybeSendOpenRouterCreditsAlerts(testenv.NewLogger(t), single, cacheAdapter,
+				email.NewService(testenv.NewLogger(t), captured, email.NewTemplateIDs(map[string]string{"openrouter_chat_credits_threshold": "chat-credits-test-id"}), true, email.WithEligibility(eligibility)), testenv.NewMeterProvider(t))
+			require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 95, 100)}))
+			if suppressed {
+				require.Empty(t, captured.Sent())
+			} else {
+				require.Len(t, captured.Sent(), 1)
+			}
+		})
+	}
+}
+
+func TestCreditsAlertKeepsCollectionTimestampAcrossSuppressionInterval(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	act, conn, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "credits_observation_cutoff")
+	orgID, _ := createAlertOrg(t, ctx, conn, "billing@example.com")
+	observed, err := emailrepo.New(conn).GetEmailObservationTimeFixture(ctx)
+	require.NoError(t, err)
+	metric := chatCreditsMetric(orgID, 95, 100)
+	metric.ObservedAt = observed.Time
+	require.NoError(t, adminrepo.New(conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: true}))
+	require.NoError(t, adminrepo.New(conn).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: false}))
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{metric}))
+	require.Empty(t, captured.Sent(), "an observation from before the cutoff must not acquire a fresh creation time")
+	require.NoError(t, cacheAdapter.DeleteByPrefix(ctx, "openrouter-credits-alert:"+orgID+":"))
+	metric.ObservedAt = time.Now().UTC()
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{metric}))
+	require.Empty(t, captured.Sent(), "durable retirement survives Redis loss")
+}
+
+func TestCreditsAlertsBatchLookupFailureReleasesAllPendingReservations(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	act, db, captured, cacheAdapter := setupOpenRouterCreditsAlertsTest(t, "credits_batch_release")
+	first, _ := createAlertOrg(t, ctx, db, "first@example.com")
+	second, _ := createAlertOrg(t, ctx, db, "second@example.com")
+	metrics := []activities.OpenRouterCreditsMetric{chatCreditsMetric(first, 95, 100), chatCreditsMetric(second, 95, 100)}
+	restore := activities.FailCreditsRecipientLookupForTest(act)
+	require.ErrorContains(t, act.Do(ctx, metrics), "recipient lookup unavailable")
+	for _, id := range []string{first, second} {
+		var marker bool
+		require.ErrorIs(t, cacheAdapter.Get(ctx, fmt.Sprintf("openrouter-credits-alert:%s:chat:90", id), &marker), redisCache.ErrCacheMiss)
+	}
+	restore()
+	require.NoError(t, act.Do(ctx, metrics))
+	require.Len(t, captured.Sent(), 2, "healthy targets retry immediately without stranded reservations")
+}
+
+type failAlertRetirementCache struct {
+	cache.Cache
+	failKey string
+}
+
+func (c *failAlertRetirementCache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
+	if key == c.failKey {
+		return errors.New("retirement cache unavailable")
+	}
+	if err := c.Cache.Set(ctx, key, value, ttl); err != nil {
+		return fmt.Errorf("set alert retirement cache: %w", err)
+	}
+	return nil
+}
+
+func TestCreditsAlertsRetirementFailureReleasesOnlyFailedTarget(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	var failing *failAlertRetirementCache
+	act, db, captured, cacheAdapter := setupOpenRouterCreditsAlertsTestWithCache(t, "credits_retirement_release", func(base cache.Cache) cache.Cache {
+		failing = &failAlertRetirementCache{Cache: base}
+		return failing
+	})
+	suppressed, _ := createAlertOrg(t, ctx, db, "suppressed@example.com")
+	healthy, _ := createAlertOrg(t, ctx, db, "healthy@example.com")
+	require.NoError(t, adminrepo.New(db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: suppressed, Suppressed: true}))
+	failing.failKey = fmt.Sprintf("openrouter-credits-alert:%s:chat:90", suppressed)
+	require.ErrorContains(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(suppressed, 95, 100), chatCreditsMetric(healthy, 95, 100)}), "retirement cache unavailable")
+	var marker bool
+	require.ErrorIs(t, cacheAdapter.Get(ctx, failing.failKey, &marker), redisCache.ErrCacheMiss)
+	require.Len(t, captured.Sent(), 1)
+	require.Equal(t, "healthy@example.com", captured.Sent()[0].Email)
+	// Add uses an opaque Redis sentinel, not a serialized bool. An existing
+	// claim must reject another reservation without decoding its value.
+	won, err := cacheAdapter.Add(ctx, fmt.Sprintf("openrouter-credits-alert:%s:chat:90", healthy), time.Hour)
+	require.NoError(t, err)
+	require.False(t, won, "healthy target keeps its completed reservation")
+}
+
+type unavailableAlertCache struct {
+	cache.Cache
+	offline bool
+}
+
+func (c *unavailableAlertCache) Get(ctx context.Context, key string, value any) error {
+	if c.offline {
+		return errors.New("alert cache unavailable")
+	}
+	if err := c.Cache.Get(ctx, key, value); err != nil {
+		return fmt.Errorf("read alert cache: %w", err)
+	}
+	return nil
+}
+
+func (c *unavailableAlertCache) Add(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	if c.offline {
+		return false, errors.New("alert reservation unavailable")
+	}
+	won, err := c.Cache.Add(ctx, key, ttl)
+	if err != nil {
+		return false, fmt.Errorf("reserve alert: %w", err)
+	}
+	return won, nil
+}
+
+func TestCreditsAlertSuppressedDuringRedisOutage(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	var failing *unavailableAlertCache
+	act, db, captured, _ := setupOpenRouterCreditsAlertsTestWithCache(t, "credits_offline_suppression", func(base cache.Cache) cache.Cache {
+		failing = &unavailableAlertCache{Cache: base, offline: true}
+		return failing
+	})
+	orgID, _ := createAlertOrgWithAccountType(t, ctx, db, "billing@example.test", billing.TierPayg)
+	createAlertInferenceKey(t, ctx, db, orgID, openrouter.KeyTypeChat, 200)
+	require.NoError(t, audit.NewLogger().LogOpenRouterAPIKeySetSpendCap(ctx, db, audit.LogOpenRouterAPIKeySetSpendCapEvent{
+		OrganizationID:   orgID,
+		Actor:            urn.NewPrincipal(urn.PrincipalTypeUser, "user_placeholder"),
+		ActorDisplayName: nil, ActorSlug: nil,
+		OpenRouterAPIKeyURN: urn.NewOpenRouterAPIKey(orgID, string(openrouter.KeyTypeChat)),
+		KeyType:             string(openrouter.KeyTypeChat), OperationIdentifier: "operation_outage_placeholder",
+		OpenRouterAPIKeySnapshotBefore: &audit.OpenRouterAPIKeySpendCapSnapshot{MonthlyCredits: 100},
+		OpenRouterAPIKeySnapshotAfter:  &audit.OpenRouterAPIKeySpendCapSnapshot{MonthlyCredits: 200},
+	}))
+	require.NoError(t, adminrepo.New(db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: true}))
+	metric := paygCreditsMetric(orgID, 180, 200)
+	metric.EmailSuppressed = true
+	// A delayed observation from the old cap must not consume the new 75% threshold.
+	stale := paygCreditsMetric(orgID, 75, 100)
+	stale.EmailSuppressed = true
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{stale, metric}))
+	require.Empty(t, captured.Sent())
+	failing.offline = false
+	require.NoError(t, adminrepo.New(db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: false}))
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 180, 200)}))
+	require.Empty(t, captured.Sent(), "the outage must not erase the suppressed threshold")
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{paygCreditsMetric(orgID, 150, 200)}))
+	require.Len(t, captured.Sent(), 1)
+	require.Equal(t, "75", captured.Sent()[0].DataVariables["threshold_percent"])
+}
+
+func TestCreditsAlertSuppressedBehindGraceReservation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	act, db, captured, adapter := setupOpenRouterCreditsAlertsTest(t, "credits_suppression_grace")
+	orgID, _ := createAlertOrg(t, ctx, db, "billing@example.test")
+	key := fmt.Sprintf("openrouter-credits-alert:%s:chat:90", orgID)
+	require.NoError(t, adapter.Set(ctx, key, true, time.Hour))
+	require.NoError(t, adminrepo.New(db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: true}))
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 95, 100)}))
+	var marker bool
+	require.NoError(t, adapter.Get(ctx, key, &marker))
+	require.True(t, marker)
+	require.NoError(t, adapter.Delete(ctx, key))
+	require.NoError(t, adminrepo.New(db).SetOrganizationEmailSuppression(ctx, adminrepo.SetOrganizationEmailSuppressionParams{ID: orgID, Suppressed: false}))
+	require.NoError(t, act.Do(ctx, []activities.OpenRouterCreditsMetric{chatCreditsMetric(orgID, 95, 100)}))
+	require.Empty(t, captured.Sent())
 }

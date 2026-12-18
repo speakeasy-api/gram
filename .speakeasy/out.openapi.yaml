@@ -113956,6 +113956,13 @@ components:
         email:
           type: string
           description: Invitee email address.
+        email_delivery:
+          type: string
+          description: Delivery outcome of this send operation; omitted when reading an existing invitation. A suppressed or disabled email leaves the invitation pending.
+          enum:
+            - sent
+            - suppressed
+            - disabled
         expires_at:
           type: string
           description: When the invitation expires.

@@ -55,6 +55,18 @@ SET ends_at = clock_timestamp() - interval '1 hour',
     updated_at = clock_timestamp()
 WHERE organization_id = @organization_id;
 
+-- name: ClearTrialReminderGenerationFixture :exec
+-- Test-only fixture: models a legacy row predating durable reminder generations.
+UPDATE trials
+SET reminder_generation_at = NULL
+WHERE organization_id = @organization_id;
+
+-- name: TouchTrialFixture :exec
+-- Test-only fixture: an unrelated row update must not refresh its reminder window.
+UPDATE trials
+SET updated_at = clock_timestamp()
+WHERE organization_id = @organization_id;
+
 -- name: DeleteTrialFixture :execrows
 -- Test-only fixture: removes the trial row entirely.
 DELETE FROM trials

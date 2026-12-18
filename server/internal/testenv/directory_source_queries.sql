@@ -24,3 +24,11 @@ WHERE organization_id = @organization_id AND workos_directory_user_id = @workos_
 SELECT id, directory_id, deleted, workos_deleted, workos_last_event_id
 FROM directory_groups
 WHERE organization_id = @organization_id AND workos_directory_group_id = @workos_directory_group_id;
+
+-- name: CountNotifiedPendingDirectoryReviewItemsFixture :one
+-- Verifies suppression does not mark pending decisions as emailed.
+SELECT COUNT(*)::bigint
+FROM directory_review_items
+WHERE organization_id = @organization_id
+  AND state = 'pending'
+  AND notified_at IS NOT NULL;

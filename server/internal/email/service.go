@@ -29,23 +29,30 @@ var ErrUnregisteredTemplate = errors.New("email: template has no configured tran
 // Callers depend on this type instead of the underlying transport so we can
 // swap providers without touching feature code.
 type Service struct {
-	logger   *slog.Logger
-	send     func(context.Context, string, string, Template) error
-	budget   *SendBudget
-	contacts loops.WorkflowClient
-	enabled  bool
+	logger      *slog.Logger
+	send        func(context.Context, string, string, Template) error
+	budget      *SendBudget
+	contacts    loops.WorkflowClient
+	enabled     bool
+	eligibility Eligibility
 }
 
 // NewService returns an email Service backed by the supplied Loops client.
 // The sender is expected to be a usable client — pass loops.New(...) which
 // returns a no-op when the API key is unset. Enabled must reflect whether that
 // API key configures real delivery; disabled services intentionally drop sends.
-func NewService(logger *slog.Logger, sender loops.Client, ids TemplateIDs, enabled bool) *Service {
+func NewService(logger *slog.Logger, sender loops.Client, ids TemplateIDs, enabled bool, options ...Option) *Service {
+	config := serviceOptions{eligibility: nil}
+	for _, option := range options {
+		option(&config)
+	}
+	contacts, _ := sender.(loops.WorkflowClient)
 	return &Service{
-		logger:   logger.With(attr.SlogComponent("email")),
-		budget:   nil,
-		contacts: nil,
-		enabled:  enabled,
+		logger:      logger.With(attr.SlogComponent("email")),
+		budget:      nil,
+		contacts:    contacts,
+		enabled:     enabled,
+		eligibility: config.eligibility,
 		send: func(ctx context.Context, recipient, idempotencyKey string, template Template) error {
 			id := ids[template.Key()]
 			if id == "" {
@@ -85,19 +92,57 @@ func (s *Service) Enabled() bool {
 // The template carries strongly typed variables and a stable key resolved
 // by the selected provider.
 func (s *Service) Send(ctx context.Context, recipient string, template Template) error {
-	return s.SendIdempotent(ctx, recipient, "", template)
+	return s.SendIdempotentForOrganization(ctx, "", recipient, "", template)
 }
 
 // SendIdempotent dispatches a transactional email with a provider-level
 // idempotency key.
 func (s *Service) SendIdempotent(ctx context.Context, recipient string, idempotencyKey string, template Template) error {
+	return s.SendIdempotentForOrganization(ctx, "", recipient, idempotencyKey, template)
+}
+
+// SendForOrganization sends only after checking the organization eligibility.
+func (s *Service) SendForOrganization(ctx context.Context, orgID, recipient string, template Template) error {
+	return s.SendIdempotentForOrganization(ctx, orgID, recipient, "", template)
+}
+
+// SendIdempotentForOrganization checks eligibility on every delivery attempt.
+func (s *Service) SendIdempotentForOrganization(ctx context.Context, orgID, recipient, idempotencyKey string, template Template) error {
 	if recipient == "" {
 		return ErrEmptyRecipient
+	}
+	if s.eligibility != nil && orgID == "" {
+		return ErrMissingOrganization
 	}
 	if !s.enabled {
 		return nil
 	}
 
+	send := func(ctx context.Context) error {
+		if orgID != "" {
+			ctx = WithOrganization(ctx, orgID)
+		}
+		return s.sendWithinBudget(ctx, recipient, idempotencyKey, template)
+	}
+	if s.eligibility != nil {
+		queuedAt, _ := ctx.Value(queuedAtKey{}).(time.Time)
+		if admission, ok := s.eligibility.(DispatchEligibility); ok {
+			err := admission.Dispatch(ctx, orgID, template, queuedAt, send)
+			LogSuppressed(ctx, s.logger, orgID, template, err)
+			if err != nil {
+				return fmt.Errorf("dispatch eligible email: %w", err)
+			}
+			return nil
+		}
+		if err := s.eligibility.Check(ctx, orgID, template, queuedAt); err != nil {
+			LogSuppressed(ctx, s.logger, orgID, template, err)
+			return fmt.Errorf("check email eligibility: %w", err)
+		}
+	}
+	return send(ctx)
+}
+
+func (s *Service) sendWithinBudget(ctx context.Context, recipient, idempotencyKey string, template Template) error {
 	claim, skip, err := s.budget.claimIdempotency(ctx, s.logger, idempotencyKey, template)
 	if err != nil {
 		return err

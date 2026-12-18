@@ -321,6 +321,32 @@ func BuildGetProjectPayload(adminGetProjectIDOrSlug string, adminGetProjectOrgan
 	return v, nil
 }
 
+// BuildSetOrganizationEmailSuppressionPayload builds the payload for the admin
+// setOrganizationEmailSuppression endpoint from CLI flags.
+func BuildSetOrganizationEmailSuppressionPayload(adminSetOrganizationEmailSuppressionBody string, adminSetOrganizationEmailSuppressionAdminSessionToken string) (*admin.SetOrganizationEmailSuppressionPayload, error) {
+	var err error
+	var body SetOrganizationEmailSuppressionRequestBody
+	{
+		err = json.Unmarshal([]byte(adminSetOrganizationEmailSuppressionBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"id\": \"abc123\",\n      \"suppressed\": false\n   }'")
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminSetOrganizationEmailSuppressionAdminSessionToken != "" {
+			adminSessionToken = &adminSetOrganizationEmailSuppressionAdminSessionToken
+		}
+	}
+	v := &admin.SetOrganizationEmailSuppressionPayload{
+		ID:         body.ID,
+		Suppressed: body.Suppressed,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildUpdateOrganizationPayload builds the payload for the admin
 // updateOrganization endpoint from CLI flags.
 func BuildUpdateOrganizationPayload(adminUpdateOrganizationBody string, adminUpdateOrganizationAdminSessionToken string) (*admin.UpdateOrganizationPayload, error) {

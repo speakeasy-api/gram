@@ -179,6 +179,7 @@ func TrialLifecycleEmailWorkflow(ctx workflow.Context, input TrialLifecycleEmail
 	if err := workflow.ExecuteActivity(ctx, a.SendTrialEndingSoonEmail, billingnotifications.SendTrialEndingSoonInput{
 		OrganizationID: input.OrganizationID,
 		TrialCreatedAt: state.TrialCreatedAt,
+		TrialQueuedAt:  state.TrialQueuedAt,
 		TrialEndsAt:    state.TrialEndsAt,
 	}).Get(ctx, &result); err != nil {
 		return fmt.Errorf("send trial ending soon email: %w", err)

@@ -28,6 +28,7 @@ type Endpoints struct {
 	TriggerOrganizationChatAnalysis            goa.Endpoint
 	OpenOrganizationInDashboard                goa.Endpoint
 	GetProject                                 goa.Endpoint
+	SetOrganizationEmailSuppression            goa.Endpoint
 	UpdateOrganization                         goa.Endpoint
 	BulkUpdateAccountType                      goa.Endpoint
 	DisableOrganization                        goa.Endpoint
@@ -221,6 +222,7 @@ func NewEndpoints(s Service) *Endpoints {
 		TriggerOrganizationChatAnalysis:            NewTriggerOrganizationChatAnalysisEndpoint(s, a.APIKeyAuth),
 		OpenOrganizationInDashboard:                NewOpenOrganizationInDashboardEndpoint(s, a.APIKeyAuth),
 		GetProject:                                 NewGetProjectEndpoint(s, a.APIKeyAuth),
+		SetOrganizationEmailSuppression:            NewSetOrganizationEmailSuppressionEndpoint(s, a.APIKeyAuth),
 		UpdateOrganization:                         NewUpdateOrganizationEndpoint(s, a.APIKeyAuth),
 		BulkUpdateAccountType:                      NewBulkUpdateAccountTypeEndpoint(s, a.APIKeyAuth),
 		DisableOrganization:                        NewDisableOrganizationEndpoint(s, a.APIKeyAuth),
@@ -394,6 +396,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.TriggerOrganizationChatAnalysis = m(e.TriggerOrganizationChatAnalysis)
 	e.OpenOrganizationInDashboard = m(e.OpenOrganizationInDashboard)
 	e.GetProject = m(e.GetProject)
+	e.SetOrganizationEmailSuppression = m(e.SetOrganizationEmailSuppression)
 	e.UpdateOrganization = m(e.UpdateOrganization)
 	e.BulkUpdateAccountType = m(e.BulkUpdateAccountType)
 	e.DisableOrganization = m(e.DisableOrganization)
@@ -773,6 +776,29 @@ func NewGetProjectEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.
 			return nil, err
 		}
 		return s.GetProject(ctx, p)
+	}
+}
+
+// NewSetOrganizationEmailSuppressionEndpoint returns an endpoint function that
+// calls the method "setOrganizationEmailSuppression" of service "admin".
+func NewSetOrganizationEmailSuppressionEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetOrganizationEmailSuppressionPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetOrganizationEmailSuppression(ctx, p)
 	}
 }
 

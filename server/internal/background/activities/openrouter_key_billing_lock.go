@@ -20,19 +20,6 @@ type openRouterKeyBillingDBProvisioner interface {
 	DisableAPIKeyWithDB(context.Context, openrouter.DBTX, string, openrouter.KeyType) error
 }
 
-func withOpenRouterKeyBillingLock(
-	ctx context.Context,
-	logger *slog.Logger,
-	db *pgxpool.Pool,
-	organizationID string,
-	keyType openrouter.KeyType,
-	operation func(*repo.Queries) error,
-) error {
-	return withOpenRouterKeyBillingConnectionLock(ctx, logger, db, organizationID, keyType, func(_ *pgxpool.Conn, queries *repo.Queries) error {
-		return operation(queries)
-	})
-}
-
 func withOpenRouterKeyBillingConnectionLock(
 	ctx context.Context,
 	logger *slog.Logger,

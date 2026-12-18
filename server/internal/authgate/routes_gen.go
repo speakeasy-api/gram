@@ -528,6 +528,7 @@ var routes = map[string]route{
 	"POST /admin/organization.clearHooksRollout":                               {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/organization.create":                                          {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/organization.disable":                                         {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
+	"POST /admin/organization.emailSuppression.set":                            {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/organization.enable":                                          {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/organization.features":                                        {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/organization.migrateAssistantIdentities":                      {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},

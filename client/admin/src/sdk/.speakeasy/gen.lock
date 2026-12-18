@@ -172,6 +172,7 @@ trackedFiles:
   src/funcs/adminSetInferenceKeyMonthlyLimit.ts: {}
   src/funcs/adminSetMcpServerScopePin.ts: {}
   src/funcs/adminSetOrganizationChatAnalysisSettings.ts: {}
+  src/funcs/adminSetOrganizationEmailSuppression.ts: {}
   src/funcs/adminSetOrganizationFeature.ts: {}
   src/funcs/adminSetOrganizationHooksRollout.ts: {}
   src/funcs/adminSetOrganizationOnboardingStack.ts: {}
@@ -470,6 +471,7 @@ trackedFiles:
   src/models/components/setinferencekeymonthlylimitrequestbody.ts: {}
   src/models/components/setmcpserverscopepinrequestbody.ts: {}
   src/models/components/setorganizationchatanalysissettingsrequestbody.ts: {}
+  src/models/components/setorganizationemailsuppressionrequestbody.ts: {}
   src/models/components/setorganizationfeaturerequestbody.ts: {}
   src/models/components/setorganizationhooksrolloutrequestbody.ts: {}
   src/models/components/setorganizationonboardingstackrequestbody.ts: {}
@@ -798,6 +800,7 @@ trackedFiles:
   src/react-query/index.ts: {}
   src/react-query/setAdminOrganizationFeature.ts: {}
   src/react-query/setAdminOrganizationOnboardingStack.ts: {}
+  src/react-query/setOrganizationEmailSuppression.ts: {}
   src/react-query/updateAdminOnboardingPlaybook.ts: {}
   src/react-query/updateAdminOnboardingUseCase.ts: {}
   src/sdk/admin.ts: {}
@@ -2661,6 +2664,17 @@ examples:
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
         "500":
           application/json: {"fault": true, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": false, "timeout": true}
+  adminSetOrganizationEmailSuppression:
+    speakeasy-default-admin-set-organization-email-suppression:
+      requestBody:
+        application/json: {"id": "<id>", "suppressed": false}
+      responses:
+        "200":
+          application/json: {"account_type": "<value>", "created_at": "2025-07-16T19:00:56.615Z", "id": "<id>", "internal": false, "member_count": 884849, "name": "<value>", "slug": "<value>", "updated_at": "2024-02-19T14:28:50.103Z", "whitelisted": false}
+        "400":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
+        "500":
+          application/json: {"fault": false, "id": "123abc", "message": "parameter 'p' must be an integer", "name": "bad_request", "temporary": true, "timeout": false}
   adminSetOrganizationFeature:
     speakeasy-default-admin-set-organization-feature:
       requestBody:

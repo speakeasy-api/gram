@@ -60,6 +60,10 @@ type Client struct {
 	// endpoint.
 	GetProjectDoer goahttp.Doer
 
+	// SetOrganizationEmailSuppression Doer is the HTTP client used to make
+	// requests to the setOrganizationEmailSuppression endpoint.
+	SetOrganizationEmailSuppressionDoer goahttp.Doer
+
 	// UpdateOrganization Doer is the HTTP client used to make requests to the
 	// updateOrganization endpoint.
 	UpdateOrganizationDoer goahttp.Doer
@@ -719,6 +723,7 @@ func NewClient(
 		TriggerOrganizationChatAnalysisDoer:            doer,
 		OpenOrganizationInDashboardDoer:                doer,
 		GetProjectDoer:                                 doer,
+		SetOrganizationEmailSuppressionDoer:            doer,
 		UpdateOrganizationDoer:                         doer,
 		BulkUpdateAccountTypeDoer:                      doer,
 		DisableOrganizationDoer:                        doer,
@@ -1143,6 +1148,30 @@ func (c *Client) GetProject() goa.Endpoint {
 		resp, err := c.GetProjectDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "getProject", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetOrganizationEmailSuppression returns an endpoint that makes HTTP requests
+// to the admin service setOrganizationEmailSuppression server.
+func (c *Client) SetOrganizationEmailSuppression() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetOrganizationEmailSuppressionRequest(c.encoder)
+		decodeResponse = DecodeSetOrganizationEmailSuppressionResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetOrganizationEmailSuppressionRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetOrganizationEmailSuppressionDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setOrganizationEmailSuppression", err)
 		}
 		return decodeResponse(resp)
 	}

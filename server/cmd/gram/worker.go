@@ -38,6 +38,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/control"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/deviceagentversions"
+	"github.com/speakeasy-api/gram/server/internal/email"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/environments"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -531,7 +532,7 @@ func newWorkerCommand() *cli.Command {
 			}
 			shutdownFuncs = append(shutdownFuncs, shutdown)
 
-			emailService, err := newEmailService(ctx, c, logger, guardianPolicy, redisClient)
+			emailService, err := newEmailService(ctx, c, logger, guardianPolicy, redisClient, email.WithEligibility(email.NewDatabaseEligibility(db)))
 			if err != nil {
 				return err
 			}

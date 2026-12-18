@@ -123,6 +123,9 @@ const (
 	// provider accepted within enterpriseAdminOnboardingIdempotencyTTL.
 	onboardingDeliverySent = "sent"
 
+	// Suppressed occurrences are terminal without claiming delivery.
+	onboardingDeliverySuppressed = "suppressed"
+
 	// onboardingDeliveryUnownedClaim is a claim value with no owner token and a
 	// 24-hour lifetime. A request replaces it with its own short lease, so an
 	// abandoned unowned claim does not block the recipient; the provider
@@ -182,8 +185,8 @@ type HookEventReader interface {
 
 // EmailSender dispatches typed organization transactional emails.
 type EmailSender interface {
-	Send(context.Context, string, email.Template) error
-	SendIdempotent(context.Context, string, string, email.Template) error
+	SendForOrganization(context.Context, string, string, email.Template) error
+	SendIdempotentForOrganization(context.Context, string, string, string, email.Template) error
 	AddToAudience(context.Context, string, string)
 }
 
@@ -458,12 +461,19 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 			orgName = org.Name
 		}
 
-		if err := s.email.Send(email.WithOrganization(ctx, ac.ActiveOrganizationID), row.Email, email.TeamInvite{
+		if err := s.email.SendForOrganization(ctx, ac.ActiveOrganizationID, row.Email, email.TeamInvite{
 			InviteLink:       inviteLink,
 			OrganizationName: orgName,
 			InviterName:      inviterName,
 			InviterEmail:     inviterEmail,
 		}); err != nil {
+			if errors.Is(err, email.ErrSuppressed) {
+				span.AddEvent("invite.email_suppressed")
+				result := dbInvitationToGen(&row, &ac.UserID)
+				delivery := "suppressed"
+				result.EmailDelivery = &delivery
+				return result, nil
+			}
 			if errors.Is(err, email.ErrSendBudgetExceeded) {
 				span.AddEvent("invite.email_suppressed_by_budget")
 				// The invitee receives no link, so the invitation is revoked
@@ -480,12 +490,19 @@ func (s *Service) SendInvite(ctx context.Context, payload *gen.SendInvitePayload
 				s.revokeUndeliveredInvite(ctx, logger, row.ID)
 				return nil, oops.E(oops.CodeUnexpected, err, "failed to send invite email").LogError(ctx, logger)
 			}
-		} else {
-			span.AddEvent("invite.email_sent")
 		}
 	}
 
-	return dbInvitationToGen(&row, &ac.UserID), nil
+	result := dbInvitationToGen(&row, &ac.UserID)
+	delivery := "sent"
+	if s.email == nil {
+		delivery = "disabled"
+	} else if sender, ok := s.email.(interface{ Enabled() bool }); ok && !sender.Enabled() {
+		delivery = "disabled"
+	}
+	span.AddEvent("invite.email_" + delivery)
+	result.EmailDelivery = &delivery
+	return result, nil
 }
 
 // revokeUndeliveredInviteTimeout bounds revocation of an invitation whose
@@ -1581,6 +1598,23 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 	for _, recipient := range recipients {
 		idempotencyKey := email.RecipientIdempotencyKey(recipient, "enterprise-admin-onboarding", ac.ActiveOrganizationID)
 		cacheKey := enterpriseAdminOnboardingCachePrefix + idempotencyKey
+		// Keep the existing recipient/org cache namespace and expiry. In
+		// particular, an old terminal marker must not allocate a fresh window.
+		var cachedState string
+		cacheErr := s.cache.Get(ctx, cacheKey, &cachedState)
+		if cacheErr != nil && !errors.Is(cacheErr, redisCache.ErrCacheMiss) {
+			return nil, oops.E(oops.CodeUnexpected, cacheErr, "check onboarding email delivery state").LogError(ctx, logger)
+		}
+		if cachedState == onboardingDeliverySent || cachedState == onboardingDeliverySuppressed {
+			continue
+		}
+		occurrenceKey, observedAt, err := s.onboardingOccurrence(ctx, ac.ActiveOrganizationID, idempotencyKey)
+		if errors.Is(err, email.ErrSuppressed) {
+			continue
+		}
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "record onboarding email occurrence").LogError(ctx, logger)
+		}
 		lease := onboardingDeliveryLeasePrefix + uuid.NewString()
 
 		claimed, err := s.claimOnboardingDelivery(ctx, deliveryCache, cacheKey, lease, recipient, logger)
@@ -1591,9 +1625,31 @@ func (s *Service) SendEnterpriseAdminOnboardingEmail(ctx context.Context, payloa
 			continue
 		}
 
+		providerKey := email.RecipientIdempotencyKey(recipient, occurrenceKey)
+		if occurrenceKey == "enterprise-admin-onboarding:"+idempotencyKey+":legacy" {
+			// The first durable window also covers an uncertain pre-rollout send.
+			providerKey = idempotencyKey
+		}
 		sendCtx, cancelSend := context.WithTimeout(ctx, enterpriseAdminOnboardingSendTimeout)
-		err = s.email.SendIdempotent(sendCtx, recipient, idempotencyKey, tmpl)
+		err = s.email.SendIdempotentForOrganization(email.WithQueuedAt(sendCtx, observedAt), ac.ActiveOrganizationID, recipient, providerKey, tmpl)
 		cancelSend()
+		if errors.Is(err, email.ErrSuppressed) {
+			persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
+			persistErr := email.NewDatabaseEligibility(s.db).SuppressOccurrence(persistCtx, ac.ActiveOrganizationID, occurrenceKey)
+			if persistErr == nil {
+				var swapped bool
+				swapped, persistErr = deliveryCache.CompareAndSwap(persistCtx, cacheKey, lease, onboardingDeliverySuppressed, enterpriseAdminOnboardingIdempotencyTTL)
+				if persistErr == nil && !swapped {
+					// Durable retirement is authoritative even after the Redis lease expires.
+					logger.WarnContext(ctx, "onboarding suppression retired after delivery lease ownership changed")
+				}
+			}
+			cancel()
+			if persistErr != nil {
+				return nil, oops.E(oops.CodeUnexpected, persistErr, "retire suppressed onboarding email").LogError(ctx, logger)
+			}
+			continue
+		}
 		if err != nil {
 			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enterpriseAdminOnboardingCacheTimeout)
 			_, releaseErr := deliveryCache.CompareAndDelete(releaseCtx, cacheKey, lease)
@@ -1665,7 +1721,7 @@ func (s *Service) claimOnboardingDelivery(ctx context.Context, deliveryCache onb
 			return false, oops.E(oops.CodeUnexpected, getErr, "check onboarding email delivery state").LogError(ctx, logger)
 		}
 
-		if state == onboardingDeliverySent {
+		if state == onboardingDeliverySent || state == onboardingDeliverySuppressed {
 			return false, nil
 		}
 		if state == onboardingDeliveryUnownedClaim {
@@ -2025,6 +2081,7 @@ func dbInvitationToGen(row *orgrepo.OrganizationInvitation, inviterUserID *strin
 		updatedAt = row.UpdatedAt.Time.UTC().Format(time.RFC3339)
 	}
 	return &gen.OrganizationInvitation{
+		EmailDelivery: nil,
 		ID:            row.ID.String(),
 		Email:         row.Email,
 		State:         row.State,

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
@@ -34,4 +35,36 @@ func TestPaygActivatedEmailWorkflowStopsAfterBoundedRetries(t *testing.T) {
 
 	require.ErrorContains(t, env.GetWorkflowError(), "send PAYG activated email")
 	require.Equal(t, billingEmailRetryMaximumAttempts, attempts.Load())
+}
+
+func TestPaygActivatedEmailWorkflowPreservesQueuedAtAcrossRetries(t *testing.T) {
+	t.Parallel()
+	for _, supplied := range []bool{false, true} {
+		t.Run(map[bool]string{false: "legacy-input", true: "event-time"}[supplied], func(t *testing.T) {
+			t.Parallel()
+			var suite testsuite.WorkflowTestSuite
+			env := suite.NewTestWorkflowEnvironment()
+			started := time.Date(2026, time.January, 10, 12, 0, 0, 0, time.UTC)
+			env.SetStartTime(started)
+			queuedAt := time.Time{}
+			expected := started
+			if supplied {
+				queuedAt = started.Add(-time.Hour)
+				expected = queuedAt
+			}
+			var attempts atomic.Int32
+			env.RegisterActivityWithOptions(func(_ context.Context, input billingnotifications.SendPaygActivatedInput) error {
+				require.Equal(t, expected, input.QueuedAt)
+				if attempts.Add(1) == 1 {
+					return errors.New("temporary lookup failure")
+				}
+				return nil
+			}, activity.RegisterOptions{Name: "SendPaygActivatedEmail"})
+			env.ExecuteWorkflow(PaygActivatedEmailWorkflow, billingnotifications.SendPaygActivatedInput{
+				OrganizationID: "<ORGANIZATION_ID>", EventID: "<EVENT_ID>", QueuedAt: queuedAt,
+			})
+			require.NoError(t, env.GetWorkflowError())
+			require.EqualValues(t, 2, attempts.Load())
+		})
+	}
 }

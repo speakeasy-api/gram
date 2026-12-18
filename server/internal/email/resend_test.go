@@ -165,3 +165,32 @@ func TestResendDisabled(t *testing.T) {
 	require.NoError(t, service.Send(t.Context(), "person@example.com", TeamInvite{}))
 	require.ErrorIs(t, service.Send(t.Context(), "", TeamInvite{}), ErrEmptyRecipient)
 }
+
+func TestSuppressedResendDoesNotEnrollInvitee(t *testing.T) {
+	t.Parallel()
+
+	contacts := &contactRecorder{}
+	service := NewResendService(testenv.NewLogger(t), resendSenderFunc(func(context.Context, resend.SendInput) error {
+		t.Fatal("suppressed email reached provider")
+		return nil
+	}), contacts, "from@example.com", "", true, WithEligibility(eligibilityFunc(func(context.Context, string, Template, time.Time) error { return ErrSuppressed })))
+	require.ErrorIs(t, service.SendForOrganization(t.Context(), "org-example", "person@example.com", TeamInvite{}), ErrSuppressed)
+	require.Zero(t, contacts.calls)
+}
+
+func TestSuppressedLoopsDoesNotEnrollInvitee(t *testing.T) {
+	t.Parallel()
+
+	contacts := &contactRecorder{}
+	sender := struct {
+		*contactRecorder
+		admissionLoopsSender
+	}{contacts, func(context.Context, loops.SendTransactionalInput) error {
+		t.Fatal("suppressed email reached provider")
+		return nil
+	}}
+	service := NewService(testenv.NewLogger(t), sender, NewTemplateIDs(map[string]string{"team_invite": "invite-id"}), true,
+		WithEligibility(eligibilityFunc(func(context.Context, string, Template, time.Time) error { return ErrSuppressed })))
+	require.ErrorIs(t, service.SendForOrganization(t.Context(), "org-example", "person@example.com", TeamInvite{}), ErrSuppressed)
+	require.Zero(t, contacts.calls)
+}

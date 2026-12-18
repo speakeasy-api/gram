@@ -1307,6 +1307,7 @@ SELECT
     om.whitelisted,
     om.internal,
     om.disabled_at,
+    om.non_marketing_email_suppressed_at,
     -- The lifecycle state calculation must stay identical to AdminListOrganizations.
     CASE
         WHEN t.organization_id IS NULL THEN 'none'
@@ -1348,28 +1349,29 @@ type AdminGetOrganizationParams struct {
 }
 
 type AdminGetOrganizationRow struct {
-	ID                       string
-	Name                     string
-	Slug                     string
-	AccountType              string
-	WorkosID                 pgtype.Text
-	StripeCustomerID         pgtype.Text
-	StripeSubscriptionID     pgtype.Text
-	Whitelisted              bool
-	Internal                 bool
-	DisabledAt               pgtype.Timestamptz
-	TrialState               string
-	TrialTier                pgtype.Text
-	TrialEndsAt              pgtype.Timestamptz
-	TrialConvertedAt         pgtype.Timestamptz
-	TrialDemotedAt           pgtype.Timestamptz
-	TrialCardAddedAt         pgtype.Timestamptz
-	TrialCardRejectionReason pgtype.Text
-	CreationSource           pgtype.Text
-	AdoptionDashboardUrl     pgtype.Text
-	CreatedAt                pgtype.Timestamptz
-	UpdatedAt                pgtype.Timestamptz
-	MemberCount              int64
+	ID                            string
+	Name                          string
+	Slug                          string
+	AccountType                   string
+	WorkosID                      pgtype.Text
+	StripeCustomerID              pgtype.Text
+	StripeSubscriptionID          pgtype.Text
+	Whitelisted                   bool
+	Internal                      bool
+	DisabledAt                    pgtype.Timestamptz
+	NonMarketingEmailSuppressedAt pgtype.Timestamptz
+	TrialState                    string
+	TrialTier                     pgtype.Text
+	TrialEndsAt                   pgtype.Timestamptz
+	TrialConvertedAt              pgtype.Timestamptz
+	TrialDemotedAt                pgtype.Timestamptz
+	TrialCardAddedAt              pgtype.Timestamptz
+	TrialCardRejectionReason      pgtype.Text
+	CreationSource                pgtype.Text
+	AdoptionDashboardUrl          pgtype.Text
+	CreatedAt                     pgtype.Timestamptz
+	UpdatedAt                     pgtype.Timestamptz
+	MemberCount                   int64
 }
 
 // Resolving a slug is opt-in because every admin write is keyed on id alone.
@@ -1395,6 +1397,7 @@ func (q *Queries) AdminGetOrganization(ctx context.Context, arg AdminGetOrganiza
 		&i.Whitelisted,
 		&i.Internal,
 		&i.DisabledAt,
+		&i.NonMarketingEmailSuppressedAt,
 		&i.TrialState,
 		&i.TrialTier,
 		&i.TrialEndsAt,
@@ -5722,6 +5725,28 @@ func (q *Queries) CreateSignupOffer(ctx context.Context, arg CreateSignupOfferPa
 	return i, err
 }
 
+const getOrganizationEmailSuppression = `-- name: GetOrganizationEmailSuppression :one
+SELECT o.id, o.non_marketing_email_suppressed_at,
+  EXISTS (
+    SELECT 1 FROM trials t WHERE t.organization_id = o.id
+      AND t.demoted_at IS NOT NULL AND t.converted_at IS NULL
+  ) AS automatically_suppressed
+FROM organization_metadata o WHERE o.id = $1
+`
+
+type GetOrganizationEmailSuppressionRow struct {
+	ID                            string
+	NonMarketingEmailSuppressedAt pgtype.Timestamptz
+	AutomaticallySuppressed       bool
+}
+
+func (q *Queries) GetOrganizationEmailSuppression(ctx context.Context, id string) (GetOrganizationEmailSuppressionRow, error) {
+	row := q.db.QueryRow(ctx, getOrganizationEmailSuppression, id)
+	var i GetOrganizationEmailSuppressionRow
+	err := row.Scan(&i.ID, &i.NonMarketingEmailSuppressedAt, &i.AutomaticallySuppressed)
+	return i, err
+}
+
 const getOrganizationLifecycle = `-- name: GetOrganizationLifecycle :one
 SELECT generation, state FROM organization_lifecycles WHERE organization_id = $1
 `
@@ -5874,6 +5899,17 @@ func (q *Queries) LockOrganizationAccess(ctx context.Context, id string) (LockOr
 		&i.GramAccountType,
 	)
 	return i, err
+}
+
+const lockOrganizationEmailSuppression = `-- name: LockOrganizationEmailSuppression :one
+SELECT id FROM organization_metadata WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockOrganizationEmailSuppression(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationEmailSuppression, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const lockOrganizationInternal = `-- name: LockOrganizationInternal :one
@@ -6224,6 +6260,27 @@ func (q *Queries) SetOrganizationAccess(ctx context.Context, arg SetOrganization
 		&i.DisabledAt,
 	)
 	return i, err
+}
+
+const setOrganizationEmailSuppression = `-- name: SetOrganizationEmailSuppression :exec
+WITH mutation_time AS MATERIALIZED (SELECT clock_timestamp() AS at)
+UPDATE organization_metadata
+SET non_marketing_email_suppressed_at = CASE WHEN $1::boolean THEN mutation_time.at ELSE NULL END,
+    updated_at = mutation_time.at
+FROM mutation_time
+WHERE id = $2
+`
+
+type SetOrganizationEmailSuppressionParams struct {
+	Suppressed bool
+	ID         string
+}
+
+// The caller already holds the organization row lock. Capture one wall clock
+// value after that lock, rather than the transaction start time.
+func (q *Queries) SetOrganizationEmailSuppression(ctx context.Context, arg SetOrganizationEmailSuppressionParams) error {
+	_, err := q.db.Exec(ctx, setOrganizationEmailSuppression, arg.Suppressed, arg.ID)
+	return err
 }
 
 const setOrganizationWhitelist = `-- name: SetOrganizationWhitelist :one

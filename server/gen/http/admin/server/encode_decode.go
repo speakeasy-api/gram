@@ -2297,6 +2297,219 @@ func EncodeGetProjectError(encoder func(context.Context, http.ResponseWriter) go
 	}
 }
 
+// EncodeSetOrganizationEmailSuppressionResponse returns an encoder for
+// responses returned by the admin setOrganizationEmailSuppression endpoint.
+func EncodeSetOrganizationEmailSuppressionResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
+	return func(ctx context.Context, w http.ResponseWriter, v any) error {
+		res, _ := v.(*admin.AdminOrganization)
+		enc := encoder(ctx, w)
+		body := NewSetOrganizationEmailSuppressionResponseBody(res)
+		w.WriteHeader(http.StatusOK)
+		return enc.Encode(body)
+	}
+}
+
+// DecodeSetOrganizationEmailSuppressionRequest returns a decoder for requests
+// sent to the admin setOrganizationEmailSuppression endpoint.
+func DecodeSetOrganizationEmailSuppressionRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request) (*admin.SetOrganizationEmailSuppressionPayload, error) {
+	return func(r *http.Request) (*admin.SetOrganizationEmailSuppressionPayload, error) {
+		var payload *admin.SetOrganizationEmailSuppressionPayload
+		var (
+			body SetOrganizationEmailSuppressionRequestBody
+			err  error
+		)
+		err = decoder(r).Decode(&body)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return payload, goa.MissingPayloadError()
+			}
+			var gerr *goa.ServiceError
+			if errors.As(err, &gerr) {
+				return payload, gerr
+			}
+			return payload, goa.DecodePayloadError(err.Error())
+		}
+		err = ValidateSetOrganizationEmailSuppressionRequestBody(&body)
+		if err != nil {
+			return payload, err
+		}
+
+		var (
+			adminSessionToken *string
+		)
+		adminSessionTokenRaw := r.Header.Get("Authorization")
+		if adminSessionTokenRaw != "" {
+			adminSessionToken = &adminSessionTokenRaw
+		}
+		payload = NewSetOrganizationEmailSuppressionPayload(&body, adminSessionToken)
+		if payload.AdminSessionToken != nil {
+			if strings.Contains(*payload.AdminSessionToken, " ") {
+				// Remove authorization scheme prefix (e.g. "Bearer")
+				cred := strings.SplitN(*payload.AdminSessionToken, " ", 2)[1]
+				payload.AdminSessionToken = &cred
+			}
+		}
+
+		return payload, nil
+	}
+}
+
+// EncodeSetOrganizationEmailSuppressionError returns an encoder for errors
+// returned by the setOrganizationEmailSuppression admin endpoint.
+func EncodeSetOrganizationEmailSuppressionError(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder, formatter func(ctx context.Context, err error) goahttp.Statuser) func(context.Context, http.ResponseWriter, error) error {
+	encodeError := goahttp.ErrorEncoder(encoder, formatter)
+	return func(ctx context.Context, w http.ResponseWriter, v error) error {
+		var en goa.GoaErrorNamer
+		if !errors.As(v, &en) {
+			return encodeError(ctx, w, v)
+		}
+		switch en.GoaErrorName() {
+		case "unauthorized":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionUnauthorizedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnauthorized)
+			return enc.Encode(body)
+		case "forbidden":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionForbiddenResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusForbidden)
+			return enc.Encode(body)
+		case "bad_request":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionBadRequestResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadRequest)
+			return enc.Encode(body)
+		case "not_found":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionNotFoundResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusNotFound)
+			return enc.Encode(body)
+		case "conflict":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionConflictResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusConflict)
+			return enc.Encode(body)
+		case "unsupported_media":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionUnsupportedMediaResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return enc.Encode(body)
+		case "invalid":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionInvalidResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return enc.Encode(body)
+		case "invariant_violation":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionInvariantViolationResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "unexpected":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionUnexpectedResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusInternalServerError)
+			return enc.Encode(body)
+		case "gateway_error":
+			var res *goa.ServiceError
+			errors.As(v, &res)
+			ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "application/json")
+			enc := encoder(ctx, w)
+			var body any
+			if formatter != nil {
+				body = formatter(ctx, res)
+			} else {
+				body = NewSetOrganizationEmailSuppressionGatewayErrorResponseBody(res)
+			}
+			w.Header().Set("goa-error", res.GoaErrorName())
+			w.WriteHeader(http.StatusBadGateway)
+			return enc.Encode(body)
+		default:
+			return encodeError(ctx, w, v)
+		}
+	}
+}
+
 // EncodeUpdateOrganizationResponse returns an encoder for responses returned
 // by the admin updateOrganization endpoint.
 func EncodeUpdateOrganizationResponse(encoder func(context.Context, http.ResponseWriter) goahttp.Encoder) func(context.Context, http.ResponseWriter, any) error {
@@ -36294,31 +36507,33 @@ func marshalAdminAdminUserOrganizationToAdminUserOrganizationResponseBody(v *adm
 // *admin.AdminOrganization.
 func marshalAdminAdminOrganizationToAdminOrganizationResponseBody(v *admin.AdminOrganization) *AdminOrganizationResponseBody {
 	res := &AdminOrganizationResponseBody{
-		ID:                             v.ID,
-		Name:                           v.Name,
-		Slug:                           v.Slug,
-		AccountType:                    v.AccountType,
-		WorkosID:                       v.WorkosID,
-		WorkosDashboardURL:             v.WorkosDashboardURL,
-		StripeCustomerID:               v.StripeCustomerID,
-		StripeSubscriptionID:           v.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     v.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: v.StripeSubscriptionDashboardURL,
-		Whitelisted:                    v.Whitelisted,
-		Internal:                       v.Internal,
-		DisabledAt:                     v.DisabledAt,
-		TrialState:                     v.TrialState,
-		TrialTier:                      v.TrialTier,
-		TrialEndsAt:                    v.TrialEndsAt,
-		TrialConvertedAt:               v.TrialConvertedAt,
-		TrialDemotedAt:                 v.TrialDemotedAt,
-		TrialCardAddedAt:               v.TrialCardAddedAt,
-		TrialCardRejectionReason:       v.TrialCardRejectionReason,
-		AdoptionDashboardURL:           v.AdoptionDashboardURL,
-		MemberCount:                    v.MemberCount,
-		CreationSource:                 v.CreationSource,
-		CreatedAt:                      v.CreatedAt,
-		UpdatedAt:                      v.UpdatedAt,
+		ID:                                       v.ID,
+		Name:                                     v.Name,
+		Slug:                                     v.Slug,
+		AccountType:                              v.AccountType,
+		WorkosID:                                 v.WorkosID,
+		WorkosDashboardURL:                       v.WorkosDashboardURL,
+		StripeCustomerID:                         v.StripeCustomerID,
+		StripeSubscriptionID:                     v.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               v.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           v.StripeSubscriptionDashboardURL,
+		Whitelisted:                              v.Whitelisted,
+		Internal:                                 v.Internal,
+		NonMarketingEmailSuppressedAt:            v.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: v.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               v.DisabledAt,
+		TrialState:                               v.TrialState,
+		TrialTier:                                v.TrialTier,
+		TrialEndsAt:                              v.TrialEndsAt,
+		TrialConvertedAt:                         v.TrialConvertedAt,
+		TrialDemotedAt:                           v.TrialDemotedAt,
+		TrialCardAddedAt:                         v.TrialCardAddedAt,
+		TrialCardRejectionReason:                 v.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     v.AdoptionDashboardURL,
+		MemberCount:                              v.MemberCount,
+		CreationSource:                           v.CreationSource,
+		CreatedAt:                                v.CreatedAt,
+		UpdatedAt:                                v.UpdatedAt,
 	}
 	{
 		var zero bool

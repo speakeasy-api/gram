@@ -51,6 +51,18 @@ func (q *Queries) ChangeTrialEndDate(ctx context.Context, arg ChangeTrialEndDate
 	return i, err
 }
 
+const clearTrialReminderGenerationFixture = `-- name: ClearTrialReminderGenerationFixture :exec
+UPDATE trials
+SET reminder_generation_at = NULL
+WHERE organization_id = $1
+`
+
+// Test-only fixture: models a legacy row predating durable reminder generations.
+func (q *Queries) ClearTrialReminderGenerationFixture(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, clearTrialReminderGenerationFixture, organizationID)
+	return err
+}
+
 const createTrial = `-- name: CreateTrial :exec
 INSERT INTO trials (organization_id, tier, ends_at)
 VALUES ($1, $2, $3)
@@ -289,7 +301,7 @@ func (q *Queries) GetSessionTrial(ctx context.Context, organizationID string) (G
 }
 
 const getTrial = `-- name: GetTrial :one
-SELECT organization_id, tier, ends_at, converted_at, demoted_at, created_at, updated_at
+SELECT organization_id, tier, ends_at, reminder_generation_at, converted_at, demoted_at, created_at, updated_at
 FROM trials
 WHERE organization_id = $1
 `
@@ -301,6 +313,7 @@ func (q *Queries) GetTrial(ctx context.Context, organizationID string) (Trial, e
 		&i.OrganizationID,
 		&i.Tier,
 		&i.EndsAt,
+		&i.ReminderGenerationAt,
 		&i.ConvertedAt,
 		&i.DemotedAt,
 		&i.CreatedAt,
@@ -537,7 +550,7 @@ WHERE organization_id = $1
   AND ends_at < clock_timestamp()
   AND converted_at IS NULL
   AND demoted_at IS NULL
-RETURNING organization_id, tier, ends_at, converted_at, demoted_at, created_at, updated_at
+RETURNING organization_id, tier, ends_at, reminder_generation_at, converted_at, demoted_at, created_at, updated_at
 `
 
 // No rows means the trial no longer meets the sweep conditions.
@@ -548,6 +561,7 @@ func (q *Queries) MarkTrialDemoted(ctx context.Context, organizationID string) (
 		&i.OrganizationID,
 		&i.Tier,
 		&i.EndsAt,
+		&i.ReminderGenerationAt,
 		&i.ConvertedAt,
 		&i.DemotedAt,
 		&i.CreatedAt,
@@ -744,6 +758,18 @@ func (q *Queries) StartTrial(ctx context.Context, arg StartTrialParams) (StartTr
 	var i StartTrialRow
 	err := row.Scan(&i.Tier, &i.EndsAt)
 	return i, err
+}
+
+const touchTrialFixture = `-- name: TouchTrialFixture :exec
+UPDATE trials
+SET updated_at = clock_timestamp()
+WHERE organization_id = $1
+`
+
+// Test-only fixture: an unrelated row update must not refresh its reminder window.
+func (q *Queries) TouchTrialFixture(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, touchTrialFixture, organizationID)
+	return err
 }
 
 const trialCardStartedAnotherTrial = `-- name: TrialCardStartedAnotherTrial :one

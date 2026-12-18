@@ -11,6 +11,19 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
+ * Delivery outcome of this send operation; omitted when reading an existing invitation. A suppressed or disabled email leaves the invitation pending.
+ */
+export const EmailDelivery = {
+  Sent: "sent",
+  Suppressed: "suppressed",
+  Disabled: "disabled",
+} as const;
+/**
+ * Delivery outcome of this send operation; omitted when reading an existing invitation. A suppressed or disabled email leaves the invitation pending.
+ */
+export type EmailDelivery = OpenEnum<typeof EmailDelivery>;
+
+/**
  * Invitation lifecycle state.
  */
 export const OrganizationInvitationState = {
@@ -36,6 +49,10 @@ export type OrganizationInvitation = {
    * Invitee email address.
    */
   email: string;
+  /**
+   * Delivery outcome of this send operation; omitted when reading an existing invitation. A suppressed or disabled email leaves the invitation pending.
+   */
+  emailDelivery?: EmailDelivery | undefined;
   /**
    * When the invitation expires.
    */
@@ -64,6 +81,12 @@ export type OrganizationInvitation = {
 };
 
 /** @internal */
+export const EmailDelivery$inboundSchema: z.ZodMiniType<
+  EmailDelivery,
+  unknown
+> = openEnums.inboundSchema(EmailDelivery);
+
+/** @internal */
 export const OrganizationInvitationState$inboundSchema: z.ZodMiniType<
   OrganizationInvitationState,
   unknown
@@ -83,6 +106,7 @@ export const OrganizationInvitation$inboundSchema: z.ZodMiniType<
       z.transform(v => new Date(v)),
     ),
     email: z.string(),
+    email_delivery: z.optional(EmailDelivery$inboundSchema),
     expires_at: z.optional(
       z.pipe(z.iso.datetime({ offset: true }), z.transform(v => new Date(v))),
     ),
@@ -102,6 +126,7 @@ export const OrganizationInvitation$inboundSchema: z.ZodMiniType<
     return remap$(v, {
       "accepted_at": "acceptedAt",
       "created_at": "createdAt",
+      "email_delivery": "emailDelivery",
       "expires_at": "expiresAt",
       "inviter_user_id": "inviterUserId",
       "revoked_at": "revokedAt",

@@ -1873,3 +1873,24 @@ SET content = '', tool_calls = NULL,
     content_bytes = sqlc.narg(content_bytes)::integer,
     tool_call_count = sqlc.narg(tool_call_count)::integer
 WHERE project_id = @project_id AND id = @id;
+
+-- name: GetRecentOnboardingEmailOccurrence :one
+-- The organization row lock serializes rolling-window allocation. A stable
+-- prefix contains only a recipient hash; suffixes identify distinct operations.
+-- Include expired windows so only the first allocation reuses the legacy provider key.
+SELECT event_key, created_at
+FROM organization_email_occurrences
+WHERE organization_id = @organization_id
+  AND starts_with(event_key, @event_prefix::text)
+ORDER BY created_at DESC
+LIMIT 1;
+
+-- name: GetOnboardingEmailObservationTime :one
+SELECT clock_timestamp()::timestamptz AS observed_at;
+
+-- name: ExpireOnboardingEmailOccurrencesFixture :exec
+-- Test-only: advance past the rolling suppression window without waiting a day.
+UPDATE organization_email_occurrences
+SET created_at = clock_timestamp() - interval '25 hours'
+WHERE organization_id = @organization_id
+  AND starts_with(event_key, 'enterprise-admin-onboarding:');

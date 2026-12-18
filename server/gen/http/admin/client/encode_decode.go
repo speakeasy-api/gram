@@ -2650,6 +2650,243 @@ func DecodeGetProjectResponse(decoder func(*http.Response) goahttp.Decoder, rest
 	}
 }
 
+// BuildSetOrganizationEmailSuppressionRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "setOrganizationEmailSuppression" endpoint
+func (c *Client) BuildSetOrganizationEmailSuppressionRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetOrganizationEmailSuppressionAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setOrganizationEmailSuppression", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetOrganizationEmailSuppressionRequest returns an encoder for requests
+// sent to the admin setOrganizationEmailSuppression server.
+func EncodeSetOrganizationEmailSuppressionRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetOrganizationEmailSuppressionPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setOrganizationEmailSuppression", "*admin.SetOrganizationEmailSuppressionPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetOrganizationEmailSuppressionRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setOrganizationEmailSuppression", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetOrganizationEmailSuppressionResponse returns a decoder for
+// responses returned by the admin setOrganizationEmailSuppression endpoint.
+// restoreBody controls whether the response body should be restored after
+// having been read.
+// DecodeSetOrganizationEmailSuppressionResponse may return the following
+// errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetOrganizationEmailSuppressionResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetOrganizationEmailSuppressionResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			res := NewSetOrganizationEmailSuppressionAdminOrganizationOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetOrganizationEmailSuppressionUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetOrganizationEmailSuppressionForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetOrganizationEmailSuppressionBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetOrganizationEmailSuppressionNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetOrganizationEmailSuppressionConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetOrganizationEmailSuppressionUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetOrganizationEmailSuppressionInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetOrganizationEmailSuppressionInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+				}
+				err = ValidateSetOrganizationEmailSuppressionInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+				}
+				return nil, NewSetOrganizationEmailSuppressionInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetOrganizationEmailSuppressionUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+				}
+				err = ValidateSetOrganizationEmailSuppressionUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+				}
+				return nil, NewSetOrganizationEmailSuppressionUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setOrganizationEmailSuppression", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetOrganizationEmailSuppressionGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setOrganizationEmailSuppression", err)
+			}
+			err = ValidateSetOrganizationEmailSuppressionGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setOrganizationEmailSuppression", err)
+			}
+			return nil, NewSetOrganizationEmailSuppressionGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setOrganizationEmailSuppression", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildUpdateOrganizationRequest instantiates a HTTP request object with
 // method and path set to call the "admin" service "updateOrganization" endpoint
 func (c *Client) BuildUpdateOrganizationRequest(ctx context.Context, v any) (*http.Request, error) {
@@ -40446,30 +40683,32 @@ func unmarshalAdminUserOrganizationResponseBodyToAdminAdminUserOrganization(v *A
 // *AdminOrganizationResponseBody.
 func unmarshalAdminOrganizationResponseBodyToAdminAdminOrganization(v *AdminOrganizationResponseBody) *admin.AdminOrganization {
 	res := &admin.AdminOrganization{
-		ID:                             *v.ID,
-		Name:                           *v.Name,
-		Slug:                           *v.Slug,
-		AccountType:                    *v.AccountType,
-		WorkosID:                       v.WorkosID,
-		WorkosDashboardURL:             v.WorkosDashboardURL,
-		StripeCustomerID:               v.StripeCustomerID,
-		StripeSubscriptionID:           v.StripeSubscriptionID,
-		StripeCustomerDashboardURL:     v.StripeCustomerDashboardURL,
-		StripeSubscriptionDashboardURL: v.StripeSubscriptionDashboardURL,
-		Whitelisted:                    *v.Whitelisted,
-		DisabledAt:                     v.DisabledAt,
-		TrialState:                     v.TrialState,
-		TrialTier:                      v.TrialTier,
-		TrialEndsAt:                    v.TrialEndsAt,
-		TrialConvertedAt:               v.TrialConvertedAt,
-		TrialDemotedAt:                 v.TrialDemotedAt,
-		TrialCardAddedAt:               v.TrialCardAddedAt,
-		TrialCardRejectionReason:       v.TrialCardRejectionReason,
-		AdoptionDashboardURL:           v.AdoptionDashboardURL,
-		MemberCount:                    *v.MemberCount,
-		CreationSource:                 v.CreationSource,
-		CreatedAt:                      *v.CreatedAt,
-		UpdatedAt:                      *v.UpdatedAt,
+		ID:                                       *v.ID,
+		Name:                                     *v.Name,
+		Slug:                                     *v.Slug,
+		AccountType:                              *v.AccountType,
+		WorkosID:                                 v.WorkosID,
+		WorkosDashboardURL:                       v.WorkosDashboardURL,
+		StripeCustomerID:                         v.StripeCustomerID,
+		StripeSubscriptionID:                     v.StripeSubscriptionID,
+		StripeCustomerDashboardURL:               v.StripeCustomerDashboardURL,
+		StripeSubscriptionDashboardURL:           v.StripeSubscriptionDashboardURL,
+		Whitelisted:                              *v.Whitelisted,
+		NonMarketingEmailSuppressedAt:            v.NonMarketingEmailSuppressedAt,
+		NonMarketingEmailAutomaticallySuppressed: v.NonMarketingEmailAutomaticallySuppressed,
+		DisabledAt:                               v.DisabledAt,
+		TrialState:                               v.TrialState,
+		TrialTier:                                v.TrialTier,
+		TrialEndsAt:                              v.TrialEndsAt,
+		TrialConvertedAt:                         v.TrialConvertedAt,
+		TrialDemotedAt:                           v.TrialDemotedAt,
+		TrialCardAddedAt:                         v.TrialCardAddedAt,
+		TrialCardRejectionReason:                 v.TrialCardRejectionReason,
+		AdoptionDashboardURL:                     v.AdoptionDashboardURL,
+		MemberCount:                              *v.MemberCount,
+		CreationSource:                           v.CreationSource,
+		CreatedAt:                                *v.CreatedAt,
+		UpdatedAt:                                *v.UpdatedAt,
 	}
 	if v.Internal != nil {
 		res.Internal = *v.Internal

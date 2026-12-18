@@ -4086,6 +4086,7 @@ func EncodeSubmitOnboardingSurveyError(encoder func(context.Context, http.Respon
 // type *organizations.OrganizationInvitation.
 func marshalOrganizationsOrganizationInvitationToOrganizationInvitationResponseBody(v *organizations.OrganizationInvitation) *OrganizationInvitationResponseBody {
 	res := &OrganizationInvitationResponseBody{
+		EmailDelivery: v.EmailDelivery,
 		ID:            v.ID,
 		Email:         v.Email,
 		State:         v.State,

@@ -12,6 +12,13 @@ import (
 type Key = attribute.Key
 
 const (
+	// EmailTemplateKey identifies the transactional template without its variables.
+	EmailTemplateKey = attribute.Key("gram.email.template")
+	// EmailOutcomeKey records the delivery outcome, including policy suppression.
+	EmailOutcomeKey = attribute.Key("gram.email.outcome")
+	// EmailSuppressionReasonKey records the policy reason for skipping delivery.
+	EmailSuppressionReasonKey = attribute.Key("gram.email.suppression_reason")
+
 	// CommandSearchKindKey identifies one resource kind searched by Command K.
 	CommandSearchKindKey = attribute.Key("gram.command_search.kind")
 	// CommandSearchDurationMSKey records one adapter's elapsed milliseconds.
@@ -5490,3 +5497,12 @@ func SlogCIMDCandidateRowsHeld(v int64) slog.Attr {
 }
 
 func APIKeyShape(v string) attribute.KeyValue { return APIKeyShapeKey.String(v) }
+
+func EmailTemplate(v string) attribute.KeyValue          { return EmailTemplateKey.String(v) }
+func SlogEmailTemplate(v string) slog.Attr               { return slog.String(string(EmailTemplateKey), v) }
+func EmailOutcome(v string) attribute.KeyValue           { return EmailOutcomeKey.String(v) }
+func SlogEmailOutcome(v string) slog.Attr                { return slog.String(string(EmailOutcomeKey), v) }
+func EmailSuppressionReason(v string) attribute.KeyValue { return EmailSuppressionReasonKey.String(v) }
+func SlogEmailSuppressionReason(v string) slog.Attr {
+	return slog.String(string(EmailSuppressionReasonKey), v)
+}

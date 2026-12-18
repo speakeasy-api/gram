@@ -5423,6 +5423,85 @@ paths:
                                 $ref: '#/components/schemas/Error'
             security:
                 - admin_auth_header_Authorization: []
+    /admin/organization.emailSuppression.set:
+        post:
+            description: Sets or clears manual routine nonmarketing email suppression. Clearing it never changes automatic trial suppression, trial state, or marketing consent.
+            operationId: adminSetOrganizationEmailSuppression
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetOrganizationEmailSuppressionRequestBody'
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/AdminOrganization'
+                    description: OK response.
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'bad_request: request is invalid'
+                "401":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unauthorized: unauthorized access'
+                "403":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'forbidden: permission denied'
+                "404":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'not_found: resource not found'
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'conflict: resource already exists'
+                "415":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unsupported_media: unsupported media type'
+                "422":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'invalid: request contains one or more invalidation fields'
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'unexpected: an unexpected error occurred'
+                "502":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Error'
+                    description: 'gateway_error: an unexpected error occurred'
+            security:
+                - admin_auth_header_Authorization: []
+            summary: setOrganizationEmailSuppression admin
+            tags:
+                - admin
+            x-speakeasy-name-override: setOrganizationEmailSuppression
+            x-speakeasy-react-hook:
+                name: SetOrganizationEmailSuppression
     /admin/organization.enable:
         post:
             tags:
@@ -108807,6 +108886,13 @@ components:
                 name:
                     type: string
                     description: The name of the organization
+                non_marketing_email_automatically_suppressed:
+                    type: boolean
+                    description: Whether an unconverted demoted trial suppresses routine nonmarketing email.
+                non_marketing_email_suppressed_at:
+                    type: string
+                    description: Manual suppression of routine nonmarketing email, independent of trial status.
+                    format: date-time
                 organizations_sharing_trial_card:
                     type: array
                     items:
@@ -133394,6 +133480,13 @@ components:
                 email:
                     type: string
                     description: Invitee email address.
+                email_delivery:
+                    type: string
+                    description: Delivery outcome of this send operation; omitted when reading an existing invitation. A suppressed or disabled email leaves the invitation pending.
+                    enum:
+                        - sent
+                        - suppressed
+                        - disabled
                 expires_at:
                     type: string
                     description: When the invitation expires.
@@ -142115,6 +142208,18 @@ components:
                 - judge
                 - enabled
                 - daily_cap
+        SetOrganizationEmailSuppressionRequestBody:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Exact canonical organization ID.
+                suppressed:
+                    type: boolean
+                    description: Desired manual suppression setting.
+            required:
+                - id
+                - suppressed
         SetOrganizationFeatureRequestBody:
             type: object
             properties:
