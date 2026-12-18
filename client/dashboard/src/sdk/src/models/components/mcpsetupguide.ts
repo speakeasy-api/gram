@@ -55,6 +55,10 @@ export type MCPSetupGuide = {
    */
   remotes: Array<MCPSetupGuideRemote>;
   /**
+   * Whether the guide has steps to finish beyond adding the server, either at the provider or in Speakeasy. Only an explicit false means there is nothing to do; the guide is still worth reading. Treat a missing value as true.
+   */
+  setupRequired?: boolean | undefined;
+  /**
    * Stable identifier of the guide
    */
   slug: string;
@@ -88,6 +92,7 @@ export const MCPSetupGuide$inboundSchema: z.ZodMiniType<
     match_kind: MatchKind$inboundSchema,
     matched_remote_id: z.optional(z.string()),
     remotes: z.array(MCPSetupGuideRemote$inboundSchema),
+    setup_required: z.optional(z.boolean()),
     slug: z.string(),
     speakeasy_markdown: z.string(),
     summary: z.string(),
@@ -99,6 +104,7 @@ export const MCPSetupGuide$inboundSchema: z.ZodMiniType<
       "external_markdown": "externalMarkdown",
       "match_kind": "matchKind",
       "matched_remote_id": "matchedRemoteId",
+      "setup_required": "setupRequired",
       "speakeasy_markdown": "speakeasyMarkdown",
     });
   }),

@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   upstreamAuthQuery: {} as Record<string, unknown>,
   sourceHeaders: [] as { name: string; valueFromRequestHeader: string }[],
   guide: null as {
-    only: { title: string } | undefined;
+    only: { title: string; setupRequired?: boolean } | undefined;
     openGuide: null;
   } | null,
 }));
@@ -388,6 +388,34 @@ it("offers Setup for a guide-only provider only with write access", () => {
   state.canWrite = false;
   render(<Sidebar />);
   expect(screen.queryByRole("link", { name: "Setup" })).toBeNull();
+});
+
+it("adds no setup step or prompt for a guide that needs no setup, but keeps Setup readable", () => {
+  state.url = "https://mcp.linear.app/mcp";
+  state.server = REMOTE_SERVER;
+  state.guide = {
+    only: { title: "Linear", setupRequired: false },
+    openGuide: null,
+  };
+  renderReadiness();
+  expect(screen.queryByText(/^Set up Linear:/)).toBeNull();
+  cleanup();
+  renderOverviewPrompt();
+  expect(screen.queryByText(/not in Speakeasy/)).toBeNull();
+  cleanup();
+  render(<Sidebar />);
+  expect(screen.getByRole("link", { name: "Setup" })).toBeDefined();
+});
+
+it("keeps the setup step when a guide says setup is required", () => {
+  state.url = "https://mcp.linear.app/mcp";
+  state.server = REMOTE_SERVER;
+  state.guide = {
+    only: { title: "Linear", setupRequired: true },
+    openGuide: null,
+  };
+  renderReadiness();
+  expect(readiness("Set up Linear")).toBe("false");
 });
 
 it("leaves a guided provider's steps to its guided flow", () => {

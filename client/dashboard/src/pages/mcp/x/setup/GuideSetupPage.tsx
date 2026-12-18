@@ -33,6 +33,10 @@ export function GuideSetupPage({
   const only = soleGuide(guides);
   const name = only?.title ?? mcpServer.name ?? "this server";
   const doneAt = mcpServer.setupGuideCompletedAt;
+  // A guide that says no setup is required has nothing to mark done, so the
+  // page shows it for reference only. Older servers omit the flag, so only an
+  // explicit false counts.
+  const noSetup = only?.setupRequired === false;
 
   return (
     // On the Setup page, under the server's header: the guide beside a
@@ -45,7 +49,11 @@ export function GuideSetupPage({
             and marking it done are one glance apart. */}
       <aside className="flex flex-col gap-3 self-start lg:sticky lg:top-[calc(var(--detail-strip,0px)+1.5rem)]">
         <span className="text-eyebrow">Status</span>
-        {doneAt ? (
+        {noSetup ? (
+          <span className="text-muted-foreground text-sm">
+            Nothing to set up in {name}. The guide is here if you want it.
+          </span>
+        ) : doneAt ? (
           <span className="flex items-center gap-2 text-sm">
             <Check className="size-4" aria-hidden />
             Marked done {formatRelativeTime(doneAt)}
@@ -57,8 +65,10 @@ export function GuideSetupPage({
           </span>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <SetupGuideDoneButton serverId={mcpServer.id} done={!!doneAt} />
-          {doneAt ? (
+          {noSetup ? null : (
+            <SetupGuideDoneButton serverId={mcpServer.id} done={!!doneAt} />
+          )}
+          {doneAt || noSetup ? (
             <Button variant="secondary" size="sm" asChild>
               <Link to={overviewHref}>
                 <Button.Text>Back to overview</Button.Text>

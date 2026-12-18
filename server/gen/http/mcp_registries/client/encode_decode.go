@@ -972,6 +972,7 @@ func unmarshalMCPSetupGuideResponseBodyToTypesMCPSetupGuide(v *MCPSetupGuideResp
 		MatchKind:         *v.MatchKind,
 		ExternalMarkdown:  *v.ExternalMarkdown,
 		SpeakeasyMarkdown: *v.SpeakeasyMarkdown,
+		SetupRequired:     v.SetupRequired,
 	}
 	res.Aliases = make([]string, len(v.Aliases))
 	for i, val := range v.Aliases {

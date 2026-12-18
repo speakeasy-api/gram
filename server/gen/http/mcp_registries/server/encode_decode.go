@@ -936,6 +936,7 @@ func marshalTypesMCPSetupGuideToMCPSetupGuideResponseBody(v *types.MCPSetupGuide
 		MatchKind:         v.MatchKind,
 		ExternalMarkdown:  v.ExternalMarkdown,
 		SpeakeasyMarkdown: v.SpeakeasyMarkdown,
+		SetupRequired:     v.SetupRequired,
 	}
 	if v.Aliases != nil {
 		res.Aliases = make([]string, len(v.Aliases))

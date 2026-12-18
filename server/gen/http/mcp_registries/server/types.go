@@ -792,6 +792,10 @@ type MCPSetupGuideResponseBody struct {
 	ExternalMarkdown string `form:"external_markdown" json:"external_markdown" xml:"external_markdown"`
 	// Markdown instructions for the setup work that happens in Speakeasy
 	SpeakeasyMarkdown string `form:"speakeasy_markdown" json:"speakeasy_markdown" xml:"speakeasy_markdown"`
+	// Whether the guide has steps to finish beyond adding the server, either at
+	// the provider or in Speakeasy. Only an explicit false means there is nothing
+	// to do; the guide is still worth reading. Treat a missing value as true.
+	SetupRequired *bool `form:"setup_required,omitempty" json:"setup_required,omitempty" xml:"setup_required,omitempty"`
 }
 
 // MCPSetupGuideRemoteResponseBody is used to define fields on response body

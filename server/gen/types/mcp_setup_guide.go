@@ -33,4 +33,8 @@ type MCPSetupGuide struct {
 	ExternalMarkdown string
 	// Markdown instructions for the setup work that happens in Speakeasy
 	SpeakeasyMarkdown string
+	// Whether the guide has steps to finish beyond adding the server, either at
+	// the provider or in Speakeasy. Only an explicit false means there is nothing
+	// to do; the guide is still worth reading. Treat a missing value as true.
+	SetupRequired *bool
 }

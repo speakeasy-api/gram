@@ -469,10 +469,14 @@ export function useMcpServerDetailChrome(): McpDetailChrome | null {
   // A provider with only a written guide is set up on the Setup page too,
   // after Authentication: most guides need the redirect URL or credentials
   // it sets up. The step stays open until someone marks the guide done.
+  // A guide that says no setup is required adds no step: the Setup page still
+  // shows it, but there's nothing to mark done. Older servers omit the flag,
+  // so only an explicit false skips the step.
   const setupGuideDoneAt = mcpServer?.setupGuideCompletedAt;
   const guideName = setupGuide?.only?.title ?? "the provider";
+  const guideNeedsSetup = setupGuide?.only?.setupRequired !== false;
   const setupGuideCheck: McpReadinessCheck | undefined =
-    mcpServer && showSetup && !setupProvider
+    mcpServer && showSetup && !setupProvider && guideNeedsSetup
       ? {
           key: "setup-guide",
           label: `Set up ${guideName}`,

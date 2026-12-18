@@ -1,6 +1,7 @@
 package externalmcp_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	guides "github.com/speakeasy-api/mcp-setup-docs/go"
 
+	httpserver "github.com/speakeasy-api/gram/server/gen/http/mcp_registries/server"
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_registries"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/oops"
@@ -94,6 +96,8 @@ func TestExternalMCP_GetSetupDocs_ByRegistrySpecifier(t *testing.T) {
 	require.NotContains(t, got.ExternalMarkdown, callbackTemplateKey)
 	require.NotContains(t, got.SpeakeasyMarkdown, callbackTemplateKey)
 	require.Contains(t, got.ExternalMarkdown+got.SpeakeasyMarkdown, testCallbackURL)
+	require.NotNil(t, got.SetupRequired)
+	require.Equal(t, guide.SetupRequired, *got.SetupRequired)
 
 	require.Len(t, got.Remotes, len(guide.Remotes))
 	for i, remote := range guide.Remotes {
@@ -102,6 +106,81 @@ func TestExternalMCP_GetSetupDocs_ByRegistrySpecifier(t *testing.T) {
 		require.Equal(t, remote.Transport, got.Remotes[i].TransportType)
 		require.Equal(t, remote.Tenanted, got.Remotes[i].Tenanted)
 	}
+}
+
+// Every guide reports its own setup_required, set explicitly either way, so the
+// dashboard can tell a guide that needs no setup from a server that predates
+// the field.
+func TestExternalMCP_GetSetupDocs_ReportsSetupRequired(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestExternalMCPService(t)
+	checked := 0
+	for _, guide := range guides.Guides() {
+		for _, remote := range guide.Remotes {
+			result, err := ti.service.GetSetupDocs(ctx, &gen.GetSetupDocsPayload{
+				SessionToken:      nil,
+				ApikeyToken:       nil,
+				ProjectSlugInput:  nil,
+				ServerURL:         &remote.URL,
+				RegistrySpecifier: nil,
+			})
+			require.NoError(t, err)
+			for _, got := range result.Guides {
+				if got.Slug != string(guide.Slug) {
+					continue
+				}
+				require.NotNil(t, got.SetupRequired, "guide %q", guide.Slug)
+				require.Equal(t, guide.SetupRequired, *got.SetupRequired, "guide %q", guide.Slug)
+				checked++
+			}
+		}
+	}
+	require.NotZero(t, checked, "no guide resolved by its own endpoint")
+}
+
+// The dashboard reads a missing setup_required as true, so an explicit false
+// must survive HTTP encoding. Check one guide of each kind through the encoded
+// response body.
+func TestExternalMCP_GetSetupDocs_EncodesSetupRequiredBothWays(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestExternalMCPService(t)
+	found := map[bool]bool{}
+	for _, guide := range guides.Guides() {
+		if found[guide.SetupRequired] {
+			continue
+		}
+		for _, remote := range guide.Remotes {
+			byURL := guides.ByURL(remote.URL)
+			if len(byURL) != 1 || byURL[0].Ref.Guide != guide.Slug {
+				continue
+			}
+			result, err := ti.service.GetSetupDocs(ctx, &gen.GetSetupDocsPayload{
+				SessionToken:      nil,
+				ApikeyToken:       nil,
+				ProjectSlugInput:  nil,
+				ServerURL:         &remote.URL,
+				RegistrySpecifier: nil,
+			})
+			require.NoError(t, err)
+			encoded, err := json.Marshal(httpserver.NewGetSetupDocsResponseBody(result))
+			require.NoError(t, err)
+
+			var body struct {
+				Guides []map[string]any `json:"guides"`
+			}
+			require.NoError(t, json.Unmarshal(encoded, &body))
+			require.Len(t, body.Guides, 1)
+			got, ok := body.Guides[0]["setup_required"]
+			require.True(t, ok, "guide %q omitted setup_required", guide.Slug)
+			require.Equal(t, guide.SetupRequired, got, "guide %q", guide.Slug)
+			found[guide.SetupRequired] = true
+			break
+		}
+	}
+	require.True(t, found[false], "no guide that needs no setup resolves by its own endpoint")
+	require.True(t, found[true], "no guide that needs setup resolves by its own endpoint")
 }
 
 // registry_specifier means a registry specifier, the identifier listCatalog

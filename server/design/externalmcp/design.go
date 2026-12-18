@@ -220,6 +220,8 @@ var MCPSetupGuide = Type("MCPSetupGuide", func() {
 	})
 	Attribute("external_markdown", String, "Markdown instructions for the setup work that happens at the provider")
 	Attribute("speakeasy_markdown", String, "Markdown instructions for the setup work that happens in Speakeasy")
+	// Optional so clients can still read responses from servers that predate it.
+	Attribute("setup_required", Boolean, "Whether the guide has steps to finish beyond adding the server, either at the provider or in Speakeasy. Only an explicit false means there is nothing to do; the guide is still worth reading. Treat a missing value as true.")
 
 	Required("slug", "title", "summary", "aliases", "remotes", "match_kind", "external_markdown", "speakeasy_markdown")
 })

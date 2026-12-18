@@ -109,5 +109,6 @@ func toMCPSetupGuide(guide guides.Guide, matchKind, callbackURL string) *types.M
 		MatchKind:         matchKind,
 		ExternalMarkdown:  string(guide.RenderExternal(vars)),
 		SpeakeasyMarkdown: string(guide.RenderSpeakeasy(vars)),
+		SetupRequired:     &guide.SetupRequired,
 	}
 }
