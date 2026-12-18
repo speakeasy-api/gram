@@ -211,7 +211,7 @@ func intakeIssue(row repo.RegistryPromotionCandidate) (linear.Issue, error) {
 	fmt.Fprintf(&b, "| Documentation | %s |\n", mdCell(public.DocumentationURL))
 	fmt.Fprintf(&b, "| Auth mode | %s |\n", mdCell(public.AuthMode))
 	if public.AuthDiscovery.Status != "" {
-		fmt.Fprintf(&b, "| Auth discovery at approval | setup `%s`, DCR %t, CIMD %t (%s) |\n", mdCell(public.AuthDiscovery.AuthSetup), public.AuthDiscovery.SupportsDCR, public.AuthDiscovery.SupportsCIMD, mdCell(public.AuthDiscovery.Status))
+		fmt.Fprintf(&b, "| Auth discovery at approval | setup `%s`, DCR %t, CIMD %t (%s) |\n", mdCell(string(public.AuthDiscovery.AuthSetup)), public.AuthDiscovery.SupportsDCR, public.AuthDiscovery.SupportsCIMD, mdCell(string(public.AuthDiscovery.Status)))
 	}
 	fmt.Fprintf(&b, "| Observed traffic before approval | %d successful calls, %d failed calls; %d days with successful calls |\n", row.ObservedSuccesses, row.ObservedFailures, row.ObservedDays)
 	if public.DocsSlug != "" {

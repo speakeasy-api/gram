@@ -16,12 +16,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion/repo"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/dns"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	remoterepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -678,7 +678,7 @@ func TestPromotionPublicTextMatchesCatalogueSchema(t *testing.T) {
 func TestPromotionPersistsAuthEvidenceAndReplaysWithoutRediscovery(t *testing.T) {
 	t.Parallel()
 	f := newPromotionFixture(t)
-	evidence := catalogauth.Discovery{SupportsCIMD: true, AuthSetup: "cimd", Status: "complete"}
+	evidence := issuers.OutboundClientSetup{SupportsCIMD: true, AuthSetup: "cimd", Status: "complete"}
 	f.request.Public.AuthMode = "oauth"
 	f.request.AuthDiscovery = evidence
 	delivered := &recordingDelivery{}
@@ -700,7 +700,7 @@ func TestPromotionPersistsAuthEvidenceAndReplaysWithoutRediscovery(t *testing.T)
 	require.True(t, record.Meta["com.speakeasy.ai/catalog"].SupportsCIMD)
 	require.Equal(t, "cimd", record.Meta["com.speakeasy.ai/catalog"].AuthSetup)
 	require.NotContains(t, string(entry.Data), f.target.OrganizationID)
-	f.request.AuthDiscovery = catalogauth.Unknown()
+	f.request.AuthDiscovery = issuers.UnknownOutboundClientSetup()
 	// An unavailable discovery policy cannot erase or delay a completed receipt's evidence.
 	f.service.policy = nil
 	prepared, err := f.service.PreparePublication(t.Context(), f.request)

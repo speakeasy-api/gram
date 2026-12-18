@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/setupguides"
 	"github.com/stretchr/testify/require"
 )
@@ -22,11 +22,11 @@ type promotionMutatorFake struct {
 	promoted      catalogpromotion.Request
 }
 
-func (f *promotionMutatorFake) DiscoverAuth(context.Context, string, string) catalogauth.Discovery {
+func (f *promotionMutatorFake) DiscoverAuth(context.Context, string, string) issuers.OutboundClientSetup {
 	if f.candidate.AuthDiscovery != nil {
 		return *f.candidate.AuthDiscovery
 	}
-	return catalogauth.Discovery{}
+	return issuers.OutboundClientSetup{}
 }
 
 func (f *promotionMutatorFake) GetCandidate(context.Context, catalogpromotion.Target) (catalogpromotion.Candidate, error) {
@@ -69,7 +69,7 @@ func TestCatalogPromotionPublishesAndRecordsEvent(t *testing.T) {
 	t.Parallel()
 	f := newWriteFixture(t, "catalog_promotion")
 	w, mutator, input := newPromotionWriter(f, true, "eligible")
-	evidence := catalogauth.Discovery{SupportsCIMD: true, AuthSetup: "cimd", Status: "complete"}
+	evidence := issuers.OutboundClientSetup{SupportsCIMD: true, AuthSetup: "cimd", Status: "complete"}
 	mutator.candidate.AuthDiscovery = &evidence
 	receipt, err := w.apply(writeContext(t, f), input)
 	require.NoError(t, err)

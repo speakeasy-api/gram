@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 )
 
 const (
@@ -113,7 +113,7 @@ type Guide struct {
 	// AuthMode is the reviewed public authentication mode: none or OAuth discovery.
 	AuthMode string `json:"auth_mode"`
 	// AuthDiscovery is advertised public capability evidence, not a verified connection.
-	AuthDiscovery catalogauth.Discovery `json:"auth_discovery,omitzero"`
+	AuthDiscovery issuers.OutboundClientSetup `json:"auth_discovery,omitzero"`
 }
 
 type client struct {

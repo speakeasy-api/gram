@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/setupguides"
 	"github.com/speakeasy-api/gram/server/internal/telemetry"
 	delivery "github.com/speakeasy-api/gram/server/internal/thirdparty/catalogpromotion"
@@ -72,7 +72,7 @@ type Request struct {
 	// OverrideEligibility explicitly accepts insufficient or unhealthy usage evidence.
 	OverrideEligibility bool `json:"override_eligibility,omitempty"`
 	// AuthDiscovery is the server-owned public capability snapshot bound to an Admin MCP proposal.
-	AuthDiscovery catalogauth.Discovery `json:"auth_discovery,omitzero"`
+	AuthDiscovery issuers.OutboundClientSetup `json:"auth_discovery,omitzero"`
 	// RetryKey identifies one exact requested change.
 	RetryKey string `json:"retry_key"`
 }
@@ -111,7 +111,7 @@ type Candidate struct {
 	EndpointGuideSlug string `json:"endpoint_guide_slug,omitempty"`
 
 	// AuthDiscovery is public metadata evidence from the reviewed source endpoint.
-	AuthDiscovery *catalogauth.Discovery `json:"auth_discovery,omitempty"`
+	AuthDiscovery *issuers.OutboundClientSetup `json:"auth_discovery,omitempty"`
 	// SourceName is a bounded private label for the staff UI only.
 	SourceName string `json:"source_name,omitempty"`
 	// SourceRevision binds the change to the observed source configuration.
@@ -233,5 +233,5 @@ type CurationRequest struct {
 type publicSnapshot struct {
 	PublicMetadata
 	// AuthDiscovery contains only bounded public capability evidence.
-	AuthDiscovery catalogauth.Discovery `json:"auth_discovery,omitzero"`
+	AuthDiscovery issuers.OutboundClientSetup `json:"auth_discovery,omitzero"`
 }

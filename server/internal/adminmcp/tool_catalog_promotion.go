@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 )
 
 type catalogPromotionReader interface {
@@ -115,7 +115,7 @@ func registerCatalogPromotionTools(server *mcp.Server, reader catalogPromotionRe
 // CatalogPromotionCandidate is the bounded staff projection; source configuration is never serialized.
 type CatalogPromotionCandidate struct {
 	// AuthDiscovery reports bounded public capability evidence without issuer URLs.
-	AuthDiscovery *catalogauth.Discovery `json:"auth_discovery,omitempty"`
+	AuthDiscovery *issuers.OutboundClientSetup `json:"auth_discovery,omitempty"`
 	// ID identifies the stored observation.
 	ID string `json:"id"`
 	// OrganizationID identifies the canonical source tenant.

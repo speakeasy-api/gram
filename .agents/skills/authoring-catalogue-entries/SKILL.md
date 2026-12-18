@@ -47,7 +47,7 @@ Before step 1, read every link in the ticket (vendor docs, help-centre articles,
 
 ## Auth discovery
 
-Run the platform's own discovery (`catalogauth.Discover`, the same code staff promotion and the dashboard use) with every remote you list:
+Run the platform's own discovery (`issuers.OutboundClientSetupDiscoverer` under `issuers.CatalogueOutboundClientSetupPolicy`, the same code staff promotion and the dashboard use) with every remote you list:
 
 ```sh
 mise run catalogue:discover https://mcp.example.com/mcp https://mcp.example.com/other

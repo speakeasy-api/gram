@@ -23,13 +23,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion/repo"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/productfeatures"
 	"github.com/speakeasy-api/gram/server/internal/setupguides"
@@ -417,7 +417,7 @@ func (s *Service) ValidateTx(ctx context.Context, tx pgx.Tx, target Target, revi
 // RequestDigest binds a retry key to the exact canonical target and reviewed input.
 func RequestDigest(request Request) (string, error) {
 	// Live capability evidence is not caller input; publication retries retain the original receipt.
-	request.AuthDiscovery = catalogauth.Discovery{SupportsDCR: false, SupportsCIMD: false, AuthSetup: "", Status: ""}
+	request.AuthDiscovery = issuers.OutboundClientSetup{SupportsDCR: false, SupportsCIMD: false, AuthSetup: "", Status: ""}
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		return "", fmt.Errorf("encode promotion request: %w", err)
@@ -718,11 +718,11 @@ func (s *Service) candidate(row repo.RegistryPromotionCandidate) Candidate {
 const catalogPromotionIssuerDiscovery wellknown.IssuerDiscoveryCaller = "catalog_promotion"
 
 // DiscoverAuth resolves capabilities only from a validated public endpoint, outside publication transactions.
-func (s *Service) DiscoverAuth(ctx context.Context, endpoint, authMode string) catalogauth.Discovery {
+func (s *Service) DiscoverAuth(ctx context.Context, endpoint, authMode string) issuers.OutboundClientSetup {
 	if _, err := publicURL(endpoint); err != nil {
-		return catalogauth.Unknown()
+		return issuers.UnknownOutboundClientSetup()
 	}
-	return catalogauth.Discover(ctx, s.logger, s.policy, catalogPromotionIssuerDiscovery, endpoint, authMode)
+	return issuers.OutboundClientSetupDiscoverer{Caller: catalogPromotionIssuerDiscovery, Policy: issuers.CatalogueOutboundClientSetupPolicy, Guardian: s.policy, Logger: s.logger}.Discover(ctx, endpoint, authMode)
 }
 
 // InspectCandidate adds public OAuth evidence only for interactive staff review, never background sweeps.
@@ -736,7 +736,7 @@ func (s *Service) InspectCandidate(ctx context.Context, target Target) (Candidat
 	return candidate, err
 }
 
-func withAuthDiscovery(record json.RawMessage, discovery catalogauth.Discovery) (json.RawMessage, error) {
+func withAuthDiscovery(record json.RawMessage, discovery issuers.OutboundClientSetup) (json.RawMessage, error) {
 	if discovery.Status == "" {
 		return record, nil
 	}
@@ -748,10 +748,10 @@ func withAuthDiscovery(record json.RawMessage, discovery catalogauth.Discovery) 
 		return nil, fmt.Errorf("decode public catalogue record: %w", err)
 	}
 	catalog := struct {
-		SupportsDCR         bool   `json:"supportsDcr"`
-		SupportsCIMD        bool   `json:"supportsCimd"`
-		AuthSetup           string `json:"authSetup"`
-		AuthDiscoveryStatus string `json:"authDiscoveryStatus"`
+		SupportsDCR         bool                              `json:"supportsDcr"`
+		SupportsCIMD        bool                              `json:"supportsCimd"`
+		AuthSetup           issuers.OutboundClientSetupMethod `json:"authSetup"`
+		AuthDiscoveryStatus issuers.OutboundClientSetupStatus `json:"authDiscoveryStatus"`
 	}{SupportsDCR: discovery.SupportsDCR, SupportsCIMD: discovery.SupportsCIMD, AuthSetup: discovery.AuthSetup, AuthDiscoveryStatus: discovery.Status}
 	meta, err := json.Marshal(map[string]any{"com.speakeasy.ai/catalog": catalog})
 	if err != nil {

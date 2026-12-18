@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
@@ -116,7 +116,7 @@ func TestEnsureGuideRecoversAfterAmbiguousCreate(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	guide := Guide{Slug: "example", Name: "Example", Description: "Public service", RemoteURL: "https://mcp.example.com/mcp", DocumentationURL: "https://docs.example.com/mcp", AuthMode: "none", AuthDiscovery: catalogauth.Discovery{AuthSetup: "none", Status: "not_required"}}
+	guide := Guide{Slug: "example", Name: "Example", Description: "Public service", RemoteURL: "https://mcp.example.com/mcp", DocumentationURL: "https://docs.example.com/mcp", AuthMode: "none", AuthDiscovery: issuers.OutboundClientSetup{AuthSetup: "none", Status: "not_required"}}
 	_, err := c.EnsureGuide(t.Context(), guide)
 	require.ErrorContains(t, err, "HTTP 502")
 	result, err := c.EnsureGuide(t.Context(), guide)

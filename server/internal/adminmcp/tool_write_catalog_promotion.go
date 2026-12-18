@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/setupguides"
 )
 
@@ -19,7 +19,7 @@ const catalogPromotionSideEffects = "Publishes the reviewed fields to the Speake
 // catalogPromotionMutator shares the same transactional rules as the admin UI.
 type catalogPromotionMutator interface {
 	GetCandidate(context.Context, catalogpromotion.Target) (catalogpromotion.Candidate, error)
-	DiscoverAuth(context.Context, string, string) catalogauth.Discovery
+	DiscoverAuth(context.Context, string, string) issuers.OutboundClientSetup
 	ValidateTx(context.Context, pgx.Tx, catalogpromotion.Target, string, string, catalogpromotion.PublicMetadata, bool) (catalogpromotion.Candidate, error)
 	PromoteTx(context.Context, pgx.Tx, catalogpromotion.Request, string) (catalogpromotion.Candidate, error)
 }
@@ -78,7 +78,7 @@ func catalogPromotionRequest(input CatalogPromotionInput) (catalogpromotion.Requ
 	return catalogpromotion.Request{
 		Target:         catalogpromotion.Target{OrganizationID: input.OrganizationID, ProjectID: uuid.MustParse(input.ProjectID), MCPServerID: uuid.MustParse(input.MCPServerID)},
 		SourceRevision: input.SourceRevision, CurationRevision: input.CurationRevision, Public: input.Public,
-		PublicMetadataConfirmed: true, OverrideEligibility: input.OverrideEligibility, RetryKey: uuid.NewString(), AuthDiscovery: catalogauth.Discovery{SupportsDCR: false, SupportsCIMD: false, AuthSetup: "", Status: ""},
+		PublicMetadataConfirmed: true, OverrideEligibility: input.OverrideEligibility, RetryKey: uuid.NewString(), AuthDiscovery: issuers.OutboundClientSetup{SupportsDCR: false, SupportsCIMD: false, AuthSetup: "", Status: ""},
 	}, nil
 }
 

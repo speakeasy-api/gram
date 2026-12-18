@@ -7,10 +7,10 @@ import (
 
 	"github.com/google/uuid"
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
 
@@ -33,7 +33,7 @@ func promotionCandidateView(c catalogpromotion.Candidate) *gen.AdminRegistryProm
 	}
 	var discovery *gen.AdminRegistryPromotionAuthDiscovery
 	if c.AuthDiscovery != nil {
-		discovery = &gen.AdminRegistryPromotionAuthDiscovery{SupportsDcr: c.AuthDiscovery.SupportsDCR, SupportsCimd: c.AuthDiscovery.SupportsCIMD, AuthSetup: c.AuthDiscovery.AuthSetup, Status: c.AuthDiscovery.Status}
+		discovery = &gen.AdminRegistryPromotionAuthDiscovery{SupportsDcr: c.AuthDiscovery.SupportsDCR, SupportsCimd: c.AuthDiscovery.SupportsCIMD, AuthSetup: string(c.AuthDiscovery.AuthSetup), Status: string(c.AuthDiscovery.Status)}
 	}
 	return &gen.AdminRegistryPromotionCandidate{AuthDiscovery: discovery, CreatedAt: c.CreatedAt, CurationRevision: c.CurationRevision, SuggestedMetadata: suggestions,
 		SetupGuides: setupGuides, SetupGuidesVersion: conv.PtrEmpty(c.SetupGuidesVersion), EndpointGuideSlug: conv.PtrEmpty(c.EndpointGuideSlug), ID: c.ID, OrganizationID: c.OrganizationID, ProjectID: c.ProjectID, McpServerID: c.MCPServerID, RemoteMcpServerID: c.RemoteMCPServerID,
@@ -119,7 +119,7 @@ func (s *Service) PromoteRegistryCandidate(ctx context.Context, p *gen.PromoteRe
 	actor, _, _ := adminActor(ctx)
 	request, err := s.catalogPromotion.PreparePublication(ctx, catalogpromotion.Request{Target: target, SourceRevision: p.SourceRevision, CurationRevision: p.CurationRevision,
 		Public:        catalogpromotion.PublicMetadata{Name: p.PublicName, Title: p.PublicTitle, Description: p.PublicDescription, URL: p.PublicURL, DocumentationURL: p.DocumentationURL, DocsSlug: p.DocsSlug, AuthMode: p.AuthMode},
-		AuthDiscovery: catalogauth.Discovery{SupportsDCR: false, SupportsCIMD: false, AuthSetup: "", Status: ""}, PublicMetadataConfirmed: p.PublicMetadataConfirmed, OverrideEligibility: p.OverrideEligibility, RetryKey: p.RetryKey})
+		AuthDiscovery: issuers.OutboundClientSetup{SupportsDCR: false, SupportsCIMD: false, AuthSetup: "", Status: ""}, PublicMetadataConfirmed: p.PublicMetadataConfirmed, OverrideEligibility: p.OverrideEligibility, RetryKey: p.RetryKey})
 	if err != nil {
 		return nil, promotionError(err)
 	}

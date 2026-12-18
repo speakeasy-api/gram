@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/speakeasy-api/gram/server/internal/catalogauth"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry/catalogue"
+	"github.com/speakeasy-api/gram/server/internal/oauth/issuers"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgerrcode"
@@ -532,8 +532,8 @@ func (s *Service) ProbeURL(ctx context.Context, payload *gen.ProbeURLPayload) (*
 	// metadata only and registers nothing. It gets its own deadline: the
 	// probe may have used most of the first one.
 	if result.Outcome == ProbeOutcomeAuthenticationRequired && result.ProtectedResourceMetadataURL != nil {
-		discovery := catalogauth.Discover(ctx, s.logger, s.policy, remoteServerURLProbeIssuerDiscovery, payload.URL, "oauth")
-		result.SignInSetup = &discovery.AuthSetup
+		discovery := issuers.OutboundClientSetupDiscoverer{Caller: remoteServerURLProbeIssuerDiscovery, Policy: issuers.CatalogueOutboundClientSetupPolicy, Guardian: s.policy, Logger: s.logger}.Discover(ctx, payload.URL, "oauth")
+		result.SignInSetup = new(string(discovery.AuthSetup))
 	}
 	return result, nil
 }
