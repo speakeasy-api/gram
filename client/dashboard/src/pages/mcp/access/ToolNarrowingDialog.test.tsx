@@ -79,6 +79,42 @@ describe("ToolNarrowingDialog", () => {
     await user.click(done);
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  it("explains that tool grants do not restrict the public endpoint when publicEndpoint is true", () => {
+    const { rerender } = render(
+      <ToolNarrowingDialog
+        serverId="server-a"
+        serverName="Public Tunnel"
+        catalog={catalog}
+        tools={[]}
+        dispositions={[]}
+        pending={false}
+        publicEndpoint
+        onSave={vi.fn<ComponentProps<typeof ToolNarrowingDialog>["onSave"]>()}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+    expect(
+      screen.getByText(/does not restrict the public endpoint/i),
+    ).toBeTruthy();
+
+    rerender(
+      <ToolNarrowingDialog
+        serverId="server-a"
+        serverName="Private Tunnel"
+        catalog={catalog}
+        tools={[]}
+        dispositions={[]}
+        pending={false}
+        publicEndpoint={false}
+        onSave={vi.fn<ComponentProps<typeof ToolNarrowingDialog>["onSave"]>()}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+    expect(
+      screen.queryByText(/does not restrict the public endpoint/i),
+    ).toBeNull();
+  });
 });
 
 it("keeps discovery retry available after searching for an unknown tool", async () => {

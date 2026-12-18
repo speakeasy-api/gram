@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { ToolMetadataDriftPanel } from "../x/tabs/ToolMetadataDriftPanel";
 import type { ToolDrift } from "../x/tabs/toolMetadataSync";
+import type { SyncToolMetadataOptions } from "../x/tabs/useSyncToolMetadata";
 
 /**
  * One quiet line saying the saved tool list is out of date. The full diff and
@@ -16,7 +17,7 @@ export function DriftNotice({
   isSyncing,
 }: {
   drift: ToolDrift[];
-  onSync: () => void;
+  onSync: (options?: SyncToolMetadataOptions) => void;
   isSyncing: boolean;
 }): JSX.Element {
   const [open, setOpen] = useState(false);

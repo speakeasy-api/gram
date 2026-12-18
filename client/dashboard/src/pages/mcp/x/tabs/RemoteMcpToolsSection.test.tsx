@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   canWrite: true,
   chatError: null as Error | null,
   chatRefetch: vi.fn(),
+  toolMetadataOptions: undefined as { enabled?: boolean } | undefined,
+  syncOptions: undefined as { enabled?: boolean } | undefined,
+  sync: vi.fn(),
 }));
 
 vi.mock("@/hooks/useProxiedMcpTools", () => ({
@@ -72,20 +75,26 @@ vi.mock("@/hooks/useInspectOAuth", () => ({
 }));
 
 vi.mock("@/hooks/useToolMetadata", () => ({
-  useToolMetadata: () => ({
-    metadataByTool: mocks.stored,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useToolMetadata: (_id: string | undefined, opts?: { enabled?: boolean }) => {
+    mocks.toolMetadataOptions = opts;
+    return {
+      metadataByTool: mocks.stored,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+  },
 }));
 
 vi.mock("./useSyncToolMetadata", () => ({
-  useSyncToolMetadata: () => ({
-    sync: vi.fn(),
-    isSyncing: false,
-    canWrite: mocks.canWrite,
-  }),
+  useSyncToolMetadata: (opts: { enabled?: boolean }) => {
+    mocks.syncOptions = opts;
+    return {
+      sync: mocks.sync,
+      isSyncing: false,
+      canWrite: mocks.canWrite,
+    };
+  },
 }));
 
 vi.mock("@/lib/utils", async () => {
@@ -138,6 +147,9 @@ afterEach(() => {
   mocks.canWrite = true;
   mocks.chatError = null;
   mocks.chatRefetch.mockReset();
+  mocks.toolMetadataOptions = undefined;
+  mocks.syncOptions = undefined;
+  mocks.sync.mockReset();
 });
 
 describe("RemoteMcpToolsSection turned off", () => {
@@ -207,6 +219,18 @@ describe("RemoteMcpToolsSection tool list", () => {
     renderSection(remote);
 
     // The notice is one line; the diff and Sync open from Review.
+    fireEvent.click(screen.getByRole("button", { name: /review/i }));
+    expect(screen.getByRole("button", { name: /sync/i })).toBeTruthy();
+  });
+
+  it("loads stored metadata and offers sync for tunneled servers too", () => {
+    mocks.needsAuth = false;
+    mocks.tools = { search: { unavailable: false } };
+    mocks.stored = { old_tool: { toolName: "old_tool" } };
+    renderSection({ tunneledMcpServerId: "tunnel-1" });
+
+    expect(mocks.toolMetadataOptions?.enabled).toBe(true);
+    expect(mocks.syncOptions?.enabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /review/i }));
     expect(screen.getByRole("button", { name: /sync/i })).toBeTruthy();
   });
@@ -425,5 +449,37 @@ describe("RemoteMcpToolsSection connect prompt", () => {
 
     expect(screen.queryByRole("button", connectButton)).toBeNull();
     expect(screen.getByText(/Connect isn't available/i)).toBeTruthy();
+  });
+
+  it("keeps unlisted stored tools by default on Inspect sync and only removes them when opted in", () => {
+    mocks.needsAuth = false;
+    mocks.tools = {
+      visible_tool: { unavailable: false },
+    };
+    mocks.stored = {
+      visible_tool: { toolName: "visible_tool" },
+      hidden_by_consent: { toolName: "hidden_by_consent" },
+    };
+
+    renderSection({
+      tunneledMcpServerId: "tunnel-1",
+      visibility: "private",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Review/i }));
+    expect(
+      screen.getByText(/will be kept unless selected below/i),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sync tool list" }));
+    expect(mocks.sync).toHaveBeenLastCalledWith({ removeUnlisted: false });
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Also remove 1 tool not listed in this session/i,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sync tool list" }));
+    expect(mocks.sync).toHaveBeenLastCalledWith({ removeUnlisted: true });
   });
 });

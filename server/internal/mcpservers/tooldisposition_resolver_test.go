@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/mcp_servers"
+	"github.com/speakeasy-api/gram/server/gen/types"
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/audit/audittest"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -185,7 +186,7 @@ func TestToolCatalog_RecordMissingToolsAddsOnlyNewToolsAndAuditsAsSystem(t *test
 	before, err := audittest.AuditLogCountByAction(ctx, ti.conn, audit.ActionMcpServerToolMetadataUpdate)
 	require.NoError(t, err)
 
-	err = ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, []tooldisposition.ToolRecord{
+	err = ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: ""}, []tooldisposition.ToolRecord{
 		{ToolName: "edited", Title: nil, ReadOnlyHint: nil, DestructiveHint: new(true), IdempotentHint: nil, OpenWorldHint: nil},
 		{ToolName: "delete_item", Title: nil, ReadOnlyHint: nil, DestructiveHint: new(true), IdempotentHint: nil, OpenWorldHint: nil},
 		{ToolName: "ping", Title: nil, ReadOnlyHint: nil, DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
@@ -209,7 +210,7 @@ func TestToolCatalog_RecordMissingToolsAddsOnlyNewToolsAndAuditsAsSystem(t *test
 	require.Equal(t, string(urn.PrincipalTypeSystem), record.ActorType)
 
 	// Nothing new: no write and no audit entry.
-	err = ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, []tooldisposition.ToolRecord{
+	err = ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: ""}, []tooldisposition.ToolRecord{
 		{ToolName: "ping", Title: nil, ReadOnlyHint: nil, DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
 	})
 	require.NoError(t, err)
@@ -242,7 +243,7 @@ func TestToolCatalog_RecordMissingToolsEvictsAStaleViewWhenNothingIsNew(t *testi
 	})
 	require.NoError(t, err)
 
-	err = ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, []tooldisposition.ToolRecord{
+	err = ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: ""}, []tooldisposition.ToolRecord{
 		{ToolName: "ping", Title: nil, ReadOnlyHint: nil, DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
 	})
 	require.NoError(t, err)
@@ -262,7 +263,7 @@ func TestToolCatalog_RecordMissingToolsAuditsAsSystemWhenAnAgentTriggersIt(t *te
 	serverID := createRemoteBackedMcpServer(t, ctx, ti)
 	agentCtx := contextvalues.WithAuthenticatedActor(ctx, authCtx, urn.NewPrincipal(urn.PrincipalTypeAgent, uuid.NewString()))
 
-	err := ti.dispositions.RecordMissingTools(agentCtx, authCtx.ActiveOrganizationID, serverID, authCtx.ProjectID.String(), []tooldisposition.ToolRecord{
+	err := ti.dispositions.RecordMissingTools(agentCtx, authCtx.ActiveOrganizationID, serverID, authCtx.ProjectID.String(), tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: ""}, []tooldisposition.ToolRecord{
 		{ToolName: "ping", Title: nil, ReadOnlyHint: nil, DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
 	})
 	require.NoError(t, err)
@@ -282,7 +283,7 @@ func TestToolCatalog_RecordMissingToolsTrimsNamesAndSkipsBlankOnes(t *testing.T)
 
 	serverID := createRemoteBackedMcpServer(t, ctx, ti)
 
-	err := ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, []tooldisposition.ToolRecord{
+	err := ti.dispositions.RecordMissingTools(ctx, authCtx.ActiveOrganizationID, serverID, projectID, tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: ""}, []tooldisposition.ToolRecord{
 		{ToolName: " foo ", Title: nil, ReadOnlyHint: nil, DestructiveHint: new(true), IdempotentHint: nil, OpenWorldHint: nil},
 		{ToolName: "  ", Title: nil, ReadOnlyHint: nil, DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
 	})
@@ -291,4 +292,133 @@ func TestToolCatalog_RecordMissingToolsTrimsNamesAndSkipsBlankOnes(t *testing.T)
 	catalog, err := ti.dispositions.ToolCatalog(ctx, serverID, projectID)
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"foo": "destructive"}, catalog)
+}
+
+func TestToolCatalog_RebindingBackendClearsStoredDispositionsAndRejectsStaleWrites(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	projectID := authCtx.ProjectID.String()
+
+	tunnelA := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	tunnelB := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+
+	created, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
+		SessionToken:          nil,
+		ApikeyToken:           nil,
+		ProjectSlugInput:      nil,
+		Name:                  "rebindable tunneled server",
+		EnvironmentID:         nil,
+		UserSessionIssuerID:   nil,
+		RemoteMcpServerID:     nil,
+		TunneledMcpServerID:   &tunnelA,
+		ToolsetID:             nil,
+		UnproxiedMcpServerID:  nil,
+		ToolVariationsGroupID: nil,
+		Visibility:            types.McpServerVisibility("private"),
+		NetworkAccessMode:     nil,
+	})
+	require.NoError(t, err)
+
+	err = ti.dispositions.RecordMissingTools(
+		ctx,
+		authCtx.ActiveOrganizationID,
+		created.ID,
+		projectID,
+		tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: tunnelA},
+		[]tooldisposition.ToolRecord{
+			{ToolName: "query", Title: nil, ReadOnlyHint: new(true), DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
+		},
+	)
+	require.NoError(t, err)
+
+	// Warm the cache on tunnelA's read-only disposition.
+	beforeCatalog, err := ti.dispositions.ToolCatalog(ctx, created.ID, projectID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"query": "read_only"}, beforeCatalog)
+
+	// A non-rebind update (renaming without changing TunneledMcpServerID) keeps stored metadata intact.
+	renamed := "rebindable tunneled server renamed"
+	_, err = ti.service.UpdateMcpServer(ctx, &gen.UpdateMcpServerPayload{
+		SessionToken:           nil,
+		ApikeyToken:            nil,
+		ProjectSlugInput:       nil,
+		ID:                     created.ID,
+		Name:                   &renamed,
+		EnvironmentID:          nil,
+		UserSessionIssuerID:    nil,
+		ClearUserSessionIssuer: nil,
+		RemoteMcpServerID:      nil,
+		TunneledMcpServerID:    &tunnelA,
+		ToolsetID:              nil,
+		UnproxiedMcpServerID:   nil,
+		ToolVariationsGroupID:  nil,
+		Visibility:             types.McpServerVisibility("private"),
+		NetworkAccessMode:      nil,
+	})
+	require.NoError(t, err)
+
+	keptCatalog, err := ti.dispositions.ToolCatalog(ctx, created.ID, projectID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"query": "read_only"}, keptCatalog)
+
+	// Rebind the MCP server to tunnelB: prior tool metadata and cached dispositions must be cleared.
+	_, err = ti.service.UpdateMcpServer(ctx, &gen.UpdateMcpServerPayload{
+		SessionToken:           nil,
+		ApikeyToken:            nil,
+		ProjectSlugInput:       nil,
+		ID:                     created.ID,
+		Name:                   &renamed,
+		EnvironmentID:          nil,
+		UserSessionIssuerID:    nil,
+		ClearUserSessionIssuer: nil,
+		RemoteMcpServerID:      nil,
+		TunneledMcpServerID:    &tunnelB,
+		ToolsetID:              nil,
+		UnproxiedMcpServerID:   nil,
+		ToolVariationsGroupID:  nil,
+		Visibility:             types.McpServerVisibility("private"),
+		NetworkAccessMode:      nil,
+	})
+	require.NoError(t, err)
+
+	afterRebindCatalog, err := ti.dispositions.ToolCatalog(ctx, created.ID, projectID)
+	require.NoError(t, err)
+	require.Empty(t, afterRebindCatalog, "rebinding to another tunnel must clear prior dispositions and evict the cache")
+
+	// An in-flight catalog discovery started against tunnelA before the rebind must fail closed.
+	err = ti.dispositions.RecordMissingTools(
+		ctx,
+		authCtx.ActiveOrganizationID,
+		created.ID,
+		projectID,
+		tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: tunnelA},
+		[]tooldisposition.ToolRecord{
+			{ToolName: "stale_tool", Title: nil, ReadOnlyHint: new(true), DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
+		},
+	)
+	require.ErrorIs(t, err, tooldisposition.ErrServerBackendChanged)
+
+	afterStaleWriteCatalog, err := ti.dispositions.ToolCatalog(ctx, created.ID, projectID)
+	require.NoError(t, err)
+	require.Empty(t, afterStaleWriteCatalog)
+
+	// Discovery against the newly bound tunnelB records tunnelB's destructive disposition for the same tool name.
+	err = ti.dispositions.RecordMissingTools(
+		ctx,
+		authCtx.ActiveOrganizationID,
+		created.ID,
+		projectID,
+		tooldisposition.ExpectedBackend{RemoteMCPServerID: "", TunneledMCPServerID: tunnelB},
+		[]tooldisposition.ToolRecord{
+			{ToolName: "query", Title: nil, ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: nil, OpenWorldHint: nil},
+		},
+	)
+	require.NoError(t, err)
+
+	tunnelBCatalog, err := ti.dispositions.ToolCatalog(ctx, created.ID, projectID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"query": "destructive"}, tunnelBCatalog)
 }

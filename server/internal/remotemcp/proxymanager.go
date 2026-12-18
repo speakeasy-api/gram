@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpriskscan"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
+	"github.com/speakeasy-api/gram/server/internal/mcpservers/tooldisposition"
 	"github.com/speakeasy-api/gram/server/internal/oauth/protectedresource"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/interceptors"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
@@ -439,18 +440,29 @@ func (f *ProxyManager) BuildTarget(
 		NewToolsCallStripToolsetIDInterceptor(logger),
 		clickHouseLogInterceptor,
 	}
-	// Only remote-backed servers hold a tool catalog; the catalog API rejects
-	// every other backend.
+	// Remote- and tunneled-backed servers hold a tool catalog; the catalog API
+	// rejects every other backend. Private servers use it for RBAC and gateway
+	// read-only checks; public servers attach a list-only recorder when reached
+	// through a gateway (identity.MetaMCPServerID != "") so gateway discovery
+	// seeds execute_read_only_tool without opening anonymous direct endpoints
+	// to catalog writes.
 	var catalog *toolCatalogSync
-	if visibility == mcpservers.VisibilityPrivate && identity.RemoteMCPServerID != "" {
+	if f.toolDispositions != nil &&
+		(identity.RemoteMCPServerID != "" || identity.TunneledMCPServerID != "") &&
+		(visibility == mcpservers.VisibilityPrivate || identity.MetaMCPServerID != "") {
 		catalog = &toolCatalogSync{
 			store:          f.toolDispositions,
 			refreshes:      f.toolCatalogRefreshes,
 			organizationID: organizationID,
 			mcpServerID:    identity.McpServerID,
 			projectID:      projectID,
-			metrics:        f.mcpMetrics,
-			listUpstream:   nil,
+			backend: tooldisposition.ExpectedBackend{
+				RemoteMCPServerID:   identity.RemoteMCPServerID,
+				TunneledMCPServerID: identity.TunneledMCPServerID,
+			},
+			metrics:      f.mcpMetrics,
+			listUpstream: nil,
+			listSession:  nil,
 		}
 	}
 
@@ -458,6 +470,8 @@ func (f *ProxyManager) BuildTarget(
 		authzInterceptor := NewToolsCallAuthzInterceptor(f.authz, f.toolDispositions, identity.McpServerID, projectID, logger)
 		authzInterceptor.catalog = catalog
 		toolsCallReqInterceptors = append(toolsCallReqInterceptors, authzInterceptor)
+	} else if catalog != nil && identity.TunneledMCPServerID != "" {
+		toolsCallReqInterceptors = append(toolsCallReqInterceptors, &publicTunnelReadOnlyInterceptor{catalog: catalog})
 	}
 
 	toolsListRespInterceptors := []proxy.ToolsListResponseInterceptor{}
@@ -465,6 +479,8 @@ func (f *ProxyManager) BuildTarget(
 		filterInterceptor := NewToolsListMCPConnectFilterInterceptor(f.authz, f.toolDispositions, identity.McpServerID, projectID, logger)
 		filterInterceptor.catalog = catalog
 		toolsListRespInterceptors = append(toolsListRespInterceptors, ToolsListReservedMetaInterceptor{}, filterInterceptor)
+	} else if catalog != nil {
+		toolsListRespInterceptors = append(toolsListRespInterceptors, &toolsListCatalogRecorderInterceptor{catalog: catalog, logger: logger})
 	}
 
 	// Session-selection enforcement runs after the RBAC interceptors above so
@@ -589,7 +605,10 @@ func (f *ProxyManager) BuildTarget(
 		ResourcesListRequestInterceptors:  nil,
 		ResourcesListResponseInterceptors: nil,
 	}
-	if catalog != nil {
+	if catalog != nil && identity.TunneledMCPServerID != "" {
+		catalog.listSession = built.ListSessionTools
+	}
+	if catalog != nil && visibility == mcpservers.VisibilityPrivate {
 		catalog.listUpstream = built.ListUpstreamTools
 	}
 	return built

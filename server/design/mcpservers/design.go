@@ -292,13 +292,16 @@ var _ = Service("mcpServers", func() {
 	})
 
 	Method("setToolMetadataBatch", func() {
-		Description("Authoritative batch upsert of tool metadata for an MCP server. Every tool in the payload is upserted and any stored tool absent from the payload is soft-deleted, all in one transaction.")
+		Description("Upsert tool metadata for an MCP server in one transaction. By default, stored tools absent from the payload are soft-deleted.")
 
 		Payload(func() {
 			Attribute("mcp_server_id", String, "The ID of the MCP server the tool metadata belongs to", func() {
 				Format(FormatUUID)
 			})
-			Attribute("tools", ArrayOf(ToolMetadataForm), "The authoritative set of tools for the MCP server. Stored tools absent from this list are soft-deleted.")
+			Attribute("tools", ArrayOf(ToolMetadataForm), "The tools to upsert.")
+			Attribute("preserve_unlisted", Boolean, "Leave stored tools absent from the payload unchanged.", func() {
+				Default(false)
+			})
 			Required("mcp_server_id", "tools")
 			security.SessionPayload()
 			security.ByKeyPayload()
@@ -780,7 +783,7 @@ var ToolMetadata = Type("ToolMetadata", func() {
 })
 
 var SetToolMetadataBatchResult = Type("SetToolMetadataBatchResult", func() {
-	Description("Result of an authoritative tool metadata batch upsert.")
+	Description("Result of a tool metadata batch upsert.")
 
 	Attribute("tools", ArrayOf(ToolMetadata), "The stored tool metadata after the upsert")
 	Attribute("deleted", Int, "The number of stored tools soft-deleted because they were absent from the payload")

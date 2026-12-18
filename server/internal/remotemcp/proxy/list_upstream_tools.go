@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -16,14 +17,17 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
+	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
 )
 
 const (
-	// MaxUpstreamToolListSize bounds how many tools an upstream listing may
-	// return across every page. Real servers list at most hundreds; 2,000 leaves
-	// headroom while capping memory and catalog writes.
+	// MaxUpstreamToolListSize bounds remote catalog listings across all pages.
 	MaxUpstreamToolListSize = 2_000
+
+	// MaxTunnelToolListSize lets a tunnel verify a full gateway inventory.
+	// Unlike remote listings, it only retains names and annotations.
+	MaxTunnelToolListSize = toolfilter.MaxTools
 
 	// maxUpstreamToolListPages bounds pagination round-trips during one
 	// upstream listing so empty pages with non-repeating cursors terminate.
@@ -71,7 +75,7 @@ type UpstreamListingRefusalError struct {
 	// returned. It is nil when the upstream answered with a refusal instead.
 	Cause error
 
-	// Response carries the status and headers of an outbound auth refusal, and
+	// Response carries the status and headers of an auth or session refusal, and
 	// is nil when Cause is set. Its body is not retained.
 	Response *http.Response
 
@@ -91,27 +95,57 @@ func (e *UpstreamListingRefusalError) Unwrap() error {
 	return e.Cause
 }
 
-// ListUpstreamTools returns the upstream's whole tool list, across every page, in
-// a separate MCP session using userReq's credentials. No tools/list interceptors
-// run, so the result isn't narrowed by the caller's access. Requests travel the
-// same path as forwarded traffic: same headers, credentials, target validation,
-// redirect rules, credential replacement and response interception. A failure
-// that path decides is returned as an [UpstreamListingRefusalError].
-func (p *Proxy) ListUpstreamTools(ctx context.Context, userReq *http.Request) ([]*mcp.Tool, error) {
-	client := mcp.NewClient(&mcp.Implementation{Name: "speakeasy-tool-catalog", Title: "", Version: "1.0.0", WebsiteURL: "", Description: "", Icons: nil}, nil)
+// ForwardingCopy returns a forwarding-only shallow copy of p with cloned header
+// and client-option slices and no request, response, or outcome interceptors
+// beyond p's current transport hooks (CallerAssertion, UpstreamResponseRetryer,
+// UpstreamResponseInterceptor). Later mutations to p do not affect the copy.
+func (p *Proxy) ForwardingCopy() *Proxy {
+	clone := *p
+	clone.Headers = slices.Clone(p.Headers)
+	clone.GuardianClientOptions = slices.Clone(p.GuardianClientOptions)
+	clone.RequestObserver = nil
+	clone.SessionClients = nil
+	clone.UserRequestObservationInterceptors = nil
+	clone.UserRequestInterceptors = nil
+	clone.LocalAnswerers = nil
+	clone.ResponseEditors = nil
+	clone.InitializeRequestInterceptors = nil
+	clone.RemoteMessageInterceptors = nil
+	clone.ToolsCallPreForwardInterceptors = nil
+	clone.ToolsCallRequestInterceptors = nil
+	clone.ToolsCallResponseInterceptors = nil
+	clone.ToolsCallFailureInterceptors = nil
+	clone.ToolsCallRefusalInterceptors = nil
+	clone.RequestFailureInterceptors = nil
+	clone.RequestServedInterceptors = nil
+	clone.ToolsListRequestInterceptors = nil
+	clone.ToolsListResponseInterceptors = nil
+	clone.ResourcesReadRequestInterceptors = nil
+	clone.ResourcesReadResponseInterceptors = nil
+	clone.ResourcesListRequestInterceptors = nil
+	clone.ResourcesListResponseInterceptors = nil
+	return &clone
+}
 
+func (p *Proxy) newUpstreamListing(userReq *http.Request) *upstreamListingTransport {
+	forwarder := p.ForwardingCopy()
 	maxResponseBytes := maxUpstreamListingResponseBytes
-	if p.MaxBufferedBodyBytes > 0 && p.MaxBufferedBodyBytes < maxResponseBytes {
-		maxResponseBytes = p.MaxBufferedBodyBytes
-	}
 	maxTotalResponseBytes := maxUpstreamListingTotalResponseBytes
-	if p.MaxBufferedBodyBytes > 0 && p.MaxBufferedBodyBytes < maxTotalResponseBytes {
-		maxTotalResponseBytes = p.MaxBufferedBodyBytes
+	if forwarder.Identity.TunneledMCPServerID != "" {
+		// A tunnel's live authorization lookup may need to read the same
+		// inventory the buffered proxy just served. Bound the whole lookup
+		// to one normal response's budget, even when paginated.
+		maxResponseBytes = DefaultMaxBufferedBodyBytes
+		maxTotalResponseBytes = DefaultMaxBufferedBodyBytes
+	}
+	if forwarder.MaxBufferedBodyBytes > 0 {
+		maxResponseBytes = min(maxResponseBytes, forwarder.MaxBufferedBodyBytes)
+		maxTotalResponseBytes = min(maxTotalResponseBytes, forwarder.MaxBufferedBodyBytes)
 	}
 
 	//nolint:exhaustruct_v5 // atomic fields must retain their zero values before Store.
 	listing := &upstreamListingTransport{
-		proxy:                 p,
+		proxy:                 forwarder,
 		userReq:               userReq,
 		maxResponseBytes:      maxResponseBytes,
 		maxTotalResponseBytes: maxTotalResponseBytes,
@@ -120,14 +154,29 @@ func (p *Proxy) ListUpstreamTools(ctx context.Context, userReq *http.Request) ([
 	}
 	listing.remainingTotalBytes.Store(maxTotalResponseBytes)
 
+	return listing
+}
+
+// ListUpstreamTools returns the upstream's whole tool list, across every page, in
+// a separate MCP session using userReq's credentials. No tools/list interceptors
+// run, so the result isn't narrowed by the caller's access. Requests travel the
+// same path as forwarded traffic: same headers, credentials, target validation,
+// redirect rules, credential replacement and response interception. A failure
+// that path decides is returned as an [UpstreamListingRefusalError].
+// Tunnel catalog lookups retain only tool names and annotations.
+func (p *Proxy) ListUpstreamTools(ctx context.Context, userReq *http.Request) ([]*mcp.Tool, error) {
+	listing := p.newUpstreamListing(userReq)
+	forwarder := listing.proxy
+	client := mcp.NewClient(&mcp.Implementation{Name: "speakeasy-tool-catalog", Title: "", Version: "1.0.0", WebsiteURL: "", Description: "", Icons: nil}, nil)
+
 	// Only the transport is used: it forwards through a guardian client of its
 	// own, which also decides redirects.
-	httpClient := p.GuardianPolicy.Client()
+	httpClient := forwarder.GuardianPolicy.Client()
 	httpClient.Transport = listing
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 	transport := &mcp.StreamableClientTransport{
-		Endpoint:             p.RemoteURL,
+		Endpoint:             forwarder.RemoteURL,
 		HTTPClient:           httpClient,
 		MaxRetries:           -1,
 		DisableStandaloneSSE: true,
@@ -143,6 +192,15 @@ func (p *Proxy) ListUpstreamTools(ctx context.Context, userReq *http.Request) ([
 	}
 	defer o11y.NoLogDefer(session.Close)
 
+	return listing.listTools(ctx, session.ListTools)
+}
+
+func (t *upstreamListingTransport) listTools(ctx context.Context, pageFn func(context.Context, *mcp.ListToolsParams) (*mcp.ListToolsResult, error)) ([]*mcp.Tool, error) {
+	tunneled := t.proxy.Identity.TunneledMCPServerID != ""
+	limit := MaxUpstreamToolListSize
+	if tunneled {
+		limit = MaxTunnelToolListSize
+	}
 	var tools []*mcp.Tool
 	seenCursors := make(map[string]bool)
 	cursor := ""
@@ -157,17 +215,33 @@ func (p *Proxy) ListUpstreamTools(ctx context.Context, userReq *http.Request) ([
 		}
 		seenCursors[cursor] = true
 
-		res, err := session.ListTools(ctx, &mcp.ListToolsParams{Meta: nil, Cursor: cursor})
+		res, err := pageFn(ctx, &mcp.ListToolsParams{Meta: nil, Cursor: cursor})
 		if err != nil {
-			return nil, listing.failure(fmt.Errorf("list tools: %w", err))
+			return nil, t.failure(fmt.Errorf("list tools: %w", err))
 		}
-		if len(res.Tools) > MaxUpstreamToolListSize-len(tools) {
-			return nil, fmt.Errorf("list tools: upstream exceeded the %d-tool limit", MaxUpstreamToolListSize)
+		if len(res.Tools) > limit-len(tools) {
+			return nil, fmt.Errorf("list tools: upstream exceeded the %d-tool limit", limit)
 		}
 
 		for _, tool := range res.Tools {
 			if tool == nil {
 				return nil, errors.New("list tools: upstream listed a null tool")
+			}
+
+			if tunneled {
+				// Neither catalog seeding nor live authorization consumes schemas.
+				// Drop them per page instead of rejecting an unrelated large tool.
+				tools = append(tools, &mcp.Tool{
+					Name:         tool.Name,
+					Annotations:  tool.Annotations,
+					Meta:         nil,
+					Description:  "",
+					InputSchema:  nil,
+					OutputSchema: nil,
+					Title:        "",
+					Icons:        nil,
+				})
+				continue
 			}
 
 			schemaBytes, err := measureToolSchemaBytes(tool, maxUpstreamToolSchemaBytes)
@@ -318,8 +392,12 @@ func (t *upstreamListingTransport) RoundTrip(req *http.Request) (*http.Response,
 	}
 	maps.Copy(forwarded.Header, req.Header)
 
+	return t.send(forwarded, body, req.Header, nil, false)
+}
+
+func (t *upstreamListingTransport) send(req *http.Request, body []byte, fallbackHeader http.Header, validate func(*http.Request) error, callerSession bool) (*http.Response, error) {
 	method, replyOwed := listingRequestMethod(body)
-	_, resp, err := t.proxy.forwardRequestWithRetry(req.Context(), forwarded, method, func() io.Reader { return bytes.NewReader(body) }, nil)
+	_, resp, err := t.proxy.forwardRequestWithRetry(req.Context(), req, method, func() io.Reader { return bytes.NewReader(body) }, validate)
 	if err != nil {
 		return nil, t.refuse(&UpstreamListingRefusalError{Cause: err, Response: nil, Answered: false})
 	}
@@ -344,7 +422,10 @@ func (t *upstreamListingTransport) RoundTrip(req *http.Request) (*http.Response,
 		}
 	}
 
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+	// Clients reinitialize on HTTP 404 only for their own session. A detached
+	// discovery session expiring says nothing about the caller's session.
+	expired := callerSession && resp.StatusCode == http.StatusNotFound
+	if expired || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		o11y.NoLogDefer(resp.Body.Close)
 
 		refused := new(http.Response)
@@ -353,11 +434,14 @@ func (t *upstreamListingTransport) RoundTrip(req *http.Request) (*http.Response,
 		return nil, t.refuse(&UpstreamListingRefusalError{Cause: nil, Response: refused, Answered: true})
 	}
 
-	if t.proxy.JudgeListingAnswers {
+	// A gateway member needs the upstream backoff even when request
+	// outcome recording is disabled.
+	retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError
+	if t.proxy.JudgeListingAnswers || (t.proxy.KeepRateLimitStatus && retryable) {
 		if !replyOwed {
 			method = ""
 		}
-		sent := req.Header
+		sent := fallbackHeader
 		if resp.Request != nil {
 			sent = resp.Request.Header
 		}

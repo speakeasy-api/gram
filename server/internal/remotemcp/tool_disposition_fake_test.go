@@ -26,7 +26,7 @@ func (f fakeToolDispositionResolver) ToolCatalog(_ context.Context, _, _ string)
 	return f.dispositions, f.err
 }
 
-func (f fakeToolDispositionResolver) RecordMissingTools(_ context.Context, _, _, _ string, _ []tooldisposition.ToolRecord) error {
+func (f fakeToolDispositionResolver) RecordMissingTools(_ context.Context, _, _, _ string, _ tooldisposition.ExpectedBackend, _ []tooldisposition.ToolRecord) error {
 	return f.err
 }
 

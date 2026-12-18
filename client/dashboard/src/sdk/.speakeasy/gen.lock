@@ -964,6 +964,7 @@ trackedFiles:
   src/models/components/addmetamcpmemberform.ts: {}
   src/models/components/addopenapiv3deploymentassetform.ts: {}
   src/models/components/addpluginserverform.ts: {}
+  src/models/components/addtoolmetadatabatchrequestbody.ts: {}
   src/models/components/addtoolmetadatabatchresult.ts: {}
   src/models/components/adminopenrouterkey.ts: {}
   src/models/components/admittedworkloadsubjectpolicy.ts: {}
@@ -14188,7 +14189,7 @@ examples:
   setMcpServerToolMetadataBatch:
     speakeasy-default-set-mcp-server-tool-metadata-batch:
       requestBody:
-        application/json: {"mcp_server_id": "3e832775-762e-4b37-b211-0b8ad619a1e4", "tools": []}
+        application/json: {"mcp_server_id": "3e832775-762e-4b37-b211-0b8ad619a1e4", "preserve_unlisted": false, "tools": []}
       responses:
         "200":
           application/json: {"deleted": 214975, "tools": [{"created_at": "2025-12-23T08:01:29.677Z", "mcp_server_id": "2252fa7f-0fa9-42ea-aa73-f632f91f0be4", "tool_name": "<value>", "updated_at": "2026-09-24T09:02:48.001Z"}]}

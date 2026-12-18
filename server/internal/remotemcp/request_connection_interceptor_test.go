@@ -580,7 +580,7 @@ func TestToolsCallConnections_SkippedToolLookupIsCountedNotRecorded(t *testing.T
 	store, catalog, listings, reader := newUnknownToolCatalog(t)
 	ctx := blockDestructiveContext(t)
 	// Another key on the same stripe started the cooldown.
-	catalog.refreshes.stripe(toolCatalogRefreshKey(ctx, catalogTestServerID)).Store(&toolCatalogRefreshClaim{key: "another caller", started: catalog.refreshes.now().UnixNano()})
+	catalog.refreshes.stripe(toolCatalogRefreshKey(ctx, catalogTestServerID, "")).Store(&toolCatalogRefreshClaim{key: "another caller", started: catalog.refreshes.now().UnixNano()})
 
 	unknownToolCall(ctx, t, rec, store, catalog)
 

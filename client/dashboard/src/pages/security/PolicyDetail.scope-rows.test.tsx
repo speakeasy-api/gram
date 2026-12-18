@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
     toolsetId?: string;
     remoteMcpServerId?: string;
     tunneledMcpServerId?: string;
+    unproxiedMcpServerId?: string;
   }>,
   extraMetaMcpServers: [] as Array<{
     id: string;
@@ -193,12 +194,19 @@ vi.mock("@gram/client/react-query/mcpServers.js", () => ({
           slug: "docs-mcp",
           remoteMcpServerId: "remote-1",
         },
-        // Tunneled: never records tool metadata, so it can't be discovered.
+        // Tunneled: its tools come from discovered metadata too.
         {
           id: "55555555-5555-4555-8555-555555555555",
           name: "Tunnel MCP",
           slug: "tunnel-mcp",
           tunneledMcpServerId: "tunnel-1",
+        },
+        // Unproxied: never records tool metadata, so it can't be discovered.
+        {
+          id: "88888888-8888-4888-8888-888888888888",
+          name: "Vendor MCP",
+          slug: "vendor-mcp",
+          unproxiedMcpServerId: "unproxied-1",
         },
         // Remote-backed, but its tool metadata query fails (see the
         // listMcpServerToolMetadata mock below).
@@ -1470,11 +1478,26 @@ describe("PolicyMCPScopePicker all-server selection", () => {
     expect(screen.queryByRole("link", { name: /Discover tools/ })).toBeNull();
   });
 
-  it("does not point servers that never record tools at discovery", () => {
+  it("points tunneled servers with no discovered tools at Inspect discovery", async () => {
     render(<ScopePickerHarness />);
 
     fireEvent.click(screen.getByRole("button", { name: /Tunnel MCP/ }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tunnel MCP" }));
+
+    expect(
+      await screen.findByText(/^No tools discovered yet\. MCP tools need/),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Discover tools on Tunnel MCP" })
+        .getAttribute("href"),
+    ).toBe("/org/projects/test-project/mcp/tunnel-mcp/inspect");
+  });
+
+  it("does not point servers that never record tools at discovery", () => {
+    render(<ScopePickerHarness />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Vendor MCP/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Vendor MCP" }));
 
     expect(
       screen.getByText(

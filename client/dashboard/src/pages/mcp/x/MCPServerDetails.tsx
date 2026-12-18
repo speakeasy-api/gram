@@ -325,13 +325,15 @@ export default function MCPServerDetails(): JSX.Element | null {
                 level="page"
               >
                 {/* Reads gate on the toolset id like the API; grants key on the server id that endpoint calls check. */}
-                {mcpServer.remoteMcpServerId ? (
+                {mcpServer.remoteMcpServerId ||
+                mcpServer.tunneledMcpServerId ? (
                   <RemoteTeamAccessTab server={mcpServer} />
                 ) : (
                   <MCPTeamAccessTab
                     resourceId={mcpServer.id}
                     serverName={mcpServer.name ?? undefined}
                     tools={hostedToolset?.tools}
+                    publicEndpoint={mcpServer.visibility === "public"}
                   />
                 )}
               </RequireScope>

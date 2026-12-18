@@ -45,11 +45,11 @@ export interface Server {
    */
   dynamicTools: boolean;
   /**
-   * True for servers backed by a remote MCP server (they have a
-   * remote_mcp_server_id). Only these carry stored tool metadata — the
-   * `listToolMetadata` endpoint rejects everything else — so the "Specific
-   * tools" picker fetches their tools from the metadata table on demand.
-   * Tunneled-backed dynamic servers are false here: they cannot be
+   * True for servers backed by a remote or tunneled MCP server (they have a
+   * remote_mcp_server_id or tunneled_mcp_server_id). Only these carry stored
+   * tool metadata — the `listToolMetadata` endpoint rejects everything else —
+   * so the "Specific tools" picker fetches their tools from the metadata
+   * table on demand. Unproxied dynamic servers are false here: they cannot be
    * individually permissioned and stay a non-selectable row.
    */
   remoteBacked: boolean;
@@ -58,6 +58,11 @@ export interface Server {
    * fronts keeps its own tool grants.
    */
   gateway?: boolean;
+  /**
+   * True when the server's direct MCP endpoint has public visibility and
+   * therefore serves tools without authentication or per-tool RBAC enforcement.
+   */
+  publicEndpoint?: boolean;
 }
 
 export interface ServerGroup {
@@ -72,9 +77,10 @@ export interface McpServerRow {
   projectId: string;
   name?: string | undefined;
   slug?: string | undefined;
+  visibility?: string | undefined;
   toolsetId?: string | undefined;
-  /** Present only for remote-MCP-backed servers; absent for tunneled ones. */
   remoteMcpServerId?: string | undefined;
+  tunneledMcpServerId?: string | undefined;
 }
 
 /** See the GRANT ID INVARIANT at the top of this file. */
@@ -96,9 +102,9 @@ export function mcpServerDisplayName(row: McpServerRow): string {
  * - toolset-backed rows whose toolset entry is absent (e.g. filtered out for
  *   having no visible tools) are added with empty tools, still grantable at
  *   the server level;
- * - remote/tunneled rows are added with `dynamicTools: true`, with
- *   `remoteBacked` set only for remote-MCP-backed rows (tunneled ones cannot
- *   carry tool metadata).
+ * - remote/tunneled/unproxied rows are added with `dynamicTools: true`, with
+ *   `remoteBacked` set for remote- and tunneled-backed rows (unproxied ones
+ *   cannot carry tool metadata).
  * Does not mutate the input groups; groups left with no servers are dropped.
  */
 export function mergeMcpServersIntoGroups(
@@ -132,6 +138,9 @@ export function mergeMcpServersIntoGroups(
         } else if (!existing.mcpServerIds) {
           existing.mcpServerIds = ids;
         }
+        if (row.visibility === "public") {
+          existing.publicEndpoint = true;
+        }
       }
       continue;
     }
@@ -155,7 +164,8 @@ export function mergeMcpServersIntoGroups(
       mcpSlug: undefined,
       tools: [],
       dynamicTools: !row.toolsetId,
-      remoteBacked: !!row.remoteMcpServerId,
+      remoteBacked: !!(row.remoteMcpServerId || row.tunneledMcpServerId),
+      ...(row.visibility === "public" ? { publicEndpoint: true } : {}),
     };
     group.servers.push(server);
     byGrantId.set(id, server);

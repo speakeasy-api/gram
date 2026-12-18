@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/tooldisposition"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
@@ -179,6 +182,7 @@ type toolCatalogSync struct {
 	organizationID string
 	mcpServerID    string
 	projectID      string
+	backend        tooldisposition.ExpectedBackend
 
 	// metrics counts refusals the upstream was not asked about; nil counts nothing.
 	metrics *ProxyMetrics
@@ -186,6 +190,9 @@ type toolCatalogSync struct {
 	// listUpstream returns the upstream's whole unfiltered tool list using the
 	// credentials of the given request.
 	listUpstream func(context.Context, *http.Request) ([]*mcp.Tool, error)
+	// listSession verifies the tool in the execution session, never in the
+	// detached discovery session used to seed missing catalog entries.
+	listSession func(context.Context, *http.Request) ([]*mcp.Tool, error)
 }
 
 // callDisposition returns the disposition to enforce for a tools/call, recording
@@ -211,14 +218,14 @@ func (c *toolCatalogSync) callDisposition(ctx context.Context, call *proxy.Tools
 	// Cloned because the shared refresh can outlive this request's handler.
 	userRequest := call.UserRequest.UserHTTPRequest.Clone(context.WithoutCancel(ctx))
 
-	refreshKey := toolCatalogRefreshKey(ctx, c.mcpServerID)
+	refreshKey := toolCatalogRefreshKey(ctx, c.mcpServerID, c.backend.SourceID())
 
 	outcome, err := c.refreshes.run(ctx, refreshKey, func(refreshCtx context.Context) error {
 		tools, err := c.listUpstream(refreshCtx, userRequest)
 		if err != nil {
 			return fmt.Errorf("list upstream tools: %w", err)
 		}
-		if err := c.store.RecordMissingTools(refreshCtx, c.organizationID, c.mcpServerID, c.projectID, toolRecordsFromSDK(tools)); err != nil {
+		if err := c.store.RecordMissingTools(refreshCtx, c.organizationID, c.mcpServerID, c.projectID, c.backend, toolRecordsFromSDK(tools)); err != nil {
 			return fmt.Errorf("record upstream tools: %w", err)
 		}
 		return nil
@@ -243,25 +250,73 @@ func (c *toolCatalogSync) callDisposition(ctx context.Context, call *proxy.Tools
 	return "", errToolNotOnUpstream
 }
 
+var errTunnelReadOnlyUnverified = &proxy.RejectError{
+	Code:    proxy.RejectCodeForbidden,
+	Message: "The server no longer confirms this tool is read-only. Review its annotations in Inspect.",
+	Data:    nil,
+}
+
+type readOnlyTunnelCallKey struct{}
+
+// WithReadOnlyTunnelCall carries the gateway's original requirement through
+// dispatch, even if the catalog changes while the caller dials the member.
+func WithReadOnlyTunnelCall(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readOnlyTunnelCallKey{}, true)
+}
+
+// liveTunnelDisposition uses this caller's credentials. Never write the result
+// back: the stored classification can be an intentional operator restriction.
+func (c *toolCatalogSync) liveTunnelDisposition(ctx context.Context, call *proxy.ToolsCallRequest) (string, error) {
+	if call.UserRequest == nil || call.UserRequest.UserHTTPRequest == nil || c.listSession == nil {
+		return "", errToolCatalogRefreshUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, toolCatalogRefreshTimeout)
+	defer cancel()
+	ctx = proxy.WithSessionTool(ctx, call.Params.Name, call.Params.Meta)
+	tools, err := c.listSession(ctx, call.UserRequest.UserHTTPRequest)
+	if err != nil {
+		return "", fmt.Errorf("verify tunnel tool: %w", err)
+	}
+	match := proxy.UniqueSessionTool(tools, call.Params.Name)
+	if match == nil {
+		return "", errToolNotOnUpstream
+	}
+	a := match.Annotations
+	if a == nil {
+		return authz.DispositionUnannotated, nil
+	}
+	disposition, _ := authz.DispositionFromHints(&a.ReadOnlyHint, a.DestructiveHint, &a.IdempotentHint, a.OpenWorldHint)
+	return disposition, nil
+}
+
 // toolCatalogRefreshKey scopes shared lookups and cooldowns to one caller on one
-// server, because a lookup runs with that caller's outbound credential. Assistants,
-// device agents and principal credentials have no user id, so the authenticated
-// actor comes first.
-func toolCatalogRefreshKey(ctx context.Context, mcpServerID string) string {
+// server and backend generation, because a lookup runs with that caller's
+// outbound credential and a backend switch must not inherit the prior backend's
+// cooldown. Assistants, device agents and principal credentials have no user id,
+// so the authenticated actor comes first.
+func toolCatalogRefreshKey(ctx context.Context, mcpServerID, backendSourceID string) string {
+	scope := mcpServerID
+	if backendSourceID != "" {
+		scope = mcpServerID + "\x00" + backendSourceID
+	}
 	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok {
-		return mcpServerID + "\x00" + actor.String()
+		return scope + "\x00" + actor.String()
 	}
 	if authCtx, ok := contextvalues.GetAuthContext(ctx); ok && authCtx != nil {
-		return mcpServerID + "\x00" + authCtx.UserID
+		return scope + "\x00" + authCtx.UserID
 	}
-	return mcpServerID
+	return scope
 }
 
 // recordListed adds tools from an unfiltered tools/list response that the catalog
 // has no entry for, and writes nothing when every tool already has one.
 func (c *toolCatalogSync) recordListed(ctx context.Context, list *proxy.ToolsListResponse) error {
-	if len(list.Result.Tools) > proxy.MaxUpstreamToolListSize {
-		return fmt.Errorf("record listed tools: upstream exceeded the %d-tool limit", proxy.MaxUpstreamToolListSize)
+	limit := proxy.MaxUpstreamToolListSize
+	if c.backend.TunneledMCPServerID != "" {
+		limit = proxy.MaxTunnelToolListSize
+	}
+	if len(list.Result.Tools) > limit {
+		return fmt.Errorf("record listed tools: upstream exceeded the %d-tool limit", limit)
 	}
 
 	catalog, err := c.store.ToolCatalog(ctx, c.mcpServerID, c.projectID)
@@ -298,10 +353,85 @@ func (c *toolCatalogSync) recordListed(ctx context.Context, list *proxy.ToolsLis
 			missing = append(missing, tool)
 		}
 	}
-	if err := c.store.RecordMissingTools(ctx, c.organizationID, c.mcpServerID, c.projectID, missing); err != nil {
+	if err := c.store.RecordMissingTools(ctx, c.organizationID, c.mcpServerID, c.projectID, c.backend, missing); err != nil {
 		return fmt.Errorf("record listed tools: %w", err)
 	}
 	return nil
+}
+
+// toolsListCatalogRecorderInterceptor records missing tools from a gateway's
+// upstream tools/list on a public remote or tunneled member without applying
+// private per-tool RBAC, so gateway discovery initializes dispositions for
+// execute_read_only_tool while direct anonymous public traffic cannot trigger
+// catalog writes.
+type toolsListCatalogRecorderInterceptor struct {
+	logger  *slog.Logger
+	catalog *toolCatalogSync
+}
+
+var _ proxy.ToolsListResponseInterceptor = (*toolsListCatalogRecorderInterceptor)(nil)
+
+func (i *toolsListCatalogRecorderInterceptor) Name() string {
+	return "tools-list-catalog-recorder"
+}
+
+func (i *toolsListCatalogRecorderInterceptor) InterceptToolsListResponse(ctx context.Context, list *proxy.ToolsListResponse) error {
+	if i.catalog == nil || list == nil || list.Result == nil || len(list.Result.Tools) == 0 {
+		return nil
+	}
+	// Public gateway discovery can list more tools than the automatic catalog
+	// accepts. Leave those inventories to the gateway's own consent limit;
+	// never record a partial list or relax the private enforcement path.
+	if len(list.Result.Tools) > proxy.MaxUpstreamToolListSize {
+		return nil
+	}
+	if err := i.catalog.recordListed(ctx, list); err != nil {
+		// Public discovery does not authorize calls. A failed catalog update
+		// must not hide a valid listing; read-only execution still fails closed.
+		i.logger.WarnContext(ctx, "record public gateway tool metadata", attr.SlogMcpServerID(i.catalog.mcpServerID), attr.SlogError(err))
+	}
+	return nil
+}
+
+// Public gateway members do not run private RBAC, but must still honor the
+// gateway's read-only requirement in the exact session used for dispatch.
+type publicTunnelReadOnlyInterceptor struct {
+	catalog *toolCatalogSync
+}
+
+func (*publicTunnelReadOnlyInterceptor) Name() string { return "public-tunnel-read-only" }
+
+func (i *publicTunnelReadOnlyInterceptor) InterceptToolsCallRequest(ctx context.Context, call *proxy.ToolsCallRequest) error {
+	if ctx.Value(readOnlyTunnelCallKey{}) != true {
+		return nil
+	}
+	live, err := i.catalog.liveTunnelDisposition(ctx, call)
+	if err != nil {
+		return err
+	}
+	if live != authz.DispositionReadOnly {
+		return errTunnelReadOnlyUnverified
+	}
+	return nil
+}
+
+// PinCatalogListingTransport snapshots p's current forwarding configuration for
+// any attached cold tool-catalog refresh, so per-call outcome hooks attached to
+// p afterwards (such as gateway member round-tripper state) are not inherited
+// or raced when a detached refresh outlives a canceled call.
+func PinCatalogListingTransport(p *proxy.Proxy) {
+	if p == nil {
+		return
+	}
+	isolated := p.ForwardingCopy()
+	// Only cold discovery can outlive the call. Synchronous verification
+	// must keep the execution proxy's retry and rejection hooks so failures
+	// carry the member's challenge and the call inherits the verified route.
+	for _, interceptor := range p.ToolsCallRequestInterceptors {
+		if authzInterceptor, ok := interceptor.(*ToolsCallAuthzInterceptor); ok && authzInterceptor.catalog != nil {
+			authzInterceptor.catalog.listUpstream = isolated.ListUpstreamTools
+		}
+	}
 }
 
 // wireToolList decodes the annotations of a tools/list result with every hint as

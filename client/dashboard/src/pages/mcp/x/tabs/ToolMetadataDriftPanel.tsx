@@ -4,12 +4,15 @@ import { Text } from "@/components/ui/Text";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { RefreshCw } from "lucide-react";
+import { useState } from "react";
 import {
   type FieldChange,
   type MetadataField,
   type ToolDrift,
 } from "./toolMetadataSync";
+import type { SyncToolMetadataOptions } from "./useSyncToolMetadata";
 
 const FIELD_LABELS: Record<MetadataField, string> = {
   title: "Title",
@@ -69,12 +72,15 @@ export function ToolMetadataDriftPanel({
   isSyncing,
 }: {
   drift: ToolDrift[];
-  onSync: () => void;
+  onSync: (options?: SyncToolMetadataOptions) => void;
   isSyncing: boolean;
 }): JSX.Element | null {
+  const [removeUnlisted, setRemoveUnlisted] = useState(false);
+
   if (drift.length === 0) return null;
 
   const removing = drift.filter((d) => d.kind === "removed").length;
+  const willRemove = removing > 0 && removeUnlisted;
 
   return (
     <div className="border-border mb-5 border">
@@ -82,13 +88,22 @@ export function ToolMetadataDriftPanel({
         <Text small as="p" className="text-muted-foreground">
           Syncing saves what the server lists now, for everyone in this project.
           {removing > 0 ? (
-            <>
-              {" "}
-              <span className="text-destructive">
-                It removes {removing} {removing === 1 ? "tool" : "tools"} the
-                server no longer lists.
-              </span>
-            </>
+            willRemove ? (
+              <>
+                {" "}
+                <span className="text-destructive">
+                  It removes {removing} {removing === 1 ? "tool" : "tools"} not
+                  listed in this session.
+                </span>
+              </>
+            ) : (
+              <>
+                {" "}
+                {removing} {removing === 1 ? "tool" : "tools"} not listed in
+                this session (for example when hidden by session consent or
+                caller permissions) will be kept unless selected below.
+              </>
+            )
           ) : null}
         </Text>
         <SimpleTooltip tooltip="Updates Speakeasy's saved copy of these tools and their labels, such as read-only and destructive, to match the server.">
@@ -97,7 +112,7 @@ export function ToolMetadataDriftPanel({
             size="sm"
             className="font-sans text-[13px] font-medium tracking-normal normal-case"
             disabled={isSyncing}
-            onClick={onSync}
+            onClick={() => onSync({ removeUnlisted: willRemove })}
           >
             <Button.LeftIcon>
               {isSyncing ? (
@@ -113,9 +128,27 @@ export function ToolMetadataDriftPanel({
         </SimpleTooltip>
       </div>
 
+      {removing > 0 ? (
+        <label className="border-border text-muted-foreground flex cursor-pointer items-center gap-2 border-b px-4 py-2 text-xs">
+          <Checkbox
+            checked={removeUnlisted}
+            disabled={isSyncing}
+            onCheckedChange={(checked) => setRemoveUnlisted(checked === true)}
+          />
+          <span>
+            Also remove {removing} {removing === 1 ? "tool" : "tools"} not
+            listed in this session
+          </span>
+        </label>
+      ) : null}
+
       <ul className="divide-border divide-y">
         {drift.map((entry) => (
-          <DriftRow key={entry.toolName} entry={entry} />
+          <DriftRow
+            key={entry.toolName}
+            entry={entry}
+            willRemove={willRemove}
+          />
         ))}
       </ul>
     </div>
@@ -128,7 +161,13 @@ export function ToolMetadataDriftPanel({
  * column scrolls rather than wrapping so a tool with several changed hints
  * still occupies a single line.
  */
-function DriftRow({ entry }: { entry: ToolDrift }): JSX.Element {
+function DriftRow({
+  entry,
+  willRemove,
+}: {
+  entry: ToolDrift;
+  willRemove: boolean;
+}): JSX.Element {
   return (
     <li className="hover:bg-muted/50 grid grid-cols-[0.75rem_minmax(0,14rem)_minmax(0,1fr)] items-baseline gap-x-3 px-4 py-1.5 transition-colors">
       <DriftMarker kind={entry.kind} />
@@ -138,9 +177,10 @@ function DriftRow({ entry }: { entry: ToolDrift }): JSX.Element {
         as="span"
         className={cn(
           "truncate",
-          // The name itself is struck through when the tool is going away, so
-          // the row reads as a deletion without needing to spell it out.
-          entry.kind === "removed" && "text-muted-foreground line-through",
+          entry.kind === "removed" &&
+            (willRemove
+              ? "text-muted-foreground line-through"
+              : "text-muted-foreground"),
         )}
         title={entry.toolName}
       >
@@ -155,9 +195,12 @@ function DriftRow({ entry }: { entry: ToolDrift }): JSX.Element {
         </span>
       ) : entry.kind === "new" ? (
         // Worth saying, because it already happened without the user asking.
-        // A removal needs no gloss — the marker is the whole story.
         <Text muted small as="span" className="truncate">
           recorded automatically
+        </Text>
+      ) : !willRemove ? (
+        <Text muted small as="span" className="truncate">
+          not listed in this session · kept unless selected above
         </Text>
       ) : null}
     </li>

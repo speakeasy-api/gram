@@ -24,7 +24,7 @@ import (
 // RBAC is also skipped — see the conditional attach in
 // [ProxyManager.BuildTarget].
 //
-// The check carries both the tool-name and `disposition` dimensions. The
+// Calls authorized by tool name alone need no tunnel listing. Otherwise the
 // disposition comes from the tool catalog via the injected
 // [ToolDispositionResolver]. With a [toolCatalogSync] attached, a tool missing
 // from the catalog is looked up on the upstream and recorded before the check
@@ -88,21 +88,56 @@ func (i *ToolsCallAuthzInterceptor) InterceptToolsCallRequest(ctx context.Contex
 		return nil
 	}
 
-	// Fail closed: a resolution failure rejects the call rather than falling
-	// back to the empty disposition, which would relax an annotation-scoped
-	// grant exactly when the metadata store is unavailable. This is an internal
-	// failure, not a permission denial, so it surfaces as-is (any interceptor
-	// error aborts the call) rather than through the "you lack access" message.
+	server := authz.MCPServer(authz.MCPServerIDFrom(i.mcpServerID), authz.ProjectIDFrom(i.projectID))
+	name := strings.TrimSpace(call.Params.Name)
+	tunneled := i.catalog != nil && i.catalog.backend.TunneledMCPServerID != ""
+	readOnlyRequired := ctx.Value(readOnlyTunnelCallKey{}) == true
+	if tunneled && !readOnlyRequired {
+		// An unknown disposition cannot satisfy a disposition-specific grant
+		// and is covered by any applicable disposition block. Only skip both
+		// listings if this exact tool is allowed without annotations.
+		check := server.ToolCall(name, "")
+		decision, err := i.authz.Decide(authz.WithoutChallenges(ctx), check)
+		if err != nil {
+			return fmt.Errorf("check tunnel tool access without annotations: %w", err)
+		}
+		if decision.AllAllowed {
+			if err := i.authz.Require(ctx, check); err != nil {
+				return fmt.Errorf("authorize remote MCP tool call: %w", mcpaccess.ToolPermissionDenied(err))
+			}
+			return nil
+		}
+	}
+
 	disposition, err := i.resolveDisposition(ctx, call)
 	if err != nil {
 		return fmt.Errorf("resolve remote MCP tool disposition: %w", err)
 	}
-
-	err = i.authz.Require(ctx, authz.MCPServer(authz.MCPServerIDFrom(i.mcpServerID), authz.ProjectIDFrom(i.projectID)).ToolCall(strings.TrimSpace(call.Params.Name), disposition))
-	if err != nil {
+	if err := i.authz.Require(ctx, server.ToolCall(name, disposition)); err != nil {
 		return fmt.Errorf("authorize remote MCP tool call: %w", mcpaccess.ToolPermissionDenied(err))
 	}
+	if !tunneled {
+		return nil
+	}
 
+	// The gateway may have read an earlier catalog before dialing this tunnel.
+	if readOnlyRequired && disposition != authz.DispositionReadOnly {
+		return errTunnelReadOnlyUnverified
+	}
+	live, err := i.catalog.liveTunnelDisposition(ctx, call)
+	if err != nil {
+		return err
+	}
+	if live == disposition {
+		return nil
+	}
+	if readOnlyRequired {
+		return errTunnelReadOnlyUnverified
+	}
+	// Neither an upstream change nor a stored grant alone can expand access.
+	if err := i.authz.Require(ctx, server.ToolCall(name, live)); err != nil {
+		return fmt.Errorf("authorize live tunnel tool: %w", mcpaccess.ToolPermissionDenied(err))
+	}
 	return nil
 }
 

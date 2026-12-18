@@ -2451,6 +2451,9 @@ func (p *Proxy) answerUpstreamListingRefusal(
 ) error {
 	if refusal.Cause != nil {
 		if answer, ok := errors.AsType[*UpstreamAnswerError](refusal.Cause); ok {
+			if delay := answer.Header.Get("Retry-After"); p.KeepRateLimitStatus && delay != "" {
+				w.Header().Set("Retry-After", delay)
+			}
 			*responseBytes = p.writeUpstreamAnswer(ctx, w, span, id, answer, listingAnswerStatus(answer.StatusCode, id))
 			return nil
 		}

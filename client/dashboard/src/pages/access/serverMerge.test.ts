@@ -91,21 +91,23 @@ describe("mergeMcpServersIntoGroups", () => {
     });
   });
 
-  it("marks remoteBacked only for rows with a remote_mcp_server_id", () => {
+  it("marks remoteBacked for remote and tunneled rows, but not unproxied rows", () => {
     const merged = mergeMcpServersIntoGroups(
       [],
       [
         row({ id: "remote-1", remoteMcpServerId: "rmt-1" }),
-        row({ id: "tunneled-1" }),
+        row({ id: "tunneled-1", tunneledMcpServerId: "tun-1" }),
+        row({ id: "unproxied-1" }),
       ],
       projectNames,
     );
     const servers = merged[0]!.servers;
-    // Remote-backed servers carry a metadata table; tunneled ones don't, so
-    // only the former should drive the metadata-backed tool picker.
+    // Remote- and tunneled-backed servers carry stored tool metadata; unproxied
+    // dynamic servers do not.
     expect(servers).toMatchObject([
       { id: "remote-1", dynamicTools: true, remoteBacked: true },
-      { id: "tunneled-1", dynamicTools: true, remoteBacked: false },
+      { id: "tunneled-1", dynamicTools: true, remoteBacked: true },
+      { id: "unproxied-1", dynamicTools: true, remoteBacked: false },
     ]);
   });
 
@@ -186,6 +188,40 @@ describe("mergeMcpServersIntoGroups", () => {
       projectNames,
     );
     expect(merged).toEqual([]);
+  });
+
+  it("marks publicEndpoint only on public rows so grant pickers can warn that grants do not restrict the public endpoint", () => {
+    const merged = mergeMcpServersIntoGroups(
+      [group("p1", [toolsetServer("ts-public"), toolsetServer("ts-private")])],
+      [
+        row({
+          id: "tun-pub",
+          tunneledMcpServerId: "tun-1",
+          visibility: "public",
+        }),
+        row({
+          id: "tun-priv",
+          tunneledMcpServerId: "tun-2",
+          visibility: "private",
+        }),
+        row({
+          id: "srv-ts-pub",
+          toolsetId: "ts-public",
+          visibility: "public",
+        }),
+        row({
+          id: "srv-ts-priv",
+          toolsetId: "ts-private",
+          visibility: "private",
+        }),
+      ],
+      projectNames,
+    );
+    const byId = new Map(merged[0]!.servers.map((s) => [s.id, s]));
+    expect(byId.get("tun-pub")?.publicEndpoint).toBe(true);
+    expect(byId.get("tun-priv")?.publicEndpoint).toBeUndefined();
+    expect(byId.get("ts-public")?.publicEndpoint).toBe(true);
+    expect(byId.get("ts-private")?.publicEndpoint).toBeUndefined();
   });
 
   it("does not mutate the input groups", () => {

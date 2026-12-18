@@ -167,9 +167,10 @@ func (s *Service) SetToolMetadataBatch(ctx context.Context, payload *gen.SetTool
 	}
 
 	rows, err := txRepo.SetMCPServerToolMetadata(ctx, repo.SetMCPServerToolMetadataParams{
-		Tools:       toolsJSON,
-		ProjectID:   *authCtx.ProjectID,
-		McpServerID: serverID,
+		PreserveUnlisted: payload.PreserveUnlisted,
+		Tools:            toolsJSON,
+		ProjectID:        *authCtx.ProjectID,
+		McpServerID:      serverID,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -567,9 +568,10 @@ func (s *Service) logToolMetadataChange(
 // loadMCPServerForToolMetadata resolves the server every tool metadata method
 // operates on, and rejects the ones that can never hold metadata.
 //
-// Tool metadata backs disposition-aware RBAC for remote-backed servers.
-// Toolset-backed servers already persist annotation hints on their tool
-// definition tables, so storing a second copy here is disallowed. Reads are
+// Tool metadata backs disposition-aware RBAC for remote- and tunneled-backed
+// servers. Toolset-backed servers already persist annotation hints on their
+// tool definition tables, and unproxied servers are never proxied by
+// Speakeasy, so storing tool metadata for them here is disallowed. Reads are
 // rejected on the same terms: answering 200 with an empty list would read as
 // "none recorded yet" and invite a write that is itself rejected.
 //
@@ -593,8 +595,8 @@ func loadMCPServerForToolMetadata(
 		return repo.McpServer{}, oops.E(oops.CodeUnexpected, err, "get mcp server").LogError(ctx, logger)
 	}
 
-	if !server.RemoteMcpServerID.Valid {
-		return repo.McpServer{}, oops.E(oops.CodeInvalid, nil, "tool metadata is only supported for MCP servers backed by a remote MCP server").LogError(ctx, logger)
+	if !server.RemoteMcpServerID.Valid && !server.TunneledMcpServerID.Valid {
+		return repo.McpServer{}, oops.E(oops.CodeInvalid, nil, "tool metadata is only supported for MCP servers backed by a remote or tunneled MCP server").LogError(ctx, logger)
 	}
 
 	return server, nil

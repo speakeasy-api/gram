@@ -51,16 +51,18 @@ type PickerServer = {
   toolsError: boolean;
   /** Where the tool list comes from. "discovered" tools are recorded when the
    *  server's Inspect tab lists them, so an empty list means "not discovered
-   *  yet". "unlisted" servers (tunneled, unproxied) never record their tools. */
+   *  yet". "unlisted" servers (unproxied) never record their tools. */
   toolSource: "toolset" | "discovered" | "unlisted";
 };
 
 function toolSourceFor(server: {
   toolsetId?: string;
   remoteMcpServerId?: string;
+  tunneledMcpServerId?: string;
 }): PickerServer["toolSource"] {
   if (server.toolsetId) return "toolset";
-  if (server.remoteMcpServerId) return "discovered";
+  if (server.remoteMcpServerId || server.tunneledMcpServerId)
+    return "discovered";
   return "unlisted";
 }
 
@@ -116,7 +118,9 @@ export function PolicyMCPScopePicker({
   );
   const concreteServers = serversQuery.data?.mcpServers ?? [];
   const remoteServers = concreteServers.filter(
-    (server) => !server.toolsetId && !!server.remoteMcpServerId,
+    (server) =>
+      !server.toolsetId &&
+      !!(server.remoteMcpServerId || server.tunneledMcpServerId),
   );
   const metadataQueries = useQueries({
     queries: remoteServers.map((server) => ({

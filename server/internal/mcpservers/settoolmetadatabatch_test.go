@@ -40,8 +40,8 @@ func createRemoteBackedMcpServer(t *testing.T, ctx context.Context, ti *testInst
 	return created.ID
 }
 
-// createToolsetBackedMcpServer creates the kind of server that can never hold
-// tool metadata, so every method can assert it is turned away.
+// createToolsetBackedMcpServer creates a toolset-backed server that can never
+// hold tool metadata, so every method can assert it is turned away.
 func createToolsetBackedMcpServer(t *testing.T, ctx context.Context, ti *testInstance) string {
 	t.Helper()
 
@@ -58,6 +58,56 @@ func createToolsetBackedMcpServer(t *testing.T, ctx context.Context, ti *testIns
 		RemoteMcpServerID: nil,
 		ToolsetID:         &toolsetID,
 		Visibility:        types.McpServerVisibility("disabled"),
+	})
+	require.NoError(t, err)
+
+	return created.ID
+}
+
+// createTunneledBackedMcpServer creates an mcp_servers row backed by a seeded
+// tunneled MCP server and returns its ID, for tool metadata tests.
+func createTunneledBackedMcpServer(t *testing.T, ctx context.Context, ti *testInstance) string {
+	t.Helper()
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	tunneledID := seedTunneledMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	created, err := ti.service.CreateMcpServer(ctx, &gen.CreateMcpServerPayload{
+		SessionToken:        nil,
+		ApikeyToken:         nil,
+		ProjectSlugInput:    nil,
+		Name:                "tunneled tool metadata server " + uuid.NewString(),
+		EnvironmentID:       nil,
+		RemoteMcpServerID:   nil,
+		TunneledMcpServerID: &tunneledID,
+		ToolsetID:           nil,
+		Visibility:          types.McpServerVisibility("disabled"),
+	})
+	require.NoError(t, err)
+
+	return created.ID
+}
+
+// createUnproxiedBackedMcpServer creates an unproxied server that can never
+// hold tool metadata, so every method can assert it is turned away.
+func createUnproxiedBackedMcpServer(t *testing.T, ctx context.Context, ti *testInstance) string {
+	t.Helper()
+
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+
+	unproxiedID := seedUnproxiedMcpServer(t, ctx, ti.conn, *authCtx.ProjectID).String()
+	created, err := ti.service.CreateMcpServer(withStaffEmail(t, ctx), &gen.CreateMcpServerPayload{
+		SessionToken:         nil,
+		ApikeyToken:          nil,
+		ProjectSlugInput:     nil,
+		Name:                 "unproxied backed server " + uuid.NewString(),
+		EnvironmentID:        nil,
+		RemoteMcpServerID:    nil,
+		UnproxiedMcpServerID: &unproxiedID,
+		ToolsetID:            nil,
+		Visibility:           types.McpServerVisibility("disabled"),
 	})
 	require.NoError(t, err)
 
@@ -172,6 +222,46 @@ func TestSetToolMetadataBatch_UpsertsAndDeletes(t *testing.T) {
 	require.Nil(t, listed.Tools[1].DestructiveHint)
 	require.Nil(t, listed.Tools[1].IdempotentHint)
 	require.Nil(t, listed.Tools[1].OpenWorldHint)
+}
+
+func TestSetToolMetadataBatch_PreserveUnlisted(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+	serverID := createRemoteBackedMcpServer(t, ctx, ti)
+	_, err := ti.service.SetToolMetadataBatch(ctx, &gen.SetToolMetadataBatchPayload{
+		McpServerID: serverID,
+		Tools: []*gen.ToolMetadataForm{
+			{ToolName: "listed"},
+			{ToolName: "unlisted", Title: new("Old")},
+		},
+	})
+	require.NoError(t, err)
+
+	// Another operator edits an unlisted tool after Inspect prepares its sync.
+	sync := &gen.SetToolMetadataBatchPayload{
+		McpServerID:      serverID,
+		PreserveUnlisted: true,
+		Tools:            []*gen.ToolMetadataForm{{ToolName: "listed", ReadOnlyHint: new(true)}},
+	}
+	edited, err := ti.service.SetToolMetadata(ctx, &gen.SetToolMetadataPayload{
+		McpServerID:     serverID,
+		ToolName:        "unlisted",
+		Title:           new("New"),
+		DestructiveHint: new(false),
+	})
+	require.NoError(t, err)
+
+	result, err := ti.service.SetToolMetadataBatch(ctx, sync)
+	require.NoError(t, err)
+	require.Zero(t, result.Deleted)
+	require.Len(t, result.Tools, 2)
+	require.Equal(t, new(true), result.Tools[0].ReadOnlyHint)
+	require.Equal(t, edited, result.Tools[1])
+
+	listed, err := ti.service.ListToolMetadata(ctx, &gen.ListToolMetadataPayload{McpServerID: serverID})
+	require.NoError(t, err)
+	require.Equal(t, result.Tools, listed.Tools)
 }
 
 func TestSetToolMetadataBatch_NoOpUpsertSkipsUpdateEvent(t *testing.T) {
@@ -315,6 +405,114 @@ func TestSetToolMetadataBatch_RejectsToolsetBackedServer(t *testing.T) {
 	serverID := createToolsetBackedMcpServer(t, ctx, ti)
 
 	_, err := ti.service.SetToolMetadataBatch(ctx, &gen.SetToolMetadataBatchPayload{
+		McpServerID: serverID,
+		Tools: []*gen.ToolMetadataForm{
+			{ToolName: "alpha", Title: nil, ReadOnlyHint: new(true), DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
+		},
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeInvalid)
+}
+
+func TestToolMetadata_TunneledBackedServer(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+
+	serverID := createTunneledBackedMcpServer(t, ctx, ti)
+
+	added, err := ti.service.AddToolMetadataBatch(ctx, &gen.AddToolMetadataBatchPayload{
+		McpServerID: serverID,
+		Tools: []*gen.ToolMetadataForm{
+			{ToolName: "query_rows", Title: new("Query rows"), ReadOnlyHint: new(true), DestructiveHint: new(false), IdempotentHint: new(true), OpenWorldHint: new(false)},
+		},
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Len(t, added.Tools, 1)
+	require.Equal(t, new(true), added.Tools[0].ReadOnlyHint)
+
+	updated, err := ti.service.SetToolMetadata(ctx, &gen.SetToolMetadataPayload{
+		McpServerID:      serverID,
+		ToolName:         "query_rows",
+		Title:            new("Query rows updated"),
+		ReadOnlyHint:     new(true),
+		DestructiveHint:  new(false),
+		IdempotentHint:   nil,
+		OpenWorldHint:    nil,
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Equal(t, new("Query rows updated"), updated.Title)
+
+	replaced, err := ti.service.SetToolMetadataBatch(ctx, &gen.SetToolMetadataBatchPayload{
+		McpServerID: serverID,
+		Tools: []*gen.ToolMetadataForm{
+			{ToolName: "query_rows", Title: new("Query rows"), ReadOnlyHint: new(true), DestructiveHint: new(false), IdempotentHint: nil, OpenWorldHint: nil},
+			{ToolName: "mutate_rows", Title: nil, ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: nil, OpenWorldHint: nil},
+		},
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Len(t, replaced.Tools, 2)
+
+	err = ti.service.DeleteToolMetadata(ctx, &gen.DeleteToolMetadataPayload{
+		McpServerID:      serverID,
+		ToolName:         "mutate_rows",
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+
+	listed, err := ti.service.ListToolMetadata(ctx, &gen.ListToolMetadataPayload{
+		McpServerID:      serverID,
+		IncludeDeleted:   nil,
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	require.NoError(t, err)
+	require.Len(t, listed.Tools, 1)
+	require.Equal(t, "query_rows", listed.Tools[0].ToolName)
+}
+
+func TestToolMetadata_RejectsUnproxiedBackedServer(t *testing.T) {
+	t.Parallel()
+
+	ctx, ti := newTestService(t)
+
+	serverID := createUnproxiedBackedMcpServer(t, ctx, ti)
+
+	_, err := ti.service.ListToolMetadata(ctx, &gen.ListToolMetadataPayload{
+		McpServerID:      serverID,
+		IncludeDeleted:   nil,
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeInvalid)
+
+	_, err = ti.service.AddToolMetadataBatch(ctx, &gen.AddToolMetadataBatchPayload{
+		McpServerID: serverID,
+		Tools: []*gen.ToolMetadataForm{
+			{ToolName: "alpha", Title: nil, ReadOnlyHint: new(true), DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},
+		},
+		SessionToken:     nil,
+		ApikeyToken:      nil,
+		ProjectSlugInput: nil,
+	})
+	requireOopsCode(t, err, oops.CodeInvalid)
+
+	_, err = ti.service.SetToolMetadataBatch(ctx, &gen.SetToolMetadataBatchPayload{
 		McpServerID: serverID,
 		Tools: []*gen.ToolMetadataForm{
 			{ToolName: "alpha", Title: nil, ReadOnlyHint: new(true), DestructiveHint: nil, IdempotentHint: nil, OpenWorldHint: nil},

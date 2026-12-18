@@ -64,15 +64,18 @@ vi.mock("@gram/client/react-query/members.js", () => ({
 }));
 vi.mock("./access/ManageAccess", () => ({
   ManageAccess: ({
+    description,
     entries,
     rolePlugins,
     version,
   }: {
+    description: string;
     entries: { displayName: string }[];
     rolePlugins?: { name: string }[];
     version: string;
   }) => (
     <div>
+      <span>{description}</span>
       <span>{version}</span>
       {entries.map((entry) => (
         <span key={entry.displayName}>{entry.displayName}</span>
@@ -120,4 +123,22 @@ it("does not present failed audience reads as an empty distribution", () => {
 it("does not read the server's requested scopes", () => {
   render(<MCPTeamAccessTab resourceId="server-1" checkAccess={false} />);
   expect(state.scopes).not.toHaveBeenCalled();
+});
+
+it("keeps the server scope visible alongside the public endpoint warning", () => {
+  const props = {
+    resourceId: "server-1",
+    serverName: "OpenAPI Server",
+    checkAccess: false,
+  };
+  const { rerender } = render(<MCPTeamAccessTab {...props} publicEndpoint />);
+  const description =
+    "Who can use OpenAPI Server. Access given here applies to this server only.";
+  expect(screen.getByText(description)).toBeDefined();
+  expect(
+    screen.getByText(/do not restrict access to the public endpoint/),
+  ).toBeDefined();
+  rerender(<MCPTeamAccessTab {...props} />);
+  expect(screen.getByText(description)).toBeDefined();
+  expect(screen.queryByText(/This server is public/)).toBeNull();
 });

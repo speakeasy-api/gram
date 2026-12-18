@@ -99,7 +99,7 @@ func TestPrivateTunnelAssertionAudienceTracksSavedResource(t *testing.T) {
 	})
 	require.NoError(t, err)
 	seedMetaMemberConnectGrant(t, ctx, ti.conn, auth.ActiveOrganizationID, serverID)
-	gateway := &fakeTunnelGateway{t: t, agentSessionID: "test-agent", backendSessionID: "backend-session", mu: sync.Mutex{}}
+	gateway := &fakeTunnelGateway{toolNames: []string{"ping"}, t: t, agentSessionID: "test-agent", backendSessionID: "backend-session", mu: sync.Mutex{}}
 	upstream := httptest.NewServer(gateway)
 	t.Cleanup(upstream.Close)
 	require.NoError(t, ti.tunnelRoutes.Publish(ctx, tunnelID.String(), upstream.URL, time.Hour))
@@ -336,7 +336,7 @@ func TestPublicTunnelPinnedSessionNeverReceivesCallerAssertion(t *testing.T) {
 	t.Parallel()
 	issuer, _ := callerIssuerForTest(t)
 	ctx, ti := newTestMCPServiceWithCallerAssertions(t, issuer)
-	gateway := &fakeTunnelGateway{t: t, agentSessionID: "test-agent", backendSessionID: "backend-session", mu: sync.Mutex{}}
+	gateway := &fakeTunnelGateway{toolNames: []string{"ping"}, t: t, agentSessionID: "test-agent", backendSessionID: "backend-session", mu: sync.Mutex{}}
 	fixture := newPublicTunnelFixture(t, ctx, ti, gateway, true)
 	sid := initializeTunneledPublicSession(t, ti, fixture)
 	request := newTunneledPublicRequest(fixture.endpointSlug, http.MethodPost, []byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`), sid)
@@ -371,7 +371,7 @@ func TestMetaDispatchAssertionBindsPrivateTunnelMember(t *testing.T) {
 	_, err = metamcprepo.New(ti.conn).CreateMetaMCPMember(ctx, metamcprepo.CreateMetaMCPMemberParams{ProjectID: projectID, MetaMcpServerID: meta.ID, McpServerID: memberID})
 	require.NoError(t, err)
 	seedMetaMemberConnectGrant(t, ctx, ti.conn, orgID, memberID)
-	gateway := &fakeTunnelGateway{t: t, agentSessionID: "test-agent", backendSessionID: "backend-session", mu: sync.Mutex{}}
+	gateway := &fakeTunnelGateway{toolNames: []string{"ping"}, t: t, agentSessionID: "test-agent", backendSessionID: "backend-session", mu: sync.Mutex{}}
 	upstream := httptest.NewServer(gateway)
 	t.Cleanup(upstream.Close)
 	require.NoError(t, ti.tunnelRoutes.Publish(ctx, tunnelID.String(), upstream.URL, time.Hour))

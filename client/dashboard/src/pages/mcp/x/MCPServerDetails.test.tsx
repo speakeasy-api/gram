@@ -322,11 +322,33 @@ describe("Team access remote tool source states", () => {
     expect(mocks.readTools).not.toHaveBeenCalled();
   });
 
-  it("keeps tunneled servers dynamic without opening remote discovery", async () => {
+  it("loads stored and live tool metadata for tunneled servers through Team access", async () => {
     mocks.server = {
       id: "tunnel-1",
+      projectId: "project-1",
       slug: "my-server",
       tunneledMcpServerId: "source-1",
+    };
+    visit("/acme/projects/default/mcp/my-server/team-access");
+    await userEvent.click(screen.getByRole("button", { name: "By tool" }));
+    expect(screen.getByRole("checkbox", { name: "read_records" })).toBeTruthy();
+    expect(mocks.readTools).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "project-1",
+        server: expect.objectContaining({
+          id: "tunnel-1",
+          remoteBacked: true,
+          dynamicTools: true,
+        }),
+      }),
+    );
+  });
+
+  it("keeps unproxied servers dynamic without opening remote discovery", async () => {
+    mocks.server = {
+      id: "unproxied-1",
+      slug: "my-server",
+      unproxiedMcpServerId: "source-1",
     };
     visit("/acme/projects/default/mcp/my-server/team-access");
     await userEvent.click(screen.getByRole("button", { name: "By tool" }));

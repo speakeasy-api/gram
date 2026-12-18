@@ -30,6 +30,7 @@ export function ToolNarrowingDialog({
   tools,
   dispositions,
   pending,
+  publicEndpoint = false,
   onSave,
   onClose,
 }: {
@@ -46,6 +47,8 @@ export function ToolNarrowingDialog({
   tools: string[];
   dispositions: string[];
   pending: boolean;
+  /** True when the server's direct endpoint serves tools publicly without per-tool RBAC. */
+  publicEndpoint?: boolean;
   onSave: (narrowing: { tools: string[]; dispositions: string[] }) => void;
   onClose: () => void;
 }): JSX.Element {
@@ -88,6 +91,9 @@ export function ToolNarrowingDialog({
             names covers only the tools you pick.
             {limitedBy
               ? ` Only the tools ${limitedBy} leaves reachable on this server are listed; the rest are blocked there and cannot be granted here.`
+              : ""}
+            {publicEndpoint
+              ? " Tool grants control automatic plugin delivery and apply if this server is made private; this does not restrict the public endpoint, which serves every tool without authentication."
               : ""}
           </Dialog.Description>
         </Dialog.Header>

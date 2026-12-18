@@ -5,10 +5,10 @@
 import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 import {
-  SetToolMetadataBatchRequestBody,
-  SetToolMetadataBatchRequestBody$Outbound,
-  SetToolMetadataBatchRequestBody$outboundSchema,
-} from "../components/settoolmetadatabatchrequestbody.js";
+  AddToolMetadataBatchRequestBody,
+  AddToolMetadataBatchRequestBody$Outbound,
+  AddToolMetadataBatchRequestBody$outboundSchema,
+} from "../components/addtoolmetadatabatchrequestbody.js";
 
 export type AddMcpServerToolMetadataBatchSecurityOption1 = {
   projectSlugHeaderGramProject: string;
@@ -38,7 +38,7 @@ export type AddMcpServerToolMetadataBatchRequest = {
    * project header
    */
   gramProject?: string | undefined;
-  setToolMetadataBatchRequestBody: SetToolMetadataBatchRequestBody;
+  addToolMetadataBatchRequestBody: AddToolMetadataBatchRequestBody;
 };
 
 /** @internal */
@@ -158,7 +158,7 @@ export type AddMcpServerToolMetadataBatchRequest$Outbound = {
   "Gram-Session"?: string | undefined;
   "Gram-Key"?: string | undefined;
   "Gram-Project"?: string | undefined;
-  SetToolMetadataBatchRequestBody: SetToolMetadataBatchRequestBody$Outbound;
+  AddToolMetadataBatchRequestBody: AddToolMetadataBatchRequestBody$Outbound;
 };
 
 /** @internal */
@@ -170,15 +170,15 @@ export const AddMcpServerToolMetadataBatchRequest$outboundSchema: z.ZodMiniType<
     gramSession: z.optional(z.string()),
     gramKey: z.optional(z.string()),
     gramProject: z.optional(z.string()),
-    setToolMetadataBatchRequestBody:
-      SetToolMetadataBatchRequestBody$outboundSchema,
+    addToolMetadataBatchRequestBody:
+      AddToolMetadataBatchRequestBody$outboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {
       gramSession: "Gram-Session",
       gramKey: "Gram-Key",
       gramProject: "Gram-Project",
-      setToolMetadataBatchRequestBody: "SetToolMetadataBatchRequestBody",
+      addToolMetadataBatchRequestBody: "AddToolMetadataBatchRequestBody",
     });
   }),
 );

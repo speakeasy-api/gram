@@ -16,7 +16,10 @@ import {
 import { useEffect, useMemo } from "react";
 
 import { useChatSessionHeaders } from "../../inspect/useChatSessionHeaders";
-import { useSyncToolMetadata } from "./useSyncToolMetadata";
+import {
+  useSyncToolMetadata,
+  type SyncToolMetadataOptions,
+} from "./useSyncToolMetadata";
 
 export interface RemoteMcpToolConnectionOptions {
   /** The Speakeasy-proxied MCP URL to connect to; undefined while it resolves. */
@@ -25,7 +28,7 @@ export interface RemoteMcpToolConnectionOptions {
   mcpServerId: string | undefined;
   /** The server's user_session_issuer id; also the issuer-gated flag. */
   userSessionIssuerId: string | undefined;
-  /** Only remote-backed servers carry stored tool metadata. */
+  /** Remote-MCP backend id; remote and tunneled servers carry stored tool metadata. */
   remoteMcpServerId: string | undefined;
   /** Speakeasy-origin endpoint slug, for the first-party connect page. */
   platformSlug: string | undefined;
@@ -62,8 +65,8 @@ export interface RemoteMcpToolConnection {
   refetch: () => void;
   /** Starts sign-in when this server supports it. */
   connect: (() => void) | undefined;
-  /** Make the stored tool metadata mirror the session. */
-  sync: () => void;
+  /** Reconcile stored tool metadata with the session. */
+  sync: (options?: SyncToolMetadataOptions) => void;
   isSyncing: boolean;
   /** This viewer can change the stored tool metadata. */
   canWrite: boolean;
@@ -94,8 +97,7 @@ export function useRemoteMcpToolConnection({
   dashboardToken,
 }: RemoteMcpToolConnectionOptions): RemoteMcpToolConnection {
   // Public tunnels serve anonymously and intentionally have no OAuth routes.
-  const publicTunnel =
-    inspectOAuth && !!tunneledMcpServerId && visibility === "public";
+  const publicTunnel = !!tunneledMcpServerId && visibility === "public";
   const isIssuerGated = !!userSessionIssuerId;
   const requiresToken = isIssuerGated && !publicTunnel;
   const canFirstPartyConnect = supportsFirstPartyConnect({
@@ -117,15 +119,18 @@ export function useRemoteMcpToolConnection({
     issuerId: userSessionIssuerId,
     serverId: mcpServerId,
   });
-  const accessToken = inspectOAuth
-    ? oauth.accessToken
-    : dashboardToken?.accessToken;
+  const accessToken = publicTunnel
+    ? undefined
+    : inspectOAuth
+      ? oauth.accessToken
+      : dashboardToken?.accessToken;
   const endpointUrl = oauth.serverUrl ?? mcpUrl;
 
-  // Toolset-backed servers carry no stored metadata, so skip the request.
+  // Toolset-backed and unproxied servers carry no stored metadata, so skip the request.
+  const hasStoredMetadata = !!(remoteMcpServerId || tunneledMcpServerId);
   const { metadataByTool, isLoading: isMetadataLoading } = useToolMetadata(
     mcpServerId,
-    { enabled: enabled && !!remoteMcpServerId, projectSlug: project?.slug },
+    { enabled: enabled && hasStoredMetadata, projectSlug: project?.slug },
   );
 
   // Issuer-gated servers must wait for the JWT before connecting, otherwise the
@@ -207,13 +212,13 @@ export function useRemoteMcpToolConnection({
     isLoading ||
     isMetadataLoading;
 
-  // Only remote-backed servers carry tool metadata, and there is nothing to
-  // reconcile until both the session and the stored set have loaded.
+  // Only remote- and tunneled-backed servers carry tool metadata, and there is
+  // nothing to reconcile until both the session and the stored set have loaded.
   const { sync, isSyncing, canWrite } = useSyncToolMetadata({
     mcpServerId,
     live: tools,
     stored: metadataByTool,
-    enabled: !!remoteMcpServerId && !loading && !!tools,
+    enabled: hasStoredMetadata && !loading && !!tools,
     project,
   });
 

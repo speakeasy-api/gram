@@ -54088,7 +54088,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/SetToolMetadataBatchRequestBody'
+                            $ref: '#/components/schemas/AddToolMetadataBatchRequestBody'
                 required: true
             responses:
                 "200":
@@ -55633,7 +55633,7 @@ paths:
                 name: SetMcpServerToolMetadata
     /rpc/mcpServers.setToolMetadataBatch:
         put:
-            description: Authoritative batch upsert of tool metadata for an MCP server. Every tool in the payload is upserted and any stored tool absent from the payload is soft-deleted, all in one transaction.
+            description: Upsert tool metadata for an MCP server in one transaction. By default, stored tools absent from the payload are soft-deleted.
             operationId: setMcpServerToolMetadataBatch
             parameters:
                 - allowEmptyValue: true
@@ -105095,6 +105095,21 @@ components:
                     format: uuid
             required:
                 - plugin_id
+        AddToolMetadataBatchRequestBody:
+            type: object
+            properties:
+                mcp_server_id:
+                    type: string
+                    description: The ID of the MCP server the tool metadata belongs to
+                    format: uuid
+                tools:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ToolMetadataForm'
+                    description: The net-new tools to record. Every entry must be absent from the server's stored tool metadata.
+            required:
+                - mcp_server_id
+                - tools
         AddToolMetadataBatchResult:
             type: object
             properties:
@@ -142729,11 +142744,15 @@ components:
                     type: string
                     description: The ID of the MCP server the tool metadata belongs to
                     format: uuid
+                preserve_unlisted:
+                    type: boolean
+                    description: Leave stored tools absent from the payload unchanged.
+                    default: false
                 tools:
                     type: array
                     items:
                         $ref: '#/components/schemas/ToolMetadataForm'
-                    description: The authoritative set of tools for the MCP server. Stored tools absent from this list are soft-deleted.
+                    description: The tools to upsert.
             required:
                 - mcp_server_id
                 - tools
@@ -142749,7 +142768,7 @@ components:
                     items:
                         $ref: '#/components/schemas/ToolMetadata'
                     description: The stored tool metadata after the upsert
-            description: Result of an authoritative tool metadata batch upsert.
+            description: Result of a tool metadata batch upsert.
             required:
                 - tools
                 - deleted

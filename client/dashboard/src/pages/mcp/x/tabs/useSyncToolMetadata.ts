@@ -8,12 +8,17 @@ import { GramError } from "@gram/client/models/errors/gramerror.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { fullSyncBatch, newToolsBatch } from "./toolMetadataSync";
+import { newToolsBatch, syncBatch } from "./toolMetadataSync";
 import type { ToolMetadataByName } from "@/hooks/useToolMetadata";
 
+export interface SyncToolMetadataOptions {
+  /** Also delete stored tools that were absent from this session's listing. */
+  removeUnlisted?: boolean;
+}
+
 export interface UseSyncToolMetadataResult {
-  /** Make the stored set mirror the session, removing tools it dropped. */
-  sync: () => void;
+  /** Reconcile stored metadata with the session, keeping unlisted tools unless `removeUnlisted` is true. */
+  sync: (options?: SyncToolMetadataOptions) => void;
   isSyncing: boolean;
   /** This viewer can change the stored metadata (`mcp:write`). */
   canWrite: boolean;
@@ -24,9 +29,8 @@ export interface UseSyncToolMetadataResult {
  *
  * The session is only the source the annotations are read FROM — what gets
  * written is persisted against the MCP server for the whole project, so a sync
- * changes what every caller of that server sees, not just this viewer. `live`
- * must therefore be the server's whole catalog, not this viewer's filtered
- * view of it (see useProxiedMcpTools).
+ * changes what every caller of that server sees, not just this viewer. The
+ * session may only list a subset of tools, so removals are opt-in.
  *
  * Tools the session advertises for the first time are recorded automatically —
  * there is no stored value to disagree with, so nothing needs confirming.
@@ -83,7 +87,6 @@ export function useSyncToolMetadata({
     },
   });
 
-  // Makes the stored set mirror the session, deleting tools it dropped.
   const set = useSetMcpServerToolMetadataBatchMutation({
     onSuccess: async () => {
       await refresh();
@@ -103,21 +106,21 @@ export function useSyncToolMetadata({
     add.mutate({
       request: {
         gramProject: project?.slug,
-        setToolMetadataBatchRequestBody: { mcpServerId, tools },
+        addToolMetadataBatchRequestBody: { mcpServerId, tools },
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, canWrite, mcpServerId, live, stored]);
 
   return {
-    sync: () => {
+    sync: (options) => {
       if (!live || !mcpServerId) return;
       set.mutate({
         request: {
           gramProject: project?.slug,
           setToolMetadataBatchRequestBody: {
             mcpServerId,
-            tools: fullSyncBatch(live),
+            ...syncBatch(live, options?.removeUnlisted),
           },
         },
       });

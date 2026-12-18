@@ -1065,9 +1065,12 @@ function RoleToolSelectionPanel({
     (): ToolSelectionServer[] =>
       allServers.map((server) => {
         const namePrefix = `${server.projectName.toLowerCase()}/`;
+        const notice = server.publicEndpoint
+          ? PUBLIC_ENDPOINT_TOOL_GRANT_NOTICE
+          : undefined;
         const isRemoteBacked = server.dynamicTools && server.remoteBacked;
-        const isTunneled = server.dynamicTools && !server.remoteBacked;
-        if (isTunneled) {
+        const isUnlistedDynamic = server.dynamicTools && !server.remoteBacked;
+        if (isUnlistedDynamic) {
           return {
             id: server.id,
             name: server.name,
@@ -1091,6 +1094,7 @@ function RoleToolSelectionPanel({
                 ? state.tools.map(toSelectionTool)
                 : [],
             status,
+            notice,
             collapsedLabel: "Expand to load tools",
             emptyLabel: "Not synced",
             emptyContent: (
@@ -1115,6 +1119,7 @@ function RoleToolSelectionPanel({
           namePrefix,
           tools: server.tools.map(toSelectionTool),
           status: "ready",
+          notice,
         };
       }),
     [allServers, remoteTools],
@@ -1214,6 +1219,7 @@ function RoleToolSelectionPanel({
   const remoteBackedServers = allServers.filter(
     (s) => s.dynamicTools && s.remoteBacked,
   );
+  const hasPublicServers = allServers.some((s) => s.publicEndpoint);
 
   return (
     <>
@@ -1233,7 +1239,7 @@ function RoleToolSelectionPanel({
         selectedTools={selectedTools}
         onSelectionChange={handleSelectionChange}
         annotationSelectionSupported={!!onChangeAnnotations}
-        annotationsDescription="Tools can be annotated with labels that provide more context about the properties of the tool, such as if it's a destructive operation. OpenAPI sources are tagged automatically based on HTTP method. You can edit annotations on the MCP tools tab."
+        annotationsDescription={`Tools can be annotated with labels that provide more context about the properties of the tool, such as if it's a destructive operation. OpenAPI sources are tagged automatically based on HTTP method. You can edit annotations on the MCP tools tab.${hasPublicServers ? ` ${PUBLIC_ENDPOINT_TOOL_GRANT_NOTICE}` : ""}`}
         toolsDescription={
           isDeny
             ? `Select specific tools to exclude. Expand a server to choose which tools this ${subject} should not access.`
@@ -1246,6 +1252,9 @@ function RoleToolSelectionPanel({
     </>
   );
 }
+
+const PUBLIC_ENDPOINT_TOOL_GRANT_NOTICE =
+  "Tool grants control automatic plugin delivery and apply if this server is made private; this does not restrict the public endpoint, which serves every tool without authentication.";
 
 /** What the rule already names, held at the top of a picker it could scroll out of. */
 function SelectedGroup({

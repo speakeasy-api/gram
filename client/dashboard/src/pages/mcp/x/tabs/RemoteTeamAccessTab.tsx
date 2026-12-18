@@ -30,6 +30,7 @@ export function RemoteTeamAccessTab({
       resourceId={server.id}
       serverName={server.name ?? undefined}
       toolSource={source}
+      publicEndpoint={server.visibility === "public"}
     />
   );
 }

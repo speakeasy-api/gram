@@ -16,7 +16,11 @@ export type SetToolMetadataBatchRequestBody = {
    */
   mcpServerId: string;
   /**
-   * The authoritative set of tools for the MCP server. Stored tools absent from this list are soft-deleted.
+   * Leave stored tools absent from the payload unchanged.
+   */
+  preserveUnlisted?: boolean | undefined;
+  /**
+   * The tools to upsert.
    */
   tools: Array<ToolMetadataForm>;
 };
@@ -24,6 +28,7 @@ export type SetToolMetadataBatchRequestBody = {
 /** @internal */
 export type SetToolMetadataBatchRequestBody$Outbound = {
   mcp_server_id: string;
+  preserve_unlisted: boolean;
   tools: Array<ToolMetadataForm$Outbound>;
 };
 
@@ -34,11 +39,13 @@ export const SetToolMetadataBatchRequestBody$outboundSchema: z.ZodMiniType<
 > = z.pipe(
   z.object({
     mcpServerId: z.string(),
+    preserveUnlisted: z._default(z.boolean(), false),
     tools: z.array(ToolMetadataForm$outboundSchema),
   }),
   z.transform((v) => {
     return remap$(v, {
       mcpServerId: "mcp_server_id",
+      preserveUnlisted: "preserve_unlisted",
     });
   }),
 );

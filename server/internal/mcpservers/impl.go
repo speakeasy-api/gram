@@ -898,6 +898,17 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "lock source for auth clients").LogError(ctx, logger)
 	}
+	if unlocked.RemoteMcpServerID != ids.RemoteMcpServerID ||
+		unlocked.TunneledMcpServerID != ids.TunneledMcpServerID ||
+		unlocked.ToolsetID != ids.ToolsetID ||
+		unlocked.UnproxiedMcpServerID != ids.UnproxiedMcpServerID {
+		// Take the tool-metadata advisory lock before the server row lock so
+		// clearing stale tool metadata on a backend switch follows the same
+		// advisory -> mcp_servers lock order as toolmetadata and tooldisposition.
+		if err := txRepo.LockMCPServerToolMetadataWrite(ctx, serverID.String()); err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "lock tool metadata for write").LogError(ctx, logger)
+		}
+	}
 	existing, err := txRepo.LockMCPServerByIDAndProjectID(ctx, repo.LockMCPServerByIDAndProjectIDParams{
 		ID:        serverID,
 		ProjectID: *authCtx.ProjectID,
@@ -912,7 +923,10 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	if isCanonicalHostedWrapper(existing) {
 		return nil, oops.E(oops.CodeConflict, nil, "mcp server changed concurrently; retry the update").LogWarn(ctx, logger)
 	}
-	if existing.RemoteMcpServerID != unlocked.RemoteMcpServerID || existing.TunneledMcpServerID != unlocked.TunneledMcpServerID {
+	if existing.RemoteMcpServerID != unlocked.RemoteMcpServerID ||
+		existing.TunneledMcpServerID != unlocked.TunneledMcpServerID ||
+		existing.ToolsetID != unlocked.ToolsetID ||
+		existing.UnproxiedMcpServerID != unlocked.UnproxiedMcpServerID {
 		return nil, oops.E(oops.CodeConflict, nil, "mcp server backend changed concurrently; retry the update").LogWarn(ctx, logger)
 	}
 	// Authorization keys on the row as it exists, not the backing the payload
@@ -1109,6 +1123,32 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 			return nil, oops.E(oops.CodeUnexpected, err, "sync mcp server auth client headers").LogError(ctx, logger)
 		}
 	}
+	reboundBackend := updated.RemoteMcpServerID != existing.RemoteMcpServerID ||
+		updated.TunneledMcpServerID != existing.TunneledMcpServerID ||
+		updated.ToolsetID != existing.ToolsetID ||
+		updated.UnproxiedMcpServerID != existing.UnproxiedMcpServerID
+	if reboundBackend {
+		// Stored tool metadata and dispositions describe the previous backend's
+		// tool inventory; retire them so calls against the newly bound backend
+		// re-discover fresh annotations rather than authorizing against stale ones.
+		beforeTools, err := listToolMetadataViews(ctx, txRepo, updated.ID, *authCtx.ProjectID, logger)
+		if err != nil {
+			return nil, err
+		}
+		if len(beforeTools) > 0 {
+			if _, err := txRepo.SetMCPServerToolMetadata(ctx, repo.SetMCPServerToolMetadataParams{
+				PreserveUnlisted: false,
+				Tools:            []byte("[]"),
+				ProjectID:        *authCtx.ProjectID,
+				McpServerID:      updated.ID,
+			}); err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "clear tool metadata on backend change").LogError(ctx, logger)
+			}
+			if err := s.logToolMetadataChange(ctx, dbtx, authCtx, updated, beforeTools, []*types.ToolMetadata{}); err != nil {
+				return nil, oops.E(oops.CodeUnexpected, err, "log tool metadata clear on backend change").LogError(ctx, logger)
+			}
+		}
+	}
 	// Check against the post-update row (not the payload): the update query
 	// COALESCEs unset backend references, so this is the only state that
 	// reliably says whether the server is now tunneled + public.
@@ -1137,6 +1177,9 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	}
 	if err := dbtx.Commit(ctx); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
+	}
+	if reboundBackend {
+		s.invalidateDispositionCache(ctx, *authCtx.ProjectID, serverID, logger)
 	}
 	if ids.UserSessionIssuerID.Valid {
 		remotesessions.BestEffortRestampMCPServerRemoteSessionIssuers(ctx, logger, s.db, authCtx.ActiveOrganizationID, *authCtx.ProjectID, []uuid.UUID{ids.UserSessionIssuerID.UUID})

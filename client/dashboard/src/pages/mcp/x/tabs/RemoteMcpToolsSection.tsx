@@ -209,7 +209,9 @@ function RemoteMcpToolsSectionInner({
   // Sync is for admins correcting an existing record. An empty record fills in
   // as soon as the server's tools are listed, so there is nothing to offer yet.
   const canOfferSync =
-    !!remoteMcpServerId && canWrite && Object.keys(metadataByTool).length > 0;
+    !!(remoteMcpServerId || tunneledMcpServerId) &&
+    canWrite &&
+    Object.keys(metadataByTool).length > 0;
   const drift = useMemo(
     () => (canOfferSync && listed ? computeDrift(listed, metadataByTool) : []),
     [canOfferSync, listed, metadataByTool],

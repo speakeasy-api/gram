@@ -61,9 +61,8 @@ type Service interface {
 	// effective tags with the same logic as the runtime ?tags= filter. Returns
 	// filtering disabled when no explicit group is set.
 	ListToolFilters(context.Context, *ListToolFiltersPayload) (res *types.ListToolFiltersResult, err error)
-	// Authoritative batch upsert of tool metadata for an MCP server. Every tool in
-	// the payload is upserted and any stored tool absent from the payload is
-	// soft-deleted, all in one transaction.
+	// Upsert tool metadata for an MCP server in one transaction. By default,
+	// stored tools absent from the payload are soft-deleted.
 	SetToolMetadataBatch(context.Context, *SetToolMetadataBatchPayload) (res *SetToolMetadataBatchResult, err error)
 	// Strictly additive batch insert of tool metadata for an MCP server. Every
 	// tool in the payload is inserted; if any of them already has a live stored
@@ -342,9 +341,10 @@ type SetSkillsAudiencePayload struct {
 type SetToolMetadataBatchPayload struct {
 	// The ID of the MCP server the tool metadata belongs to
 	McpServerID string
-	// The authoritative set of tools for the MCP server. Stored tools absent from
-	// this list are soft-deleted.
-	Tools            []*ToolMetadataForm
+	// The tools to upsert.
+	Tools []*ToolMetadataForm
+	// Leave stored tools absent from the payload unchanged.
+	PreserveUnlisted bool
 	SessionToken     *string
 	ApikeyToken      *string
 	ProjectSlugInput *string

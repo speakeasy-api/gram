@@ -2646,15 +2646,20 @@ upserted AS (
     WHERE mcp_server_tool_metadata.project_id = $2
     RETURNING id, project_id, mcp_server_id, tool_name, title, read_only_hint, destructive_hint, idempotent_hint, open_world_hint, created_at, updated_at, deleted_at, deleted
 ),
-removed AS (
-    UPDATE mcp_server_tool_metadata
-    SET deleted_at = clock_timestamp()
+unlisted AS (
+    SELECT id, project_id, mcp_server_id, tool_name, title, read_only_hint, destructive_hint, idempotent_hint, open_world_hint, created_at, updated_at, deleted_at, deleted FROM mcp_server_tool_metadata
     WHERE mcp_server_id = $3
       AND project_id = $2
       AND deleted IS FALSE
       AND NOT EXISTS (
           SELECT 1 FROM input WHERE input.tool_name = mcp_server_tool_metadata.tool_name
       )
+),
+removed AS (
+    UPDATE mcp_server_tool_metadata
+    SET deleted_at = clock_timestamp()
+    WHERE NOT $4::boolean
+      AND id IN (SELECT id FROM unlisted)
     RETURNING id, project_id, mcp_server_id, tool_name, title, read_only_hint, destructive_hint, idempotent_hint, open_world_hint, created_at, updated_at, deleted_at, deleted
 )
 SELECT
@@ -2668,15 +2673,23 @@ SELECT
     id, project_id, mcp_server_id, tool_name, title,
     read_only_hint, destructive_hint, idempotent_hint, open_world_hint,
     created_at, updated_at, deleted_at, deleted,
+    false AS was_deleted
+FROM unlisted WHERE $4::boolean
+UNION ALL
+SELECT
+    id, project_id, mcp_server_id, tool_name, title,
+    read_only_hint, destructive_hint, idempotent_hint, open_world_hint,
+    created_at, updated_at, deleted_at, deleted,
     true AS was_deleted
 FROM removed
 ORDER BY tool_name
 `
 
 type SetMCPServerToolMetadataParams struct {
-	Tools       []byte
-	ProjectID   uuid.UUID
-	McpServerID uuid.UUID
+	Tools            []byte
+	ProjectID        uuid.UUID
+	McpServerID      uuid.UUID
+	PreserveUnlisted bool
 }
 
 type SetMCPServerToolMetadataRow struct {
@@ -2696,10 +2709,8 @@ type SetMCPServerToolMetadataRow struct {
 	WasDeleted      bool
 }
 
-// Authoritative write of an MCP server's tool metadata collection: every tool in
-// @tools is upserted and every stored tool absent from @tools is soft-deleted, in a
-// single statement. The two branches touch disjoint rows (partitioned by
-// tool_name), so neither observes the other's writes.
+// Upsert every listed tool and return the complete collection. Unlisted live
+// rows are either returned unchanged or soft-deleted, never both.
 //
 // The conflict target is the partial unique index on (mcp_server_id, tool_name)
 // WHERE deleted IS FALSE, so re-adding a soft-deleted tool inserts a fresh row
@@ -2715,7 +2726,12 @@ type SetMCPServerToolMetadataRow struct {
 // ->> yields NULL for both an absent key and a JSON null, which is exactly the
 // "hint unset" case these nullable columns encode.
 func (q *Queries) SetMCPServerToolMetadata(ctx context.Context, arg SetMCPServerToolMetadataParams) ([]SetMCPServerToolMetadataRow, error) {
-	rows, err := q.db.Query(ctx, setMCPServerToolMetadata, arg.Tools, arg.ProjectID, arg.McpServerID)
+	rows, err := q.db.Query(ctx, setMCPServerToolMetadata,
+		arg.Tools,
+		arg.ProjectID,
+		arg.McpServerID,
+		arg.PreserveUnlisted,
+	)
 	if err != nil {
 		return nil, err
 	}

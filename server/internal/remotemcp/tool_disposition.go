@@ -33,6 +33,7 @@ type ToolCatalogStore interface {
 	ToolCatalog(ctx context.Context, mcpServerID, projectID string) (map[string]string, error)
 
 	// RecordMissingTools adds tools with no catalog entry, leaving existing
-	// entries untouched, so the next read reflects them.
-	RecordMissingTools(ctx context.Context, organizationID, mcpServerID, projectID string, tools []tooldisposition.ToolRecord) error
+	// entries untouched, so the next read reflects them. When expected names a
+	// backend source ID, the write fails closed if the server has been rebound.
+	RecordMissingTools(ctx context.Context, organizationID, mcpServerID, projectID string, expected tooldisposition.ExpectedBackend, tools []tooldisposition.ToolRecord) error
 }

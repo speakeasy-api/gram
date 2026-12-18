@@ -305,7 +305,7 @@ func TestToolsCallConnections_ColdCatalogLaterListingServesThatPerson(t *testing
 	scope := directScope()
 	person := connectContext(t, "user_catalog")
 	other := connectContext(t, "user_other")
-	require.NotSame(t, cold.catalog.refreshes.stripe(toolCatalogRefreshKey(person, catalogTestServerID)), cold.catalog.refreshes.stripe(toolCatalogRefreshKey(other, catalogTestServerID)), "each person has their own cooldown")
+	require.NotSame(t, cold.catalog.refreshes.stripe(toolCatalogRefreshKey(person, catalogTestServerID, "")), cold.catalog.refreshes.stripe(toolCatalogRefreshKey(other, catalogTestServerID, "")), "each person has their own cooldown")
 	otherPerson := urn.NewUserSubject("user-2")
 	otherConnections := newConnectionsUnderTest(&ConnectionAttribution{Scope: scope, Details: []mcpconnectionattempts.Option{mcpconnectionattempts.Subject(&otherPerson)}, UpstreamOutcomes: true, SelfCredential: false, Request: nil}, rec.Recorder, proxy.ServerIdentity{}, "https://provider.example.com/mcp", "token", nil)
 

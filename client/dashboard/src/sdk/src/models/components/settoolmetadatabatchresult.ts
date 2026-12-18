@@ -9,7 +9,7 @@ import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 import { ToolMetadata, ToolMetadata$inboundSchema } from "./toolmetadata.js";
 
 /**
- * Result of an authoritative tool metadata batch upsert.
+ * Result of a tool metadata batch upsert.
  */
 export type SetToolMetadataBatchResult = {
   /**

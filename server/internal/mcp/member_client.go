@@ -213,6 +213,10 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		attempt.recordFailure(record, "", false, listingCutOff(ctx, tokenEndpointAnswered(err)), 0, "", err)
 		return nil, err
 	}
+	// Pin any cold tool-catalog refresh to the member's forwarding transport
+	// before attaching this exchange's outcome hooks, so a detached refresh
+	// cannot race with or overwrite the outer call's outcome state.
+	remotemcp.PinCatalogListingTransport(p)
 	if capture, ok := ctx.Value(memberToolResultKey{}).(*memberToolResult); ok {
 		p.ToolsCallResponseInterceptors = append(p.ToolsCallResponseInterceptors, capture)
 	}
@@ -246,6 +250,15 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	forwarded := false
 	interceptResponse := p.UpstreamResponseInterceptor
 	p.UpstreamResponseInterceptor = func(ctx context.Context, resp *http.Response) error {
+		// A synchronous verification refusal is the member's answer (including
+		// WWW-Authenticate), but a successful listing is not a forwarded call.
+		if rpc.Method == mcpversions.MethodToolsCall && resp.StatusCode == http.StatusOK &&
+			resp.Request != nil && resp.Request.Header.Get(httpheaders.MethodHeader) == mcpversions.MethodToolsList {
+			if interceptResponse != nil {
+				return interceptResponse(ctx, resp)
+			}
+			return nil
+		}
 		answeredStatus = resp.StatusCode
 		mintedSession = resp.Header.Get(proxy.McpSessionIDHeader)
 		// Tunnel error headers count only on tunneled routes: the gateway strips them from what a member sends.

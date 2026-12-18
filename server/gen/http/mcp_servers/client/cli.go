@@ -502,7 +502,7 @@ func BuildSetToolMetadataBatchPayload(mcpServersSetToolMetadataBatchBody string,
 	{
 		err = json.Unmarshal([]byte(mcpServersSetToolMetadataBatchBody), &body)
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"mcp_server_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"tools\": [\n         {\n            \"destructive_hint\": false,\n            \"idempotent_hint\": false,\n            \"open_world_hint\": false,\n            \"read_only_hint\": false,\n            \"title\": \"abc123\",\n            \"tool_name\": \"abc123\"\n         }\n      ]\n   }'")
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"mcp_server_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"preserve_unlisted\": false,\n      \"tools\": [\n         {\n            \"destructive_hint\": false,\n            \"idempotent_hint\": false,\n            \"open_world_hint\": false,\n            \"read_only_hint\": false,\n            \"title\": \"abc123\",\n            \"tool_name\": \"abc123\"\n         }\n      ]\n   }'")
 		}
 		if body.Tools == nil {
 			err = goa.MergeErrors(err, goa.MissingFieldError("tools", "body"))
@@ -531,7 +531,8 @@ func BuildSetToolMetadataBatchPayload(mcpServersSetToolMetadataBatchBody string,
 		}
 	}
 	v := &mcpservers.SetToolMetadataBatchPayload{
-		McpServerID: body.McpServerID,
+		McpServerID:      body.McpServerID,
+		PreserveUnlisted: body.PreserveUnlisted,
 	}
 	if body.Tools != nil {
 		v.Tools = make([]*mcpservers.ToolMetadataForm, len(body.Tools))
@@ -544,6 +545,12 @@ func BuildSetToolMetadataBatchPayload(mcpServersSetToolMetadataBatchBody string,
 		}
 	} else {
 		v.Tools = []*mcpservers.ToolMetadataForm{}
+	}
+	{
+		var zero bool
+		if v.PreserveUnlisted == zero {
+			v.PreserveUnlisted = false
+		}
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken

@@ -44,6 +44,8 @@ export interface ToolSelectionServer {
   emptyLabel?: string;
   /** Expanded body when ready with zero tools. */
   emptyContent?: React.ReactNode;
+  /** Contextual note shown above the server's tool list when expanded. */
+  notice?: React.ReactNode;
   unavailableLabel?: string;
   unavailableTooltip?: React.ReactNode;
   onRetry?: () => void;
@@ -666,6 +668,11 @@ function ServerRow({
   if (flat) {
     return (
       <div>
+        {server.notice && (
+          <div className="border-border bg-muted/30 text-muted-foreground border-b px-3 py-2 text-xs">
+            {server.notice}
+          </div>
+        )}
         {total > 0 && (
           <div className="border-border text-muted-foreground flex items-center justify-between border-b px-3 py-2 text-xs">
             <span>
@@ -757,6 +764,11 @@ function ServerRow({
 
       {isExpanded && (
         <div className="bg-muted/30 border-border max-h-[300px] overflow-y-auto border-t">
+          {server.notice && (
+            <div className="border-border text-muted-foreground border-b px-8 py-2 text-xs">
+              {server.notice}
+            </div>
+          )}
           {expandedBody}
         </div>
       )}

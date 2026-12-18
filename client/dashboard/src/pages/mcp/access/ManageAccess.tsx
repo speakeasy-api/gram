@@ -146,6 +146,7 @@ export function ManageAccess({
   isLoading,
   rolePlugins,
   description,
+  publicEndpoint = false,
 }: {
   resourceId: string;
   resourceName?: string;
@@ -159,6 +160,8 @@ export function ManageAccess({
   rolePlugins?: ResourceAudienceRolePlugin[];
   /** Says who this panel controls and where the access applies. */
   description?: React.ReactNode;
+  /** True when the server's direct endpoint serves tools publicly without per-tool RBAC. */
+  publicEndpoint?: boolean;
 }): JSX.Element {
   const orgRoutes = useOrgRoutes();
   const queryClient = useQueryClient();
@@ -656,6 +659,7 @@ export function ManageAccess({
           tools={narrowing.tools}
           dispositions={narrowing.dispositions}
           pending={setAudience.isPending}
+          publicEndpoint={publicEndpoint}
           onSave={(next) => changeNarrowing(narrowing, next)}
           onClose={() => setNarrowing(null)}
         />

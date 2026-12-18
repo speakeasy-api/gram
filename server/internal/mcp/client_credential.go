@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
@@ -24,9 +25,45 @@ import (
 // rejected self client credential failed, so the final answer names that
 // remedy.
 type clientCredentialRenewal struct {
+	mu sync.Mutex
 	// err is the classified replacement failure; nil when none was attempted
 	// or it succeeded.
-	err error
+	err         error
+	replacement string
+}
+
+func (r *clientCredentialRenewal) setErr(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.err = err
+}
+
+func (r *clientCredentialRenewal) loadErr() error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.err
+}
+
+// A cold catalog lookup retries on an isolated forwarding copy. Only the
+// outer call may update its own proxy, after the lookup has completed; a
+// detached lookup can outlive the caller.
+type applyClientCredentialRenewal struct {
+	proxy   *proxy.Proxy
+	renewal *clientCredentialRenewal
+}
+
+func (applyClientCredentialRenewal) Name() string { return "apply-client-credential-renewal" }
+
+func (a applyClientCredentialRenewal) InterceptToolsCallRequest(context.Context, *proxy.ToolsCallRequest) error {
+	a.renewal.mu.Lock()
+	defer a.renewal.mu.Unlock()
+	if a.renewal.replacement != "" {
+		a.proxy.AuthorizationOverride = a.renewal.replacement
+	}
+	return nil
 }
 
 // preserveFailure carries a failed renewal through the member transport. A
@@ -44,8 +81,8 @@ func (r *clientCredentialRenewal) preserveFailure(p *proxy.Proxy) {
 				return err
 			}
 		}
-		if r.err != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
-			return fmt.Errorf("renew member client credential: %w", r.err)
+		if err := r.loadErr(); err != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			return fmt.Errorf("renew member client credential: %w", err)
 		}
 		return nil
 	}
@@ -62,7 +99,8 @@ func (s *Service) renewClientCredentialOnRejection(p *proxy.Proxy, logger *slog.
 		return nil
 	}
 
-	renewal := &clientCredentialRenewal{err: nil}
+	renewal := &clientCredentialRenewal{mu: sync.Mutex{}, err: nil, replacement: ""}
+	p.ToolsCallRequestInterceptors = append(p.ToolsCallRequestInterceptors, applyClientCredentialRenewal{proxy: p, renewal: renewal})
 
 	renew := func(ctx context.Context, resp *http.Response) (*proxy.UpstreamResponseRetry, error) {
 		if resp.StatusCode != http.StatusUnauthorized {
@@ -73,7 +111,7 @@ func (s *Service) renewClientCredentialOnRejection(p *proxy.Proxy, logger *slog.
 		switch {
 		case err != nil:
 			// The rejection stands, answered with the replacement's remedy.
-			renewal.err = err
+			renewal.setErr(err)
 			logger.WarnContext(ctx, "replace outbound client credential after rejection",
 				attr.SlogRemoteSessionClientID(upstream.RemoteSessionClientID.String()),
 				attr.SlogError(err),
@@ -86,6 +124,10 @@ func (s *Service) renewClientCredentialOnRejection(p *proxy.Proxy, logger *slog.
 		logger.InfoContext(ctx, "upstream rejected the client credential; retrying once with a replacement",
 			attr.SlogRemoteSessionClientID(upstream.RemoteSessionClientID.String()),
 		)
+
+		renewal.mu.Lock()
+		renewal.replacement = renewed.Token
+		renewal.mu.Unlock()
 
 		return &proxy.UpstreamResponseRetry{RemoteURL: "", Headers: nil, AuthorizationOverride: renewed.Token}, nil
 	}
@@ -124,8 +166,8 @@ func rejectSurvivingClientCredentialRejection(w http.ResponseWriter, p *proxy.Pr
 			attr.SlogHTTPResponseStatusCode(resp.StatusCode),
 		)
 
-		if renewal != nil && renewal.err != nil {
-			return clientCredentialRoutingError(w, renewal.err)
+		if err := renewal.loadErr(); err != nil {
+			return clientCredentialRoutingError(w, err)
 		}
 		return clientCredentialMisconfiguredError(fmt.Errorf("upstream rejected the client credential with status %d", resp.StatusCode))
 	}

@@ -277,6 +277,12 @@ func TestServePublic_CallForToolMissingFromCatalogReplacesARejectedCredential(t 
 	require.Equal(t, http.StatusOK, callResp.Code, "tools/call: %s", callResp.Body.String())
 	decodeMCPResult(t, callResp.Body.Bytes())
 
+	// The call itself must not replay the credential rejected during discovery.
+	seen := gate.authorizations()
+	require.NotEmpty(t, seen)
+	require.Equal(t, "Bearer revoked-token", seen[0])
+	require.NotContains(t, seen[1:], "Bearer revoked-token")
+
 	minted, forgets := source.counts()
 	require.Equal(t, 2, minted)
 	require.Equal(t, 1, forgets)

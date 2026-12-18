@@ -59,6 +59,7 @@ export function MCPTeamAccessTab({
   tools,
   toolSource,
   checkAccess = true,
+  publicEndpoint = false,
 }: {
   resourceId: string;
   toolSource?: ToolSource;
@@ -70,6 +71,8 @@ export function MCPTeamAccessTab({
    * access on a gateway's own id, each server it fronts is checked instead.
    */
   checkAccess?: boolean;
+  /** True when the server's direct endpoint has public visibility. */
+  publicEndpoint?: boolean;
 }): ReactElement | null {
   const { hasAnyScope } = useRBAC();
   const canManage = hasAnyScope(["org:admin"]);
@@ -199,6 +202,13 @@ export function MCPTeamAccessTab({
           {toolSourceUnavailableMessage(toolSource)}
         </Text>
       )}
+      {publicEndpoint && (
+        <Text small>
+          This server is public. Grants control automatic plugin delivery and
+          apply if the server becomes private. They do not restrict access to
+          the public endpoint.
+        </Text>
+      )}
       {audienceFailed ? (
         <Text muted small>
           Access rules could not be loaded, so they cannot be changed here yet.
@@ -215,6 +225,7 @@ export function MCPTeamAccessTab({
           toolCatalog={toolCatalog}
           toolSource={toolSource}
           isLoading={audienceLoading}
+          publicEndpoint={publicEndpoint}
         />
       )}
 

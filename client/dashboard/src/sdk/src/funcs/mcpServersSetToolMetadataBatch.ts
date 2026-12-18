@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * setToolMetadataBatch mcpServers
  *
  * @remarks
- * Authoritative batch upsert of tool metadata for an MCP server. Every tool in the payload is upserted and any stored tool absent from the payload is soft-deleted, all in one transaction.
+ * Upsert tool metadata for an MCP server in one transaction. By default, stored tools absent from the payload are soft-deleted.
  */
 export function mcpServersSetToolMetadataBatch(
   client: GramCore,

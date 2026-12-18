@@ -105,9 +105,10 @@ type SetSkillsAudienceRequestBody struct {
 type SetToolMetadataBatchRequestBody struct {
 	// The ID of the MCP server the tool metadata belongs to
 	McpServerID *string `form:"mcp_server_id,omitempty" json:"mcp_server_id,omitempty" xml:"mcp_server_id,omitempty"`
-	// The authoritative set of tools for the MCP server. Stored tools absent from
-	// this list are soft-deleted.
+	// The tools to upsert.
 	Tools []*ToolMetadataFormRequestBody `form:"tools,omitempty" json:"tools,omitempty" xml:"tools,omitempty"`
+	// Leave stored tools absent from the payload unchanged.
+	PreserveUnlisted *bool `form:"preserve_unlisted,omitempty" json:"preserve_unlisted,omitempty" xml:"preserve_unlisted,omitempty"`
 }
 
 // AddToolMetadataBatchRequestBody is the type of the "mcpServers" service
@@ -7157,6 +7158,9 @@ func NewSetToolMetadataBatchPayload(body *SetToolMetadataBatchRequestBody, sessi
 	v := &mcpservers.SetToolMetadataBatchPayload{
 		McpServerID: *body.McpServerID,
 	}
+	if body.PreserveUnlisted != nil {
+		v.PreserveUnlisted = *body.PreserveUnlisted
+	}
 	v.Tools = make([]*mcpservers.ToolMetadataForm, len(body.Tools))
 	for i, val := range body.Tools {
 		if val == nil {
@@ -7164,6 +7168,9 @@ func NewSetToolMetadataBatchPayload(body *SetToolMetadataBatchRequestBody, sessi
 			continue
 		}
 		v.Tools[i] = unmarshalToolMetadataFormRequestBodyToMcpserversToolMetadataForm(val)
+	}
+	if body.PreserveUnlisted == nil {
+		v.PreserveUnlisted = false
 	}
 	v.SessionToken = sessionToken
 	v.ApikeyToken = apikeyToken

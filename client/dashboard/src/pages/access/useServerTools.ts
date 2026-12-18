@@ -18,9 +18,9 @@ import type { ServerTool } from "./serverMerge";
 
 /**
  * Where a server's tool list comes from. Toolset servers know their tools at
- * deploy time. Remote servers know them once they are stored, or once a live
- * session lists them; with no upstream session yet they need connecting.
- * Tunneled servers resolve their tools only when called.
+ * deploy time. Remote and tunneled servers know them once they are stored, or
+ * once a live session lists them; with no upstream session yet they need
+ * connecting. Unproxied servers resolve their tools outside Speakeasy.
  */
 export type ToolSource =
   | { status: "ready"; tools: ServerTool[] }
@@ -93,9 +93,15 @@ export function useServerTools(
   // Connect on the Speakeasy origin: a custom domain would need its own session.
   const platformSlug = platformEndpointSlug(endpoints.data?.mcpEndpoints ?? []);
   const previewEnabled = needsLive && !!mcpServer.data && !!platformSlug;
+  const isPublicTunnel =
+    !!mcpServer.data?.tunneledMcpServerId &&
+    mcpServer.data.visibility === "public";
   // Keep the non-navigating preview while the editor has unsaved role changes.
   const dashboardToken = useUserSessionToken({
-    target: { kind: "mcpServer", id: previewEnabled ? server?.id : undefined },
+    target: {
+      kind: "mcpServer",
+      id: previewEnabled && !isPublicTunnel ? server?.id : undefined,
+    },
     userSessionIssuerId: mcpServer.data?.userSessionIssuerId,
     project: projectRef,
     throwOnError: false,

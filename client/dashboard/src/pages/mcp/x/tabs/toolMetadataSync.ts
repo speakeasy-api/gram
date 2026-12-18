@@ -169,15 +169,16 @@ export function newToolsBatch(
   return sortForms(missing.map(([name, tool]) => advertisedToForm(name, tool)));
 }
 
-/**
- * The payload that makes the stored set mirror the session exactly.
- *
- * Only live tools are sent, so anything stored that the session no longer
- * advertises is removed by omission — the destructive half of a sync, which is
- * why this one is never run without the user asking for it.
- */
-export function fullSyncBatch(live: LiveTools): ToolMetadataForm[] {
-  return sortForms(
-    Object.entries(live).map(([name, tool]) => advertisedToForm(name, tool)),
-  );
+// Only send advertised tools. Replaying a cached entry could overwrite an
+// edit another operator made after Inspect loaded the stored metadata.
+export function syncBatch(
+  live: LiveTools,
+  removeUnlisted = false,
+): { preserveUnlisted: boolean; tools: ToolMetadataForm[] } {
+  return {
+    preserveUnlisted: !removeUnlisted,
+    tools: sortForms(
+      Object.entries(live).map(([name, tool]) => advertisedToForm(name, tool)),
+    ),
+  };
 }

@@ -3,6 +3,7 @@ package tooldisposition
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"log/slog"
@@ -41,6 +42,40 @@ const (
 	// holds up the request.
 	invalidateTimeout = 5 * time.Second
 )
+
+// ExpectedBackend pins a catalog write to the backend source a proxy was built
+// for, so an in-flight discovery cannot record tools onto a server after an
+// administrator rebinds it to another backend. Zero fields leave that check
+// unset for direct callers that do not target a specific backend generation.
+type ExpectedBackend struct {
+	RemoteMCPServerID   string
+	TunneledMCPServerID string
+}
+
+// SourceID returns whichever backend source ID is set.
+func (b ExpectedBackend) SourceID() string {
+	if b.RemoteMCPServerID != "" {
+		return b.RemoteMCPServerID
+	}
+	return b.TunneledMCPServerID
+}
+
+func (b ExpectedBackend) matches(server repo.McpServer) bool {
+	if !server.RemoteMcpServerID.Valid && !server.TunneledMcpServerID.Valid {
+		return false
+	}
+	if b.RemoteMCPServerID != "" {
+		return server.RemoteMcpServerID.Valid && server.RemoteMcpServerID.UUID.String() == b.RemoteMCPServerID
+	}
+	if b.TunneledMCPServerID != "" {
+		return server.TunneledMcpServerID.Valid && server.TunneledMcpServerID.UUID.String() == b.TunneledMCPServerID
+	}
+	return true
+}
+
+// ErrServerBackendChanged rejects a catalog write whose server was detached or
+// rebound to a different backend while upstream discovery was in flight.
+var ErrServerBackendChanged = errors.New("mcp server backend changed during tool catalog write")
 
 // ToolRecord is a tool to add to the catalog as the upstream described it. The
 // json tags name the keys AddMissingMCPServerToolMetadata reads from its jsonb
@@ -170,7 +205,7 @@ func (c *Cache) ToolCatalog(ctx context.Context, mcpServerID, projectID string) 
 // entries are left untouched, and nothing is audited when every tool already has
 // an entry. An error means the catalog can't be relied on
 // to reflect these tools, so callers enforcing access must fail closed.
-func (c *Cache) RecordMissingTools(ctx context.Context, organizationID, mcpServerID, projectID string, tools []ToolRecord) error {
+func (c *Cache) RecordMissingTools(ctx context.Context, organizationID, mcpServerID, projectID string, expected ExpectedBackend, tools []ToolRecord) error {
 	serverUUID, err := uuid.Parse(mcpServerID)
 	if err != nil {
 		return fmt.Errorf("parse mcp server id: %w", err)
@@ -211,6 +246,10 @@ func (c *Cache) RecordMissingTools(ctx context.Context, organizationID, mcpServe
 	server, err := txRepo.GetMCPServerByIDAndProjectID(ctx, repo.GetMCPServerByIDAndProjectIDParams{ID: serverUUID, ProjectID: projectUUID})
 	if err != nil {
 		return fmt.Errorf("get mcp server: %w", err)
+	}
+	if !expected.matches(server) {
+		_ = c.invalidateAfterWrite(ctx, projectUUID, serverUUID)
+		return ErrServerBackendChanged
 	}
 
 	listParams := repo.ListMCPServerToolMetadataParams{McpServerID: serverUUID, ProjectID: projectUUID, IncludeDeleted: false}

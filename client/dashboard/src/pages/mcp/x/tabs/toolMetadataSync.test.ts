@@ -2,7 +2,7 @@
 import type { ProxiedMcpTool } from "@/hooks/useProxiedMcpTools";
 import type { ToolMetadata } from "@gram/client/models/components/toolmetadata.js";
 import { describe, expect, it } from "vitest";
-import { computeDrift, fullSyncBatch, newToolsBatch } from "./toolMetadataSync";
+import { computeDrift, newToolsBatch, syncBatch } from "./toolMetadataSync";
 import type { ToolMetadataByName } from "@/hooks/useToolMetadata";
 
 function live(
@@ -176,13 +176,14 @@ describe("newToolsBatch", () => {
   });
 });
 
-describe("fullSyncBatch", () => {
-  it("sends only live tools, so stored-but-unadvertised ones remove", () => {
-    const batch = fullSyncBatch(
+describe("syncBatch", () => {
+  it("sends only listed tools and preserves unlisted metadata by default", () => {
+    const batch = syncBatch(
       live(["alpha", { readOnlyHint: true, title: "Alpha" }]),
     );
 
-    expect(batch).toEqual([
+    expect(batch.preserveUnlisted).toBe(true);
+    expect(batch.tools).toEqual([
       {
         toolName: "alpha",
         title: "Alpha",
@@ -194,7 +195,11 @@ describe("fullSyncBatch", () => {
     ]);
   });
 
-  it("is empty when the session advertises nothing, removing the whole set", () => {
-    expect(fullSyncBatch(live())).toEqual([]);
+  it("only clears the collection on explicit removal with an empty listing", () => {
+    expect(syncBatch(live())).toEqual({ tools: [], preserveUnlisted: true });
+    expect(syncBatch(live(), true)).toEqual({
+      tools: [],
+      preserveUnlisted: false,
+    });
   });
 });

@@ -378,7 +378,11 @@ func (s *Service) dispatchMetaMemberTool(ctx context.Context, logger *slog.Logge
 				return nil, oops.E(oops.CodeUnavailable, err, "could not read the tool's annotations; retry shortly").LogError(ctx, logger)
 			}
 			// A tool the catalog has not recorded has no disposition and is refused.
-			if dispositions[toolName] != authz.DispositionReadOnly {
+			readOnly := dispositions[toolName] == authz.DispositionReadOnly
+			if member.tunneledServerID.Valid {
+				ctx = remotemcp.WithReadOnlyTunnelCall(ctx)
+			}
+			if !readOnly {
 				message := readOnlyToolRefusal(toolName)
 				attempt.fail(http.StatusForbidden, message)
 				return marshalMetaToolError(ctx, logger, req.ID, message)
