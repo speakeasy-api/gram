@@ -1223,7 +1223,10 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 	// sign-in lookup keeps its existing reconnect check unchanged, so behavior
 	// with the resolver off stays as it was; aligning it is a separate change.
 	var authorizer *string
-	if credential, ok := principalcredential.FromContext(ctx); ok && lookup == lookupAuthClient {
+	// A workload served as its agent is judged by the agent's attachments
+	// alone, as resolveCallerUpstreamToken serves it.
+	_, permitted, asAgent := workloadActsAsAgent(ctx, subject)
+	if credential, ok := principalcredential.FromContext(ctx); ok && lookup == lookupAuthClient && !asAgent {
 		authorizer = &credential.Credential.AuthorizerUserID
 	} else if keyAuthorizer, ok := principalAPIKeyAuthorizer(ctx, subject); ok && lookup == lookupAuthClient {
 		authorizer = &keyAuthorizer
@@ -1238,7 +1241,7 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 		}
 	}
 	var workloadOwner string
-	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok && actor.Type == urn.PrincipalTypeWorkload {
+	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok && actor.Type == urn.PrincipalTypeWorkload && !asAgent {
 		admission, err := m.workloadCredentialOwner(ctx, projectID, organizationID, subject)
 		if err != nil {
 			return reconnectNeeded(false), err
@@ -1284,6 +1287,11 @@ func (m *ChallengeManager) storedGrantsNeedReconnectForResource(
 			return Reconnect{Needed: true, ClientID: c.ClientID, RenewalRefused: false}, nil
 		}
 		if attached && sess.SubjectUrn.Kind != urn.SessionSubjectKindUser {
+			return Reconnect{Needed: true, ClientID: c.ClientID, RenewalRefused: false}, nil
+		}
+		// A workload is judged by the attachment its auth client check
+		// permitted, and by no other.
+		if asAgent && sess.ID != permitted {
 			return Reconnect{Needed: true, ClientID: c.ClientID, RenewalRefused: false}, nil
 		}
 		// The rule resolution uses: a live readable access token serves, even

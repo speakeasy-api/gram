@@ -269,6 +269,11 @@ type agentServerTarget struct {
 	slug           string
 }
 
+// agentSubject is the agent's own session subject, whose attachments serve it.
+func (t agentServerTarget) agentSubject() urn.SessionSubject {
+	return urn.NewAgentSubject(t.agentID)
+}
+
 // authorizeAgentServerClient is authorizeAgentMemberClient for any surface an
 // agent key reaches a server through, so the server's own endpoint applies
 // the same catalog, attachment and mcp:auth checks as the agent gateway.
@@ -293,7 +298,7 @@ func (s *Service) authorizeAgentServerClient(ctx context.Context, target agentSe
 	permit := authClientPermitRequest{
 		OrganizationID: target.organizationID, ProjectID: target.projectID, ServerID: target.serverID,
 		ClientID: res.clientID, ClientType: clientType, RegistrationID: registration,
-		Subject: urn.NewAgentSubject(target.agentID), UserSessionIssuerID: issuer,
+		Subject: target.agentSubject(), UserSessionIssuerID: issuer,
 		CredentialKind: "", CredentialID: uuid.Nil, ConnectionOwner: "", AttachedConsent: authz.AttachedConnectionConsent{},
 	}
 	if res.clientType != "" {

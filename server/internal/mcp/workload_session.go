@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
@@ -64,6 +65,75 @@ const (
 	// grant that named no resource.
 	workloadSessionReachIssuer workloadSessionReach = "issuer"
 )
+
+// issuerWorkloadAgent returns the agent live admission assigned the workload
+// session in ctx when the session was minted for every MCP server of its
+// issuer and endpoint is in its organization. Such a session records no
+// outbound credential choice for any server, so it is served by the server's
+// own auth clients as its agent, as an agent key with no choice is: through
+// the connections attached to the agent and the shared credentials the agent
+// may use, never its owner's own connections.
+func issuerWorkloadAgent(ctx context.Context, endpoint *ResolvedMcpEndpoint, subject urn.SessionSubject) (uuid.UUID, bool) {
+	if subject.Kind != urn.SessionSubjectKindWorkload {
+		return uuid.Nil, false
+	}
+	if reach, ok := workloadSessionReachFromContext(ctx); !ok || reach != workloadSessionReachIssuer {
+		return uuid.Nil, false
+	}
+	actor, ok := contextvalues.AuthenticatedActor(ctx)
+	if !ok || actor.Type != urn.PrincipalTypeWorkload || actor.ID != subject.ID {
+		return uuid.Nil, false
+	}
+	authCtx, ok := contextvalues.GetAuthContext(ctx)
+	if !ok || authCtx == nil || authCtx.ActiveOrganizationID != endpoint.OrganizationID {
+		return uuid.Nil, false
+	}
+	return authz.AdmittedWorkloadAgent(ctx)
+}
+
+// issuerWorkloadAgentSubject reports the agent the issuer-wide workload
+// session in ctx is served as, when subject names exactly that agent.
+func issuerWorkloadAgentSubject(ctx context.Context, subject urn.SessionSubject) (uuid.UUID, bool) {
+	if subject.Kind != urn.SessionSubjectKindAgent {
+		return uuid.Nil, false
+	}
+	if reach, ok := workloadSessionReachFromContext(ctx); !ok || reach != workloadSessionReachIssuer {
+		return uuid.Nil, false
+	}
+	actor, ok := contextvalues.AuthenticatedActor(ctx)
+	if !ok || actor.Type != urn.PrincipalTypeWorkload {
+		return uuid.Nil, false
+	}
+	agentID, ok := authz.AdmittedWorkloadAgent(ctx)
+	if !ok || agentID.String() != subject.ID {
+		return uuid.Nil, false
+	}
+	return agentID, true
+}
+
+// withIssuerWorkloadAttachments lets an issuer-wide workload session served as
+// the agent subject names look up the connection attached to that agent, for
+// its auth client check to decide. Any other caller's ctx is unchanged, so
+// only the proxied paths that make that check reach an attachment.
+func withIssuerWorkloadAttachments(ctx context.Context, subject urn.SessionSubject) context.Context {
+	agentID, ok := issuerWorkloadAgentSubject(ctx, subject)
+	if !ok {
+		return ctx
+	}
+	return remotesessions.WithWorkloadAgentAttachments(ctx, agentID)
+}
+
+// withIssuerWorkloadAttachment authorizes an issuer-wide workload session
+// served as the agent subject names to read session, the attached connection
+// its auth client check permitted. Without a permitted attachment, or for any
+// other caller, ctx is unchanged and no attachment serves a workload.
+func withIssuerWorkloadAttachment(ctx context.Context, subject urn.SessionSubject, session uuid.UUID) context.Context {
+	agentID, ok := issuerWorkloadAgentSubject(ctx, subject)
+	if !ok || session == uuid.Nil {
+		return ctx
+	}
+	return remotesessions.WithWorkloadAgentAttachment(ctx, agentID, session)
+}
 
 // workloadSessionCredential is the immutable ceiling a workload session was
 // minted with. It carries no authorizer: a workload records no approving human,

@@ -110,7 +110,8 @@ func (s *Service) handleIssuerWorkloadAssertionGrant(ctx context.Context, w http
 		projectID:  projectID,
 		endpoint:   nil,
 		// A session for every server on the issuer targets no one server, so
-		// its choices are decided when they are recorded.
+		// it records no choices: each server serves it as its assigned agent,
+		// as an agent key with no choice is served (issuerWorkloadAgent).
 		choosesUpstream:      false,
 		requestedAuthClients: nil,
 		recordsSignIn:        false,

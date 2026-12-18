@@ -82,7 +82,9 @@ func (s *Service) authClientConnection(ctx context.Context, permit authClientPer
 	if lookup == nil || !permit.RegistrationID.Valid || permit.Subject.IsZero() {
 		return fallback, nil
 	}
-	conn, attached, err := lookup.AuthClientAttachedConnection(ctx, remotesessions.AuthClientTokenRequest{
+	// An issuer-wide workload may look up its agent's attachment so the check
+	// below decides it; only the pin set after that check releases a token.
+	conn, attached, err := lookup.AuthClientAttachedConnection(withIssuerWorkloadAttachments(ctx, permit.Subject), remotesessions.AuthClientTokenRequest{
 		ProjectID:           permit.ProjectID,
 		OrganizationID:      permit.OrganizationID,
 		UserSessionIssuerID: permit.UserSessionIssuerID,

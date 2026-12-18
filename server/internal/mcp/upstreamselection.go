@@ -281,6 +281,11 @@ func (s *Service) directUpstreamChoice(ctx context.Context, w http.ResponseWrite
 	if !endpoint.proxiedServerID().Valid {
 		return none, false, nil
 	}
+	if agentID, ok := issuerWorkloadAgent(ctx, endpoint, authentication.subject); ok {
+		// A session for every server of the issuer has no choice for this
+		// one, so its agent is served as an agent key without one is.
+		return s.directAgentChoice(ctx, w, authentication, agentID)
+	}
 	selector, err := s.upstreamSelectorFor(ctx, endpoint)
 	if err != nil {
 		return none, false, oops.E(oops.CodeUnexpected, err, "load Client choice").LogError(ctx, s.logger)
@@ -306,23 +311,7 @@ func (s *Service) directPrincipalChoice(ctx context.Context, w http.ResponseWrit
 		// A key without a choice for the server is served by the server's own
 		// auth clients, after the checks its agent gateway applies to the same
 		// server, so a block or missing permission cannot be bypassed here.
-		choice, err := s.authorizeDirectAgentKey(ctx, authentication, agentID)
-		if err != nil {
-			return none, true, err
-		}
-		if len(authentication.agentKeyClients) == 0 {
-			// The admission check above also covers header-only clients. Serve
-			// their resolved material rather than an empty registration list.
-			endpoint := authentication.endpoint
-			res, err := s.resolveUnchosenAuthClient(ctx, endpoint.OrganizationID, endpoint.UserSessionIssuerID, authentication.subject, consentAuthServer{id: endpoint.McpServerID.UUID, projectID: endpoint.ProjectID})
-			if err != nil {
-				return none, true, oops.E(oops.CodeUnexpected, err, "resolve agent key auth client").LogError(ctx, s.logger)
-			}
-			choice, err := s.serveAuthClient(ctx, w, authentication, res)
-			return choice, true, err
-		}
-		// Several clients route by the resource each credential was granted for.
-		return choice, len(authentication.agentKeyClients) <= 1, nil
+		return s.directAgentChoice(ctx, w, authentication, agentID)
 	}
 	authenticated, ok := principalcredential.FromContext(ctx)
 	if !ok {
@@ -340,6 +329,32 @@ func (s *Service) directPrincipalChoice(ctx context.Context, w http.ResponseWrit
 	}
 	s.recordRemoteSessionRejection(ctx, authentication, "mcp issuer gate rejected: no execution profile choice", issuerGateReasonUpstreamSelectionUnavailable, mcpconnectionattempts.CodeCredentialMisconfigured, nil)
 	return none, true, s.writeRemoteSessionReconnectChallenge(ctx, w, authentication)
+}
+
+// directAgentChoice serves an agent with no credential choice for a direct
+// server, an agent key's or an issuer-wide workload session's, by the
+// server's own auth clients: each OAuth registration through the connection
+// attached to the agent, after the checks the agent's gateway applies to the
+// same server, and a header-only client's resolved material.
+func (s *Service) directAgentChoice(ctx context.Context, w http.ResponseWriter, authentication *issuerGateAuthentication, agentID uuid.UUID) (upstreamChoice, bool, error) {
+	var none upstreamChoice
+	choice, err := s.authorizeDirectAgentKey(ctx, authentication, agentID)
+	if err != nil {
+		return none, true, err
+	}
+	if len(authentication.agentKeyClients) == 0 {
+		// The admission check above also covers header-only clients. Serve
+		// their resolved material rather than an empty registration list.
+		endpoint := authentication.endpoint
+		res, err := s.resolveUnchosenAuthClient(ctx, endpoint.OrganizationID, endpoint.UserSessionIssuerID, urn.NewAgentSubject(agentID), consentAuthServer{id: endpoint.McpServerID.UUID, projectID: endpoint.ProjectID})
+		if err != nil {
+			return none, true, oops.E(oops.CodeUnexpected, err, "resolve agent key auth client").LogError(ctx, s.logger)
+		}
+		choice, err := s.serveAuthClient(ctx, w, authentication, res)
+		return choice, true, err
+	}
+	// Several clients route by the resource each credential was granted for.
+	return choice, len(authentication.agentKeyClients) <= 1, nil
 }
 
 // directAgentKeyActor returns the agent a principal agent key in ctx
@@ -364,6 +379,9 @@ func directAgentKeyActor(ctx context.Context, endpoint *ResolvedMcpEndpoint) (uu
 type agentKeyClient struct {
 	id         uuid.UUID
 	connection authClientConnectionOwner
+
+	// subject is the agent whose attachment serves the client.
+	subject urn.SessionSubject
 }
 
 // authorizeDirectAgentKey applies the agent gateway's checks for a key
@@ -407,7 +425,7 @@ func (s *Service) authorizeDirectAgentKey(ctx context.Context, authentication *i
 		if err != nil {
 			return none, s.directAgentKeyError(ctx, authentication, err)
 		}
-		authorized = append(authorized, agentKeyClient{id: client.ID, connection: connection})
+		authorized = append(authorized, agentKeyClient{id: client.ID, connection: connection, subject: target.agentSubject()})
 		served = append(served, client)
 	}
 	if len(authorized) == 0 {
@@ -429,11 +447,15 @@ func (s *Service) resolveAgentKeyClientTokens(ctx context.Context, authenticatio
 	endpoint := authentication.endpoint
 	tokens := make(map[uuid.UUID]remotesessions.UpstreamToken, len(authentication.agentKeyClients))
 	for _, client := range authentication.agentKeyClients {
-		subject := authentication.subject
+		// The agent's own subject, which an agent key's session also names:
+		// an issuer-wide workload session is served as its agent.
+		subject := client.subject
 		if client.connection.authorizer {
 			subject = urn.NewUserSubject(client.connection.owner)
 		}
-		resolved, err := s.upstreamTokenSource().ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
+		// An issuer-wide workload reads only the attachment its permit pinned.
+		clientCtx := withIssuerWorkloadAttachment(ctx, subject, client.connection.attachedSession)
+		resolved, err := s.upstreamTokenSource().ResolveAuthClientAccessTokens(clientCtx, remotesessions.AuthClientTokenRequest{
 			ProjectID:           endpoint.ProjectID,
 			OrganizationID:      endpoint.OrganizationID,
 			UserSessionIssuerID: endpoint.UserSessionIssuerID,
@@ -596,6 +618,11 @@ type memberTokens struct {
 // path.
 func (s *Service) newMemberChoices(ctx context.Context, authentication *issuerGateAuthentication) (*memberChoices, error) {
 	endpoint := authentication.endpoint
+	if agentID, ok := issuerWorkloadAgent(ctx, endpoint, authentication.subject); ok {
+		// A session for every server of the issuer has no choice for any
+		// member, so its agent is served as an agent key without one is.
+		return s.unchosenMemberChoices(endpoint, urn.NewAgentSubject(agentID)), nil
+	}
 	selector, err := s.upstreamSelectorFor(ctx, endpoint)
 	if err != nil {
 		return nil, err
@@ -680,8 +707,9 @@ func (s *Service) resolveChosenMemberTokens(ctx context.Context, attribution rem
 		}
 	}
 	// The resolver checked every chosen registration
-	// against the member, which authorizes it without a sign-in link.
-	tokens, err := s.upstreamTokenSource().ResolveAuthClientAccessTokens(ctx, remotesessions.AuthClientTokenRequest{
+	// against the member, which authorizes it without a sign-in link. An
+	// issuer-wide workload reads only the attachment its permit pinned.
+	tokens, err := s.upstreamTokenSource().ResolveAuthClientAccessTokens(withIssuerWorkloadAttachment(ctx, subject, pinned), remotesessions.AuthClientTokenRequest{
 		ProjectID:           member.projectID,
 		OrganizationID:      endpoint.OrganizationID,
 		UserSessionIssuerID: issuerID,

@@ -185,7 +185,9 @@ func (s *Service) newMemberChoice(ctx context.Context, organizationID string, us
 				ProjectID: member.projectID, OrganizationID: organizationID, UserSessionIssuerID: attachmentIssuerID,
 				Subject: subject, RegistrationID: row.RemoteSessionClientID.UUID, SkipUnusable: false, Attribution: remotesessions.RefreshAttribution{},
 			}
-			reconnect, err := s.remoteChallengeMgr.AuthClientNeedsReconnect(ctx, req)
+			// An issuer-wide workload's readiness is judged by the attachment
+			// its check just permitted.
+			reconnect, err := s.remoteChallengeMgr.AuthClientNeedsReconnect(withIssuerWorkloadAttachment(ctx, subject, res.attachedSession), req)
 			if err != nil {
 				return none, unresolved, false, fmt.Errorf("check member connection: %w", err)
 			}

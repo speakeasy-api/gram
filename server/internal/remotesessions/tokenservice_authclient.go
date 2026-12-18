@@ -274,7 +274,10 @@ func (m *ChallengeManager) RefreshAuthClientRemoteSession(ctx context.Context, a
 // order: workloads and principal credentials use the user's own session.
 func attachedCaller(ctx context.Context, subject urn.SessionSubject) (bool, error) {
 	if actor, ok := contextvalues.AuthenticatedActor(ctx); ok && actor.Type == urn.PrincipalTypeWorkload {
-		return false, nil
+		// A workload authorized for its admitted agent's attachments is served
+		// by them; any other workload by its owner's own connection.
+		_, _, asAgent := workloadActsAsAgent(ctx, subject)
+		return asAgent, nil
 	}
 	if subject.Kind == urn.SessionSubjectKindWorkload {
 		return false, ErrInvalidAuthorizationRequest
