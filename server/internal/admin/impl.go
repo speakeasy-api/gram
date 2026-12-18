@@ -79,8 +79,6 @@ import (
 )
 
 type Service struct {
-	emailSuppressionWritesEnabled bool
-
 	pluginRepositoryGitHub      *plugins.GitHubConfig
 	pluginRepositoryGitHubLimit *ratelimit.Limiter
 
@@ -354,7 +352,7 @@ func NewService(
 		encryptionClient,
 	)
 
-	return &Service{emailSuppressionWritesEnabled: false, organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, connectionProblems: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
+	return &Service{organizationGroups: nil, aiProductListLimit: 0, cimdCandidateListLimit: 0, cimdInspector: nil, pluginRepositoryGitHub: nil, orgEncryption: nil, applicationEncryption: nil, mcpSourceStorage: nil, catalogPromotion: nil, remoteMCPStaff: nil, providerHealth: nil, connectionProblems: nil, projectRedeployer: nil, idleKeyRevocation: nil, idleKeyRevocationRunning: sync.Mutex{}, assistantIdentities: nil, remoteSessions: nil, organizationIssuerHosts: authserver.Hosts{ServerURL: "", AuthenticationHostBaseURL: "", PlatformHosts: nil}, assets: nil, gcpIdentity: nil, mcpServerURL: nil, workosEnvironmentID: "", stripeDashboardBase: "", registry: registry,
 		pluginRepositoryGitHubLimit: newPluginRepositoryGitHubLimit(redisClient),
 
 		newOrganizationDefaultHost: pgtype.Text{String: "", Valid: false},

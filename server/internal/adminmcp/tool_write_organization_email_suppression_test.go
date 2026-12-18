@@ -26,7 +26,7 @@ func TestOrganizationEmailSuppressionRequiresAuthority(t *testing.T) {
 func TestOrganizationEmailSuppressionWritesAndAudits(t *testing.T) {
 	t.Parallel()
 	f := newWriteFixture(t, "admin_mcp_email_suppression")
-	writer := &organizationEmailSuppressionWriter{runner: f.runner, writes: WriteConfig{Enabled: true}, requireEnabled: func() error { return nil }}
+	writer := &organizationEmailSuppressionWriter{runner: f.runner, writes: WriteConfig{Enabled: true}}
 	ctx := writeContext(t, f)
 	for _, suppressed := range []bool{true, true, false} {
 		receipt, err := writer.apply(ctx, OrganizationEmailSuppressionInput{OrganizationID: f.orgA, Suppressed: suppressed})
@@ -46,7 +46,7 @@ func TestOrganizationEmailSuppressionWritesAndAudits(t *testing.T) {
 func TestOrganizationEmailSuppressionAuditFailureRollsBack(t *testing.T) {
 	t.Parallel()
 	f := newWriteFixture(t, "admin_mcp_email_suppression_rollback")
-	writer := &organizationEmailSuppressionWriter{runner: f.runner, writes: WriteConfig{Enabled: true}, requireEnabled: func() error { return nil }}
+	writer := &organizationEmailSuppressionWriter{runner: f.runner, writes: WriteConfig{Enabled: true}}
 	ctx := writeContext(t, f)
 	require.NoError(t, audittest.RejectAction(ctx, f.db, audit.Action("organization:non_marketing_email_suppression_updated")))
 	_, err := writer.apply(ctx, OrganizationEmailSuppressionInput{OrganizationID: f.orgA, Suppressed: true})
@@ -71,19 +71,4 @@ func TestOrganizationEmailSuppressionSummarySeparatesCauses(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &summary))
 	require.Equal(t, reads.org.NonMarketingEmailSuppressedAt, summary.NonMarketingEmailSuppressedAt)
 	require.Equal(t, reads.org.NonMarketingEmailAutomaticallySuppressed, summary.NonMarketingEmailAutomaticallySuppressed)
-}
-
-func TestOrganizationEmailSuppressionRolloutGate(t *testing.T) {
-	t.Parallel()
-	ctx := writePrincipalContext(t, []string{ScopeRead, ScopeWrite})
-	svc := &admin.Service{}
-	writer := &organizationEmailSuppressionWriter{writes: WriteConfig{Enabled: true}, requireEnabled: svc.RequireEmailSuppressionWrites}
-	for _, suppressed := range []bool{true, false} {
-		// No runner is configured: even an authorized caller must be denied before DB work.
-		_, err := writer.apply(ctx, OrganizationEmailSuppressionInput{OrganizationID: "org_placeholder", Suppressed: suppressed})
-		require.ErrorContains(t, err, "manual email suppression writes are disabled")
-	}
-	writer.requireEnabled = nil
-	_, err := writer.apply(ctx, OrganizationEmailSuppressionInput{OrganizationID: "org_placeholder", Suppressed: true})
-	require.ErrorIs(t, err, ErrWriteDisabled)
 }

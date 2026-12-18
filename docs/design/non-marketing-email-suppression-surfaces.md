@@ -24,26 +24,21 @@ The ledger has a surrogate primary key and a unique organization/event index. It
 
 Manual set/clear actions are staff actions against the selected organization and must record old and new manual state independently of automatic demotion. Reading or clearing manual suppression must not mutate trial state, marketing subscription state, customer preferences, or directory review decisions. Automatic eligibility derives from authoritative trial lifecycle state, including preexisting demotions.
 
-## Rollout and rollback
+## Staff access and delivery
 
-Manual staff suppression writes are default-off. The admin process flag
-`--admin-email-suppression-writes-enabled` / environment variable
-`GRAM_ADMIN_EMAIL_SUPPRESSION_WRITES_ENABLED` enables both setting and clearing
-manual suppression through staff HTTP and Admin MCP. Admin MCP also requires its
-existing `GRAM_ADMIN_MCP_WRITES_ENABLED` switch and staff write authority. Both
-surfaces use the same admin service gate; reads remain available while it is off.
+Staff can set or clear manual suppression with an authenticated admin session.
+Admin MCP requires its existing write authority and operation allowlist. Both
+paths audit changes and leave automatic trial suppression intact.
 
-1. Deploy the additive database changes and suppression enforcement to **every API
-   and worker sender** while leaving manual writes disabled. Wait for all old
-   sender processes to drain before enabling the flag on admin processes.
-2. Enable the manual-write flag only after verifying fleet-wide enforcement.
-3. Before rolling back sender enforcement, disable the flag on all admin
-   processes first. Disabling writes does not clear existing suppression state or
-   make an older sender honor it; retain enforcement while suppression guarantees
-   are required.
+### Deployment order
 
-Automatic suppression still derives from authoritative trial demotions, including
-preexisting demotions, independently of this manual-write gate. During a mixed
-old/new sender rollout, old senders may therefore deliver mail that new senders
-would suppress automatically. This gate is an operational ordering control for
-manual writes, not an atomic fleet-wide cutover of automatic eligibility.
+1. Deploy suppression enforcement to every API and worker that sends email.
+   Drain all older senders and verify the rollback version also enforces
+   suppression before deploying the admin service that allows manual changes.
+   Older senders can deliver mail after staff have confirmed suppression.
+2. Before upgrading the admin service, remove any
+   `--admin-email-suppression-writes-enabled` argument, including `=false`,
+   from its launch command. The removed option would prevent startup.
+   The former environment variable is ignored and needs no replacement.
+3. Deploy the admin service. Keep senders on a suppression-aware version
+   during rollback so they continue to honor stored decisions.

@@ -21,20 +21,13 @@ type organizationEmailSuppressionReceipt struct {
 }
 
 type organizationEmailSuppressionWriter struct {
-	runner         *writeRunner
-	writes         WriteConfig
-	requireEnabled func() error
+	runner *writeRunner
+	writes WriteConfig
 }
 
 func (w *organizationEmailSuppressionWriter) apply(ctx context.Context, input OrganizationEmailSuppressionInput) (organizationEmailSuppressionReceipt, error) {
 	authority, err := requireWriteAuthority(ctx, w.writes, OperationSetOrganizationEmailSuppression)
 	if err != nil {
-		return organizationEmailSuppressionReceipt{}, err
-	}
-	if w.requireEnabled == nil {
-		return organizationEmailSuppressionReceipt{}, ErrWriteDisabled
-	}
-	if err := w.requireEnabled(); err != nil {
 		return organizationEmailSuppressionReceipt{}, err
 	}
 	if err := checkWriteTarget(input.OrganizationID); err != nil {

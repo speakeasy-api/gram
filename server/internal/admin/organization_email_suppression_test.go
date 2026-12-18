@@ -33,7 +33,6 @@ const emailSuppressionAction = audit.ActionOrganizationEmailSuppressionUpdated
 func TestOrganizationEmailSuppressionIndependentAndAudited(t *testing.T) {
 	t.Parallel()
 	ctx, svc, db := newTestAdminService(t)
-	svc.SetEmailSuppressionWritesEnabled(true)
 	ctx = contextvalues.SetAdminAuthContext(ctx, &contextvalues.AdminAuthContext{SessionID: "session", OIDCSubject: "staff-placeholder", Name: "Operator", Email: "operator@example.test"})
 	const id = "org_email_suppression_placeholder"
 	seedOrg(t, ctx, db, orgFixture{id: id, name: "Example", slug: "email-suppression-example"})
@@ -78,7 +77,6 @@ func TestOrganizationEmailSuppressionIndependentAndAudited(t *testing.T) {
 func TestOrganizationEmailSuppressionAuditFailureRollsBack(t *testing.T) {
 	t.Parallel()
 	ctx, svc, db := newTestAdminService(t)
-	svc.SetEmailSuppressionWritesEnabled(true)
 	const id = "org_email_suppression_rollback"
 	seedOrg(t, ctx, db, orgFixture{id: id, name: "Example", slug: "suppression-rollback"})
 	require.NoError(t, audittest.RejectAction(ctx, db, emailSuppressionAction))
@@ -105,20 +103,6 @@ func TestOrganizationEmailSuppressionRequiresStaffSession(t *testing.T) {
 		SessionMiddleware(mux).ServeHTTP(rec, req)
 		require.Equal(t, http.StatusUnauthorized, rec.Code)
 	}
-}
-
-func TestOrganizationEmailSuppressionWritesDefaultOff(t *testing.T) {
-	t.Parallel()
-	svc := &Service{}
-	for _, suppressed := range []bool{true, false} {
-		// No database is configured: refusal must precede opening a transaction.
-		_, err := svc.SetOrganizationEmailSuppression(t.Context(), &gen.SetOrganizationEmailSuppressionPayload{ID: "org_placeholder", Suppressed: suppressed})
-		require.ErrorContains(t, err, "manual email suppression writes are disabled")
-	}
-	svc.SetEmailSuppressionWritesEnabled(true)
-	require.NoError(t, svc.RequireEmailSuppressionWrites())
-	svc.SetEmailSuppressionWritesEnabled(false)
-	require.Error(t, svc.RequireEmailSuppressionWrites())
 }
 
 func TestOrganizationEmailSuppressionDetailUsesProjection(t *testing.T) {
@@ -192,29 +176,45 @@ func TestOrganizationEmailSuppressionTimestampAfterLock(t *testing.T) {
 	}
 }
 
-func TestOrganizationEmailSuppressionStrictJSON(t *testing.T) {
+func TestOrganizationEmailSuppressionHTTP(t *testing.T) {
 	t.Parallel()
 	svc := newTestSessionService(t, newTestOIDCClient(t, userinfoOK("strict-subject", "operator@example.com")))
-	svc.tracer = testenv.NewTracerProvider(t).Tracer("admin_test")
+	ctx, _, db := newTestAdminService(t)
+	svc.db = db
+	seedOrg(t, ctx, db, orgFixture{id: "org_placeholder", name: "Example", slug: "strict-email-suppression"})
 	sessionID, err := svc.sessions.Store(t.Context(), StoreParams{Email: "operator@example.com", Name: "Test Operator", OIDCSubject: "strict-subject", HD: testAdminHD, AccessToken: "access-token", RefreshToken: "refresh-token", ExpiresAt: time.Now().Add(time.Hour)})
 	require.NoError(t, err)
 	mux := goahttp.NewMuxer()
 	Attach(mux, svc)
-	const valid = `{"id":"org_placeholder","suppressed":false}`
-	for _, tc := range []struct {
-		body   string
-		status int
-	}{
-		{`{"id":"org_placeholder","suppressed":true,"unknown":true}`, http.StatusBadRequest},
-		{valid + ` {}`, http.StatusBadRequest},
-		{valid + strings.Repeat(" ", maxAdminJSONBodyBytes), http.StatusRequestEntityTooLarge},
-		{valid, http.StatusServiceUnavailable}, // Valid request reaches the disabled write gate.
-	} {
-		req := httptest.NewRequest(http.MethodPost, "/admin/organization.emailSuppression.set", strings.NewReader(tc.body))
+	post := func(body string, status int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/admin/organization.emailSuppression.set", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.AddCookie(&http.Cookie{Name: constants.AdminSessionCookie, Value: sessionID})
 		rec := httptest.NewRecorder()
 		SessionMiddleware(mux).ServeHTTP(rec, req)
-		require.Equal(t, tc.status, rec.Code, rec.Body.String())
+		require.Equal(t, status, rec.Code, rec.Body.String())
 	}
+
+	const suppress = `{"id":"org_placeholder","suppressed":true}`
+	post(`{"id":"org_placeholder","suppressed":true,"unknown":true}`, http.StatusBadRequest)
+	post(suppress+` {}`, http.StatusBadRequest)
+	post(suppress+strings.Repeat(" ", maxAdminJSONBodyBytes), http.StatusRequestEntityTooLarge)
+
+	post(suppress, http.StatusOK)
+	state, err := ReadOrganizationEmailSuppression(ctx, db, "org_placeholder", false)
+	require.NoError(t, err)
+	require.NotNil(t, state.ManualAt)
+	event, err := audittest.LatestAuditLogByAction(ctx, db, emailSuppressionAction)
+	require.NoError(t, err)
+	require.Equal(t, "strict-subject", event.ActorID)
+	require.Equal(t, "org_placeholder", event.SubjectID)
+
+	post(`{"id":"org_placeholder","suppressed":false}`, http.StatusOK)
+	state, err = ReadOrganizationEmailSuppression(ctx, db, "org_placeholder", false)
+	require.NoError(t, err)
+	require.Nil(t, state.ManualAt)
+	count, err := audittest.AuditLogCountByAction(ctx, db, emailSuppressionAction)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
 }

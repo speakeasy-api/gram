@@ -15,20 +15,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/urn"
 )
 
-// SetEmailSuppressionWritesEnabled configures the default-off rollout gate shared
-// by staff HTTP and Admin MCP writes.
-func (s *Service) SetEmailSuppressionWritesEnabled(enabled bool) {
-	s.emailSuppressionWritesEnabled = enabled
-}
-
-// RequireEmailSuppressionWrites refuses manual changes until every sender enforces them.
-func (s *Service) RequireEmailSuppressionWrites() error {
-	if !s.emailSuppressionWritesEnabled {
-		return oops.E(oops.CodeUnavailable, nil, "manual email suppression writes are disabled")
-	}
-	return nil
-}
-
 // OrganizationEmailSuppressionState keeps manual and automatic suppression independent.
 type OrganizationEmailSuppressionState = audit.OrganizationEmailSuppressionSnapshot
 
@@ -82,9 +68,6 @@ func SetOrganizationEmailSuppressionTx(ctx context.Context, tx pgx.Tx, id string
 }
 
 func (s *Service) SetOrganizationEmailSuppression(ctx context.Context, payload *gen.SetOrganizationEmailSuppressionPayload) (*gen.AdminOrganization, error) {
-	if err := s.RequireEmailSuppressionWrites(); err != nil {
-		return nil, err
-	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "begin email suppression change")
