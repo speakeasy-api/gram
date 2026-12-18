@@ -16,9 +16,10 @@ import (
 func captureInMode(t *testing.T, encrypted bool) []string {
 	t.Helper()
 	store, db, config := newTestStore(t)
-	transcripts := transcriptstore.NewTranscripts(transcriptstoretest.NewStore(t, db, config.OrganizationID))
+	transcriptStore := transcriptstoretest.NewStore(t, db, config.OrganizationID)
+	transcripts := transcriptstore.NewTranscripts(transcriptStore)
 	if encrypted {
-		transcripts = transcripts.WithEncryptedProjects(config.ProjectID)
+		transcripts = transcriptstoretest.Encrypted(t, db, transcriptStore, config.ProjectID)
 	}
 	store.writer.WithTranscripts(transcripts)
 

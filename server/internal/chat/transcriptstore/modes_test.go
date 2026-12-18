@@ -2,8 +2,8 @@ package transcriptstore
 
 import (
 	"context"
-	"fmt"
-	"sync"
+	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,65 +11,138 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/feature"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/fixturerepo"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
-// The rollout flags move a project forward only: a flag turned off never
-// moves it back, and the encrypted flag waits until every message is sealed.
-func TestFlagModesOnlyMoveForward(t *testing.T) {
+// shadowTranscripts is Transcripts that see the projects in shadow mode and
+// every other project in plaintext mode.
+func shadowTranscripts(t *testing.T, store *Store, projectIDs ...uuid.UUID) *Transcripts {
+	t.Helper()
+	return fixedModeTranscripts(store, ModeShadow, projectIDs)
+}
+
+// encryptedTranscripts is Transcripts that see the projects in encrypted mode
+// and every other project in plaintext mode.
+func encryptedTranscripts(t *testing.T, store *Store, projectIDs ...uuid.UUID) *Transcripts {
+	t.Helper()
+	return fixedModeTranscripts(store, ModeEncrypted, projectIDs)
+}
+
+// fixedModeTranscripts do not read the stored mode, so one test can hold
+// processes that see one project in different modes, as around a switch.
+func fixedModeTranscripts(store *Store, mode Mode, projectIDs []uuid.UUID) *Transcripts {
+	transcripts := NewTranscripts(store)
+	transcripts.readMode = func(_ context.Context, _ DBTX, projectID uuid.UUID) (Mode, error) {
+		if slices.Contains(projectIDs, projectID) {
+			return mode, nil
+		}
+		return ModePlaintext, nil
+	}
+	return transcripts
+}
+
+// setMode stores a mode for the fixture's project without the checks a switch
+// makes.
+func (f *fixture) setMode(t *testing.T, mode string) {
+	t.Helper()
+	stored, err := fixturerepo.New(f.db).SetTranscriptMode(t.Context(), mode, f.project)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, stored)
+}
+
+// expireModes makes the next read of every project's mode go to the database.
+func (t *Transcripts) expireModes() {
+	t.modes.Range(func(projectID, value any) bool {
+		if cached, ok := value.(cachedMode); ok {
+			t.modes.Store(projectID, cachedMode{mode: cached.mode, readAt: time.Time{}})
+		}
+		return true
+	})
+}
+
+func TestReadsFollowTheStoredModeOnceTheCacheExpires(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	ctx := t.Context()
-	flags := &feature.InMemory{}
-	transcripts := NewTranscripts(f.store).WithModeFlags(testenv.NewLogger(t), flags)
-	project := f.project.String()
-	other := uuid.New()
+	transcripts := NewTranscripts(f.store)
+	require.Equal(t, ModePlaintext, transcripts.Mode(ctx, f.db, f.project))
 
-	require.Equal(t, ModePlaintext, transcripts.Mode(ctx, f.project))
+	f.setMode(t, storedShadow)
+	require.Equal(t, ModePlaintext, transcripts.Mode(ctx, f.db, f.project), "a read uses the cached mode")
+	transcripts.expireModes()
+	require.Equal(t, ModeShadow, transcripts.Mode(ctx, f.db, f.project))
+	require.Equal(t, ModePlaintext, transcripts.Mode(ctx, f.db, uuid.New()), "the mode is per project")
 
-	flags.SetFlag(feature.FlagChatTranscriptShadow, project, true)
-	require.Equal(t, ModeShadow, transcripts.Mode(ctx, f.project))
-	require.Equal(t, ModePlaintext, transcripts.Mode(ctx, other), "the flag targets one project")
-
-	flags.SetFlag(feature.FlagChatTranscriptShadow, project, false)
-	require.Equal(t, ModeShadow, transcripts.Mode(ctx, f.project), "a flag turned off does not move the project back")
-
-	unsealed := uuid.New()
-	f.add(t, unsealed)
-	flags.SetFlag(feature.FlagChatTranscriptEncrypted, project, true)
-	require.Equal(t, ModeShadow, transcripts.Mode(ctx, f.project), "a message without a transcript holds the project in shadow mode")
-
-	f.capture(t, unsealed)
-	require.Equal(t, ModeShadow, transcripts.Mode(ctx, f.project), "the next check waits for encryptedRecheck")
-	transcripts.unsealedAt.Delete(f.project)
-	require.Equal(t, ModeEncrypted, transcripts.Mode(ctx, f.project), "every message is sealed")
-
-	flags.SetFlag(feature.FlagChatTranscriptEncrypted, project, false)
-	require.Equal(t, ModeEncrypted, transcripts.Mode(ctx, f.project), "a flag turned off does not move the project back")
+	f.setMode(t, storedEncrypted)
+	transcripts.expireModes()
+	require.Equal(t, ModeEncrypted, transcripts.Mode(ctx, f.db, f.project))
 }
 
-// The lists stay a floor under the flags: a listed project keeps its mode
-// with every flag off, which is what a process that has not read the flag
-// definitions yet sees.
-func TestListedModeIsAFloorUnderFlags(t *testing.T) {
+// A write must not use a cached mode: after the switch to shadow mode, a
+// message written in plaintext only would be one the backfill never sees.
+func TestWritesUseTheStoredModeAtOnce(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
-	transcripts := NewTranscripts(f.store).WithEncryptedProjects(f.project).WithModeFlags(testenv.NewLogger(t), &feature.InMemory{})
-	require.Equal(t, ModeEncrypted, transcripts.Mode(t.Context(), f.project))
+	transcripts := NewTranscripts(f.store)
+	require.Equal(t, ModePlaintext, transcripts.Mode(t.Context(), f.db, f.project))
+
+	f.setMode(t, storedShadow)
+	sealed := uuid.New()
+	require.Equal(t, "sensitive example", f.insert(t, transcripts, sealed).Content)
+	opened, err := f.store.Load(t.Context(), f.org, f.project, sealed)
+	require.NoError(t, err)
+	require.Equal(t, "sensitive example", opened.Content)
+	require.Equal(t, ModeShadow, transcripts.Mode(t.Context(), f.db, f.project), "the write refreshed the cache")
+
+	f.setMode(t, storedEncrypted)
+	require.Empty(t, f.insert(t, transcripts, uuid.New()).Content, "an encrypted write leaves the columns empty")
 }
 
-// A flag can turn on a project whose organization has no transcript key yet:
-// the first Prepare for it provisions one, and later ones do not.
-func TestFlaggedProjectProvisionsItsOrganizationOnce(t *testing.T) {
+// A mode that cannot be read never passes for plaintext: a write fails, and a
+// read serves only what its transcript proves.
+func TestAnUnreadableModeFailsClosed(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	ctx := t.Context()
+	sealed, plain := uuid.New(), uuid.New()
+	f.insert(t, shadowTranscripts(t, f.store, f.project), sealed)
+	f.add(t, plain)
+	broken := errors.New("example database failure")
+	transcripts := NewTranscripts(f.store)
+	transcripts.readMode = func(context.Context, DBTX, uuid.UUID) (Mode, error) { return ModeUnknown, broken }
+
+	_, err := transcripts.Begin(ctx, f.db, f.org, f.project)
+	require.ErrorIs(t, err, ErrModeUnknown)
+	require.ErrorIs(t, err, broken)
+	_, err = f.updateBody(t, transcripts, f.chat, sealed, setNotes("lost"))
+	require.ErrorIs(t, err, ErrModeUnknown)
+
+	opened, err := transcripts.GetKitProjectionMessage(ctx, f.db, f.project, sealed)
+	require.NoError(t, err)
+	require.Equal(t, "sensitive example", opened.Content)
+	_, err = transcripts.GetKitProjectionMessage(ctx, f.db, f.project, plain)
+	require.ErrorIs(t, err, ErrModeUnknown, "its columns may be empty because the project is encrypted")
+}
+
+func TestAnUnexpectedStoredModeIsUnknown(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	f.setMode(t, "something-else")
+	mode, err := NewTranscripts(f.store).CurrentMode(t.Context(), f.db, f.project)
+	require.ErrorIs(t, err, ErrModeUnknown)
+	require.Equal(t, ModeUnknown, mode)
+}
+
+// A switch can put a project in shadow mode whose organization has no
+// transcript key yet: the first Prepare for it makes one, and later ones do not.
+func TestShadowProjectProvisionsItsOrganizationOnce(t *testing.T) {
 	t.Parallel()
 	f := setup(t, false)
 	ctx := t.Context()
-	flags := &feature.InMemory{}
-	flags.SetFlag(feature.FlagChatTranscriptShadow, f.project.String(), true)
+	f.setMode(t, storedShadow)
 	var calls atomic.Int32
-	transcripts := NewTranscripts(f.store).WithModeFlags(testenv.NewLogger(t), flags).WithProvisioner(func(ctx context.Context, organizationID string) error {
+	transcripts := NewTranscripts(f.store).WithProvisioner(func(ctx context.Context, organizationID string) error {
 		calls.Add(1)
 		return f.keys.Provisioner.EnsureUseCase(ctx, organizationID, orgencryption.UseCaseChatTranscripts, orgencryption.SystemActor())
 	})
@@ -79,165 +152,75 @@ func TestFlaggedProjectProvisionsItsOrganizationOnce(t *testing.T) {
 	require.NoError(t, transcripts.Prepare(ctx, f.org, f.project))
 	require.NoError(t, transcripts.Prepare(ctx, f.org, f.project))
 	require.Equal(t, int32(1), calls.Load())
+}
 
-	inserted := uuid.New()
-	f.insert(t, transcripts, inserted)
-	opened, err := transcripts.GetKitProjectionMessage(ctx, f.db, f.project, inserted)
+func TestSwitchToShadow(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	ctx := t.Context()
+
+	_, err := SwitchToShadow(ctx, f.db, "org_other", f.project)
+	require.ErrorIs(t, err, ErrNotOwned)
+	switched, err := SwitchToShadow(ctx, f.db, f.org, f.project)
 	require.NoError(t, err)
-	require.Equal(t, inserted, opened.ID)
+	require.True(t, switched)
+	switched, err = SwitchToShadow(ctx, f.db, f.org, f.project)
+	require.NoError(t, err)
+	require.False(t, switched)
+
+	f.setMode(t, storedEncrypted)
+	switched, err = SwitchToShadow(ctx, f.db, f.org, f.project)
+	require.NoError(t, err)
+	require.False(t, switched)
+	require.Equal(t, ModeEncrypted, NewTranscripts(f.store).Mode(ctx, f.db, f.project), "a project never moves back")
 }
 
-// A process without a store trusts the flags, so a read for a flagged project
-// goes through the plaintext guard.
-func TestReadOnlyTranscriptsKnowFlaggedProjects(t *testing.T) {
-	t.Parallel()
-	flags := &feature.InMemory{}
-	shadow, encrypted := uuid.New(), uuid.New()
-	flags.SetFlag(feature.FlagChatTranscriptShadow, shadow.String(), true)
-	flags.SetFlag(feature.FlagChatTranscriptEncrypted, encrypted.String(), true)
-	transcripts := NewReadOnlyTranscripts(nil, nil).WithModeFlags(testenv.NewLogger(t), flags)
-
-	listed, isEncrypted := transcripts.listed(t.Context(), shadow)
-	require.True(t, listed)
-	require.False(t, isEncrypted)
-	listed, isEncrypted = transcripts.listed(t.Context(), encrypted)
-	require.True(t, listed)
-	require.True(t, isEncrypted)
-	require.ErrorIs(t, transcripts.checkOpenable(t.Context(), encrypted, "test"), ErrPlaintextRead)
-}
-
-// Concurrent callers never lower a project's mode.
-func TestRaiseNeverLowersTheMode(t *testing.T) {
-	t.Parallel()
-	transcripts := NewTranscripts(nil)
-	project := uuid.New()
-	var wg sync.WaitGroup
-	for i := range 64 {
-		mode := ModeShadow
-		if i%2 == 0 {
-			mode = ModeEncrypted
-		}
-		wg.Go(func() { transcripts.raise(project, mode) })
-	}
-	wg.Wait()
-	require.Equal(t, ModeEncrypted, transcripts.reachedMode(project))
-}
-
-// coldFlags is a provider whose definitions have not loaded: every flag is
-// undecided until load is called.
-type coldFlags struct {
-	*feature.InMemory
-	loaded atomic.Bool
-}
-
-func (c *coldFlags) load() { c.loaded.Store(true) }
-
-func (c *coldFlags) FlagDefinitionsConfirmedAt() (time.Time, bool) {
-	return time.Now(), c.loaded.Load()
-}
-
-func (c *coldFlags) EvaluateFlagLocal(ctx context.Context, flag feature.Flag, distinctID string, groups, properties map[string]string) (feature.Evaluation, error) {
-	if !c.loaded.Load() {
-		return feature.EvaluationIndeterminate, nil
-	}
-	evaluation, err := c.InMemory.EvaluateFlagLocal(ctx, flag, distinctID, groups, properties)
-	if err != nil {
-		return evaluation, fmt.Errorf("evaluate in-memory flag: %w", err)
-	}
-	return evaluation, nil
-}
-
-// A process that has just started waits for the first flag definitions, so
-// it does not read or write a flagged project in a lower mode meanwhile.
-func TestModeWaitsForTheFirstFlagDefinitions(t *testing.T) {
+func TestListProjectTranscriptsCountsCurrentTranscripts(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
-	flags := &coldFlags{InMemory: &feature.InMemory{}}
-	flags.SetFlag(feature.FlagChatTranscriptShadow, f.project.String(), true)
-	transcripts := NewTranscripts(f.store).WithModeFlags(testenv.NewLogger(t), flags)
-
-	got := make(chan Mode, 1)
-	go func() { got <- transcripts.Mode(t.Context(), f.project) }()
-	select {
-	case mode := <-got:
-		t.Fatalf("Mode returned %v before the flags loaded", mode)
-	case <-time.After(3 * flagsLoadPoll):
+	ctx := t.Context()
+	other := uuid.New()
+	_, err := fixturerepo.New(f.db).CreateOtherProject(ctx, other, f.org)
+	require.NoError(t, err)
+	current, oldFormat, unsealed := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{current, oldFormat, unsealed} {
+		f.add(t, id)
 	}
-	flags.load()
-	require.Equal(t, ModeShadow, <-got)
+	f.capture(t, current)
+	_, err = fixturerepo.New(f.db).InsertTranscript(ctx, oldFormat, f.project, f.org)
+	require.NoError(t, err)
+	f.setMode(t, storedShadow)
+
+	projects, err := ListProjectTranscripts(ctx, f.db, f.org)
+	require.NoError(t, err)
+	require.Len(t, projects, 2)
+	require.Equal(t, f.project, projects[0].ProjectID)
+	require.Equal(t, ModeShadow, projects[0].Mode)
+	require.False(t, projects[0].ModeChangedAt.IsZero())
+	require.Equal(t, Completion{Messages: 3, Transcripts: 1}, projects[0].Completion, "encrypted mode refuses a transcript in the old format")
+	require.Equal(t, other, projects[1].ProjectID)
+	require.Equal(t, ModePlaintext, projects[1].Mode)
+	require.True(t, projects[1].ModeChangedAt.IsZero())
+
+	completion, err := OrganizationCompletion(ctx, f.db, []string{f.org})
+	require.NoError(t, err)
+	require.Equal(t, Completion{Messages: 3, Transcripts: 1}, completion[f.org])
 }
 
-// Flags that never load stop holding reads and writes after the wait.
-func TestModeStopsWaitingForFlagsThatNeverLoad(t *testing.T) {
-	t.Parallel()
-	flags := &coldFlags{InMemory: &feature.InMemory{}}
-	transcripts := NewTranscripts(nil)
-	transcripts.flags = flags
-	transcripts.flagsLoaded = make(chan struct{})
-	transcripts.awaitFlagDefinitions(2 * flagsLoadPoll)
-	require.Equal(t, ModePlaintext, transcripts.knownMode(t.Context(), uuid.New()))
-}
-
-// After WaitForModeFlags, a lookup does not wait for the flags, so a request
-// whose deadline has passed still gets the flagged mode.
-func TestWaitForModeFlagsKeepsTheWaitOutOfRequests(t *testing.T) {
+func TestSeedShadowKeepsAStoredMode(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
-	flags := &coldFlags{InMemory: &feature.InMemory{}}
-	flags.SetFlag(feature.FlagChatTranscriptShadow, f.project.String(), true)
-	transcripts := NewTranscripts(f.store).WithModeFlags(testenv.NewLogger(t), flags)
+	ctx := t.Context()
+	other := uuid.New()
+	_, err := fixturerepo.New(f.db).CreateOtherProject(ctx, other, f.org)
+	require.NoError(t, err)
+	f.setMode(t, storedEncrypted)
 
-	waited := make(chan struct{})
-	go func() {
-		transcripts.WaitForModeFlags(t.Context())
-		close(waited)
-	}()
-	select {
-	case <-waited:
-		t.Fatal("WaitForModeFlags returned before the flags loaded")
-	case <-time.After(3 * flagsLoadPoll):
-	}
-	flags.load()
-	<-waited
-
-	expired, cancel := context.WithCancel(t.Context())
-	cancel()
-	require.Equal(t, ModeShadow, transcripts.Mode(expired, f.project))
-}
-
-// ConfirmedMode does not read a flag it cannot evaluate as off, so a caller
-// that keeps the answer, like a backfill plan, never keeps a guess.
-func TestConfirmedModeFailsWhileTheFlagsAreUndecided(t *testing.T) {
-	t.Parallel()
-	f := setup(t, true)
-	flags := &coldFlags{InMemory: &feature.InMemory{}}
-	flags.SetFlag(feature.FlagChatTranscriptShadow, f.project.String(), true)
+	require.NoError(t, SeedShadow(ctx, f.db, nil))
+	require.NoError(t, SeedShadow(ctx, f.db, []uuid.UUID{f.project, other, uuid.New()}))
 	transcripts := NewTranscripts(f.store)
-	transcripts.flags = flags
-	transcripts.logger = testenv.NewLogger(t)
-	transcripts.flagsLoaded = make(chan struct{})
-	transcripts.awaitFlagDefinitions(2 * flagsLoadPoll)
-
-	_, err := transcripts.ConfirmedMode(t.Context(), f.project)
-	require.ErrorIs(t, err, ErrModeUndecided)
-
-	flags.load()
-	mode, err := transcripts.ConfirmedMode(t.Context(), f.project)
-	require.NoError(t, err)
-	require.Equal(t, ModeShadow, mode)
-}
-
-// A project already in shadow mode can be backfilled while the encrypted flag
-// cannot be evaluated, as when PostHog has no such flag.
-func TestConfirmedModeAcceptsAShadowProjectWithUndecidedFlags(t *testing.T) {
-	t.Parallel()
-	f := setup(t, true)
-	transcripts := NewTranscripts(f.store, f.project)
-	transcripts.flags = &coldFlags{InMemory: &feature.InMemory{}}
-
-	mode, err := transcripts.ConfirmedMode(t.Context(), f.project)
-	require.NoError(t, err)
-	require.Equal(t, ModeShadow, mode)
+	require.Equal(t, ModeEncrypted, transcripts.Mode(ctx, f.db, f.project))
+	require.Equal(t, ModeShadow, transcripts.Mode(ctx, f.db, other))
 }
 
 // Transcripts.Backfill makes the key of an organization that never sealed
@@ -251,7 +234,7 @@ func TestBackfillFollowsTheProjectMode(t *testing.T) {
 	_, err := NewTranscripts(f.store).Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 10)
 	require.ErrorIs(t, err, ErrNotShadow)
 
-	shadow := NewTranscripts(f.store, f.project)
+	shadow := shadowTranscripts(t, f.store, f.project)
 	shadow.provision = func(ctx context.Context, organizationID string) error {
 		return f.keys.Provisioner.EnsureUseCase(ctx, organizationID, orgencryption.UseCaseChatTranscripts, orgencryption.SystemActor())
 	}
@@ -259,7 +242,7 @@ func TestBackfillFollowsTheProjectMode(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, BackfillPage{After: id, Passed: 1, Sealed: 1}, page)
 
-	page, err = NewTranscripts(f.store).WithEncryptedProjects(f.project).Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 10)
+	page, err = encryptedTranscripts(t, f.store, f.project).Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 10)
 	require.NoError(t, err)
 	require.Equal(t, BackfillPage{}, page)
 }
@@ -274,7 +257,7 @@ func TestBackfillSlicesCoverTheProjectOnce(t *testing.T) {
 		require.NoError(t, err)
 		f.add(t, id)
 	}
-	shadow := NewTranscripts(f.store, f.project)
+	shadow := shadowTranscripts(t, f.store, f.project)
 
 	cut, err := shadow.BackfillSlices(t.Context(), f.org, f.project, 2)
 	require.NoError(t, err)
@@ -293,7 +276,7 @@ func TestBackfillSlicesCoverTheProjectOnce(t *testing.T) {
 		require.Equal(t, want, page.Sealed)
 		require.False(t, page.More)
 	}
-	unsealed, err := f.store.HasUnsealedMessages(t.Context(), f.project)
+	unsealed, err := HasUnsealedMessages(t.Context(), f.db, f.project)
 	require.NoError(t, err)
 	require.False(t, unsealed)
 

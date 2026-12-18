@@ -1,6 +1,5 @@
-// Package transcriptstoretest helps tests put chat messages in encrypted
-// mode, where the transcript is the only copy of each message's protected
-// fields.
+// Package transcriptstoretest helps tests put chat messages in shadow or
+// encrypted mode.
 package transcriptstoretest
 
 import (
@@ -32,6 +31,31 @@ func NewStore(t *testing.T, db *pgxpool.Pool, organizationID string) *transcript
 	return store
 }
 
+// Shadow puts the projects in shadow mode and returns Transcripts that follow
+// it.
+func Shadow(t *testing.T, db *pgxpool.Pool, store *transcriptstore.Store, projectIDs ...uuid.UUID) *transcriptstore.Transcripts {
+	t.Helper()
+	return inMode(t, db, store, "shadow", projectIDs)
+}
+
+// Encrypted puts the projects in encrypted mode and returns Transcripts that
+// follow it. It does not check that the projects are ready, so call it before
+// writing plaintext messages to one, or seal those first (see EncryptExisting).
+func Encrypted(t *testing.T, db *pgxpool.Pool, store *transcriptstore.Store, projectIDs ...uuid.UUID) *transcriptstore.Transcripts {
+	t.Helper()
+	return inMode(t, db, store, "encrypted", projectIDs)
+}
+
+func inMode(t *testing.T, db *pgxpool.Pool, store *transcriptstore.Store, mode string, projectIDs []uuid.UUID) *transcriptstore.Transcripts {
+	t.Helper()
+	for _, projectID := range projectIDs {
+		stored, err := fixturerepo.New(db).SetTranscriptMode(t.Context(), mode, projectID)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, stored, "project %s exists", projectID)
+	}
+	return transcriptstore.NewTranscripts(store)
+}
+
 // EncryptExisting seals messages a test wrote in plaintext and moves their
 // project to encrypted mode, which empties the plaintext columns. It returns
 // Transcripts that keep the project in encrypted mode.
@@ -44,7 +68,7 @@ func EncryptExisting(t *testing.T, db *pgxpool.Pool, store *transcriptstore.Stor
 	require.NoError(t, store.ResealChatMessages(ctx, tx, organizationID, projectID, messageIDs))
 	require.NoError(t, tx.Commit(ctx))
 
-	encrypted := transcriptstore.NewTranscripts(store).WithEncryptedProjects(projectID)
+	encrypted := Encrypted(t, db, store, projectID)
 	for _, id := range messageIDs {
 		tx, err := encrypted.Begin(ctx, db, organizationID, projectID)
 		require.NoError(t, err)

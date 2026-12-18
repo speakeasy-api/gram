@@ -60,7 +60,29 @@ var AdminChatTranscriptCompletion = Type("AdminChatTranscriptCompletion", func()
 	Required("organization_id", "total_messages", "sealed_messages")
 	Attribute("organization_id", String, "The organization.")
 	Attribute("total_messages", Int64, "Chat messages in its projects.")
-	Attribute("sealed_messages", Int64, "Messages that have a transcript.")
+	Attribute("sealed_messages", Int64, "Messages that have a current transcript.")
+})
+
+var AdminChatTranscriptProject = Type("AdminChatTranscriptProject", func() {
+	Description("How one project keeps its chat messages.")
+	Required("id", "name", "slug", "transcript_mode", "total_messages", "sealed_messages")
+	Attribute("id", String, "The project.", func() { Format(FormatUUID) })
+	Attribute("name", String, "Its name.")
+	Attribute("slug", String, "Its slug.")
+	Attribute("transcript_mode", String, "plaintext keeps no transcripts. shadow seals a transcript beside the plaintext of every new message. encrypted keeps new messages only in their transcript.", func() {
+		Enum("plaintext", "shadow", "encrypted")
+	})
+	Attribute("mode_changed_at", String, "When it entered its mode. Absent in plaintext mode.", func() { Format(FormatDateTime) })
+	Attribute("total_messages", Int64, "Chat messages it holds.")
+	Attribute("sealed_messages", Int64, "Messages that have a current transcript.")
+})
+
+var AdminChatTranscriptModeChange = Type("AdminChatTranscriptModeChange", func() {
+	Description("What became of one project in a mode change.")
+	Required("project_id", "changed")
+	Attribute("project_id", String, "The project.", func() { Format(FormatUUID) })
+	Attribute("changed", Boolean, "Whether its mode changed. False when it already was in that mode or past it.")
+	Attribute("reason", String, "Why it is not ready for the mode. Absent when it changed or needed no change.")
 })
 
 // The admin app calls these methods with its own client, so they are left out
@@ -69,7 +91,9 @@ var AdminChatTranscriptCompletion = Type("AdminChatTranscriptCompletion", func()
 // MCP parity: not exposed through Staff Admin MCP. The backfill is an
 // operational rollout tool run a few times per environment by a person who
 // watches its load and pauses it from the dashboard; a staff tool that
-// starts long-running sealing without that view adds risk, not reach.
+// starts long-running sealing without that view adds risk, not reach. A mode
+// change cannot be undone, so it stays there too, beside the counts that show
+// how far each project is.
 func chatTranscriptBackfillMethods() {
 	Method("getChatTranscriptBackfill", func() {
 		Description("Returns the latest chat transcript backfill with its progress and estimate, or no run when there is none. A finished run is returned for as long as Temporal keeps it.")
@@ -149,6 +173,48 @@ func chatTranscriptBackfillMethods() {
 		Result(AdminChatTranscriptBackfill)
 		HTTP(func() {
 			POST("/admin/chatTranscriptBackfill.control")
+			Response(StatusOK)
+		})
+		Meta("openapi:generate", "false")
+	})
+
+	Method("listChatTranscriptProjects", func() {
+		Description("Lists the projects of one organization with their chat transcript mode and how many of their chat messages have a current transcript. It counts every message, so it can take seconds.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("organization_id", String, "The organization.")
+			Required("organization_id")
+		})
+		Result(func() {
+			Required("projects")
+			Attribute("projects", ArrayOf(AdminChatTranscriptProject))
+		})
+		HTTP(func() {
+			GET("/admin/chatTranscriptMode.projects")
+			Param("organization_id")
+			Response(StatusOK)
+		})
+		Meta("openapi:generate", "false")
+	})
+
+	Method("setChatTranscriptMode", func() {
+		Description("Moves projects of one organization from plaintext to shadow mode. A project already in shadow or encrypted mode stays as it is: no project moves back.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("organization_id", String, "The organization that owns the projects.")
+			Attribute("project_ids", ArrayOf(String, func() { Format(FormatUUID) }), "Projects to move.", func() {
+				MinLength(1)
+				MaxLength(1000)
+			})
+			Attribute("transcript_mode", String, "The mode to move them to. Only shadow can be set here.", func() { Enum("shadow") })
+			Required("organization_id", "project_ids", "transcript_mode")
+		})
+		Result(func() {
+			Required("changes")
+			Attribute("changes", ArrayOf(AdminChatTranscriptModeChange))
+		})
+		HTTP(func() {
+			POST("/admin/chatTranscriptMode.set")
 			Response(StatusOK)
 		})
 		Meta("openapi:generate", "false")

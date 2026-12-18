@@ -28,9 +28,9 @@ func (w *ChatMessageWriter) ProjectMessage(ctx context.Context, projectID, messa
 	if guard == nil || build == nil || messageID == uuid.Nil {
 		return false, fmt.Errorf("projection requires admission guard and message ID")
 	}
-	organizationID, err := w.transcriptOrganization(ctx, projectID)
+	organizationID, err := repo.New(w.db).GetProjectOrganizationID(ctx, projectID)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("get project organization id: %w", err)
 	}
 	if err := w.transcripts.Prepare(ctx, organizationID, projectID); err != nil {
 		return false, w.skipWithoutKey(ctx, projectID, messageID, guard, build, err)

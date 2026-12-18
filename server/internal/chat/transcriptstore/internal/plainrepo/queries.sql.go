@@ -319,7 +319,7 @@ const getProjectOrganizationID = `-- name: GetProjectOrganizationID :one
 SELECT organization_id FROM projects WHERE id = $1
 `
 
-// The organization a listed project's transcripts are sealed under. The package
+// The organization a project's transcripts are sealed under. The package
 // comment in doc.go describes the queries in this file.
 func (q *Queries) GetProjectOrganizationID(ctx context.Context, projectID uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, getProjectOrganizationID, projectID)

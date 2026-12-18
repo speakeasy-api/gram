@@ -341,7 +341,6 @@ func newStreamsCommand() *cli.Command {
 	flags = append(flags, svixFlags()...)
 	flags = append(flags, posthogFlags()...)
 	flags = append(flags, riskIngestFlags()...)
-	flags = append(flags, transcriptFlags()...)
 	flags = append(flags, riskLLMFlags()...)
 	flags = append(flags, clickHouseFlags()...)
 
@@ -425,7 +424,7 @@ func newStreamsCommand() *cli.Command {
 			// signal evaluation, so it opens encrypted transcripts like any other
 			// reader. It never writes them.
 			posthogClient := posthog.New(ctx, logger, c.String("posthog-api-key"), c.String("posthog-endpoint"), c.String("posthog-personal-api-key"))
-			transcripts, err := newReaderTranscripts(ctx, c, db, newFeatureFlags(ctx, c, logger, posthogClient), logger, tracerProvider, meterProvider)
+			transcripts, err := newReaderTranscripts(ctx, c, db, logger, tracerProvider, meterProvider)
 			if err != nil {
 				return err
 			}

@@ -552,9 +552,8 @@ func (s *State) OrganizationStatuses() []OrganizationStatus {
 
 // Transcripts is the part of transcriptstore.Transcripts a run uses.
 type Transcripts interface {
-	// ConfirmedMode fails when the rollout flags cannot be evaluated, so a
-	// plan never keeps a guess.
-	ConfirmedMode(ctx context.Context, projectID uuid.UUID) (transcriptstore.Mode, error)
+	// CurrentMode reads the project's mode from the database.
+	CurrentMode(ctx context.Context, db transcriptstore.DBTX, projectID uuid.UUID) (transcriptstore.Mode, error)
 
 	// BackfillSlices cuts the project's messages into slices.
 	BackfillSlices(ctx context.Context, organizationID string, projectID uuid.UUID, size int64) ([]transcriptstore.BackfillSlice, error)
@@ -646,7 +645,7 @@ func (s *Sealer) sliceOrganization(ctx context.Context, organizationID string) (
 	organization := Organization{ID: organizationID, Messages: 0, Passed: 0, Unsealable: 0, SkippedProjects: 0}
 	var planned []*Slice
 	for _, project := range projects {
-		mode, err := s.transcripts.ConfirmedMode(ctx, project.ID)
+		mode, err := s.transcripts.CurrentMode(ctx, s.db, project.ID)
 		if err != nil {
 			return Organization{}, nil, fmt.Errorf("read transcript mode of project %s: %w", project.ID, err)
 		}

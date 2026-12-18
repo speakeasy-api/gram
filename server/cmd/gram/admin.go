@@ -671,6 +671,7 @@ func newAdminCommand() *cli.Command {
 					UseCases:    orgEncryptionUseCaseStores(db),
 					Runs:        runs,
 				})
+				adminService.SetChatTranscriptKeys(orgEncryption.Provisioner)
 			} else {
 				logger.WarnContext(ctx, "Admin organization encryption transitions unavailable; organization encryption is not configured")
 			}

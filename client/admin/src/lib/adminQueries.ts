@@ -24,6 +24,7 @@ import {
   getSession,
   listChatTranscriptCompletion,
   listChatTranscriptOrganizations,
+  listChatTranscriptProjects,
   listOrganizationMembers,
   listOrganizationProjects,
   listOrganizationAssistants,
@@ -39,6 +40,7 @@ import {
   type AdminOrganizationHooksRollout,
   type AdminProjectDetail,
   type ChatTranscriptCompletion,
+  type ChatTranscriptProject,
   type AdminPaygBillingSummary,
   type AdminStripeSubscription,
   type ListOrganizationMembersResult,
@@ -660,6 +662,26 @@ export const chatTranscriptOrganizationsQuery = queryOptions({
   queryKey: ["gram-admin-chat-transcript-organizations"] as const,
   queryFn: listChatTranscriptOrganizations,
 });
+
+// One organization's projects, each with its mode and counts. Like the counts of
+// all organizations, nothing refetches them on their own.
+export const chatTranscriptProjectsKey = [
+  "gram-admin-chat-transcript-projects",
+] as const;
+
+export function chatTranscriptProjectsQuery(
+  organizationId: string,
+): AdminQuery<
+  ChatTranscriptProject[],
+  readonly ["gram-admin-chat-transcript-projects", string]
+> {
+  return queryOptions({
+    queryKey: [...chatTranscriptProjectsKey, organizationId] as const,
+    queryFn: () => listChatTranscriptProjects(organizationId),
+    staleTime: Infinity,
+    retry: false,
+  });
+}
 
 // How much of each organization is sealed. The server counts every message for
 // it, so it answers a page of organizations at a time, and nothing refetches it

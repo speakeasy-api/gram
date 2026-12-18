@@ -88,7 +88,7 @@ func TestFailedUpdateMessageRollsBack(t *testing.T) {
 			tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary is the behavior under test.
 			require.NoError(t, err)
 			defer func() { _ = tx.Rollback(t.Context()) }()
-			_, err = NewTranscripts(f.store, f.project).UpdateChatMessage(t.Context(), &failAt{DBTX: tx, name: step}, f.org, f.project, f.chat, id, summaryChange("new summary"))
+			_, err = shadowTranscripts(t, f.store, f.project).UpdateChatMessage(t.Context(), &failAt{DBTX: tx, name: step}, f.org, f.project, f.chat, id, summaryChange("new summary"))
 			require.ErrorIs(t, err, errInjected)
 			require.NoError(t, tx.Rollback(t.Context()))
 
@@ -115,7 +115,7 @@ func TestBodyChangeCommittedWithoutItsTranscript(t *testing.T) {
 		tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary is the behavior under test.
 		require.NoError(t, err)
 		defer func() { _ = tx.Rollback(t.Context()) }()
-		_, err = NewTranscripts(f.store, f.project).UpdateChatMessage(t.Context(), &failAt{DBTX: tx, name: "SealTranscript"}, f.org, f.project, f.chat, id, summaryChange("new summary"))
+		_, err = shadowTranscripts(t, f.store, f.project).UpdateChatMessage(t.Context(), &failAt{DBTX: tx, name: "SealTranscript"}, f.org, f.project, f.chat, id, summaryChange("new summary"))
 		require.ErrorIs(t, err, errInjected)
 		// A Go-side failure does not abort the Postgres transaction, so a
 		// caller that drops the error can still commit the plaintext write.
@@ -132,7 +132,7 @@ func TestBodyChangeCommittedWithoutItsTranscript(t *testing.T) {
 		f.add(t, id)
 		f.capture(t, id)
 
-		off := NewTranscripts(f.store)     // the project was removed from the allowlist
+		off := NewTranscripts(f.store)     // a process with an outdated mode
 		tx, err := f.db.Begin(t.Context()) //nolint:glint // notestingrawsql: caller-owned transaction boundary is the behavior under test.
 		require.NoError(t, err)
 		defer func() { _ = tx.Rollback(t.Context()) }()
@@ -176,7 +176,7 @@ func TestUpdateChatMessageCountsConsistencyChecks(t *testing.T) {
 	store, err := New(f.db, f.keys.Service, testenv.NewLogger(t), testenv.NewTracerProvider(t), sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
 	require.NoError(t, err)
 	f.store = store
-	transcripts := NewTranscripts(store, f.project)
+	transcripts := shadowTranscripts(t, store, f.project)
 	update := func(db repo.DBTX, id uuid.UUID, notes string) {
 		t.Helper()
 		tx, err := f.db.Begin(ctx) //nolint:glint // notestingrawsql: caller-owned transaction boundary is the behavior under test.

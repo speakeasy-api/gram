@@ -2585,6 +2585,13 @@ WHERE id = @project_id
     AND organization_id = @organization_id
     AND deleted IS FALSE;
 
+-- name: AdminListOrganizationProjectsByID :many
+-- Those of the projects that belong to the organization.
+SELECT id, name, slug
+FROM projects
+WHERE organization_id = @organization_id
+  AND id = ANY(@project_ids::uuid[])
+  AND deleted IS FALSE;
 -- name: LockOrganizationEmailSuppression :one
 SELECT id FROM organization_metadata WHERE id = @id FOR UPDATE;
 

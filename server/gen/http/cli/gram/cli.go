@@ -206,7 +206,7 @@ func UsageCommands() []string {
 		"tunneled-mcp (create-server|list-servers|get-server|list-server-connections|get-server-metrics|update-server|rotate-server-key|delete-server)",
 		"unproxied-mcp (create-server|list-servers|get-server|delete-server)",
 		"usage (get-period-usage|get-meter-usage|get-spend-breakdown|get-tokens-under-management|set-billing-metadata|get-billing-email|set-billing-email|set-spend-cap|get-inference-spend-caps|get-usage-tiers|create-customer-session|get-stripe-checkout-status|create-stripe-checkout|create-trial-payment-method-checkout|get-stripe-subscription|get-payg-billing-summary|create-stripe-portal-session|cancel-stripe-subscription|resume-stripe-subscription|create-top-up-checkout)",
-		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|set-organization-email-suppression|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-enterprise-connection-problems|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|create-ai-product|update-ai-product|delete-ai-product|restore-ai-product|create-ai-product-document|set-ai-product-document-enabled|delete-ai-product-document|reverify-ai-product-document|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|approve-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-chat-transcript-backfill|list-chat-transcript-organizations|list-chat-transcript-completion|start-chat-transcript-backfill|control-chat-transcript-backfill|get-project-redeploy-preview|redeploy-project|search-api-key-revocation-targets|preview-api-key-revocation|revoke-api-keys|preview-idle-api-key-revocation|run-idle-api-key-revocation|list-custom-domains|delete-custom-domain|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository|get-organization-dcr-usage|preview-dcr-admission-change|set-dcr-admission-mode)",
+		"admin (login|callback|logout|get-session|get-organization-features|set-organization-feature|get-organization-chat-analysis-settings|set-organization-chat-analysis-settings|trigger-organization-chat-analysis|open-organization-in-dashboard|get-project|set-organization-email-suppression|update-organization|bulk-update-account-type|disable-organization|enable-organization|resolve-organizations|bulk-disable-organizations|get-organization|list-organization-members|list-organization-projects|list-project-mcp-servers|list-organization-activity|list-users|list-user-organizations|list-organizations|extend-trial|create-organization|rearm-trial|get-organization-stats|repair-inference-key|get-inference-keys|set-inference-key-monthly-limit|get-inference-spend-history|get-payg-billing-summary|get-stripe-customer|set-stripe-customer|set-adoption-dashboard-url|get-stripe-subscription|cancel-stripe-subscription|resume-stripe-subscription|mark-enterprise-trial-converted|create-global-issuer|get-global-issuer-duplicate-preflight|list-global-issuers|get-global-issuer|update-global-issuer|delete-global-issuer|fetch-global-issuer-metadata|refresh-global-issuer-metadata|list-global-issuer-convergence-candidates|get-global-issuer-migrate-preflight|migrate-to-global-issuer|upload-platform-image|serve-image|start-trial|change-trial-end-date|get-meter-usage|get-spend-breakdown|get-support-matrix|update-support-matrix|get-support-coverage|describe-mcp-server-health|set-mcp-server-scope-pin|get-mcp-server-tool-calls|get-hook-clients|get-organization-hook-fleet|list-enterprise-connection-problems|list-registry-promotion-candidates|get-registry-promotion-candidate|promote-registry-candidate|curate-registry-promotion-candidate|retry-registry-promotion-docs|get-registry-okta-candidates|list-registry-okta-unmapped|list-registry-entries|get-registry-entry|create-registry-entry|save-registry-entry|set-registry-entry-published|list-ai-products|get-ai-product|create-ai-product|update-ai-product|delete-ai-product|restore-ai-product|create-ai-product-document|set-ai-product-document-enabled|delete-ai-product-document|reverify-ai-product-document|list-cimd-client-candidates|get-cimd-client-candidate|decide-cimd-client-candidate|approve-cimd-client-candidate|list-onboarding-steps|get-onboarding-stack-options|get-organization-onboarding-stack|set-organization-onboarding-stack|list-onboarding-use-cases|create-onboarding-use-case|update-onboarding-use-case|delete-onboarding-use-case|list-onboarding-playbooks|create-onboarding-playbook|update-onboarding-playbook|delete-onboarding-playbook|clone-onboarding-playbook|get-organization-onboarding-playbook|assign-organization-onboarding-playbook|list-signup-offers|create-signup-offer|update-signup-offer|get-self-serve-status|set-self-serve-disabled|list-platform-mcp-feedback|get-stripe-subscription-candidate|set-stripe-subscription|list-customer-usage|backfill-mcp-auth-grants|backfill-mcp-connect-grants|get-chat-transcript-backfill|list-chat-transcript-organizations|list-chat-transcript-completion|start-chat-transcript-backfill|control-chat-transcript-backfill|list-chat-transcript-projects|set-chat-transcript-mode|get-project-redeploy-preview|redeploy-project|search-api-key-revocation-targets|preview-api-key-revocation|revoke-api-keys|preview-idle-api-key-revocation|run-idle-api-key-revocation|list-custom-domains|delete-custom-domain|list-platform-external-credentials|get-gcp-iam-platform-credential|create-gcp-iam-platform-credential|update-gcp-iam-platform-credential|verify-gcp-iam-platform-credential|delete-gcp-iam-platform-credential|get-memory-eval-options|list-memory-eval-runs|get-memory-eval-run|start-memory-eval-run|list-assistant-organizations|repair-organization-assistant-agent-names|backfill-organization-assistant-builtin-grants|migrate-organization-assistant-slack|list-organization-assistants|migrate-organization-assistant-identities|migrate-organization-assistants-to-kit|get-hooks-rollout|get-hooks-release-progress|set-hooks-rollout-default|get-organization-hooks-rollout|set-organization-hooks-rollout|clear-organization-hooks-rollout|get-organization-encryption|list-organization-encryption-transitions|enroll-organization-encryption|rollback-organization-encryption|run-organization-encryption|finalize-organization-encryption|list-plugin-repository-migrations|apply-plugin-repository-migrations|reprovision-plugin-repository|get-organization-dcr-usage|preview-dcr-admission-change|set-dcr-admission-mode)",
 		"user-session-clients (create-user-session-client|update-user-session-client-redirect-ur-is|list-user-session-clients|get-user-session-client|refresh-user-session-client-cimd|revoke-user-session-client)",
 		"user-session-consents (list-user-session-consents|revoke-user-session-consent)",
 		"user-session-issuers-cimd-clients (list-presets|create-user-session-issuer-cimd-client|verify-url|list-user-session-issuer-cimd-clients|get-user-session-issuer-cimd-client|delete-user-session-issuer-cimd-client)",
@@ -5154,6 +5154,14 @@ func ParseEndpoint(
 		adminControlChatTranscriptBackfillBodyFlag              = adminControlChatTranscriptBackfillFlags.String("body", "REQUIRED", "")
 		adminControlChatTranscriptBackfillAdminSessionTokenFlag = adminControlChatTranscriptBackfillFlags.String("admin-session-token", "", "")
 
+		adminListChatTranscriptProjectsFlags                 = flag.NewFlagSet("list-chat-transcript-projects", flag.ExitOnError)
+		adminListChatTranscriptProjectsOrganizationIDFlag    = adminListChatTranscriptProjectsFlags.String("organization-id", "REQUIRED", "")
+		adminListChatTranscriptProjectsAdminSessionTokenFlag = adminListChatTranscriptProjectsFlags.String("admin-session-token", "", "")
+
+		adminSetChatTranscriptModeFlags                 = flag.NewFlagSet("set-chat-transcript-mode", flag.ExitOnError)
+		adminSetChatTranscriptModeBodyFlag              = adminSetChatTranscriptModeFlags.String("body", "REQUIRED", "")
+		adminSetChatTranscriptModeAdminSessionTokenFlag = adminSetChatTranscriptModeFlags.String("admin-session-token", "", "")
+
 		adminGetProjectRedeployPreviewFlags                 = flag.NewFlagSet("get-project-redeploy-preview", flag.ExitOnError)
 		adminGetProjectRedeployPreviewOrganizationIDFlag    = adminGetProjectRedeployPreviewFlags.String("organization-id", "REQUIRED", "")
 		adminGetProjectRedeployPreviewProjectIDFlag         = adminGetProjectRedeployPreviewFlags.String("project-id", "REQUIRED", "")
@@ -7089,6 +7097,8 @@ func ParseEndpoint(
 	adminListChatTranscriptCompletionFlags.Usage = adminListChatTranscriptCompletionUsage
 	adminStartChatTranscriptBackfillFlags.Usage = adminStartChatTranscriptBackfillUsage
 	adminControlChatTranscriptBackfillFlags.Usage = adminControlChatTranscriptBackfillUsage
+	adminListChatTranscriptProjectsFlags.Usage = adminListChatTranscriptProjectsUsage
+	adminSetChatTranscriptModeFlags.Usage = adminSetChatTranscriptModeUsage
 	adminGetProjectRedeployPreviewFlags.Usage = adminGetProjectRedeployPreviewUsage
 	adminRedeployProjectFlags.Usage = adminRedeployProjectUsage
 	adminSearchAPIKeyRevocationTargetsFlags.Usage = adminSearchAPIKeyRevocationTargetsUsage
@@ -10570,6 +10580,12 @@ func ParseEndpoint(
 
 			case "control-chat-transcript-backfill":
 				epf = adminControlChatTranscriptBackfillFlags
+
+			case "list-chat-transcript-projects":
+				epf = adminListChatTranscriptProjectsFlags
+
+			case "set-chat-transcript-mode":
+				epf = adminSetChatTranscriptModeFlags
 
 			case "get-project-redeploy-preview":
 				epf = adminGetProjectRedeployPreviewFlags
@@ -14231,6 +14247,12 @@ func ParseEndpoint(
 			case "control-chat-transcript-backfill":
 				endpoint = c.ControlChatTranscriptBackfill()
 				data, err = adminc.BuildControlChatTranscriptBackfillPayload(*adminControlChatTranscriptBackfillBodyFlag, *adminControlChatTranscriptBackfillAdminSessionTokenFlag)
+			case "list-chat-transcript-projects":
+				endpoint = c.ListChatTranscriptProjects()
+				data, err = adminc.BuildListChatTranscriptProjectsPayload(*adminListChatTranscriptProjectsOrganizationIDFlag, *adminListChatTranscriptProjectsAdminSessionTokenFlag)
+			case "set-chat-transcript-mode":
+				endpoint = c.SetChatTranscriptMode()
+				data, err = adminc.BuildSetChatTranscriptModePayload(*adminSetChatTranscriptModeBodyFlag, *adminSetChatTranscriptModeAdminSessionTokenFlag)
 			case "get-project-redeploy-preview":
 				endpoint = c.GetProjectRedeployPreview()
 				data, err = adminc.BuildGetProjectRedeployPreviewPayload(*adminGetProjectRedeployPreviewOrganizationIDFlag, *adminGetProjectRedeployPreviewProjectIDFlag, *adminGetProjectRedeployPreviewAdminSessionTokenFlag)
@@ -34360,6 +34382,8 @@ func adminUsage() {
 	fmt.Fprintln(os.Stderr, `    list-chat-transcript-completion: Returns how many chat messages of each organization have a transcript, for a page of organizations in ID order. It counts every message, so a page can take seconds.`)
 	fmt.Fprintln(os.Stderr, `    start-chat-transcript-backfill: Starts a chat transcript backfill over the organizations: one background run that seals their existing chat messages into encrypted transcripts in chunks, in the projects in shadow mode. It fails while another run is unfinished.`)
 	fmt.Fprintln(os.Stderr, `    control-chat-transcript-backfill: Pauses, resumes or stops the unfinished chat transcript backfill, after the chunks in progress. Sealed chunks stay sealed. A resume continues where the run paused and tries failed chunks again; a stop is final.`)
+	fmt.Fprintln(os.Stderr, `    list-chat-transcript-projects: Lists the projects of one organization with their chat transcript mode and how many of their chat messages have a current transcript. It counts every message, so it can take seconds.`)
+	fmt.Fprintln(os.Stderr, `    set-chat-transcript-mode: Moves projects of one organization from plaintext to shadow mode. A project already in shadow or encrypted mode stays as it is: no project moves back.`)
 	fmt.Fprintln(os.Stderr, `    get-project-redeploy-preview: Returns what redeploying a project would act on, for review before redeployProject.`)
 	fmt.Fprintln(os.Stderr, `    redeploy-project: Clones a project's active deployment and starts processing it. Refuses when the active deployment is no longer the one reviewed. The new deployment becomes active only if processing succeeds.`)
 	fmt.Fprintln(os.Stderr, `    search-api-key-revocation-targets: Searches the projects or organizations a staff API key revocation can name, by name or slug substring or by exact ID, with each one's live key count and whether it belongs to the Speakeasy staff organization.`)
@@ -36990,6 +37014,46 @@ func adminControlChatTranscriptBackfillUsage() {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Example:")
 	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin control-chat-transcript-backfill --body '{\n      \"action\": \"resume\"\n   }' --admin-session-token \"abc123\"")
+}
+
+func adminListChatTranscriptProjectsUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin list-chat-transcript-projects", os.Args[0])
+	fmt.Fprint(os.Stderr, " -organization-id STRING")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Lists the projects of one organization with their chat transcript mode and how many of their chat messages have a current transcript. It counts every message, so it can take seconds.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -organization-id STRING: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin list-chat-transcript-projects --organization-id \"abc123\" --admin-session-token \"abc123\"")
+}
+
+func adminSetChatTranscriptModeUsage() {
+	// Header with flags
+	fmt.Fprintf(os.Stderr, "%s [flags] admin set-chat-transcript-mode", os.Args[0])
+	fmt.Fprint(os.Stderr, " -body JSON")
+	fmt.Fprint(os.Stderr, " -admin-session-token STRING")
+	fmt.Fprintln(os.Stderr)
+
+	// Description
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, `Moves projects of one organization from plaintext to shadow mode. A project already in shadow or encrypted mode stays as it is: no project moves back.`)
+
+	// Flags list
+	fmt.Fprintln(os.Stderr, `    -body JSON: `)
+	fmt.Fprintln(os.Stderr, `    -admin-session-token STRING: `)
+
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Example:")
+	fmt.Fprintf(os.Stderr, "    %s %s\n", os.Args[0], "admin set-chat-transcript-mode --body '{\n      \"organization_id\": \"abc123\",\n      \"project_ids\": [\n         \"550e8400-e29b-41d4-a716-446655440000\",\n         \"550e8400-e29b-41d4-a716-446655440000\"\n      ],\n      \"transcript_mode\": \"shadow\"\n   }' --admin-session-token \"abc123\"")
 }
 
 func adminGetProjectRedeployPreviewUsage() {

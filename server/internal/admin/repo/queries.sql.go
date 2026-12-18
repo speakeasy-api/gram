@@ -3545,6 +3545,46 @@ func (q *Queries) AdminListOrganizationNamesByIDs(ctx context.Context, ids []str
 	return items, nil
 }
 
+const adminListOrganizationProjectsByID = `-- name: AdminListOrganizationProjectsByID :many
+SELECT id, name, slug
+FROM projects
+WHERE organization_id = $1
+  AND id = ANY($2::uuid[])
+  AND deleted IS FALSE
+`
+
+type AdminListOrganizationProjectsByIDParams struct {
+	OrganizationID string
+	ProjectIds     []uuid.UUID
+}
+
+type AdminListOrganizationProjectsByIDRow struct {
+	ID   uuid.UUID
+	Name string
+	Slug string
+}
+
+// Those of the projects that belong to the organization.
+func (q *Queries) AdminListOrganizationProjectsByID(ctx context.Context, arg AdminListOrganizationProjectsByIDParams) ([]AdminListOrganizationProjectsByIDRow, error) {
+	rows, err := q.db.Query(ctx, adminListOrganizationProjectsByID, arg.OrganizationID, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListOrganizationProjectsByIDRow
+	for rows.Next() {
+		var i AdminListOrganizationProjectsByIDRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminListOrganizations = `-- name: AdminListOrganizations :many
 WITH search AS (
     -- Escaped once here rather than per arm so the name and the slug arm cannot

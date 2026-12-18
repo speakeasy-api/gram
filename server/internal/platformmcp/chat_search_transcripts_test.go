@@ -9,6 +9,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/fixturerepo"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -41,7 +42,7 @@ func transcriptChatSearch(t *testing.T) (chatSearchFixture, []uuid.UUID) {
 	defer func() { _ = tx.Rollback(t.Context()) }()
 	require.NoError(t, store.ResealChatMessages(t.Context(), tx, f.principal.OrganizationID, f.project.ID, ids))
 	require.NoError(t, tx.Commit(t.Context()))
-	f.service.WithTranscripts(transcriptstore.NewTranscripts(store, f.project.ID))
+	f.service.WithTranscripts(transcriptstoretest.Shadow(t, f.db, store, f.project.ID))
 	return f, ids
 }
 

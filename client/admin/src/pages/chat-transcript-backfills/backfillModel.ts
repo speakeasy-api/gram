@@ -2,7 +2,9 @@ import type {
   ChatTranscriptBackfill,
   ChatTranscriptBackfillOrganization,
   ChatTranscriptCompletion,
+  ChatTranscriptModeChange,
   ChatTranscriptOrganization,
+  ChatTranscriptProject,
 } from "@/lib/gramAdminApi";
 
 export type Backfill = ChatTranscriptBackfill;
@@ -146,9 +148,31 @@ export function overall(all: Row[]): {
 }
 
 // Never rounds up to 100, so a bar only reads complete when it is.
-// The sealed count is approximate: it includes transcripts in the old format,
-// which a backfill seals again.
 export function sealedPercent(sealed: number, total: number): number {
   if (total === 0 || sealed >= total) return 100;
   return Math.floor((sealed / total) * 100);
+}
+
+// What a mode change did, in one line, and what kept the rest back.
+export function modeChangeSummary(
+  changes: ChatTranscriptModeChange[],
+  projects: ChatTranscriptProject[],
+): { changed: string | undefined; blocked: string[]; blockedCount: number } {
+  const names = new Map(projects.map((p) => [p.id, p.name]));
+  const changed = changes.filter((c) => c.changed).length;
+  const blocked = new Map<string, string[]>();
+  for (const { project_id: id, reason } of changes) {
+    if (reason === undefined) continue;
+    blocked.set(reason, [...(blocked.get(reason) ?? []), names.get(id) ?? id]);
+  }
+  return {
+    changed:
+      changed > 0
+        ? `Changed ${count(changed, "project", "projects")}.`
+        : undefined,
+    blocked: [...blocked].map(
+      ([reason, projects]) => `${projects.join(", ")}: ${reason}`,
+    ),
+    blockedCount: [...blocked.values()].flat().length,
+  };
 }

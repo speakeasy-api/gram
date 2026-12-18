@@ -34,7 +34,7 @@ func TestOpenChatMessagesServesTranscriptsInOneQuery(t *testing.T) {
 	f.add(t, unsealed)
 	f.capture(t, sealed)
 
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 	db := &countingDB{DBTX: f.db, queries: 0}
 	messages, err := transcripts.ListLatestGenerationChatMessages(t.Context(), db, f.project, f.chat)
 	require.NoError(t, err)
@@ -50,8 +50,8 @@ func TestOpenChatMessagesServesTranscriptsInOneQuery(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, db.queries)
 
-	// A project off the list reads plaintext and joins no transcript.
-	plain, err := NewTranscripts(f.store, uuid.New()).ListLatestGenerationChatMessages(t.Context(), f.db, f.project, f.chat)
+	// A project without a flag reads plaintext and joins no transcript.
+	plain, err := shadowTranscripts(t, f.store, uuid.New()).ListLatestGenerationChatMessages(t.Context(), f.db, f.project, f.chat)
 	require.NoError(t, err)
 	require.Len(t, plain, 2)
 
@@ -62,8 +62,8 @@ func TestOpenChatMessagesServesTranscriptsInOneQuery(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, []string{edited[0].Content, edited[1].Content}, "changed")
 
-	// The same read for a project off the list still serves the edited plaintext.
-	plain, err = NewTranscripts(f.store, uuid.New()).ListLatestGenerationChatMessages(t.Context(), f.db, f.project, f.chat)
+	// The same read for a project without a flag still serves the edited plaintext.
+	plain, err = shadowTranscripts(t, f.store, uuid.New()).ListLatestGenerationChatMessages(t.Context(), f.db, f.project, f.chat)
 	require.NoError(t, err)
 	contents := []string{plain[0].Content, plain[1].Content}
 	require.Contains(t, contents, "changed")
@@ -84,7 +84,7 @@ func TestOpenChatMessagesRefusesTranscriptOfAnotherMessage(t *testing.T) {
 	_, err := fixturerepo.New(f.db).ReplaceCiphertext(t.Context(), other, first, f.project, f.org)
 	require.NoError(t, err)
 
-	_, err = NewTranscripts(f.store, f.project).ListLatestGenerationChatMessages(t.Context(), f.db, f.project, f.chat)
+	_, err = shadowTranscripts(t, f.store, f.project).ListLatestGenerationChatMessages(t.Context(), f.db, f.project, f.chat)
 	require.Error(t, err)
 }
 
@@ -138,7 +138,7 @@ func TestOpenChatMessagesServesTranscriptsAndFallsBackToPlaintext(t *testing.T) 
 	require.NoError(t, err)
 
 	store, reader, logs := f.meteredStore(t)
-	read := f.byID(t, NewTranscripts(store, f.project))
+	read := f.byID(t, shadowTranscripts(t, store, f.project))
 	require.Len(t, read, 3)
 
 	opened := read[sealed]
@@ -173,13 +173,13 @@ func TestOpenChatMessagesInPlaintextModeOpensNothing(t *testing.T) {
 	require.NoError(t, err)
 
 	store, reader, _ := f.meteredStore(t)
-	for _, transcripts := range []*Transcripts{nil, NewTranscripts(store), NewTranscripts(store, uuid.New())} {
+	for _, transcripts := range []*Transcripts{nil, NewTranscripts(store), shadowTranscripts(t, store, uuid.New())} {
 		read := f.byID(t, transcripts)
 		require.Equal(t, "sensitive example", read[id].Content)
 	}
 	require.Empty(t, readCounts(t, reader))
 
-	_, err = NewTranscripts(store, f.project).ListChatMessagesByGeneration(t.Context(), f.db, f.project, f.chat, 0)
+	_, err = shadowTranscripts(t, store, f.project).ListChatMessagesByGeneration(t.Context(), f.db, f.project, f.chat, 0)
 	require.Error(t, err, "the same transcript fails a shadow-mode read")
 	require.Equal(t, map[string]int64{"error": 1}, readCounts(t, reader))
 }
@@ -198,7 +198,7 @@ func TestOpenChatMessagesRefusesAnotherProjectOrOrganization(t *testing.T) {
 	other := uuid.New()
 	_, err := fixtures.CreateOtherProject(ctx, other, f.org)
 	require.NoError(t, err)
-	read, err := NewTranscripts(f.store, other).ListChatMessagesByGeneration(ctx, f.db, other, f.chat, 0)
+	read, err := shadowTranscripts(t, f.store, other).ListChatMessagesByGeneration(ctx, f.db, other, f.chat, 0)
 	require.NoError(t, err)
 	require.Empty(t, read, "another project reads none of the chat's messages")
 
@@ -222,7 +222,7 @@ func TestOpenChatMessagesRefusesAnotherProjectOrOrganization(t *testing.T) {
 		foreign := f.sealElsewhere(t, scope.org, scope.project)
 		_, err := fixtures.ReplaceCiphertext(ctx, foreign, id, f.project, f.org)
 		require.NoError(t, err)
-		_, err = NewTranscripts(f.store, f.project).ListChatMessagesByGeneration(ctx, f.db, f.project, f.chat, 0)
+		_, err = shadowTranscripts(t, f.store, f.project).ListChatMessagesByGeneration(ctx, f.db, f.project, f.chat, 0)
 		require.Error(t, err, "a transcript sealed for %s fails the read", scope.name)
 	}
 }
@@ -277,7 +277,7 @@ func TestEvaluationReadsServeTranscriptsAndBlankOverBudget(t *testing.T) {
 	f.add(t, earlier)
 	f.add(t, target)
 	f.capture(t, earlier, target)
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 
 	messages, err := transcripts.ListEvaluationMessages(t.Context(), f.db, ListEvaluationMessagesParams{OpenTranscripts: false, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{target}})
 	require.NoError(t, err)
@@ -302,7 +302,7 @@ func TestEvaluationReadsServeTranscriptsAndBlankOverBudget(t *testing.T) {
 	// Over budget SQL blanks the body, and the row carries no transcript, so
 	// nothing is transferred or opened only to be discarded.
 	store, reader, _ := f.meteredStore(t)
-	transcripts = NewTranscripts(store, f.project)
+	transcripts = shadowTranscripts(t, store, f.project)
 	rows, err = history(1)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
@@ -342,7 +342,7 @@ func TestEvaluationHistoryReturnsTheReadableNewestRows(t *testing.T) {
 	_, err = fixtures.ReplaceCiphertext(t.Context(), other, unreadable, f.project, f.org)
 	require.NoError(t, err)
 	store, reader, _ := f.meteredStore(t)
-	transcripts := NewTranscripts(store, f.project)
+	transcripts := shadowTranscripts(t, store, f.project)
 
 	messages, err := transcripts.ListEvaluationMessages(t.Context(), f.db, ListEvaluationMessagesParams{OpenTranscripts: false, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{target}})
 	require.NoError(t, err)
@@ -374,7 +374,7 @@ func TestEvaluationReadsServeUnsealedRowsWhenOpenerSetupFails(t *testing.T) {
 		f.add(t, id)
 	}
 	f.capture(t, sealed)
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 	// A cached organization the codec refuses makes the setup fail without
 	// failing the message query.
 	transcripts.organizations.Store(f.project, " ")
@@ -422,7 +422,7 @@ func TestEvaluationMessagesReturnTheReadableRows(t *testing.T) {
 	require.NoError(t, err)
 
 	store, reader, _ := f.meteredStore(t)
-	rows, err := NewTranscripts(store, f.project).ListEvaluationMessages(t.Context(), f.db, ListEvaluationMessagesParams{OpenTranscripts: false, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{readable, unreadable}})
+	rows, err := shadowTranscripts(t, store, f.project).ListEvaluationMessages(t.Context(), f.db, ListEvaluationMessagesParams{OpenTranscripts: false, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{readable, unreadable}})
 	require.Equal(t, map[string]int64{"success": 1, "error": 1}, readCounts(t, reader), "each message is counted once")
 	var unreadableErr *UnreadableMessagesError
 	require.ErrorAs(t, err, &unreadableErr)
@@ -447,7 +447,7 @@ func TestPlatformReadBlanksJSONOverTheCapLikeSQL(t *testing.T) {
 	require.NoError(t, err)
 	f.capture(t, id)
 
-	rows, err := NewTranscripts(f.store, f.project).ListPlatformChatMessages(t.Context(), f.db, ListPlatformChatMessagesParams{
+	rows, err := shadowTranscripts(t, f.store, f.project).ListPlatformChatMessages(t.Context(), f.db, ListPlatformChatMessagesParams{
 		ProjectID: f.project, OpenTranscripts: false, OrganizationID: f.org,
 		MessageID: uuid.NullUUID{UUID: id, Valid: true}, ChatID: f.chat, ContextSize: 1, FollowingLimit: 2,
 	})
@@ -613,16 +613,17 @@ func TestGetChatEntryTotalsReadsLiveToolCalls(t *testing.T) {
 	require.EqualValues(t, 1, totals().ToolCalls)
 }
 
-// A process that does not list a project yet, while writers already keep it
-// in encrypted mode, reads empty columns. It fails the read so the caller can
+// A process with an outdated plaintext mode, while writers
+// already keep it in encrypted mode, reads empty columns. It fails the read so the caller can
 // retry, instead of serving an empty body; plaintext rows still read.
 func TestReadsFailForTranscriptOnlyMessagesTheyDoNotOpen(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	ctx := t.Context()
 	plain, encrypted := uuid.New(), uuid.New()
+	writer := encryptedTranscripts(t, f.store, f.project)
 	f.insert(t, NewTranscripts(f.store), plain)
-	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), encrypted)
+	f.insert(t, writer, encrypted)
 	_, err := fixturerepo.New(f.db).SetContent(ctx, "", plain, project(f.project))
 	require.NoError(t, err)
 	_, err = fixturerepo.New(f.db).SetToolCalls(ctx, nil, plain, project(f.project))
@@ -644,7 +645,7 @@ func TestReadsFailForTranscriptOnlyMessagesTheyDoNotOpen(t *testing.T) {
 		require.Equal(t, plain, rows[0].ID, name)
 	}
 
-	rows, err := NewTranscripts(f.store).WithEncryptedProjects(f.project).ListEvaluationMessages(ctx, f.db, ListEvaluationMessagesParams{OpenTranscripts: false, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{encrypted}})
+	rows, err := writer.ListEvaluationMessages(ctx, f.db, ListEvaluationMessagesParams{OpenTranscripts: false, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{encrypted}})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, "sensitive example", rows[0].Content)
@@ -657,9 +658,10 @@ func TestHasTranscriptOnlyMessagesFindsEncryptedModeWrites(t *testing.T) {
 	f := setup(t, true)
 	ctx := t.Context()
 	plain, shadow, encrypted := uuid.New(), uuid.New(), uuid.New()
+	encryptedWriter := encryptedTranscripts(t, f.store, f.project)
 	f.insert(t, NewTranscripts(f.store), plain)
-	f.insert(t, NewTranscripts(f.store, f.project), shadow)
-	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), encrypted)
+	f.insert(t, shadowTranscripts(t, f.store, f.project), shadow)
+	f.insert(t, encryptedWriter, encrypted)
 	for id, want := range map[uuid.UUID]bool{plain: false, shadow: false, encrypted: true} {
 		found, err := HasTranscriptOnlyMessages(ctx, f.db, f.project, []uuid.UUID{id})
 		require.NoError(t, err)
@@ -676,9 +678,9 @@ func TestShadowServesTranscriptOfEncryptedWrites(t *testing.T) {
 	f := setup(t, true)
 	ctx := t.Context()
 	id := uuid.New()
-	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), id)
-	shadow := NewTranscripts(f.store, f.project)
-	require.Equal(t, ModeShadow, shadow.Mode(t.Context(), f.project))
+	f.insert(t, encryptedTranscripts(t, f.store, f.project), id)
+	shadow := shadowTranscripts(t, f.store, f.project)
+	require.Equal(t, ModeShadow, shadow.Mode(t.Context(), f.db, f.project))
 
 	rows, err := shadow.ListEvaluationMessages(ctx, f.db, ListEvaluationMessagesParams{OpenTranscripts: true, ProjectID: f.project, OrganizationID: f.org, MessageIds: []uuid.UUID{id}})
 	require.NoError(t, err)
@@ -703,10 +705,10 @@ func TestProjectionsDecideTranscriptOnlyFromTheWholeRow(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	ctx := t.Context()
-	shadow := NewTranscripts(f.store, f.project)
+	shadow := shadowTranscripts(t, f.store, f.project)
 	cleared, encrypted := uuid.New(), uuid.New()
 	f.insert(t, shadow, cleared)
-	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), encrypted)
+	f.insert(t, encryptedTranscripts(t, f.store, f.project), encrypted)
 	_, err := fixturerepo.New(f.db).SetContent(ctx, "", cleared, project(f.project))
 	require.NoError(t, err)
 	_, err = fixturerepo.New(f.db).SetJSONField(ctx, "content_raw", []byte("[]"), cleared, project(f.project))
@@ -737,7 +739,7 @@ func TestStorageErrorOnlyEncryptedWrite(t *testing.T) {
 	f := setup(t, true)
 	ctx := t.Context()
 	id := uuid.New()
-	encrypted := NewTranscripts(f.store).WithEncryptedProjects(f.project)
+	encrypted := encryptedTranscripts(t, f.store, f.project)
 	tx, err := encrypted.Begin(ctx, f.db, f.org, f.project)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
@@ -749,7 +751,7 @@ func TestStorageErrorOnlyEncryptedWrite(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
-	shadow := NewTranscripts(f.store, f.project)
+	shadow := shadowTranscripts(t, f.store, f.project)
 	rows, err := shadow.ListLatestGenerationChatMessages(ctx, f.db, f.project, f.chat)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
@@ -778,6 +780,7 @@ func TestJudgeWindowBoundsPlaintextInSQL(t *testing.T) {
 	f := setup(t, true)
 	ctx := t.Context()
 	plaintext := NewTranscripts(f.store)
+	encryptedWriter := encryptedTranscripts(t, f.store, f.project)
 	big := uuid.New()
 	f.insert(t, plaintext, big)
 	_, err := fixturerepo.New(f.db).SetContent(ctx, strings.Repeat("é", 100_000), big, project(f.project))
@@ -803,13 +806,13 @@ func TestJudgeWindowBoundsPlaintextInSQL(t *testing.T) {
 	require.Len(t, got, judgeToolCalls)
 
 	encrypted := uuid.New()
-	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), encrypted)
+	f.insert(t, encryptedWriter, encrypted)
 	_, err = plaintext.ListJudgeWindowMessages(ctx, f.db, JudgeWindowParams{AnchorID: encrypted, ChatID: f.chat, ProjectID: f.project, OrganizationID: f.org})
 	require.ErrorIs(t, err, ErrTranscriptNotOpened)
 }
 
-// A process that does not list a project, while writers already keep it in
-// encrypted mode, matches search text against empty columns. The match would
+// A process with an outdated plaintext mode, while writers already
+// keep it in encrypted mode, matches search text against empty columns. The match would
 // drop the transcript-only message and the search would look complete, so a
 // text search fails instead; plaintext projects still search.
 func TestSearchesFailForTranscriptOnlyProjectsTheyDoNotOpen(t *testing.T) {
@@ -817,6 +820,7 @@ func TestSearchesFailForTranscriptOnlyProjectsTheyDoNotOpen(t *testing.T) {
 	f := setup(t, true)
 	ctx := t.Context()
 	plaintext := NewTranscripts(f.store)
+	encryptedWriter := encryptedTranscripts(t, f.store, f.project)
 	chatSearch := ChatSearchParams{ProjectID: f.project, ChatID: f.chat, Generation: 0, Query: "sensitive", Cursor: "", ContextSize: 0, MatchLimit: 5}
 	from := pgtype.Timestamptz{Time: time.Now().Add(-time.Hour), InfinityModifier: pgtype.Finite, Valid: true}
 	to := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), InfinityModifier: pgtype.Finite, Valid: true}
@@ -842,7 +846,7 @@ func TestSearchesFailForTranscriptOnlyProjectsTheyDoNotOpen(t *testing.T) {
 	// A shadow-sealed message a writer cleared only in part, keeping
 	// content_raw, still holds its body in the row and blocks no search.
 	cleared := uuid.New()
-	f.insert(t, NewTranscripts(f.store, f.project), cleared)
+	f.insert(t, shadowTranscripts(t, f.store, f.project), cleared)
 	_, err = fixturerepo.New(f.db).SetContent(ctx, "", cleared, project(f.project))
 	require.NoError(t, err)
 	_, err = fixturerepo.New(f.db).SetJSONField(ctx, "content_raw", []byte("[]"), cleared, project(f.project))
@@ -863,7 +867,6 @@ func TestSearchesFailForTranscriptOnlyProjectsTheyDoNotOpen(t *testing.T) {
 	other := uuid.New()
 	_, err = fixturerepo.New(f.db).CreateChat(ctx, other, f.project, f.org)
 	require.NoError(t, err)
-	encryptedWriter := NewTranscripts(f.store).WithEncryptedProjects(f.project)
 	tx, err := encryptedWriter.Begin(ctx, f.db, f.org, f.project)
 	require.NoError(t, err)
 	_, err = encryptedWriter.InsertChatMessages(ctx, tx, f.org, f.project, []chatrepo.CreateChatMessageParams{{ID: uuid.New(), ChatID: other, Role: "user", ProjectID: f.project, Content: "sensitive elsewhere", CreatedAt: pgtype.Timestamptz{Time: time.Now(), InfinityModifier: pgtype.Finite, Valid: true}}})
@@ -873,7 +876,7 @@ func TestSearchesFailForTranscriptOnlyProjectsTheyDoNotOpen(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, page.Rows)
 
-	f.insert(t, NewTranscripts(f.store).WithEncryptedProjects(f.project), uuid.New())
+	f.insert(t, encryptedWriter, uuid.New())
 	_, err = plaintext.SearchChat(ctx, f.db, chatSearch)
 	require.ErrorIs(t, err, ErrTranscriptNotOpened)
 	_, err = plaintext.SearchPlatformChats(ctx, f.db, platformSearch("sensitive"))

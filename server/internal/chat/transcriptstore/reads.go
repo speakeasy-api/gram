@@ -42,7 +42,7 @@ func (t *Transcripts) chatMessages(ctx context.Context, db DBTX, projectID uuid.
 // ListLatestGenerationChatMessages returns a chat's latest-generation
 // messages, oldest first.
 func (t *Transcripts) ListLatestGenerationChatMessages(ctx context.Context, db DBTX, projectID, chatID uuid.UUID) ([]chatrepo.ChatMessage, error) {
-	rows, err := plainrepo.New(db).ListLatestGenerationChatMessages(ctx, plainrepo.ListLatestGenerationChatMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, projectID), ChatID: chatID, ProjectID: projectID})
+	rows, err := plainrepo.New(db).ListLatestGenerationChatMessages(ctx, plainrepo.ListLatestGenerationChatMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, projectID), ChatID: chatID, ProjectID: projectID})
 	if err != nil {
 		return nil, fmt.Errorf("list latest generation chat messages: %w", err)
 	}
@@ -54,7 +54,7 @@ func (t *Transcripts) ListLatestGenerationChatMessages(ctx context.Context, db D
 // ListChatMessagesByGeneration returns one pinned generation's messages,
 // oldest first.
 func (t *Transcripts) ListChatMessagesByGeneration(ctx context.Context, db DBTX, projectID, chatID uuid.UUID, generation int32) ([]chatrepo.ChatMessage, error) {
-	rows, err := plainrepo.New(db).ListChatMessagesByGeneration(ctx, plainrepo.ListChatMessagesByGenerationParams{OpenTranscripts: t.KeepsTranscripts(ctx, projectID), ChatID: chatID, ProjectID: projectID, Generation: generation})
+	rows, err := plainrepo.New(db).ListChatMessagesByGeneration(ctx, plainrepo.ListChatMessagesByGenerationParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, projectID), ChatID: chatID, ProjectID: projectID, Generation: generation})
 	if err != nil {
 		return nil, fmt.Errorf("list chat messages by generation: %w", err)
 	}
@@ -76,7 +76,7 @@ type ChatPageParams struct {
 
 // ListChatMessagesAfterPage returns messages after the cursor, oldest first.
 func (t *Transcripts) ListChatMessagesAfterPage(ctx context.Context, db DBTX, page ChatPageParams) ([]chatrepo.ChatMessage, error) {
-	rows, err := plainrepo.New(db).ListChatMessagesAfterPage(ctx, plainrepo.ListChatMessagesAfterPageParams{OpenTranscripts: t.KeepsTranscripts(ctx, page.ProjectID), ChatID: page.ChatID, ProjectID: page.ProjectID, Generation: page.Generation, AfterSeq: page.Cursor, Lim: page.Limit})
+	rows, err := plainrepo.New(db).ListChatMessagesAfterPage(ctx, plainrepo.ListChatMessagesAfterPageParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, page.ProjectID), ChatID: page.ChatID, ProjectID: page.ProjectID, Generation: page.Generation, AfterSeq: page.Cursor, Lim: page.Limit})
 	if err != nil {
 		return nil, fmt.Errorf("list chat messages after page: %w", err)
 	}
@@ -87,7 +87,7 @@ func (t *Transcripts) ListChatMessagesAfterPage(ctx context.Context, db DBTX, pa
 
 // ListChatMessagesBeforePage returns messages before the cursor, newest first.
 func (t *Transcripts) ListChatMessagesBeforePage(ctx context.Context, db DBTX, page ChatPageParams) ([]chatrepo.ChatMessage, error) {
-	rows, err := plainrepo.New(db).ListChatMessagesBeforePage(ctx, plainrepo.ListChatMessagesBeforePageParams{OpenTranscripts: t.KeepsTranscripts(ctx, page.ProjectID), ChatID: page.ChatID, ProjectID: page.ProjectID, Generation: page.Generation, BeforeSeq: page.Cursor, Lim: page.Limit})
+	rows, err := plainrepo.New(db).ListChatMessagesBeforePage(ctx, plainrepo.ListChatMessagesBeforePageParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, page.ProjectID), ChatID: page.ChatID, ProjectID: page.ProjectID, Generation: page.Generation, BeforeSeq: page.Cursor, Lim: page.Limit})
 	if err != nil {
 		return nil, fmt.Errorf("list chat messages before page: %w", err)
 	}
@@ -112,7 +112,7 @@ type RiskWindowParams struct {
 
 // ListRiskWindowedMessages returns the risk-only view, oldest first.
 func (t *Transcripts) ListRiskWindowedMessages(ctx context.Context, db DBTX, w RiskWindowParams) ([]ListRiskWindowedMessagesRow, error) {
-	rows, err := plainrepo.New(db).ListRiskWindowedMessages(ctx, plainrepo.ListRiskWindowedMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, w.ProjectID), ContextSize: w.ContextSize, ChatID: w.ChatID, ProjectID: w.ProjectID, Generation: w.Generation, RiskContentPartIds: w.RiskContentPartIDs, RiskMessageIds: w.RiskMessageIDs})
+	rows, err := plainrepo.New(db).ListRiskWindowedMessages(ctx, plainrepo.ListRiskWindowedMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, w.ProjectID), ContextSize: w.ContextSize, ChatID: w.ChatID, ProjectID: w.ProjectID, Generation: w.Generation, RiskContentPartIds: w.RiskContentPartIDs, RiskMessageIds: w.RiskMessageIDs})
 	if err != nil {
 		return nil, fmt.Errorf("list risk windowed messages: %w", err)
 	}
@@ -145,10 +145,10 @@ type SearchWindowParams struct {
 // matches the plaintext columns, which are empty in encrypted mode, so it
 // refuses an encrypted project; SearchChat scans those in Go.
 func (t *Transcripts) ListSearchWindowedMessages(ctx context.Context, db DBTX, w SearchWindowParams) ([]ListSearchWindowedMessagesRow, error) {
-	if !t.bodiesInColumns(ctx, w.ProjectID) {
+	if !t.bodiesInColumns(ctx, db, w.ProjectID) {
 		return nil, fmt.Errorf("list search windowed messages: %w: search an encrypted project with SearchChat", ErrUnsupported)
 	}
-	rows, err := plainrepo.New(db).ListSearchWindowedMessages(ctx, plainrepo.ListSearchWindowedMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, w.ProjectID), ContextSize: w.ContextSize, ChatID: w.ChatID, ProjectID: w.ProjectID, Generation: w.Generation, Query: w.Query, MatchLimit: w.MatchLimit})
+	rows, err := plainrepo.New(db).ListSearchWindowedMessages(ctx, plainrepo.ListSearchWindowedMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, w.ProjectID), ContextSize: w.ContextSize, ChatID: w.ChatID, ProjectID: w.ProjectID, Generation: w.Generation, Query: w.Query, MatchLimit: w.MatchLimit})
 	if err != nil {
 		return nil, fmt.Errorf("list search windowed messages: %w", err)
 	}
@@ -187,7 +187,7 @@ type ListChatMessagesForMatchRow = plainrepo.ListChatMessagesForMatchRow
 // ListChatMessagesForMatch returns a generation's messages for transcript
 // matching, oldest first.
 func (t *Transcripts) ListChatMessagesForMatch(ctx context.Context, db DBTX, projectID, chatID uuid.UUID, generation int32) ([]ListChatMessagesForMatchRow, error) {
-	rows, err := plainrepo.New(db).ListChatMessagesForMatch(ctx, plainrepo.ListChatMessagesForMatchParams{OpenTranscripts: t.KeepsTranscripts(ctx, projectID), ChatID: chatID, ProjectID: projectID, Generation: generation})
+	rows, err := plainrepo.New(db).ListChatMessagesForMatch(ctx, plainrepo.ListChatMessagesForMatchParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, projectID), ChatID: chatID, ProjectID: projectID, Generation: generation})
 	if err != nil {
 		return nil, fmt.Errorf("list chat messages for match: %w", err)
 	}
@@ -205,7 +205,7 @@ func (t *Transcripts) ListChatMessagesForMatch(ctx context.Context, db DBTX, pro
 // GetKitProjectionMessage returns one message of a project, or
 // pgx.ErrNoRows (wrapped) when it does not exist.
 func (t *Transcripts) GetKitProjectionMessage(ctx context.Context, db DBTX, projectID, messageID uuid.UUID) (chatrepo.ChatMessage, error) {
-	row, err := plainrepo.New(db).GetKitProjectionMessage(ctx, plainrepo.GetKitProjectionMessageParams{OpenTranscripts: t.KeepsTranscripts(ctx, projectID), ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}, ID: messageID})
+	row, err := plainrepo.New(db).GetKitProjectionMessage(ctx, plainrepo.GetKitProjectionMessageParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, projectID), ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}, ID: messageID})
 	if err != nil {
 		return chatrepo.ChatMessage{}, fmt.Errorf("get kit projection message: %w", err)
 	}
@@ -233,7 +233,7 @@ type GetToolCallSummaryContextRow = plainrepo.GetToolCallSummaryContextRow
 
 // GetToolCallSummaryContext loads what summarizing one tool call needs.
 func (t *Transcripts) GetToolCallSummaryContext(ctx context.Context, db DBTX, c ToolCallSummaryContext) (GetToolCallSummaryContextRow, error) {
-	row, err := plainrepo.New(db).GetToolCallSummaryContext(ctx, plainrepo.GetToolCallSummaryContextParams{OpenTranscripts: t.KeepsTranscripts(ctx, c.ProjectID), ToolCallID: pgtype.Text{String: c.ToolCallID, Valid: true}, MessageID: c.MessageID, ChatID: c.ChatID, ProjectID: c.ProjectID})
+	row, err := plainrepo.New(db).GetToolCallSummaryContext(ctx, plainrepo.GetToolCallSummaryContextParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, c.ProjectID), ToolCallID: pgtype.Text{String: c.ToolCallID, Valid: true}, MessageID: c.MessageID, ChatID: c.ChatID, ProjectID: c.ProjectID})
 	if err != nil {
 		return GetToolCallSummaryContextRow{}, fmt.Errorf("get tool call summary context: %w", err)
 	}
@@ -256,7 +256,7 @@ type ListClaudeUserMessagesForPromptAttachmentParentRow = plainrepo.ListClaudeUs
 // user prompts, newest first. Whether a prompt is empty comes from its
 // metadata, not its plaintext, so it holds in encrypted mode.
 func (t *Transcripts) ListClaudeUserMessagesForPromptAttachmentParent(ctx context.Context, db DBTX, projectID, chatID uuid.UUID) ([]ListClaudeUserMessagesForPromptAttachmentParentRow, error) {
-	rows, err := plainrepo.New(db).ListClaudeUserMessagesForPromptAttachmentParent(ctx, plainrepo.ListClaudeUserMessagesForPromptAttachmentParentParams{OpenTranscripts: t.KeepsTranscripts(ctx, projectID), ChatID: chatID, ProjectID: projectID})
+	rows, err := plainrepo.New(db).ListClaudeUserMessagesForPromptAttachmentParent(ctx, plainrepo.ListClaudeUserMessagesForPromptAttachmentParentParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, projectID), ChatID: chatID, ProjectID: projectID})
 	if err != nil {
 		return nil, fmt.Errorf("list claude user messages for prompt attachment parent: %w", err)
 	}
@@ -287,7 +287,7 @@ type ListChatTranscriptMessagesPageRow = plainrepo.ListChatTranscriptMessagesPag
 
 // ListChatTranscriptMessagesPage returns one page of a chat, newest first.
 func (t *Transcripts) ListChatTranscriptMessagesPage(ctx context.Context, db DBTX, page TranscriptPageParams) ([]ListChatTranscriptMessagesPageRow, error) {
-	rows, err := plainrepo.New(db).ListChatTranscriptMessagesPage(ctx, plainrepo.ListChatTranscriptMessagesPageParams{OpenTranscripts: t.KeepsTranscripts(ctx, page.ProjectID), ChatID: page.ChatID, ProjectID: page.ProjectID, CursorCreatedAt: page.CursorCreatedAt, CursorSeq: page.CursorSeq, CursorID: page.CursorID, Lim: page.Limit})
+	rows, err := plainrepo.New(db).ListChatTranscriptMessagesPage(ctx, plainrepo.ListChatTranscriptMessagesPageParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, page.ProjectID), ChatID: page.ChatID, ProjectID: page.ProjectID, CursorCreatedAt: page.CursorCreatedAt, CursorSeq: page.CursorSeq, CursorID: page.CursorID, Lim: page.Limit})
 	if err != nil {
 		return nil, fmt.Errorf("list chat transcript messages page: %w", err)
 	}
@@ -322,7 +322,7 @@ func (p TranscriptPageReader) ListChatTranscriptMessagesPage(ctx context.Context
 // bodiesInColumns reports whether the project's plaintext columns hold the
 // message bodies, so SQL can match them. They do not in encrypted mode,
 // whether or not this process can open transcripts.
-func (t *Transcripts) bodiesInColumns(ctx context.Context, projectID uuid.UUID) bool {
-	_, encrypted := t.listed(ctx, projectID)
-	return !encrypted
+func (t *Transcripts) bodiesInColumns(ctx context.Context, db DBTX, projectID uuid.UUID) bool {
+	_, emptyColumns := t.inTranscriptMode(ctx, db, projectID)
+	return !emptyColumns
 }

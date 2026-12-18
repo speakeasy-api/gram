@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
@@ -29,7 +30,7 @@ func TestProjectMessage_SkipsAbsentMessageWithoutKey(t *testing.T) {
 	require.NoError(t, err)
 	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), ti.conn, nil)
 	t.Cleanup(func() { require.NoError(t, shutdown(context.Background())) })
-	writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+	writer.WithTranscripts(transcriptstoretest.Shadow(t, ti.conn, store, ti.projectID))
 
 	chatID := uuid.New()
 	_, err = chatrepo.New(ti.conn).UpsertChat(t.Context(), chatrepo.UpsertChatParams{ID: chatID, ProjectID: ti.projectID, OrganizationID: ti.orgID})

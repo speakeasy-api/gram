@@ -117,7 +117,7 @@ func TestSearchChatScansTranscriptsInChunks(t *testing.T) {
 	captured = slices.Delete(captured, 299, 300)
 	f.capture(t, captured...)
 
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 	pages := searchAll(t, transcripts, f, "needleword")
 	require.Len(t, pages, 3, "450 messages scan in chunks of 200")
 	require.Equal(t, []int64{200, 400, 450}, []int64{pages[0].Scanned, pages[1].Scanned, pages[2].Scanned})
@@ -133,18 +133,18 @@ func TestSearchChatScansTranscriptsInChunks(t *testing.T) {
 	require.Equal(t, "message 195", second[0].Content)
 
 	// The SQL search over plaintext finds the same matches in one call.
-	plain := searchAll(t, NewTranscripts(f.store, uuid.New()), f, "needleword")
+	plain := searchAll(t, shadowTranscripts(t, f.store, uuid.New()), f, "needleword")
 	require.Len(t, plain, 1)
 	require.ElementsMatch(t, matchedIDs(plain...), matchedIDs(pages...))
 	require.ElementsMatch(t, matchedIDs(plain...), matchedIDs(searchAll(t, transcripts, f, "NEEDLE_ORD")...), "'_' is a wildcard as in the SQL search")
 	require.Empty(t, matchedIDs(searchAll(t, transcripts, f, `needle\_ord`)...), `'\_' is a literal underscore`)
-	require.Empty(t, matchedIDs(searchAll(t, NewTranscripts(f.store, uuid.New()), f, `needle\_ord`)...))
+	require.Empty(t, matchedIDs(searchAll(t, shadowTranscripts(t, f.store, uuid.New()), f, `needle\_ord`)...))
 
 	// A query with jsonb's separator spacing matches the transcript's compact JSON
 	// as it matches the plaintext column.
 	spaced := `"name": "find_needleword"`
 	require.Equal(t, []uuid.UUID{ids[419]}, matchedIDs(searchAll(t, transcripts, f, spaced)...))
-	require.Equal(t, []uuid.UUID{ids[419]}, matchedIDs(searchAll(t, NewTranscripts(f.store, uuid.New()), f, spaced)...))
+	require.Equal(t, []uuid.UUID{ids[419]}, matchedIDs(searchAll(t, shadowTranscripts(t, f.store, uuid.New()), f, spaced)...))
 }
 
 func TestSearchChatCountsScannedLikeEntryTotals(t *testing.T) {
@@ -165,7 +165,7 @@ func TestSearchChatCountsScannedLikeEntryTotals(t *testing.T) {
 	}
 	f.capture(t, ids[:5]...)
 
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 	totals, err := transcripts.GetChatEntryTotals(t.Context(), f.db, GetChatEntryTotalsParams{ChatID: f.chat, ProjectID: f.project, Generation: 0, RiskMessageIds: []uuid.UUID{}, RiskContentPartIds: []uuid.UUID{}})
 	require.NoError(t, err)
 	require.Equal(t, int64(4), totals.Total)
@@ -185,7 +185,7 @@ func TestSearchChatCursorResumesAndStopsAtMatchLimit(t *testing.T) {
 		return "hay", nil, nil
 	})
 	f.capture(t, ids...)
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 
 	first, err := transcripts.SearchChat(t.Context(), f.db, ChatSearchParams{ProjectID: f.project, ChatID: f.chat, Generation: 0, Query: "needle", Cursor: "", ContextSize: 0, MatchLimit: 5})
 	require.NoError(t, err)
@@ -233,7 +233,7 @@ func TestSearchChatMatchesWhatAReadServes(t *testing.T) {
 	search := ChatSearchParams{ProjectID: f.project, ChatID: f.chat, Generation: 0, Query: "", Cursor: "", ContextSize: 0, MatchLimit: 200}
 	cursor := chatSearchCursor{Generation: 0, CreatedAtMicros: 0, Seq: 0, WindowEnd: 0, Matches: 0, Scanned: 0}
 
-	shadow := NewTranscripts(f.store, f.project)
+	shadow := shadowTranscripts(t, f.store, f.project)
 	search.Query = "decoy"
 	chunk, err := shadow.scanChatChunk(t.Context(), f.db, search, cursor)
 	require.NoError(t, err)
@@ -247,7 +247,7 @@ func TestSearchChatMatchesWhatAReadServes(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, chunk.matches, "the disagreeing transcript is not matched")
 
-	encrypted := NewTranscripts(f.store).WithEncryptedProjects(f.project)
+	encrypted := encryptedTranscripts(t, f.store, f.project)
 	chunk, err = encrypted.scanChatChunk(t.Context(), f.db, search, cursor)
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{ids[1]}, chunk.matches, "encrypted mode matches the transcript")
@@ -256,8 +256,8 @@ func TestSearchChatMatchesWhatAReadServes(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, chunk.matches, "encrypted mode never matches the plaintext column")
 
-	// A project off the list matches the plaintext in SQL.
-	page, err = NewTranscripts(f.store, uuid.New()).SearchChat(t.Context(), f.db, search)
+	// A project without a flag matches the plaintext in SQL.
+	page, err = shadowTranscripts(t, f.store, uuid.New()).SearchChat(t.Context(), f.db, search)
 	require.NoError(t, err)
 	require.Equal(t, []uuid.UUID{ids[1]}, matchedIDs(page))
 

@@ -76,9 +76,10 @@ func (c *capturingCompletion) all() string {
 func newModeChatService(t *testing.T, completion openrouter.CompletionClient, encrypted bool) *chatTestInstance {
 	t.Helper()
 	ti := newTestChatServiceWithCompletion(t, completion)
-	transcripts := transcriptstore.NewTranscripts(newTranscriptStore(t, ti))
+	store := newTranscriptStore(t, ti)
+	transcripts := transcriptstore.NewTranscripts(store)
 	if encrypted {
-		transcripts = transcripts.WithEncryptedProjects(ti.projectID)
+		transcripts = transcriptstoretest.Encrypted(t, ti.conn, store, ti.projectID)
 	}
 	ti.writer.WithTranscripts(transcripts)
 	return ti

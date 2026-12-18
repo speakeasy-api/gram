@@ -75,7 +75,7 @@ func TestBackfillKeepsOrganizationsApart(t *testing.T) {
 		f.addMessages(t, &first, 1)
 		f.addMessages(t, &second, 1)
 	}
-	transcripts := NewTranscripts(f.store, first.project, second.project)
+	transcripts := shadowTranscripts(t, f.store, first.project, second.project)
 
 	page, err := transcripts.Backfill(ctx, first.org, first.project, uuid.Nil, uuid.Nil, MaxBackfillPage)
 	require.NoError(t, err)
@@ -121,7 +121,7 @@ func TestBackfillRefusesAnotherOrganizationsProject(t *testing.T) {
 	ctx := t.Context()
 	second := f.addTenant(t)
 	f.addMessages(t, &second, 2)
-	transcripts := NewTranscripts(f.store, second.project)
+	transcripts := shadowTranscripts(t, f.store, second.project)
 
 	_, err := transcripts.Backfill(ctx, f.org, second.project, uuid.Nil, uuid.Nil, MaxBackfillPage)
 	require.ErrorIs(t, err, ErrNotOwned)

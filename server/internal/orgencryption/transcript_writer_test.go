@@ -13,6 +13,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
@@ -44,7 +45,7 @@ func newTranscriptWriterFixture(t *testing.T, provision, sealed bool) *transcrip
 	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), ti.conn, nil)
 	t.Cleanup(func() { require.NoError(t, shutdown(context.Background())) })
 	if sealed {
-		writer.WithTranscripts(transcriptstore.NewTranscripts(store, p.ID))
+		writer.WithTranscripts(transcriptstoretest.Shadow(t, ti.conn, store, p.ID))
 	}
 	return &transcriptWriterFixture{testInstance: ti, projectID: p.ID, chatID: chatID, writer: writer, store: store}
 }
@@ -250,14 +251,10 @@ func TestTranscriptWriterOptOutWithoutStorageOrKeys(t *testing.T) {
 	require.Len(t, rows, 1)
 	require.Equal(t, m.Params.Content, rows[0].Content)
 
-	// Neither an accidentally empty allowlist nor another project may widen
-	// capture to this project or start consulting unavailable transcript storage.
-	f.writer.WithTranscripts(transcriptstore.NewTranscripts(f.store, []uuid.UUID{}...))
-	n, err = f.writer.Write(t.Context(), f.projectID, []chat.MessageWrite{f.message("EXAMPLE empty allowlist")})
-	require.NoError(t, err)
-	require.EqualValues(t, 1, n)
-	f.writer.WithTranscripts(transcriptstore.NewTranscripts(f.store, uuid.New()))
-	n, err = f.writer.Write(t.Context(), f.projectID, []chat.MessageWrite{f.message("EXAMPLE excluded project")})
+	// A store alone does not widen capture to a project without a mode, or
+	// start consulting unavailable transcript storage.
+	f.writer.WithTranscripts(transcriptstore.NewTranscripts(f.store))
+	n, err = f.writer.Write(t.Context(), f.projectID, []chat.MessageWrite{f.message("EXAMPLE plaintext project")})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 }
@@ -335,7 +332,7 @@ func TestTranscriptWriterProjection(t *testing.T) {
 func TestTranscriptWriterEncryptedRepatchKeepsRiskAnalysis(t *testing.T) {
 	t.Parallel()
 	f := newTranscriptWriterFixture(t, true, false)
-	f.writer.WithTranscripts(transcriptstore.NewTranscripts(f.store).WithEncryptedProjects(f.projectID))
+	f.writer.WithTranscripts(transcriptstoretest.Encrypted(t, f.conn, f.store, f.projectID))
 	m := f.message("EXAMPLE encrypted projection")
 	m.Params.Source = conv.ToPGText("kit")
 	m.Params.ToolCalls = []byte(`[{"id":"example-call","type":"function","function":{"name":"example","arguments":"{}"}}]`)
@@ -360,7 +357,7 @@ func TestTranscriptWriterEncryptedRepatchKeepsRiskAnalysis(t *testing.T) {
 	require.False(t, changed, "an unchanged re-patch changes nothing")
 	_, err = (*transcriptstore.Transcripts)(nil).GetKitProjectionMessage(t.Context(), f.conn, f.projectID, m.Params.ID)
 	require.ErrorIs(t, err, transcriptstore.ErrTranscriptNotOpened, "encrypted mode keeps the plaintext empty")
-	encrypted := transcriptstore.NewTranscripts(f.store).WithEncryptedProjects(f.projectID)
+	encrypted := transcriptstoretest.Encrypted(t, f.conn, f.store, f.projectID)
 	row, err := encrypted.GetKitProjectionMessage(t.Context(), f.conn, f.projectID, m.Params.ID)
 	require.NoError(t, err)
 	require.True(t, row.RiskAnalyzedAt.Valid, "an unchanged re-patch keeps the completed risk analysis")
@@ -380,7 +377,7 @@ func TestTranscriptWriterEncryptedRepatchKeepsRiskAnalysis(t *testing.T) {
 func TestTranscriptWriterEncryptedInsertsStoreNoPlaintext(t *testing.T) {
 	t.Parallel()
 	f := newTranscriptWriterFixture(t, true, false)
-	encrypted := transcriptstore.NewTranscripts(f.store).WithEncryptedProjects(f.projectID)
+	encrypted := transcriptstoretest.Encrypted(t, f.conn, f.store, f.projectID)
 	f.writer.WithTranscripts(encrypted)
 
 	plain := f.message("EXAMPLE plain write")

@@ -56,7 +56,8 @@ beforeEach(() => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = input instanceof Request ? input.url : String(input);
       const url = new URL(raw, "https://admin.example.com");
-      const name = url.pathname.split("chatTranscriptBackfill.")[1] ?? "";
+      const name =
+        url.pathname.split(/chatTranscript(?:Backfill|Mode)\./)[1] ?? "";
       const answer = await routes[name]?.(
         url,
         typeof init?.body === "string" ? init.body : "",
@@ -158,5 +159,87 @@ describe("Chat transcript backfills", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(await screen.findByRole("button", { name: "Resume" })).toBeTruthy();
     expect(action).toEqual({ action: "pause" });
+  });
+
+  it("moves plaintext projects to shadow mode", async () => {
+    const project = (id: string, mode: string, sealed: number) => ({
+      id,
+      name: `Project ${id}`,
+      slug: id,
+      transcript_mode: mode,
+      total_messages: 10,
+      sealed_messages: sealed,
+    });
+    let projects = [
+      project("one", "plaintext", 0),
+      project("two", "plaintext", 0),
+      project("partial", "shadow", 4),
+      project("done", "encrypted", 10),
+    ];
+    let asked: string | null = null;
+    routes.projects = (url) => {
+      asked = url.searchParams.get("organization_id");
+      return { projects };
+    };
+    const sent: unknown[] = [];
+    routes.set = (_, body) => {
+      sent.push(JSON.parse(body));
+      projects = projects.map((p) =>
+        p.transcript_mode === "plaintext"
+          ? { ...p, transcript_mode: "shadow" }
+          : p,
+      );
+      return {
+        changes: [
+          { project_id: "one", changed: true },
+          { project_id: "two", changed: true },
+        ],
+      };
+    };
+    await renderWithApp(<ChatTranscriptBackfillsPage />);
+    const toggle = await screen.findByLabelText("Projects of Example 000");
+    expect(asked).toBeNull();
+    fireEvent.click(toggle);
+
+    const list = await screen.findByTestId("projects-example-0");
+    expect(asked).toBe("org_0");
+    expect(
+      within(screen.getByTestId("project-partial")).getByText("40%"),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId("project-partial")).queryByRole("button"),
+    ).toBeNull();
+    expect(
+      within(screen.getByTestId("project-done")).queryByRole("button"),
+    ).toBeNull();
+    expect(
+      within(screen.getByTestId("project-one")).getByRole("button", {
+        name: "Turn on shadow mode for Project one",
+      }),
+    ).toBeTruthy();
+    expect(within(list).queryByRole("button", { name: /encrypt/i })).toBeNull();
+
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Shadow all (2)" }),
+    );
+    expect(sent).toEqual([]);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Turn on shadow mode" }),
+    );
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          organization_id: "org_0",
+          project_ids: ["one", "two"],
+          transcript_mode: "shadow",
+        },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("project-one")).getByText("shadow"),
+      ).toBeTruthy(),
+    );
   });
 });

@@ -22,6 +22,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/classifier"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/feature"
@@ -192,7 +193,7 @@ func newTestServiceWith(t *testing.T, jev classifier.Classifier, flags feature.P
 	require.NoError(t, keys.Provisioner.EnsureUseCase(ctx, authCtx.ActiveOrganizationID, orgencryption.UseCaseChatTranscripts, orgencryption.SystemActor()))
 	store, err := transcriptstore.New(conn, keys.Service, logger, tracerProvider, testenv.NewMeterProvider(t))
 	require.NoError(t, err)
-	transcripts := transcriptstore.NewTranscripts(store, *authCtx.ProjectID)
+	transcripts := transcriptstoretest.Shadow(t, conn, store, *authCtx.ProjectID)
 	writer.WithTranscripts(transcripts)
 	svc.WithTranscripts(transcripts)
 	return ctx, svc, conn, results

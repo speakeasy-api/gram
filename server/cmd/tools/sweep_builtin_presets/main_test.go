@@ -16,6 +16,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/message"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
@@ -420,7 +421,7 @@ func (f *sweepFixture) encryptedMessage(t *testing.T, content string) uuid.UUID 
 	require.NoError(t, err)
 	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), f.pool, assetstest.NewTestBlobStore(t))
 	t.Cleanup(func() { _ = shutdown(context.WithoutCancel(t.Context())) })
-	writer.WithTranscripts(transcriptstore.NewTranscripts(store).WithEncryptedProjects(f.projectID))
+	writer.WithTranscripts(transcriptstoretest.Encrypted(t, f.pool, store, f.projectID))
 	write := chat.MessageWrite{}
 	write.Params.ID = uuid.Must(uuid.NewV7())
 	write.Params.ChatID = f.chatID

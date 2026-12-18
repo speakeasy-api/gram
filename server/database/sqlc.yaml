@@ -619,6 +619,16 @@ sql:
         omit_unused_structs: true
 
   - schema: [schema.sql, sqlc_retired_columns.sql]
+    queries: ../internal/chat/transcriptstore/internal/moderepo/queries.sql
+    engine: postgresql
+    gen:
+      go:
+        package: "moderepo"
+        out: "../internal/chat/transcriptstore/internal/moderepo"
+        sql_package: "pgx/v5"
+        omit_unused_structs: true
+
+  - schema: [schema.sql, sqlc_retired_columns.sql]
     queries: ../internal/chat/transcriptstore/queries.sql
     engine: postgresql
     gen:

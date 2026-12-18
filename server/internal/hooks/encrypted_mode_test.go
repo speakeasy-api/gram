@@ -27,9 +27,10 @@ func newHooksServiceInMode(t *testing.T, encrypted bool) (context.Context, *test
 	authCtx, ok := contextvalues.GetAuthContext(ctx)
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
-	transcripts := transcriptstore.NewTranscripts(transcriptstoretest.NewStore(t, ti.conn, authCtx.ActiveOrganizationID))
+	store := transcriptstoretest.NewStore(t, ti.conn, authCtx.ActiveOrganizationID)
+	transcripts := transcriptstore.NewTranscripts(store)
 	if encrypted {
-		transcripts = transcripts.WithEncryptedProjects(*authCtx.ProjectID)
+		transcripts = transcriptstoretest.Encrypted(t, ti.conn, store, *authCtx.ProjectID)
 	}
 	ti.service.writer.WithTranscripts(transcripts)
 	return ctx, ti, transcripts

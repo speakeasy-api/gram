@@ -450,6 +450,13 @@ type Service interface {
 	// chunks in progress. Sealed chunks stay sealed. A resume continues where the
 	// run paused and tries failed chunks again; a stop is final.
 	ControlChatTranscriptBackfill(context.Context, *ControlChatTranscriptBackfillPayload) (res *AdminChatTranscriptBackfill, err error)
+	// Lists the projects of one organization with their chat transcript mode and
+	// how many of their chat messages have a current transcript. It counts every
+	// message, so it can take seconds.
+	ListChatTranscriptProjects(context.Context, *ListChatTranscriptProjectsPayload) (res *ListChatTranscriptProjectsResult, err error)
+	// Moves projects of one organization from plaintext to shadow mode. A project
+	// already in shadow or encrypted mode stays as it is: no project moves back.
+	SetChatTranscriptMode(context.Context, *SetChatTranscriptModePayload) (res *SetChatTranscriptModeResult, err error)
 	// Returns what redeploying a project would act on, for review before
 	// redeployProject.
 	GetProjectRedeployPreview(context.Context, *GetProjectRedeployPreviewPayload) (res *AdminProjectRedeployPreview, err error)
@@ -666,7 +673,7 @@ const ServiceName = "admin"
 // MethodNames lists the service method names as defined in the design. These
 // are the same values that are set in the endpoint request contexts under the
 // MethodKey key.
-var MethodNames = [169]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "setOrganizationEmailSuppression", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listEnterpriseConnectionProblems", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getChatTranscriptBackfill", "listChatTranscriptOrganizations", "listChatTranscriptCompletion", "startChatTranscriptBackfill", "controlChatTranscriptBackfill", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "deleteCustomDomain", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "getOrganizationDcrUsage", "previewDcrAdmissionChange", "setDcrAdmissionMode"}
+var MethodNames = [171]string{"login", "callback", "logout", "getSession", "getOrganizationFeatures", "setOrganizationFeature", "getOrganizationChatAnalysisSettings", "setOrganizationChatAnalysisSettings", "triggerOrganizationChatAnalysis", "openOrganizationInDashboard", "getProject", "setOrganizationEmailSuppression", "updateOrganization", "bulkUpdateAccountType", "disableOrganization", "enableOrganization", "resolveOrganizations", "bulkDisableOrganizations", "getOrganization", "listOrganizationMembers", "listOrganizationProjects", "listProjectMcpServers", "listOrganizationActivity", "listUsers", "listUserOrganizations", "listOrganizations", "extendTrial", "createOrganization", "rearmTrial", "getOrganizationStats", "repairInferenceKey", "getInferenceKeys", "setInferenceKeyMonthlyLimit", "getInferenceSpendHistory", "getPaygBillingSummary", "getStripeCustomer", "setStripeCustomer", "setAdoptionDashboardUrl", "getStripeSubscription", "cancelStripeSubscription", "resumeStripeSubscription", "markEnterpriseTrialConverted", "createGlobalIssuer", "getGlobalIssuerDuplicatePreflight", "listGlobalIssuers", "getGlobalIssuer", "updateGlobalIssuer", "deleteGlobalIssuer", "fetchGlobalIssuerMetadata", "refreshGlobalIssuerMetadata", "listGlobalIssuerConvergenceCandidates", "getGlobalIssuerMigratePreflight", "migrateToGlobalIssuer", "uploadPlatformImage", "serveImage", "startTrial", "changeTrialEndDate", "getMeterUsage", "getSpendBreakdown", "getSupportMatrix", "updateSupportMatrix", "getSupportCoverage", "describeMcpServerHealth", "setMcpServerScopePin", "getMcpServerToolCalls", "getHookClients", "getOrganizationHookFleet", "listEnterpriseConnectionProblems", "listRegistryPromotionCandidates", "getRegistryPromotionCandidate", "promoteRegistryCandidate", "curateRegistryPromotionCandidate", "retryRegistryPromotionDocs", "getRegistryOktaCandidates", "listRegistryOktaUnmapped", "listRegistryEntries", "getRegistryEntry", "createRegistryEntry", "saveRegistryEntry", "setRegistryEntryPublished", "listAIProducts", "getAIProduct", "createAIProduct", "updateAIProduct", "deleteAIProduct", "restoreAIProduct", "createAIProductDocument", "setAIProductDocumentEnabled", "deleteAIProductDocument", "reverifyAIProductDocument", "listCIMDClientCandidates", "getCIMDClientCandidate", "decideCIMDClientCandidate", "approveCIMDClientCandidate", "listOnboardingSteps", "getOnboardingStackOptions", "getOrganizationOnboardingStack", "setOrganizationOnboardingStack", "listOnboardingUseCases", "createOnboardingUseCase", "updateOnboardingUseCase", "deleteOnboardingUseCase", "listOnboardingPlaybooks", "createOnboardingPlaybook", "updateOnboardingPlaybook", "deleteOnboardingPlaybook", "cloneOnboardingPlaybook", "getOrganizationOnboardingPlaybook", "assignOrganizationOnboardingPlaybook", "listSignupOffers", "createSignupOffer", "updateSignupOffer", "getSelfServeStatus", "setSelfServeDisabled", "listPlatformMcpFeedback", "getStripeSubscriptionCandidate", "setStripeSubscription", "listCustomerUsage", "backfillMcpAuthGrants", "backfillMcpConnectGrants", "getChatTranscriptBackfill", "listChatTranscriptOrganizations", "listChatTranscriptCompletion", "startChatTranscriptBackfill", "controlChatTranscriptBackfill", "listChatTranscriptProjects", "setChatTranscriptMode", "getProjectRedeployPreview", "redeployProject", "searchAPIKeyRevocationTargets", "previewAPIKeyRevocation", "revokeAPIKeys", "previewIdleAPIKeyRevocation", "runIdleAPIKeyRevocation", "listCustomDomains", "deleteCustomDomain", "listPlatformExternalCredentials", "getGcpIamPlatformCredential", "createGcpIamPlatformCredential", "updateGcpIamPlatformCredential", "verifyGcpIamPlatformCredential", "deleteGcpIamPlatformCredential", "getMemoryEvalOptions", "listMemoryEvalRuns", "getMemoryEvalRun", "startMemoryEvalRun", "listAssistantOrganizations", "repairOrganizationAssistantAgentNames", "backfillOrganizationAssistantBuiltinGrants", "migrateOrganizationAssistantSlack", "listOrganizationAssistants", "migrateOrganizationAssistantIdentities", "migrateOrganizationAssistantsToKit", "getHooksRollout", "getHooksReleaseProgress", "setHooksRolloutDefault", "getOrganizationHooksRollout", "setOrganizationHooksRollout", "clearOrganizationHooksRollout", "getOrganizationEncryption", "listOrganizationEncryptionTransitions", "enrollOrganizationEncryption", "rollbackOrganizationEncryption", "runOrganizationEncryption", "finalizeOrganizationEncryption", "listPluginRepositoryMigrations", "applyPluginRepositoryMigrations", "reprovisionPluginRepository", "getOrganizationDcrUsage", "previewDcrAdmissionChange", "setDcrAdmissionMode"}
 
 // AdminAIProduct is the result type of the admin service getAIProduct method.
 type AdminAIProduct struct {
@@ -1208,8 +1215,18 @@ type AdminChatTranscriptCompletion struct {
 	OrganizationID string
 	// Chat messages in its projects.
 	TotalMessages int64
-	// Messages that have a transcript.
+	// Messages that have a current transcript.
 	SealedMessages int64
+}
+
+// What became of one project in a mode change.
+type AdminChatTranscriptModeChange struct {
+	// The project.
+	ProjectID string
+	// Whether its mode changed. False when it already was in that mode or past it.
+	Changed bool
+	// Why it is not ready for the mode. Absent when it changed or needed no change.
+	Reason *string
 }
 
 // An organization a chat transcript backfill can cover.
@@ -1220,6 +1237,26 @@ type AdminChatTranscriptOrganization struct {
 	Name string
 	// Its slug.
 	Slug string
+}
+
+// How one project keeps its chat messages.
+type AdminChatTranscriptProject struct {
+	// The project.
+	ID string
+	// Its name.
+	Name string
+	// Its slug.
+	Slug string
+	// plaintext keeps no transcripts. shadow seals a transcript beside the
+	// plaintext of every new message. encrypted keeps new messages only in their
+	// transcript.
+	TranscriptMode string
+	// When it entered its mode. Absent in plaintext mode.
+	ModeChangedAt *string
+	// Chat messages it holds.
+	TotalMessages int64
+	// Messages that have a current transcript.
+	SealedMessages int64
 }
 
 // Client ID metadata document admission mode.
@@ -4643,6 +4680,20 @@ type ListChatTranscriptOrganizationsResult struct {
 	Organizations []*AdminChatTranscriptOrganization
 }
 
+// ListChatTranscriptProjectsPayload is the payload type of the admin service
+// listChatTranscriptProjects method.
+type ListChatTranscriptProjectsPayload struct {
+	AdminSessionToken *string
+	// The organization.
+	OrganizationID string
+}
+
+// ListChatTranscriptProjectsResult is the result type of the admin service
+// listChatTranscriptProjects method.
+type ListChatTranscriptProjectsResult struct {
+	Projects []*AdminChatTranscriptProject
+}
+
 // ListCustomDomainsPayload is the payload type of the admin service
 // listCustomDomains method.
 type ListCustomDomainsPayload struct {
@@ -5434,6 +5485,24 @@ type SetAdoptionDashboardURLPayload struct {
 	OrganizationID    string
 	// An https URL, or empty to clear the link.
 	AdoptionDashboardURL *string
+}
+
+// SetChatTranscriptModePayload is the payload type of the admin service
+// setChatTranscriptMode method.
+type SetChatTranscriptModePayload struct {
+	AdminSessionToken *string
+	// The organization that owns the projects.
+	OrganizationID string
+	// Projects to move.
+	ProjectIds []string
+	// The mode to move them to. Only shadow can be set here.
+	TranscriptMode string
+}
+
+// SetChatTranscriptModeResult is the result type of the admin service
+// setChatTranscriptMode method.
+type SetChatTranscriptModeResult struct {
+	Changes []*AdminChatTranscriptModeChange
 }
 
 // SetDcrAdmissionModePayload is the payload type of the admin service

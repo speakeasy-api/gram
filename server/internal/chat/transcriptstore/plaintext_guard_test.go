@@ -34,21 +34,21 @@ func plaintextReadPoints(t *testing.T, reader *sdkmetric.ManualReader) []metricd
 
 // A process without the store knows which projects keep transcripts: a read
 // for one of them is reported, never served silently from plaintext.
-func TestPlaintextGuardReportsListedProjectWithoutStore(t *testing.T) {
+func TestPlaintextGuardReportsShadowProjectWithoutStore(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	ctx := t.Context()
 	id := uuid.New()
 	f.add(t, id)
 	other := uuid.New()
-	shadowOnly := func(project uuid.UUID) *Transcripts { return NewReadOnlyTranscripts([]uuid.UUID{project}, nil) }
-	encryptedOnly := func(project uuid.UUID) *Transcripts { return NewReadOnlyTranscripts(nil, []uuid.UUID{project}) }
+	shadowOnly := func(project uuid.UUID) *Transcripts { return shadowTranscripts(t, nil, project) }
+	encryptedOnly := func(project uuid.UUID) *Transcripts { return encryptedTranscripts(t, nil, project) }
 
-	// No guard: a listed project's read fails rather than serve plaintext.
+	// No guard: a shadow project's read fails rather than serve plaintext.
 	_, err := shadowOnly(f.project).ListLatestGenerationChatMessages(ctx, f.db, f.project, f.chat)
 	require.ErrorIs(t, err, ErrPlaintextRead)
 
-	// A project off the lists reads plaintext and reports nothing.
+	// A plaintext project reads plaintext and reports nothing.
 	messages, err := shadowOnly(other).ListLatestGenerationChatMessages(ctx, f.db, f.project, f.chat)
 	require.NoError(t, err)
 	require.Len(t, messages, 1)

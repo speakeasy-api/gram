@@ -632,6 +632,16 @@ func ControlChatTranscriptBackfillAdminPath() string {
 	return "/admin/chatTranscriptBackfill.control"
 }
 
+// ListChatTranscriptProjectsAdminPath returns the URL path to the admin service listChatTranscriptProjects HTTP endpoint.
+func ListChatTranscriptProjectsAdminPath() string {
+	return "/admin/chatTranscriptMode.projects"
+}
+
+// SetChatTranscriptModeAdminPath returns the URL path to the admin service setChatTranscriptMode HTTP endpoint.
+func SetChatTranscriptModeAdminPath() string {
+	return "/admin/chatTranscriptMode.set"
+}
+
 // GetProjectRedeployPreviewAdminPath returns the URL path to the admin service getProjectRedeployPreview HTTP endpoint.
 func GetProjectRedeployPreviewAdminPath() string {
 	return "/admin/project.redeployPreview"

@@ -8,81 +8,57 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"golang.org/x/sync/singleflight"
 
 	chatrepo "github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptcrypto"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/repo"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 )
 
 // Transcripts is the one entry point for the protected fields of chat messages. It owns
 // the decision a caller would otherwise repeat: whether a project has encrypted
 // transcripts, so its messages are sealed on write and opened on read. A
-// project's mode comes from GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS and
-// GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS, and from the PostHog rollout
-// flags when WithModeFlags sets them; see Mode. Every other project reads
-// plaintext: inserts, updates and reads touch no transcript. A nil
-// *Transcripts means no project has encrypted transcripts.
+// project's mode is stored in project_chat_transcript_modes, where staff change
+// it; see Mode and CurrentMode. Every other project reads plaintext: inserts, updates and
+// reads touch no transcript, and a read or update that meets a body kept only
+// in a transcript fails with ErrTranscriptNotOpened. A nil *Transcripts means
+// no project has encrypted transcripts.
 type Transcripts struct {
-	store     *Store
-	projects  map[uuid.UUID]struct{}
-	encrypted map[uuid.UUID]struct{}
+	store *Store
 
-	// flags puts projects in shadow or encrypted mode at runtime, besides
-	// the lists above. Nil leaves the lists alone.
-	flags  feature.Provider
+	// logger reports a mode that could not be read. Nil in a process without
+	// a store or a guard.
 	logger *slog.Logger
-	// flagsLoaded closes once the flag definitions first load, or once
-	// waiting for them has timed out. Nil without flags.
-	flagsLoaded chan struct{}
 
-	// reached is the highest mode this process has used for each project,
-	// so a flag that turns off, or flag definitions this process cannot
-	// read, never moves a project back. See Mode.
-	reached *sync.Map
-	// unsealedAt is when a project its flag puts in encrypted mode last had
-	// a message without a current transcript. It stays in shadow mode until
-	// a check finds every message sealed.
-	unsealedAt *sync.Map
-	checks     *singleflight.Group
+	// readMode reads a project's mode on the given connection, and modes
+	// caches what it returned for reads.
+	readMode func(ctx context.Context, db DBTX, projectID uuid.UUID) (Mode, error)
+	modes    *sync.Map
 
 	// provision makes an organization's transcript key before its first
 	// seal. provisioned holds the organizations it has made one for.
 	provision   func(ctx context.Context, organizationID string) error
 	provisioned *sync.Map
 
-	// organizations caches each listed project's organization, which opening
-	// a transcript needs and most readers do not have at hand.
+	// organizations caches each project's organization, which opening a
+	// transcript needs and most readers do not have at hand.
 	organizations *sync.Map
 
-	// guard reports a read for a listed project that this process cannot
-	// open, because it has no store. See plaintext_guard.go.
+	// guard reports a read for a project in a transcript mode that this
+	// process cannot open, because it has no store. See plaintext_guard.go.
 	guard *plaintextGuard
 }
 
-// NewTranscripts encrypts transcripts for the listed projects only. An empty list
-// turns every method into a no-op; there is no implicit all-project mode. Listed
-// projects without a store are a wiring mistake that would silently skip
-// encryption, so it panics.
-func NewTranscripts(store *Store, projectIDs ...uuid.UUID) *Transcripts {
-	if store == nil && len(projectIDs) > 0 {
-		panic("transcriptstore: NewTranscripts needs a store when projects are listed")
-	}
-	projects := make(map[uuid.UUID]struct{}, len(projectIDs))
-	for _, projectID := range projectIDs {
-		projects[projectID] = struct{}{}
+// NewTranscripts returns Transcripts that follow each project's stored mode.
+func NewTranscripts(store *Store) *Transcripts {
+	var logger *slog.Logger
+	if store != nil {
+		logger = store.logger
 	}
 	return &Transcripts{
 		store:         store,
-		projects:      projects,
-		encrypted:     map[uuid.UUID]struct{}{},
-		flags:         nil,
-		logger:        nil,
-		flagsLoaded:   nil,
-		reached:       &sync.Map{},
-		unsealedAt:    &sync.Map{},
-		checks:        &singleflight.Group{},
+		logger:        logger,
+		readMode:      readStoredMode,
+		modes:         &sync.Map{},
 		provision:     nil,
 		provisioned:   &sync.Map{},
 		organizations: &sync.Map{},
@@ -90,35 +66,37 @@ func NewTranscripts(store *Store, projectIDs ...uuid.UUID) *Transcripts {
 	}
 }
 
-// WithEncryptedProjects puts projects in encrypted mode: the transcript is the
-// only copy of each message's protected fields, and the plaintext columns are
-// written empty. GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS selects it. Reads
-// open the transcript, search scans it in Go, and counts, sizes and tool-call
-// lookups read the metadata every write stores beside the row. An encrypted
-// project takes precedence over the same project listed for shadow mode, but
-// configuration refuses that overlap.
-func (t *Transcripts) WithEncryptedProjects(projectIDs ...uuid.UUID) *Transcripts {
-	if t.store == nil && len(projectIDs) > 0 {
-		panic("transcriptstore: WithEncryptedProjects needs a store")
-	}
-	for _, projectID := range projectIDs {
-		t.encrypted[projectID] = struct{}{}
-	}
-	return t
-}
-
-// KeepsTranscripts reports whether the project has encrypted transcripts, in shadow or
-// encrypted mode.
-func (t *Transcripts) KeepsTranscripts(ctx context.Context, projectID uuid.UUID) bool {
-	return t.Mode(ctx, projectID) != ModePlaintext
+// KeepsTranscripts reports, for a read, whether the project has encrypted
+// transcripts, in shadow or encrypted mode. It is true when the mode is
+// unknown, so the read opens what it can and fails for the rest.
+func (t *Transcripts) KeepsTranscripts(ctx context.Context, db DBTX, projectID uuid.UUID) bool {
+	return t.Mode(ctx, db, projectID) != ModePlaintext
 }
 
 // Prepare loads the organization's transcript key into the process cache
 // before the caller opens the transaction that an insert or UpdateChatMessage
 // will use, so neither makes a KMS call while the transaction is open. An
-// error means they would fail too. Begin calls it for you.
+// error means they would fail too. Begin calls it for you. A project that enters
+// shadow mode between Prepare and the write can find its key not loaded, which
+// fails that write with orgencryption.ErrKeyNotWarm.
 func (t *Transcripts) Prepare(ctx context.Context, organizationID string, projectID uuid.UUID) error {
-	if !t.KeepsTranscripts(ctx, projectID) {
+	if t == nil || t.store == nil {
+		return nil
+	}
+	return t.prepare(ctx, t.store.db, organizationID, projectID)
+}
+
+// prepare is Prepare with the mode read on db, so a caller that holds a
+// connection does not wait for a second one from the pool.
+func (t *Transcripts) prepare(ctx context.Context, db DBTX, organizationID string, projectID uuid.UUID) error {
+	if t == nil || t.store == nil {
+		return nil
+	}
+	mode, err := t.CurrentMode(ctx, db, projectID)
+	if err != nil {
+		return err
+	}
+	if mode == ModePlaintext {
 		return nil
 	}
 	if err := t.provisionOnce(ctx, organizationID); err != nil {
@@ -140,9 +118,30 @@ const (
 	// the same protected fields. Reads open the transcript; writes keep both current.
 	ModeShadow
 	// ModeEncrypted keeps the protected fields only in the encrypted transcript; the
-	// plaintext protected fields are empty. See WithEncryptedProjects.
+	// plaintext protected fields are empty. Reads open the transcript, search
+	// scans it in Go, and counts, sizes and tool-call lookups read the
+	// metadata every write stores beside the row.
 	ModeEncrypted
+	// ModeUnknown is a mode a read could not learn. It opens transcripts as
+	// shadow mode does, but a message without one fails, since its columns
+	// may be empty. Writes never use it: they fail instead.
+	ModeUnknown
 )
+
+// String is the mode's name, which for a stored mode is the stored value.
+func (m Mode) String() string {
+	switch m {
+	case ModePlaintext:
+		return "plaintext"
+	case ModeShadow:
+		return storedShadow
+	case ModeEncrypted:
+		return storedEncrypted
+	case ModeUnknown:
+		return "unknown"
+	}
+	return "unknown"
+}
 
 // modeRules is everything that depends on a project's mode, in one place, so
 // a new mode is one new value and no call site changes. Inserts, updates,
@@ -166,17 +165,21 @@ var (
 	plaintextRules = modeRules{sealsTranscript: false, writesPlaintextColumns: true, comparesTranscriptToPlaintext: false, missingTranscriptError: nil}
 	shadowRules    = modeRules{sealsTranscript: true, writesPlaintextColumns: true, comparesTranscriptToPlaintext: true, missingTranscriptError: nil}
 	encryptedRules = modeRules{sealsTranscript: true, writesPlaintextColumns: false, comparesTranscriptToPlaintext: false, missingTranscriptError: ErrMissingTranscript}
+	unknownRules   = modeRules{sealsTranscript: true, writesPlaintextColumns: true, comparesTranscriptToPlaintext: true, missingTranscriptError: ErrModeUnknown}
 )
 
 // rules returns the mode's rules.
 func (m Mode) rules() modeRules {
-	if m == ModeEncrypted {
-		return encryptedRules
-	}
-	if m == ModeShadow {
+	switch m {
+	case ModePlaintext:
+		return plaintextRules
+	case ModeShadow:
 		return shadowRules
+	case ModeEncrypted:
+		return encryptedRules
+	case ModeUnknown:
 	}
-	return plaintextRules
+	return unknownRules
 }
 
 // UpdateChatMessage is the one way to change an existing message's protected fields: content,

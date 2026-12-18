@@ -49,8 +49,8 @@ func externalMessages(f *fixture, count int) []chatrepo.CreateExternalChatMessag
 func TestEncryptedModeInsertExternalChatMessagesSealsOnlyNewRows(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
-	transcripts := NewTranscripts(f.store).WithEncryptedProjects(f.project)
-	require.Equal(t, ModeEncrypted, transcripts.Mode(t.Context(), f.project))
+	transcripts := encryptedTranscripts(t, f.store, f.project)
+	require.Equal(t, ModeEncrypted, transcripts.Mode(t.Context(), f.db, f.project))
 
 	first := externalMessages(f, 3)
 	require.Equal(t, []bool{true, true}, f.insertExternalBatch(t, transcripts, first[:2]))
@@ -79,7 +79,7 @@ func TestEncryptedModeInsertExternalChatMessagesSealsOnlyNewRows(t *testing.T) {
 func TestInsertExternalChatMessagesRefusesAnotherProjectsMessage(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
-	transcripts := NewTranscripts(f.store).WithEncryptedProjects(f.project)
+	transcripts := encryptedTranscripts(t, f.store, f.project)
 	params := externalMessages(f, 2)
 	params[1].ProjectID = uuid.New()
 	tx, err := transcripts.Begin(t.Context(), f.db, f.org, f.project)
@@ -138,7 +138,7 @@ func TestCanonicalRuns(t *testing.T) {
 func TestEncryptedModeInsertExternalChatMessagesCanonicalizesMixedBatch(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
-	transcripts := NewTranscripts(f.store).WithEncryptedProjects(f.project)
+	transcripts := encryptedTranscripts(t, f.store, f.project)
 	params := externalMessages(f, 3)
 	params[0].ContentRaw = []byte(`{"text":"1e2"}`)
 	params[1].ContentRaw = []byte(`{"n":1e2}`)

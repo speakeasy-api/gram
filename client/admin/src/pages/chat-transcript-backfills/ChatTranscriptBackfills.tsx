@@ -1,11 +1,18 @@
-import { useMemo, useState, type JSX } from "react";
+import { Fragment, useMemo, useState, type JSX } from "react";
 import {
   queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { PauseIcon, PlayIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  PauseIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  SquareIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { useConfirmDialog } from "@/components/ConfirmDialog";
@@ -13,7 +20,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -26,6 +32,7 @@ import {
   chatTranscriptBackfillQuery,
   chatTranscriptCompletionQuery,
   chatTranscriptOrganizationsQuery,
+  chatTranscriptProjectsKey,
 } from "@/lib/adminQueries";
 import {
   controlChatTranscriptBackfill,
@@ -45,11 +52,12 @@ import {
   overall,
   percent,
   rows,
-  sealedPercent,
   segments,
   type Backfill,
   type Row,
 } from "./backfillModel";
+import { Completion } from "./Completion";
+import { Projects } from "./Projects";
 
 // Each poll asks Temporal for the run's state, which is billed, so the page
 // polls fast only while the run is active, and not while its tab is hidden. The
@@ -71,6 +79,7 @@ const runQuery = queryOptions({
       void client.invalidateQueries({
         queryKey: chatTranscriptCompletionQuery.queryKey,
       });
+      void client.invalidateQueries({ queryKey: chatTranscriptProjectsKey });
     }
     return run;
   },
@@ -119,10 +128,15 @@ export function ChatTranscriptBackfillsPage(): JSX.Element {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Chat transcript backfills</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">
-          Seals existing chat messages into encrypted transcripts, in projects
-          in shadow mode. One backfill covers every organization you pick and
-          runs in the background, also when you close this page. Each chunk of
-          1,000 messages commits on its own, so a pause loses no work.
+          Moves chat messages to encrypted transcripts. Turn on shadow mode for
+          a project, so that every new message gets a transcript. Then run a
+          backfill to seal its older messages. When all are sealed, turn on
+          encrypted mode.
+        </p>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          One backfill covers every organization you pick and runs in the
+          background, also when you close this page. Each chunk of 1,000
+          messages commits on its own, so a pause loses no work.
         </p>
       </div>
 
@@ -323,6 +337,7 @@ function Organizations({
   const client = useQueryClient();
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(pageRows);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [confirm, confirmDialog] = useConfirmDialog();
 
@@ -361,6 +376,13 @@ function Organizations({
         if (on) next.add(id);
         if (!on) next.delete(id);
       }
+      return next;
+    });
+
+  const toggle = (id: string) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
 
@@ -460,31 +482,65 @@ function Organizations({
                 ? count(matching.length, "match", "matches")
                 : `All ${count(all.length, "organization", "organizations")}`}
             </TableHead>
-            <TableHead className="w-[45%]">Encrypted (approximate)</TableHead>
+            <TableHead className="w-[45%]">Encrypted</TableHead>
             <TableHead className="w-[24%]">Latest backfill</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {matching.slice(0, limit).map((row) => (
-            <TableRow key={row.id} data-testid={`organization-${row.slug}`}>
-              <TableCell>
-                <Checkbox
-                  checked={picked.has(row.id)}
-                  onCheckedChange={(v) => pick([row.id], v === true)}
-                  aria-label={`Select ${row.name}`}
-                />
-              </TableCell>
-              <TableCell>
-                <div className="font-medium">{row.name}</div>
-                <div className="text-xs text-muted-foreground">{row.slug}</div>
-              </TableCell>
-              <TableCell>
-                <Completion row={row} failed={countError !== undefined} />
-              </TableCell>
-              <TableCell>
-                <OrganizationRun run={row.run} />
-              </TableCell>
-            </TableRow>
+            <Fragment key={row.id}>
+              <TableRow data-testid={`organization-${row.slug}`}>
+                <TableCell>
+                  <Checkbox
+                    checked={picked.has(row.id)}
+                    onCheckedChange={(v) => pick([row.id], v === true)}
+                    aria-label={`Select ${row.name}`}
+                  />
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => toggle(row.id)}
+                      aria-expanded={open.has(row.id)}
+                      aria-label={`Projects of ${row.name}`}
+                    >
+                      {open.has(row.id) ? (
+                        <ChevronDownIcon />
+                      ) : (
+                        <ChevronRightIcon />
+                      )}
+                    </Button>
+                    <div>
+                      <div className="font-medium">{row.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {row.slug}
+                      </div>
+                    </div>
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <Completion
+                    name={row.name}
+                    sealed={row.sealed}
+                    total={row.total}
+                    failed={countError !== undefined}
+                  />
+                </TableCell>
+                <TableCell>
+                  <OrganizationRun run={row.run} />
+                </TableCell>
+              </TableRow>
+              {open.has(row.id) ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell />
+                  <TableCell colSpan={3} className="whitespace-normal">
+                    <Projects organization={row} />
+                  </TableCell>
+                </TableRow>
+              ) : null}
+            </Fragment>
           ))}
         </TableBody>
       </Table>
@@ -504,39 +560,6 @@ function Organizations({
       ) : null}
       {confirmDialog}
     </section>
-  );
-}
-
-function Completion({ row, failed }: { row: Row; failed: boolean }) {
-  if (row.total === undefined || row.sealed === undefined) {
-    if (failed)
-      return <span className="text-sm text-muted-foreground">Not counted</span>;
-    return <Skeleton className="h-5 w-full" />;
-  }
-  if (row.total === 0) {
-    return <span className="text-sm text-muted-foreground">No messages</span>;
-  }
-  const done = sealedPercent(row.sealed, row.total);
-  return (
-    <div className="flex items-center gap-3 tabular-nums">
-      <div
-        className="h-2 flex-1 overflow-hidden rounded-full bg-muted"
-        role="progressbar"
-        aria-label={`${row.name} encrypted`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={done}
-      >
-        <div
-          className="h-full rounded-full bg-emerald-500 transition-[width]"
-          style={{ width: `${done}%` }}
-        />
-      </div>
-      <span className="w-12 text-right text-sm font-medium">{done}%</span>
-      <span className="w-44 text-right text-xs text-muted-foreground">
-        {row.sealed.toLocaleString()} of {row.total.toLocaleString()}
-      </span>
-    </div>
   );
 }
 

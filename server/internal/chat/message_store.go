@@ -169,24 +169,11 @@ func (w *ChatMessageWriter) WithTranscripts(transcripts *transcriptstore.Transcr
 // while the transaction is open, and a key that will not load fails before
 // anything is written. The caller defers Rollback and commits.
 func (w *ChatMessageWriter) Begin(ctx context.Context, projectID uuid.UUID) (pgx.Tx, error) {
-	organizationID, err := w.transcriptOrganization(ctx, projectID)
+	organizationID, err := repo.New(w.db).GetProjectOrganizationID(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get project organization id: %w", err)
 	}
 	return w.begin(ctx, organizationID, projectID)
-}
-
-// transcriptOrganization returns the organization whose key seals the
-// project's transcripts, or "" when the project keeps none.
-func (w *ChatMessageWriter) transcriptOrganization(ctx context.Context, projectID uuid.UUID) (string, error) {
-	if !w.transcripts.KeepsTranscripts(ctx, projectID) {
-		return "", nil
-	}
-	id, err := repo.New(w.db).GetProjectOrganizationID(ctx, projectID)
-	if err != nil {
-		return "", fmt.Errorf("get project organization id: %w", err)
-	}
-	return id, nil
 }
 
 func (w *ChatMessageWriter) begin(ctx context.Context, organizationID string, projectID uuid.UUID) (pgx.Tx, error) {

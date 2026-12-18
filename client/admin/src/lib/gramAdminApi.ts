@@ -1436,7 +1436,7 @@ export type ChatTranscriptOrganization = {
   slug: string;
 };
 
-/** How many of an organization's chat messages have a transcript. */
+/** How many of an organization's chat messages have a current transcript. */
 export type ChatTranscriptCompletion = {
   organization_id: string;
   total_messages: number;
@@ -1486,6 +1486,56 @@ export function startChatTranscriptBackfill(
       body: JSON.stringify({ organization_ids: organizationIds }),
     },
   );
+}
+
+/** shadow seals a transcript beside the plaintext of every new message;
+ * encrypted keeps new messages only in their transcript. */
+export type ChatTranscriptMode = "plaintext" | "shadow" | "encrypted";
+
+export type ChatTranscriptProject = {
+  id: string;
+  name: string;
+  slug: string;
+  transcript_mode: ChatTranscriptMode;
+  mode_changed_at?: string;
+  total_messages: number;
+  sealed_messages: number;
+};
+
+export type ChatTranscriptModeChange = {
+  project_id: string;
+  changed: boolean;
+  /** Why the project is not ready for the mode. */
+  reason?: string;
+};
+
+export async function listChatTranscriptProjects(
+  organizationId: string,
+): Promise<ChatTranscriptProject[]> {
+  const qs = toSearchParams({ organization_id: organizationId }).toString();
+  const result = await gramAdminFetch<{ projects: ChatTranscriptProject[] }>(
+    `/admin/chatTranscriptMode.projects?${qs}`,
+  );
+  return result.projects;
+}
+
+export async function setChatTranscriptMode(change: {
+  organizationId: string;
+  projectIds: string[];
+  mode: "shadow";
+}): Promise<ChatTranscriptModeChange[]> {
+  const result = await gramAdminMutation<{
+    changes: ChatTranscriptModeChange[];
+  }>("/admin/chatTranscriptMode.set", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      organization_id: change.organizationId,
+      project_ids: change.projectIds,
+      transcript_mode: change.mode,
+    }),
+  });
+  return result.changes;
 }
 
 export type ChatTranscriptBackfillAction = "pause" | "resume" | "stop";

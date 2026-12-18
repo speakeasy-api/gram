@@ -73,13 +73,13 @@ const (
 	// chatTranscriptNotShadowError marks a chunk that no retry can seal.
 	chatTranscriptNotShadowError = "ChatTranscriptProjectNotShadow"
 
+	// chatTranscriptBackfillFailure is what staff read about a step that kept
+	// failing. The error itself stays in the worker logs.
+	chatTranscriptBackfillFailure = "A step failed several times. Check the worker logs, then resume to try it again."
+
 	// chatTranscriptStepFailedError marks a step that failed for any other
 	// reason, which its text names. A retry can fix it.
 	chatTranscriptStepFailedError = "ChatTranscriptStepFailed"
-
-	// chatTranscriptModeUndecidedError marks a step that could not read a
-	// project's rollout flags. A retry can fix it.
-	chatTranscriptModeUndecidedError = "ChatTranscriptModeUndecided"
 )
 
 // ChatTranscriptBackfillWorkflow advances a run until it has passed every
@@ -141,7 +141,7 @@ func ChatTranscriptBackfillWorkflow(ctx workflow.Context, state transcriptbackfi
 			}
 			if err != nil {
 				logger.Error("chat transcript backfill pauses: a plan step kept failing", string(attr.ErrorMessageKey), err.Error())
-				state.PauseFor(chatTranscriptBackfillReason(err))
+				state.PauseFor(chatTranscriptBackfillFailure)
 			}
 			if err == nil && state.Planned() {
 				logChatTranscriptBackfill(ctx, &state, "chat transcript backfill planned")
@@ -245,7 +245,7 @@ func runChatTranscriptBackfillLane(ctx workflow.Context, state *transcriptbackfi
 			continue
 		}
 		logger.Error("chat transcript backfill set a slice aside: a chunk kept failing", string(attr.ErrorMessageKey), err.Error())
-		state.SetAside(slice, chatTranscriptBackfillReason(err))
+		state.SetAside(slice, chatTranscriptBackfillFailure)
 	}
 }
 
@@ -300,22 +300,13 @@ func sealChatTranscriptChunk(ctx workflow.Context, state *transcriptbackfill.Sta
 	return nil
 }
 
-// chatTranscriptBackfillReason is what staff read about a step that kept
-// failing. The error itself stays in the worker logs.
-func chatTranscriptBackfillReason(err error) string {
-	if hasChatTranscriptErrorType(err, chatTranscriptModeUndecidedError) {
-		return "The rollout flags could not be read. Check that chat-transcript-shadow and chat-transcript-encrypted both exist in PostHog, then resume."
-	}
-	return "A step failed several times. Check the worker logs, then resume to try it again."
-}
-
 func hasChatTranscriptErrorType(err error, errorType string) bool {
 	appErr, ok := errors.AsType[*temporal.ApplicationError](err)
 	return ok && appErr.Type() == errorType
 }
 
 // chatTranscriptBackfillActivities are the steps of a run on the worker, which
-// holds the transcript keys and the rollout flags.
+// holds the transcript keys.
 type chatTranscriptBackfillActivities struct {
 	sealer *transcriptbackfill.Sealer
 }
@@ -344,9 +335,6 @@ func (a *chatTranscriptBackfillActivities) Seal(ctx context.Context, chunk trans
 func chatTranscriptBackfillActivityError(err error) error {
 	if errors.Is(err, transcriptstore.ErrNotShadow) {
 		return temporal.NewNonRetryableApplicationError(err.Error(), chatTranscriptNotShadowError, nil)
-	}
-	if errors.Is(err, transcriptstore.ErrModeUndecided) {
-		return temporal.NewApplicationErrorWithCause(err.Error(), chatTranscriptModeUndecidedError, nil)
 	}
 	return temporal.NewApplicationErrorWithCause(err.Error(), chatTranscriptStepFailedError, nil)
 }

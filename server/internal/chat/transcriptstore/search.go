@@ -121,7 +121,7 @@ func decodeChatSearchCursor(value string) (chatSearchCursor, error) {
 // and returns the windows around that chunk's matches. For any other project
 // it runs the SQL ILIKE search over the whole generation and More is false.
 func (t *Transcripts) SearchChat(ctx context.Context, db DBTX, s ChatSearchParams) (ChatSearchPage, error) {
-	if !t.KeepsTranscripts(ctx, s.ProjectID) {
+	if !t.KeepsTranscripts(ctx, db, s.ProjectID) {
 		if s.Cursor != "" {
 			return ChatSearchPage{}, ErrInvalidCursor
 		}
@@ -202,7 +202,7 @@ type chatChunk struct {
 // message serves.
 func (t *Transcripts) scanChatChunk(ctx context.Context, db DBTX, s ChatSearchParams, cursor chatSearchCursor) (chatChunk, error) {
 	chunk, err := plainrepo.New(db).SearchChatChunk(ctx, plainrepo.SearchChatChunkParams{
-		OpenTranscripts: t.KeepsTranscripts(ctx, s.ProjectID),
+		OpenTranscripts: t.KeepsTranscripts(ctx, db, s.ProjectID),
 		ChatID:          s.ChatID,
 		ProjectID:       s.ProjectID,
 		Generation:      s.Generation,
@@ -269,7 +269,7 @@ func countsAsEntry(role string, toolCalls []byte) bool {
 // opens them like every read.
 func (t *Transcripts) listSearchMatchWindows(ctx context.Context, db DBTX, s ChatSearchParams, matches []uuid.UUID, bridge int64) ([]ListSearchWindowedMessagesRow, error) {
 	windowed, err := plainrepo.New(db).ListSearchMatchWindows(ctx, plainrepo.ListSearchMatchWindowsParams{
-		OpenTranscripts: t.KeepsTranscripts(ctx, s.ProjectID),
+		OpenTranscripts: t.KeepsTranscripts(ctx, db, s.ProjectID),
 		ChatID:          s.ChatID,
 		ProjectID:       s.ProjectID,
 		Generation:      s.Generation,
@@ -328,7 +328,7 @@ func (t *Transcripts) SearchPlatformChats(ctx context.Context, db DBTX, s Platfo
 	if s.Limit < 1 || s.ScanBudget < 1 {
 		return PlatformChatSearchPage{}, ErrInvalid
 	}
-	if !t.KeepsTranscripts(ctx, s.Params.ProjectID) || s.Params.Pattern == "" {
+	if !t.KeepsTranscripts(ctx, db, s.Params.ProjectID) || s.Params.Pattern == "" {
 		if s.Params.Pattern != "" {
 			inProject := func(ctx context.Context, q *plainrepo.Queries) (bool, error) {
 				return q.ProjectHasTranscriptOnlyMessages(ctx, s.Params.ProjectID)
@@ -362,7 +362,7 @@ func (t *Transcripts) scanPlatformChats(ctx context.Context, db DBTX, s Platform
 	for page.Scanned < s.ScanBudget {
 		size := min(SearchChunkMessages, s.ScanBudget-page.Scanned)
 		chunk, err := q.SearchPlatformChatChunk(ctx, plainrepo.SearchPlatformChatChunkParams{
-			OpenTranscripts: t.KeepsTranscripts(ctx, p.ProjectID),
+			OpenTranscripts: t.KeepsTranscripts(ctx, db, p.ProjectID),
 			Pattern:         p.Pattern, ProjectID: p.ProjectID, OrganizationID: p.OrganizationID,
 			FromTime: p.FromTime, ToTime: p.ToTime, ChatIds: p.ChatIds,
 			OwnUserID: p.OwnUserID, OwnedAgentIds: p.OwnedAgentIds, OwnerUserID: p.OwnerUserID, Source: p.Source,

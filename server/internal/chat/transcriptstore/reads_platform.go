@@ -48,10 +48,10 @@ type SearchPlatformChatMessagesRow = plainrepo.SearchPlatformChatMessagesRow
 // mode, so it refuses a pattern for an encrypted project; SearchPlatformChats
 // matches those in Go.
 func (t *Transcripts) SearchPlatformChatMessages(ctx context.Context, db DBTX, params SearchPlatformChatMessagesParams) ([]SearchPlatformChatMessagesRow, error) {
-	if params.Pattern != "" && !t.bodiesInColumns(ctx, params.ProjectID) {
+	if params.Pattern != "" && !t.bodiesInColumns(ctx, db, params.ProjectID) {
 		return nil, fmt.Errorf("search platform chat messages: %w: search an encrypted project with SearchPlatformChats", ErrUnsupported)
 	}
-	params.OpenTranscripts = t.KeepsTranscripts(ctx, params.ProjectID)
+	params.OpenTranscripts = t.KeepsTranscripts(ctx, db, params.ProjectID)
 	rows, err := plainrepo.New(db).SearchPlatformChatMessages(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("search platform chat messages: %w", err)
@@ -76,7 +76,7 @@ type ListPlatformChatMessagesRow = plainrepo.ListPlatformChatMessagesRow
 
 // ListPlatformChatMessages returns a window of one chat, oldest first.
 func (t *Transcripts) ListPlatformChatMessages(ctx context.Context, db DBTX, params ListPlatformChatMessagesParams) ([]ListPlatformChatMessagesRow, error) {
-	params.OpenTranscripts = t.KeepsTranscripts(ctx, params.ProjectID)
+	params.OpenTranscripts = t.KeepsTranscripts(ctx, db, params.ProjectID)
 	rows, err := plainrepo.New(db).ListPlatformChatMessages(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("read platform chat messages: %w", err)
@@ -102,12 +102,12 @@ type ListOwnedChatTranscriptMessagesForRecallRow = plainrepo.ListOwnedChatTransc
 // ListOwnedChatTranscriptMessagesForRecall returns the newest messages of a
 // caller-owned chat's latest generation.
 func (t *Transcripts) ListOwnedChatTranscriptMessagesForRecall(ctx context.Context, db DBTX, params ListOwnedChatTranscriptMessagesForRecallParams) ([]ListOwnedChatTranscriptMessagesForRecallRow, error) {
-	// A recall without a project reads no transcripts: uuid.Nil is never listed.
+	// A recall without a project reads no transcripts: uuid.Nil is never flagged.
 	projectID := uuid.Nil
 	if params.ProjectID.Valid {
 		projectID = params.ProjectID.UUID
 	}
-	params.OpenTranscripts = t.KeepsTranscripts(ctx, projectID)
+	params.OpenTranscripts = t.KeepsTranscripts(ctx, db, projectID)
 	rows, err := plainrepo.New(db).ListOwnedChatTranscriptMessagesForRecall(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("list owned chat transcript messages for recall: %w", err)

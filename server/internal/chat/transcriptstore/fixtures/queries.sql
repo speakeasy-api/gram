@@ -97,3 +97,9 @@ UPDATE projects SET organization_id=$1 WHERE id=$2;
 
 -- name: MoveChat :execrows
 UPDATE chats SET project_id=$1 WHERE id=$2;
+
+-- name: SetTranscriptMode :execrows
+-- Puts a project in a transcript mode without the checks a switch makes.
+INSERT INTO project_chat_transcript_modes(project_id,organization_id,mode)
+SELECT id,organization_id,sqlc.arg(mode)::text FROM projects WHERE id=sqlc.arg(project_id)
+ON CONFLICT (project_id) DO UPDATE SET mode=excluded.mode, mode_changed_at=clock_timestamp();

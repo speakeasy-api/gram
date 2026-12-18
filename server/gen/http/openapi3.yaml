@@ -106150,7 +106150,7 @@ components:
                     description: The organization.
                 sealed_messages:
                     type: integer
-                    description: Messages that have a transcript.
+                    description: Messages that have a current transcript.
                     format: int64
                 total_messages:
                     type: integer
@@ -106161,6 +106161,23 @@ components:
                 - organization_id
                 - total_messages
                 - sealed_messages
+        AdminChatTranscriptModeChange:
+            type: object
+            properties:
+                changed:
+                    type: boolean
+                    description: Whether its mode changed. False when it already was in that mode or past it.
+                project_id:
+                    type: string
+                    description: The project.
+                    format: uuid
+                reason:
+                    type: string
+                    description: Why it is not ready for the mode. Absent when it changed or needed no change.
+            description: What became of one project in a mode change.
+            required:
+                - project_id
+                - changed
         AdminChatTranscriptOrganization:
             type: object
             properties:
@@ -106178,6 +106195,46 @@ components:
                 - id
                 - name
                 - slug
+        AdminChatTranscriptProject:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: The project.
+                    format: uuid
+                mode_changed_at:
+                    type: string
+                    description: When it entered its mode. Absent in plaintext mode.
+                    format: date-time
+                name:
+                    type: string
+                    description: Its name.
+                sealed_messages:
+                    type: integer
+                    description: Messages that have a current transcript.
+                    format: int64
+                slug:
+                    type: string
+                    description: Its slug.
+                total_messages:
+                    type: integer
+                    description: Chat messages it holds.
+                    format: int64
+                transcript_mode:
+                    type: string
+                    description: plaintext keeps no transcripts. shadow seals a transcript beside the plaintext of every new message. encrypted keeps new messages only in their transcript.
+                    enum:
+                        - plaintext
+                        - shadow
+                        - encrypted
+            description: How one project keeps its chat messages.
+            required:
+                - id
+                - name
+                - slug
+                - transcript_mode
+                - total_messages
+                - sealed_messages
         AdminConnectionProblemServer:
             type: object
             properties:

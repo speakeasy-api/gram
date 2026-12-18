@@ -394,6 +394,21 @@ func (q *Queries) SetToolCalls(ctx context.Context, toolCalls []byte, iD uuid.UU
 	return result.RowsAffected(), nil
 }
 
+const setTranscriptMode = `-- name: SetTranscriptMode :execrows
+INSERT INTO project_chat_transcript_modes(project_id,organization_id,mode)
+SELECT id,organization_id,$1::text FROM projects WHERE id=$2
+ON CONFLICT (project_id) DO UPDATE SET mode=excluded.mode, mode_changed_at=clock_timestamp()
+`
+
+// Puts a project in a transcript mode without the checks a switch makes.
+func (q *Queries) SetTranscriptMode(ctx context.Context, mode string, projectID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, setTranscriptMode, mode, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const unattributeMessage = `-- name: UnattributeMessage :execrows
 UPDATE chat_messages SET project_id=NULL WHERE id=$1 AND project_id=$2
 `

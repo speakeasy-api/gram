@@ -56,11 +56,10 @@ type joinedRow struct {
 	//     transcript_current columns and the source_hash IS NULL filters
 	//     from the queries, the source_hash clause of SealTranscript's
 	//     conflict update, this field and its newJoinedRow parameter. In
-	//     HasUnsealedMessages drop only the source_hash IS NULL predicate.
-	//     Keep its transcript-existence check and both of its callers
-	//     (encrypted startup and flag promotion): the count above sees only
-	//     transcripts that exist, so it cannot show that every message has
-	//     one.
+	//     HasUnsealedMessages, ListProjects and ListOrganizationCompletion
+	//     drop only the count of old-format transcripts. Keep the comparison
+	//     with the message count: the count above sees only transcripts that
+	//     exist, so it cannot show that every message has one.
 	//  3. Once every serving and rollback-eligible binary runs without the
 	//     column, drop it in its own contract migration.
 	current bool
@@ -147,15 +146,16 @@ func (r joinedRow) view(m *transcriptcrypto.ProtectedFields) {
 // updates; see it for the rules.
 //
 // reader names the calling read for the plaintext guard, which reports a read
-// for a listed project in a process that cannot open transcripts.
+// for a project in a transcript mode in a process that cannot open
+// transcripts.
 func (t *Transcripts) openChatMessages(ctx context.Context, db plainrepo.DBTX, projectID uuid.UUID, reader string, rows []joinedRow) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	if err := t.checkOpenable(ctx, projectID, reader); err != nil {
+	if err := t.checkOpenable(ctx, db, projectID, reader); err != nil {
 		return err
 	}
-	if !t.KeepsTranscripts(ctx, projectID) {
+	if !t.KeepsTranscripts(ctx, db, projectID) {
 		return refuseTranscriptOnly(reader, rows)
 	}
 	s := t.store
@@ -185,8 +185,8 @@ func (t *Transcripts) openChatMessages(ctx context.Context, db plainrepo.DBTX, p
 
 // refuseTranscriptOnly fails a read, served from the plaintext columns, that
 // loaded a message whose body is only in its transcript. That happens when
-// this process does not list a project that writers already keep in
-// encrypted mode, as while a configuration change rolls out. Serving the
+// this process reads a project as plaintext that writers already keep in
+// encrypted mode. Serving the
 // empty columns would read as an empty message, so the read fails and the
 // caller can retry once the process opens the project's transcripts. The
 // query read each row's transcript_body in the same statement as its body,
@@ -212,7 +212,7 @@ func refuseTranscriptOnly(reader string, rows []joinedRow) error {
 // whether the scope holds one. A project that keeps transcripts is scanned in
 // Go instead and never asks.
 func (t *Transcripts) refuseTranscriptOnlyScope(ctx context.Context, db plainrepo.DBTX, projectID uuid.UUID, reader string, has func(context.Context, *plainrepo.Queries) (bool, error)) error {
-	if t.KeepsTranscripts(ctx, projectID) {
+	if t.KeepsTranscripts(ctx, db, projectID) {
 		return nil
 	}
 	found, err := has(ctx, plainrepo.New(db))
@@ -260,11 +260,11 @@ func (t *Transcripts) openChatMessagesEach(ctx context.Context, db plainrepo.DBT
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	if err := t.checkOpenable(ctx, projectID, reader); err != nil {
+	if err := t.checkOpenable(ctx, db, projectID, reader); err != nil {
 		return nil, err
 	}
 	errs := make([]error, len(rows))
-	if !t.KeepsTranscripts(ctx, projectID) {
+	if !t.KeepsTranscripts(ctx, db, projectID) {
 		for i := range rows {
 			errs[i] = refuseTranscriptOnly(reader, rows[i:i+1])
 		}
@@ -320,7 +320,7 @@ type rowOpener struct {
 }
 
 func (t *Transcripts) newRowOpener(ctx context.Context, db plainrepo.DBTX, projectID uuid.UUID, rows []joinedRow) *rowOpener {
-	opener := &rowOpener{store: t.store, projectID: projectID, rules: t.Mode(ctx, projectID).rules(), codec: nil, setupErr: nil}
+	opener := &rowOpener{store: t.store, projectID: projectID, rules: t.Mode(ctx, db, projectID).rules(), codec: nil, setupErr: nil}
 	if !slices.ContainsFunc(rows, joinedRow.hasTranscript) {
 		return opener
 	}
@@ -356,7 +356,7 @@ func (o *rowOpener) open(ctx context.Context, row joinedRow) (outcome, error) {
 	return opened.outcome, nil
 }
 
-// organization resolves a listed project's organization once per process.
+// organization resolves a project's organization once per process.
 func (t *Transcripts) organization(ctx context.Context, db plainrepo.DBTX, projectID uuid.UUID) (string, error) {
 	if cached, ok := t.organizations.Load(projectID); ok {
 		if org, ok := cached.(string); ok {

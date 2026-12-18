@@ -142,6 +142,8 @@ type Endpoints struct {
 	ListChatTranscriptCompletion               goa.Endpoint
 	StartChatTranscriptBackfill                goa.Endpoint
 	ControlChatTranscriptBackfill              goa.Endpoint
+	ListChatTranscriptProjects                 goa.Endpoint
+	SetChatTranscriptMode                      goa.Endpoint
 	GetProjectRedeployPreview                  goa.Endpoint
 	RedeployProject                            goa.Endpoint
 	SearchAPIKeyRevocationTargets              goa.Endpoint
@@ -336,6 +338,8 @@ func NewEndpoints(s Service) *Endpoints {
 		ListChatTranscriptCompletion:               NewListChatTranscriptCompletionEndpoint(s, a.APIKeyAuth),
 		StartChatTranscriptBackfill:                NewStartChatTranscriptBackfillEndpoint(s, a.APIKeyAuth),
 		ControlChatTranscriptBackfill:              NewControlChatTranscriptBackfillEndpoint(s, a.APIKeyAuth),
+		ListChatTranscriptProjects:                 NewListChatTranscriptProjectsEndpoint(s, a.APIKeyAuth),
+		SetChatTranscriptMode:                      NewSetChatTranscriptModeEndpoint(s, a.APIKeyAuth),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
 		RedeployProject:                            NewRedeployProjectEndpoint(s, a.APIKeyAuth),
 		SearchAPIKeyRevocationTargets:              NewSearchAPIKeyRevocationTargetsEndpoint(s, a.APIKeyAuth),
@@ -510,6 +514,8 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.ListChatTranscriptCompletion = m(e.ListChatTranscriptCompletion)
 	e.StartChatTranscriptBackfill = m(e.StartChatTranscriptBackfill)
 	e.ControlChatTranscriptBackfill = m(e.ControlChatTranscriptBackfill)
+	e.ListChatTranscriptProjects = m(e.ListChatTranscriptProjects)
+	e.SetChatTranscriptMode = m(e.SetChatTranscriptMode)
 	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
 	e.RedeployProject = m(e.RedeployProject)
 	e.SearchAPIKeyRevocationTargets = m(e.SearchAPIKeyRevocationTargets)
@@ -3390,6 +3396,52 @@ func NewControlChatTranscriptBackfillEndpoint(s Service, authAPIKeyFn security.A
 			return nil, err
 		}
 		return s.ControlChatTranscriptBackfill(ctx, p)
+	}
+}
+
+// NewListChatTranscriptProjectsEndpoint returns an endpoint function that
+// calls the method "listChatTranscriptProjects" of service "admin".
+func NewListChatTranscriptProjectsEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*ListChatTranscriptProjectsPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.ListChatTranscriptProjects(ctx, p)
+	}
+}
+
+// NewSetChatTranscriptModeEndpoint returns an endpoint function that calls the
+// method "setChatTranscriptMode" of service "admin".
+func NewSetChatTranscriptModeEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetChatTranscriptModePayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetChatTranscriptMode(ctx, p)
 	}
 }
 

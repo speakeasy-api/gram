@@ -105,9 +105,9 @@ func twinFixture(t *testing.T) (*fixture, *Transcripts, side, side) {
 		plain.ids = append(plain.ids, uuid.New())
 		encrypted.ids = append(encrypted.ids, uuid.New())
 	}
-	transcripts := NewTranscripts(f.store).WithEncryptedProjects(encrypted.project)
-	require.Equal(t, ModePlaintext, transcripts.Mode(t.Context(), plain.project))
-	require.Equal(t, ModeEncrypted, transcripts.Mode(t.Context(), encrypted.project))
+	transcripts := encryptedTranscripts(t, f.store, encrypted.project)
+	require.Equal(t, ModePlaintext, transcripts.Mode(t.Context(), f.db, plain.project))
+	require.Equal(t, ModeEncrypted, transcripts.Mode(t.Context(), f.db, encrypted.project))
 	base := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
 	writeTwin(t, f, transcripts, plain, base)
 	writeTwin(t, f, transcripts, encrypted, base)
@@ -418,4 +418,78 @@ func TestEncryptedModeCorrelatedPromotionServesTheTranscript(t *testing.T) {
 		require.Equal(t, "first turn", promoted.Content)
 		require.JSONEq(t, `[{"id":"call_a"}]`, string(promoted.ToolCalls))
 	}
+}
+
+// A process with an outdated mode sees the project as
+// plaintext. A promotion of a message whose body is only in its transcript
+// fails there, instead of returning the empty columns as the body.
+func TestPlaintextCorrelatedPromotionRefusesTranscriptOnlyBody(t *testing.T) {
+	t.Parallel()
+	f, transcripts, _, encrypted := twinFixture(t)
+	ctx := t.Context()
+	outdated := NewTranscripts(f.store)
+	upsert := func(transcripts *Transcripts, source string) (chatrepo.UpsertCorrelatedChatMessageRow, error) {
+		t.Helper()
+		params := chatrepo.UpsertCorrelatedChatMessageParams{
+			ID: uuid.New(), ChatID: encrypted.chat, Role: "user", ProjectID: encrypted.project,
+			Content: "first turn", ToolCalls: []byte(`[{"id":"call_a"}]`),
+			ExternalMessageID: pgtype.Text{String: "turn-1", Valid: true},
+			Source:            pgtype.Text{String: source, Valid: true},
+			CreatedAt:         pgtype.Timestamptz{Time: time.Now(), InfinityModifier: pgtype.Finite, Valid: true},
+		}
+		tx, err := transcripts.Begin(ctx, f.db, f.org, encrypted.project)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		stored, _, err := transcripts.UpsertCorrelatedChatMessage(ctx, tx, f.org, encrypted.project, params)
+		if err != nil {
+			return stored, err
+		}
+		require.NoError(t, tx.Commit(ctx))
+		return stored, nil
+	}
+	inserted, err := upsert(transcripts, "litellm")
+	require.NoError(t, err)
+	require.True(t, inserted.Inserted)
+
+	_, err = upsert(outdated, "codex")
+	require.ErrorIs(t, err, ErrTranscriptNotOpened)
+
+	promoted, err := upsert(transcripts, "codex")
+	require.NoError(t, err, "the failed promotion rolled back")
+	require.Equal(t, "first turn", promoted.Content)
+}
+
+// A process with an outdated mode sees the project as
+// plaintext. An update of a message whose body is only in its transcript fails
+// there: it would hand apply an empty body and rewrite the metadata from it,
+// so every later read would serve the message as empty.
+func TestPlaintextUpdateRefusesTranscriptOnlyBody(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	ctx := t.Context()
+	encrypted := encryptedTranscripts(t, f.store, f.project)
+	outdated := NewTranscripts(f.store)
+	id := uuid.New()
+	f.insert(t, encrypted, id)
+
+	applied := false
+	_, err := f.updateBody(t, outdated, f.chat, id, func(m *chatrepo.ChatMessage) error {
+		applied = true
+		return summaryChange("new summary")(m)
+	})
+	require.ErrorIs(t, err, ErrTranscriptNotOpened)
+	require.False(t, applied, "apply never sees the empty columns")
+
+	_, err = outdated.GetKitProjectionMessage(ctx, f.db, f.project, id)
+	require.ErrorIs(t, err, ErrTranscriptNotOpened, "the metadata still marks the body as transcript-only")
+	opened, err := encrypted.GetKitProjectionMessage(ctx, f.db, f.project, id)
+	require.NoError(t, err)
+	require.Equal(t, "sensitive example", opened.Content)
+
+	// A plaintext message still updates.
+	plain := uuid.New()
+	f.insert(t, outdated, plain)
+	changed, err := f.updateBody(t, outdated, f.chat, plain, setNotes("note"))
+	require.NoError(t, err)
+	require.True(t, changed)
 }

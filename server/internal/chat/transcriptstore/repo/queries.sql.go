@@ -83,19 +83,20 @@ func (q *Queries) CurrentCiphertext(ctx context.Context, arg CurrentCiphertextPa
 }
 
 const hasUnsealedMessages = `-- name: HasUnsealedMessages :one
-SELECT EXISTS (
-  SELECT 1
-  FROM chat_messages m
-  WHERE m.project_id = $1::uuid
-    AND NOT EXISTS (
-      SELECT 1 FROM chat_message_transcripts t
-      WHERE t.message_id = m.id AND t.project_id = m.project_id AND t.source_hash IS NULL
-    )
-)::boolean AS unsealed
+SELECT ((
+  SELECT count(*) FROM chat_messages m WHERE m.project_id = $1::uuid
+) > (
+  SELECT count(*) FROM chat_message_transcripts t WHERE t.project_id = $1::uuid
+) - (
+  SELECT count(*) FROM chat_message_transcripts t WHERE t.project_id = $1::uuid AND t.source_hash IS NOT NULL
+))::boolean AS unsealed
 `
 
-// Whether any message of the project lacks a current transcript, as Progress
-// counts it waiting. Encrypted mode serves no message without one.
+// Whether any message of the project lacks a current transcript. Encrypted mode
+// serves no message without one. A transcript belongs to one message of its own
+// project, so the counts differ exactly when one is missing or in the old
+// format. They are index-only and read nothing of other projects, where a join
+// could walk the transcripts of all of them.
 func (q *Queries) HasUnsealedMessages(ctx context.Context, projectID uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, hasUnsealedMessages, projectID)
 	var unsealed bool
@@ -385,7 +386,7 @@ func (q *Queries) ListBackfillSlices(ctx context.Context, arg ListBackfillSlices
 const listOrganizationCompletion = `-- name: ListOrganizationCompletion :many
 SELECT p.organization_id,
        sum(messages.total)::bigint AS messages,
-       sum(transcripts.total)::bigint AS transcripts
+       sum(transcripts.total - old_format.total)::bigint AS transcripts
 FROM projects p
 CROSS JOIN LATERAL (
   SELECT count(*) AS total FROM chat_messages m WHERE m.project_id = p.id
@@ -393,6 +394,9 @@ CROSS JOIN LATERAL (
 CROSS JOIN LATERAL (
   SELECT count(*) AS total FROM chat_message_transcripts t WHERE t.project_id = p.id
 ) AS transcripts
+CROSS JOIN LATERAL (
+  SELECT count(*) AS total FROM chat_message_transcripts t WHERE t.project_id = p.id AND t.source_hash IS NOT NULL
+) AS old_format
 WHERE p.organization_id = ANY($1::text[]) AND p.deleted IS FALSE
 GROUP BY p.organization_id
 `
@@ -404,8 +408,8 @@ type ListOrganizationCompletionRow struct {
 }
 
 // How many messages each organization has in its projects, and how many of them
-// have a transcript. Both are index-only counts, so a transcript that still
-// carries the legacy source_hash counts too.
+// have a current transcript. A transcript in the old format, with a
+// source_hash, does not count. The counts are index-only.
 func (q *Queries) ListOrganizationCompletion(ctx context.Context, organizationIds []string) ([]ListOrganizationCompletionRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationCompletion, organizationIds)
 	if err != nil {

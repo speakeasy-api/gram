@@ -494,33 +494,6 @@ func TestChatTranscriptBackfillSkipsAProjectThatLeftShadowMode(t *testing.T) {
 	require.EqualValues(t, 2000, state.Total)
 }
 
-// Staff can fix undecided flags, so the run says which ones to check.
-func TestChatTranscriptBackfillNamesTheFlagsItCannotRead(t *testing.T) {
-	t.Parallel()
-	r := newTranscriptBackfillRun(1)
-	var mu sync.Mutex
-	undecided := true
-	r.onSeal = func(transcriptbackfill.Chunk) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if undecided {
-			return temporal.NewApplicationError("flags undecided", chatTranscriptModeUndecidedError)
-		}
-		return nil
-	}
-	r.env.RegisterDelayedCallback(func() {
-		require.Equal(t, transcriptbackfill.StatusPaused, r.state(t).Status)
-		require.Contains(t, r.state(t).LastError, "both exist in PostHog")
-		mu.Lock()
-		undecided = false
-		mu.Unlock()
-		r.control(transcriptbackfill.ActionResume)
-	}, time.Hour)
-	r.execute()
-	require.NoError(t, r.env.GetWorkflowError())
-	require.Equal(t, transcriptbackfill.StatusCompleted, r.state(t).Status)
-}
-
 func TestChatTranscriptBackfillCarriesItsStateIntoTheNextExecution(t *testing.T) {
 	t.Parallel()
 	r := newTranscriptBackfillRun(9)

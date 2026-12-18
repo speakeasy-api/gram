@@ -11,6 +11,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/fixturerepo"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption/orgencryptiontest"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -24,7 +25,7 @@ func newShadowTranscripts(t *testing.T, ctx context.Context, conn *pgxpool.Pool,
 	require.NoError(t, keys.Provisioner.EnsureUseCase(ctx, organizationID, orgencryption.UseCaseChatTranscripts, orgencryption.SystemActor()))
 	store, err := transcriptstore.New(conn, keys.Service, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
 	require.NoError(t, err)
-	return store, transcriptstore.NewTranscripts(store, projectID)
+	return store, transcriptstoretest.Shadow(t, conn, store, projectID)
 }
 
 func captureShadows(t *testing.T, ctx context.Context, conn *pgxpool.Pool, store *transcriptstore.Store, organizationID string, projectID uuid.UUID, ids ...uuid.UUID) {

@@ -52,7 +52,7 @@ func (e *UnreadableMessagesError) For(id uuid.UUID) error {
 // cannot be opened it returns the readable rows and an
 // *UnreadableMessagesError that names the others.
 func (t *Transcripts) ListEvaluationMessages(ctx context.Context, db DBTX, params ListEvaluationMessagesParams) ([]ListEvaluationMessagesRow, error) {
-	params.OpenTranscripts = t.KeepsTranscripts(ctx, params.ProjectID)
+	params.OpenTranscripts = t.KeepsTranscripts(ctx, db, params.ProjectID)
 	rows, err := plainrepo.New(db).ListEvaluationMessages(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("load evaluation messages: %w", err)
@@ -110,7 +110,7 @@ func (e *UnreadableHistoryError) Unwrap() error { return e.Err }
 // newest rows and an *UnreadableHistoryError, so the failure affects only the
 // windows that reach that row.
 func (t *Transcripts) ListEvaluationHistory(ctx context.Context, db DBTX, params ListEvaluationHistoryParams) ([]ListEvaluationHistoryRow, error) {
-	params.OpenTranscripts = t.KeepsTranscripts(ctx, params.ProjectID)
+	params.OpenTranscripts = t.KeepsTranscripts(ctx, db, params.ProjectID)
 	rows, err := plainrepo.New(db).ListEvaluationHistory(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("load evaluation history: %w", err)

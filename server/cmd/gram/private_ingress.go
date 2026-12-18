@@ -132,7 +132,7 @@ func newNetworkIngressServerCommand() *cli.Command {
 }
 
 func privateIngressServerFlags() []cli.Flag {
-	flags := append(mcpRuntimeFlags(), transcriptFlags()...)
+	flags := append(mcpRuntimeFlags(), transcriptShadowSeedFlag())
 	return append(flags,
 		riskFingerprintPepperFlag(),
 		&cli.StringFlag{

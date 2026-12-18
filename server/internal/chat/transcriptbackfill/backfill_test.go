@@ -42,11 +42,11 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// undecided is a Transcripts whose rollout flags cannot be evaluated.
-type undecided struct{ *transcriptstore.Transcripts }
+// unreadable is a Transcripts that cannot read a project's mode.
+type unreadable struct{ *transcriptstore.Transcripts }
 
-func (undecided) ConfirmedMode(context.Context, uuid.UUID) (transcriptstore.Mode, error) {
-	return transcriptstore.ModePlaintext, transcriptstore.ErrModeUndecided
+func (unreadable) CurrentMode(context.Context, transcriptstore.DBTX, uuid.UUID) (transcriptstore.Mode, error) {
+	return transcriptstore.ModeUnknown, transcriptstore.ErrModeUnknown
 }
 
 type fixture struct {
@@ -97,7 +97,7 @@ func setup(t *testing.T, messages int) *fixture {
 func TestARunSealsTheShadowProjectsOnly(t *testing.T) {
 	t.Parallel()
 	f := setup(t, 3)
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstore.NewTranscripts(f.store, f.shadow))
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstoretest.Shadow(t, f.db, f.store, f.shadow))
 
 	state := transcriptbackfill.NewState([]string{f.org}, "staff@example.com")
 	plan, err := sealer.Plan(t.Context(), state.Unplanned)
@@ -117,10 +117,10 @@ func TestARunSealsTheShadowProjectsOnly(t *testing.T) {
 	require.EqualValues(t, 3, state.Passed)
 	require.EqualValues(t, 3, state.Sealed)
 
-	unsealed, err := f.store.HasUnsealedMessages(t.Context(), f.shadow)
+	unsealed, err := transcriptstore.HasUnsealedMessages(t.Context(), f.db, f.shadow)
 	require.NoError(t, err)
 	require.False(t, unsealed)
-	unsealed, err = f.store.HasUnsealedMessages(t.Context(), f.plaintext)
+	unsealed, err = transcriptstore.HasUnsealedMessages(t.Context(), f.db, f.plaintext)
 	require.NoError(t, err)
 	require.True(t, unsealed, "a plaintext project is not sealed")
 }
@@ -130,7 +130,7 @@ func TestARunSealsTheShadowProjectsOnly(t *testing.T) {
 func TestAFailedChunkSaysWhereAndWhy(t *testing.T) {
 	t.Parallel()
 	f := setup(t, 2)
-	transcripts := transcriptstore.NewTranscripts(f.store, f.shadow)
+	transcripts := transcriptstoretest.Shadow(t, f.db, f.store, f.shadow)
 	var output bytes.Buffer
 	recorder := tracetest.NewSpanRecorder()
 	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
@@ -184,19 +184,19 @@ func TestSealRefusesAnotherOrganizationsProject(t *testing.T) {
 	_, err := fixturerepo.New(f.db).CreateOrganization(t.Context(), other)
 	require.NoError(t, err)
 	store := transcriptstoretest.NewStore(t, f.db, other)
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstore.NewTranscripts(store, f.shadow))
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstoretest.Shadow(t, f.db, store, f.shadow))
 
 	_, err = sealer.Seal(t.Context(), transcriptbackfill.Chunk{OrganizationID: other, ProjectID: f.shadow, Limit: transcriptbackfill.ChunkSize})
 	require.ErrorIs(t, err, transcriptstore.ErrNotOwned, "a wrong pair must fail, not read as a finished project")
 }
 
-func TestPlanFailsWhileTheFlagsAreUndecided(t *testing.T) {
+func TestPlanFailsWhenAModeCannotBeRead(t *testing.T) {
 	t.Parallel()
 	f := setup(t, 1)
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, undecided{transcriptstore.NewTranscripts(f.store)})
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, unreadable{transcriptstore.NewTranscripts(f.store)})
 
 	_, err := sealer.Plan(t.Context(), []string{f.org})
-	require.ErrorIs(t, err, transcriptstore.ErrModeUndecided, "a guess would skip projects that need sealing")
+	require.ErrorIs(t, err, transcriptstore.ErrModeUnknown, "a guess would skip projects that need sealing")
 }
 
 // planned is a run over organizations that each hold one slice of the given

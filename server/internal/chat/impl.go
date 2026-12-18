@@ -1916,7 +1916,7 @@ func (s *Service) LoadChat(ctx context.Context, payload *gen.LoadChatPayload) (*
 		// the generation. A single SQL search scans the whole generation in one
 		// request.
 		scanned := totals.Total
-		if s.transcripts().KeepsTranscripts(ctx, *authCtx.ProjectID) {
+		if s.transcripts().KeepsTranscripts(ctx, s.db, *authCtx.ProjectID) {
 			scanned = search.Scanned
 		}
 		result.ScanHasMore = &search.More

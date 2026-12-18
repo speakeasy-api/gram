@@ -176,8 +176,8 @@ func newOperationMetrics(meter metric.Meter, durationName, messagesName, duratio
 	return operationMetrics{duration: duration, messages: messages}, nil
 }
 
-// record is keyed by project because transcripts only exist for an explicit,
-// short project allowlist, so the series count stays small.
+// record is keyed by project because transcripts only exist for the projects
+// their stored modes select, so the series count stays small.
 func (m operationMetrics) record(ctx context.Context, projectID uuid.UUID, messages int, elapsed time.Duration, result outcome) {
 	opts := metric.WithAttributes(
 		attr.ProjectID(projectID.String()),

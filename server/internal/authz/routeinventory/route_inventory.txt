@@ -135,6 +135,7 @@ admin.listAssistantOrganizations | admin_auth | none
 admin.listCIMDClientCandidates | admin_auth | none
 admin.listChatTranscriptCompletion | admin_auth | none
 admin.listChatTranscriptOrganizations | admin_auth | none
+admin.listChatTranscriptProjects | admin_auth | none
 admin.listCustomDomains | admin_auth | none
 admin.listCustomerUsage | admin_auth | none
 admin.listEnterpriseConnectionProblems | admin_auth | none
@@ -192,6 +193,7 @@ admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none
 admin.setAIProductDocumentEnabled | admin_auth | none
 admin.setAdoptionDashboardUrl | admin_auth | none
+admin.setChatTranscriptMode | admin_auth | none
 admin.setDcrAdmissionMode | admin_auth | none
 admin.setHooksRolloutDefault | admin_auth | none
 admin.setInferenceKeyMonthlyLimit | admin_auth | none

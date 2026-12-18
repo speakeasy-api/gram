@@ -298,6 +298,13 @@ func (p *protector) updateRow(ctx context.Context, chatID, messageID uuid.UUID, 
 	if row.ChatID != chatID {
 		return false, ErrNotFound
 	}
+	// A plaintext-mode update sees empty columns for a body kept only in its
+	// transcript. Updating from them would hand apply an empty body and
+	// rewrite the metadata from it, so later reads would serve the message as
+	// empty. Refuse it, as reads do.
+	if !p.rules.sealsTranscript && transcriptOnly(row, false) {
+		return false, ErrTranscriptNotOpened
+	}
 	fields, consistent, err := p.hydrate(ctx, row)
 	if err != nil {
 		return false, err
@@ -713,7 +720,7 @@ func (s *Store) resolve(ctx context.Context, codec *transcriptcrypto.Codec, rule
 	view(&msg)
 	// An empty plaintext row beside a sealed transcript is how encrypted mode
 	// writes a message, as a writer that already treats the project as
-	// encrypted does while a configuration change rolls out. Its transcript is
+	// encrypted does while this process still uses the mode it read before. Its transcript is
 	// the only copy of the body, so it is served, not compared.
 	if rules.comparesTranscriptToPlaintext && !transcriptOnly && !s.agrees(ctx, path, id.ProjectID, id.MessageID, msg, plain) {
 		return opening{fields: plain, outcome: outcomeStale}, nil
@@ -751,21 +758,6 @@ func (s *Store) Progress(ctx context.Context, organizationID string, projectID u
 		return Progress{}, safe(err)
 	}
 	return Progress{Current: row.Current, Waiting: row.Waiting, Unattributed: row.Unattributed}, nil
-}
-
-// HasUnsealedMessages reports whether any message of the project lacks a
-// current transcript. Encrypted mode refuses such a message on every read and
-// update, so a project is ready for encrypted mode only when this is false:
-// keep it in shadow mode and backfill until then. Reads no body.
-func (s *Store) HasUnsealedMessages(ctx context.Context, projectID uuid.UUID) (bool, error) {
-	if projectID == uuid.Nil {
-		return false, ErrInvalid
-	}
-	unsealed, err := repo.New(s.db).HasUnsealedMessages(ctx, projectID)
-	if err != nil {
-		return false, safe(err)
-	}
-	return unsealed, nil
 }
 
 func sameProtectedFields(a, b transcriptcrypto.ProtectedFields) bool {

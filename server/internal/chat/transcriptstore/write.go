@@ -53,17 +53,26 @@ type write struct {
 	meta metadata
 }
 
+// protector reads the project's mode on db, the write's own transaction, so
+// every insert and update stores the message as the mode says at that moment.
 func (t *Transcripts) protector(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID) (*protector, error) {
 	var store *Store
 	if t != nil {
 		store = t.store
 	}
+	if db == nil || organizationID == "" || projectID == uuid.Nil {
+		return nil, ErrInvalid
+	}
+	mode, err := t.CurrentMode(ctx, db, projectID)
+	if err != nil {
+		return nil, err
+	}
 	// Read-only Transcripts know the project keeps transcripts but cannot
 	// seal one, so a write would leave plaintext only.
-	if listed, _ := t.listed(ctx, projectID); listed && store == nil {
+	if mode != ModePlaintext && store == nil {
 		return nil, fmt.Errorf("%w: this process cannot seal encrypted chat transcripts", ErrInvalid)
 	}
-	return store.protector(db, organizationID, projectID, t.Mode(ctx, projectID))
+	return store.protector(db, organizationID, projectID, mode)
 }
 
 // protector builds the codec from the cached key before anything is written,
@@ -387,12 +396,16 @@ func (t *Transcripts) UpsertCorrelatedChatMessage(ctx context.Context, db chatre
 
 // openCorrelatedBody sets a promoted message's content and tool calls from its
 // transcript, for a project that keeps transcripts. A plaintext project keeps
-// the columns the upsert returned.
+// the columns the upsert returned when they hold a body. Empty columns may be
+// a body an encrypted-mode writer kept only in the transcript, so they go
+// through the same read rules, which refuse that body rather than serve it
+// empty.
 func (t *Transcripts) openCorrelatedBody(ctx context.Context, db chatrepo.DBTX, projectID uuid.UUID, row *chatrepo.UpsertCorrelatedChatMessageRow) error {
-	if !t.KeepsTranscripts(ctx, projectID) {
+	keeps := t.KeepsTranscripts(ctx, db, projectID)
+	if !keeps && (row.Content != "" || len(row.ToolCalls) > 0) {
 		return nil
 	}
-	body, err := plainrepo.New(db).GetCorrelatedChatMessageBody(ctx, plainrepo.GetCorrelatedChatMessageBodyParams{OpenTranscripts: true, ProjectID: projectID, ID: row.ID})
+	body, err := plainrepo.New(db).GetCorrelatedChatMessageBody(ctx, plainrepo.GetCorrelatedChatMessageBodyParams{OpenTranscripts: keeps, ProjectID: projectID, ID: row.ID})
 	if err != nil {
 		return fmt.Errorf("read correlated chat message body: %w", err)
 	}
@@ -413,9 +426,16 @@ type Beginner interface {
 // cache, then opens a transaction on db. Writes through Transcripts open
 // their transaction here (Backfill takes the same two steps itself), so
 // nothing inside it calls KMS, and a key that will not load fails before
-// anything is written. The caller defers Rollback and commits.
+// anything is written. When db can also run queries, such as a held pool
+// connection, the mode is read on it. The caller defers Rollback and commits.
 func (t *Transcripts) Begin(ctx context.Context, db Beginner, organizationID string, projectID uuid.UUID) (pgx.Tx, error) {
-	if err := t.Prepare(ctx, organizationID, projectID); err != nil {
+	prepare := t.Prepare
+	if conn, ok := db.(DBTX); ok {
+		prepare = func(ctx context.Context, organizationID string, projectID uuid.UUID) error {
+			return t.prepare(ctx, conn, organizationID, projectID)
+		}
+	}
+	if err := prepare(ctx, organizationID, projectID); err != nil {
 		return nil, err
 	}
 	tx, err := db.Begin(ctx)

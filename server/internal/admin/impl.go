@@ -167,6 +167,10 @@ type Service struct {
 	// backfill. Nil leaves those endpoints unavailable.
 	chatTranscriptBackfills ChatTranscriptBackfills
 
+	// chatTranscriptKeys makes the keys that transcripts are sealed with. Nil
+	// leaves changes of a project's transcript mode unavailable.
+	chatTranscriptKeys ChatTranscriptKeys
+
 	// projectRedeployer redeploys projects. Nil when this server has no
 	// Temporal connection.
 	projectRedeployer ProjectRedeployer
@@ -377,6 +381,7 @@ func NewService(
 		chatAnalysisSignaler:    chatAnalysisSignaler,
 		memoryEvalStarter:       nil,
 		chatTranscriptBackfills: nil,
+		chatTranscriptKeys:      nil,
 		audit:                   audit.NewLogger(),
 		scopes:                  remotemcp.NewStaffScopes(logger, db, audit.NewLogger()),
 		loginStates: cache.NewTypedObjectCache[LoginState](
@@ -717,6 +722,8 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.ListChatTranscriptCompletion = service.preauthorizeAdmin(server.ListChatTranscriptCompletion)
 	server.StartChatTranscriptBackfill = service.strictAdminJSON(server.StartChatTranscriptBackfill, func() any { return new(adminserver.StartChatTranscriptBackfillRequestBody) })
 	server.ControlChatTranscriptBackfill = service.strictAdminJSON(server.ControlChatTranscriptBackfill, func() any { return new(adminserver.ControlChatTranscriptBackfillRequestBody) })
+	server.ListChatTranscriptProjects = service.preauthorizeAdmin(server.ListChatTranscriptProjects)
+	server.SetChatTranscriptMode = service.strictAdminJSON(server.SetChatTranscriptMode, func() any { return new(adminserver.SetChatTranscriptModeRequestBody) })
 	server.GetOrganizationEncryption = service.preauthorizeAdmin(server.GetOrganizationEncryption)
 	server.ListOrganizationEncryptionTransitions = service.preauthorizeAdmin(server.ListOrganizationEncryptionTransitions)
 	server.EnrollOrganizationEncryption = service.strictAdminJSON(server.EnrollOrganizationEncryption, func() any { return new(adminserver.EnrollOrganizationEncryptionRequestBody) })

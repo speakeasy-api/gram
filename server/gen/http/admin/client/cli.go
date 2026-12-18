@@ -4495,6 +4495,78 @@ func BuildControlChatTranscriptBackfillPayload(adminControlChatTranscriptBackfil
 	return v, nil
 }
 
+// BuildListChatTranscriptProjectsPayload builds the payload for the admin
+// listChatTranscriptProjects endpoint from CLI flags.
+func BuildListChatTranscriptProjectsPayload(adminListChatTranscriptProjectsOrganizationID string, adminListChatTranscriptProjectsAdminSessionToken string) (*admin.ListChatTranscriptProjectsPayload, error) {
+	var organizationID string
+	{
+		organizationID = adminListChatTranscriptProjectsOrganizationID
+	}
+	var adminSessionToken *string
+	{
+		if adminListChatTranscriptProjectsAdminSessionToken != "" {
+			adminSessionToken = &adminListChatTranscriptProjectsAdminSessionToken
+		}
+	}
+	v := &admin.ListChatTranscriptProjectsPayload{}
+	v.OrganizationID = organizationID
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
+// BuildSetChatTranscriptModePayload builds the payload for the admin
+// setChatTranscriptMode endpoint from CLI flags.
+func BuildSetChatTranscriptModePayload(adminSetChatTranscriptModeBody string, adminSetChatTranscriptModeAdminSessionToken string) (*admin.SetChatTranscriptModePayload, error) {
+	var err error
+	var body SetChatTranscriptModeRequestBody
+	{
+		err = json.Unmarshal([]byte(adminSetChatTranscriptModeBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"organization_id\": \"abc123\",\n      \"project_ids\": [\n         \"550e8400-e29b-41d4-a716-446655440000\",\n         \"550e8400-e29b-41d4-a716-446655440000\"\n      ],\n      \"transcript_mode\": \"shadow\"\n   }'")
+		}
+		if body.ProjectIds == nil {
+			err = goa.MergeErrors(err, goa.MissingFieldError("project_ids", "body"))
+		}
+		if len(body.ProjectIds) < 1 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.project_ids", body.ProjectIds, len(body.ProjectIds), 1, true))
+		}
+		if len(body.ProjectIds) > 1000 {
+			err = goa.MergeErrors(err, goa.InvalidLengthError("body.project_ids", body.ProjectIds, len(body.ProjectIds), 1000, false))
+		}
+		for _, e := range body.ProjectIds {
+			err = goa.MergeErrors(err, goa.ValidateFormat("body.project_ids[*]", e, goa.FormatUUID))
+		}
+		if !(body.TranscriptMode == "shadow") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.transcript_mode", body.TranscriptMode, []any{"shadow"}))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminSetChatTranscriptModeAdminSessionToken != "" {
+			adminSessionToken = &adminSetChatTranscriptModeAdminSessionToken
+		}
+	}
+	v := &admin.SetChatTranscriptModePayload{
+		OrganizationID: body.OrganizationID,
+		TranscriptMode: body.TranscriptMode,
+	}
+	if body.ProjectIds != nil {
+		v.ProjectIds = make([]string, len(body.ProjectIds))
+		for i, val := range body.ProjectIds {
+			v.ProjectIds[i] = val
+		}
+	} else {
+		v.ProjectIds = []string{}
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildGetProjectRedeployPreviewPayload builds the payload for the admin
 // getProjectRedeployPreview endpoint from CLI flags.
 func BuildGetProjectRedeployPreviewPayload(adminGetProjectRedeployPreviewOrganizationID string, adminGetProjectRedeployPreviewProjectID string, adminGetProjectRedeployPreviewAdminSessionToken string) (*admin.GetProjectRedeployPreviewPayload, error) {

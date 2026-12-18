@@ -48,11 +48,13 @@ type BackfillPage struct {
 // organization's transcript key when there is none, since a backfill can be
 // the first seal in an organization. A project in encrypted mode has nothing
 // left to seal: it got there only once every message had a transcript. It
-// fails with ErrModeUndecided when the rollout flags cannot be evaluated, and
-// with ErrNotShadow in plaintext mode. It stops at the message until, unless
+// fails with ErrNotShadow in plaintext mode. It stops at the message until, unless
 // that is the zero ID.
 func (t *Transcripts) Backfill(ctx context.Context, organizationID string, projectID, after, until uuid.UUID, limit int32) (BackfillPage, error) {
-	mode, err := t.ConfirmedMode(ctx, projectID)
+	if t == nil || t.store == nil {
+		return BackfillPage{}, ErrInvalid
+	}
+	mode, err := t.CurrentMode(ctx, t.store.db, projectID)
 	if err != nil {
 		return BackfillPage{}, err
 	}
@@ -117,8 +119,8 @@ type Completion struct {
 	// Messages is how many messages the organization's projects hold.
 	Messages int64
 
-	// Transcripts is how many of them have a transcript. One sealed by an
-	// early version, which a backfill seals again, counts too.
+	// Transcripts is how many of them have a current transcript. One sealed
+	// by an early version does not count: a backfill seals it again.
 	Transcripts int64
 }
 

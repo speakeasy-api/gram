@@ -790,6 +790,17 @@ type ControlChatTranscriptBackfillRequestBody struct {
 	Action *string `form:"action,omitempty" json:"action,omitempty" xml:"action,omitempty"`
 }
 
+// SetChatTranscriptModeRequestBody is the type of the "admin" service
+// "setChatTranscriptMode" endpoint HTTP request body.
+type SetChatTranscriptModeRequestBody struct {
+	// The organization that owns the projects.
+	OrganizationID *string `form:"organization_id,omitempty" json:"organization_id,omitempty" xml:"organization_id,omitempty"`
+	// Projects to move.
+	ProjectIds []string `form:"project_ids,omitempty" json:"project_ids,omitempty" xml:"project_ids,omitempty"`
+	// The mode to move them to. Only shadow can be set here.
+	TranscriptMode *string `form:"transcript_mode,omitempty" json:"transcript_mode,omitempty" xml:"transcript_mode,omitempty"`
+}
+
 // RedeployProjectRequestBody is the type of the "admin" service
 // "redeployProject" endpoint HTTP request body.
 type RedeployProjectRequestBody struct {
@@ -4163,6 +4174,18 @@ type ControlChatTranscriptBackfillResponseBody struct {
 	PausedBy *string `form:"paused_by,omitempty" json:"paused_by,omitempty" xml:"paused_by,omitempty"`
 	// When the run completed or was stopped.
 	FinishedAt *string `form:"finished_at,omitempty" json:"finished_at,omitempty" xml:"finished_at,omitempty"`
+}
+
+// ListChatTranscriptProjectsResponseBody is the type of the "admin" service
+// "listChatTranscriptProjects" endpoint HTTP response body.
+type ListChatTranscriptProjectsResponseBody struct {
+	Projects []*AdminChatTranscriptProjectResponseBody `form:"projects" json:"projects" xml:"projects"`
+}
+
+// SetChatTranscriptModeResponseBody is the type of the "admin" service
+// "setChatTranscriptMode" endpoint HTTP response body.
+type SetChatTranscriptModeResponseBody struct {
+	Changes []*AdminChatTranscriptModeChangeResponseBody `form:"changes" json:"changes" xml:"changes"`
 }
 
 // GetProjectRedeployPreviewResponseBody is the type of the "admin" service
@@ -28715,6 +28738,384 @@ type ControlChatTranscriptBackfillGatewayErrorResponseBody struct {
 	Fault bool `form:"fault" json:"fault" xml:"fault"`
 }
 
+// ListChatTranscriptProjectsUnauthorizedResponseBody is the type of the
+// "admin" service "listChatTranscriptProjects" endpoint HTTP response body for
+// the "unauthorized" error.
+type ListChatTranscriptProjectsUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsForbiddenResponseBody is the type of the "admin"
+// service "listChatTranscriptProjects" endpoint HTTP response body for the
+// "forbidden" error.
+type ListChatTranscriptProjectsForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsBadRequestResponseBody is the type of the "admin"
+// service "listChatTranscriptProjects" endpoint HTTP response body for the
+// "bad_request" error.
+type ListChatTranscriptProjectsBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsNotFoundResponseBody is the type of the "admin"
+// service "listChatTranscriptProjects" endpoint HTTP response body for the
+// "not_found" error.
+type ListChatTranscriptProjectsNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsConflictResponseBody is the type of the "admin"
+// service "listChatTranscriptProjects" endpoint HTTP response body for the
+// "conflict" error.
+type ListChatTranscriptProjectsConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsUnsupportedMediaResponseBody is the type of the
+// "admin" service "listChatTranscriptProjects" endpoint HTTP response body for
+// the "unsupported_media" error.
+type ListChatTranscriptProjectsUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsInvalidResponseBody is the type of the "admin"
+// service "listChatTranscriptProjects" endpoint HTTP response body for the
+// "invalid" error.
+type ListChatTranscriptProjectsInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsInvariantViolationResponseBody is the type of the
+// "admin" service "listChatTranscriptProjects" endpoint HTTP response body for
+// the "invariant_violation" error.
+type ListChatTranscriptProjectsInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsUnexpectedResponseBody is the type of the "admin"
+// service "listChatTranscriptProjects" endpoint HTTP response body for the
+// "unexpected" error.
+type ListChatTranscriptProjectsUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// ListChatTranscriptProjectsGatewayErrorResponseBody is the type of the
+// "admin" service "listChatTranscriptProjects" endpoint HTTP response body for
+// the "gateway_error" error.
+type ListChatTranscriptProjectsGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeUnauthorizedResponseBody is the type of the "admin"
+// service "setChatTranscriptMode" endpoint HTTP response body for the
+// "unauthorized" error.
+type SetChatTranscriptModeUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeForbiddenResponseBody is the type of the "admin"
+// service "setChatTranscriptMode" endpoint HTTP response body for the
+// "forbidden" error.
+type SetChatTranscriptModeForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeBadRequestResponseBody is the type of the "admin"
+// service "setChatTranscriptMode" endpoint HTTP response body for the
+// "bad_request" error.
+type SetChatTranscriptModeBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeNotFoundResponseBody is the type of the "admin" service
+// "setChatTranscriptMode" endpoint HTTP response body for the "not_found"
+// error.
+type SetChatTranscriptModeNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeConflictResponseBody is the type of the "admin" service
+// "setChatTranscriptMode" endpoint HTTP response body for the "conflict" error.
+type SetChatTranscriptModeConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeUnsupportedMediaResponseBody is the type of the "admin"
+// service "setChatTranscriptMode" endpoint HTTP response body for the
+// "unsupported_media" error.
+type SetChatTranscriptModeUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeInvalidResponseBody is the type of the "admin" service
+// "setChatTranscriptMode" endpoint HTTP response body for the "invalid" error.
+type SetChatTranscriptModeInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeInvariantViolationResponseBody is the type of the
+// "admin" service "setChatTranscriptMode" endpoint HTTP response body for the
+// "invariant_violation" error.
+type SetChatTranscriptModeInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeUnexpectedResponseBody is the type of the "admin"
+// service "setChatTranscriptMode" endpoint HTTP response body for the
+// "unexpected" error.
+type SetChatTranscriptModeUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
+// SetChatTranscriptModeGatewayErrorResponseBody is the type of the "admin"
+// service "setChatTranscriptMode" endpoint HTTP response body for the
+// "gateway_error" error.
+type SetChatTranscriptModeGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name string `form:"name" json:"name" xml:"name"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message string `form:"message" json:"message" xml:"message"`
+	// Is the error temporary?
+	Temporary bool `form:"temporary" json:"temporary" xml:"temporary"`
+	// Is the error a timeout?
+	Timeout bool `form:"timeout" json:"timeout" xml:"timeout"`
+	// Is the error a server-side fault?
+	Fault bool `form:"fault" json:"fault" xml:"fault"`
+}
+
 // GetProjectRedeployPreviewUnauthorizedResponseBody is the type of the "admin"
 // service "getProjectRedeployPreview" endpoint HTTP response body for the
 // "unauthorized" error.
@@ -39063,8 +39464,40 @@ type AdminChatTranscriptCompletionResponseBody struct {
 	OrganizationID string `form:"organization_id" json:"organization_id" xml:"organization_id"`
 	// Chat messages in its projects.
 	TotalMessages int64 `form:"total_messages" json:"total_messages" xml:"total_messages"`
-	// Messages that have a transcript.
+	// Messages that have a current transcript.
 	SealedMessages int64 `form:"sealed_messages" json:"sealed_messages" xml:"sealed_messages"`
+}
+
+// AdminChatTranscriptProjectResponseBody is used to define fields on response
+// body types.
+type AdminChatTranscriptProjectResponseBody struct {
+	// The project.
+	ID string `form:"id" json:"id" xml:"id"`
+	// Its name.
+	Name string `form:"name" json:"name" xml:"name"`
+	// Its slug.
+	Slug string `form:"slug" json:"slug" xml:"slug"`
+	// plaintext keeps no transcripts. shadow seals a transcript beside the
+	// plaintext of every new message. encrypted keeps new messages only in their
+	// transcript.
+	TranscriptMode string `form:"transcript_mode" json:"transcript_mode" xml:"transcript_mode"`
+	// When it entered its mode. Absent in plaintext mode.
+	ModeChangedAt *string `form:"mode_changed_at,omitempty" json:"mode_changed_at,omitempty" xml:"mode_changed_at,omitempty"`
+	// Chat messages it holds.
+	TotalMessages int64 `form:"total_messages" json:"total_messages" xml:"total_messages"`
+	// Messages that have a current transcript.
+	SealedMessages int64 `form:"sealed_messages" json:"sealed_messages" xml:"sealed_messages"`
+}
+
+// AdminChatTranscriptModeChangeResponseBody is used to define fields on
+// response body types.
+type AdminChatTranscriptModeChangeResponseBody struct {
+	// The project.
+	ProjectID string `form:"project_id" json:"project_id" xml:"project_id"`
+	// Whether its mode changed. False when it already was in that mode or past it.
+	Changed bool `form:"changed" json:"changed" xml:"changed"`
+	// Why it is not ready for the mode. Absent when it changed or needed no change.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty" xml:"reason,omitempty"`
 }
 
 // AdminAPIKeyRevocationTargetResponseBody is used to define fields on response
@@ -43790,6 +44223,45 @@ func NewControlChatTranscriptBackfillResponseBody(res *admin.AdminChatTranscript
 		}
 	} else {
 		body.Organizations = []*AdminChatTranscriptBackfillOrganizationResponseBody{}
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsResponseBody builds the HTTP response body from
+// the result of the "listChatTranscriptProjects" endpoint of the "admin"
+// service.
+func NewListChatTranscriptProjectsResponseBody(res *admin.ListChatTranscriptProjectsResult) *ListChatTranscriptProjectsResponseBody {
+	body := &ListChatTranscriptProjectsResponseBody{}
+	if res.Projects != nil {
+		body.Projects = make([]*AdminChatTranscriptProjectResponseBody, len(res.Projects))
+		for i, val := range res.Projects {
+			if val == nil {
+				body.Projects[i] = nil
+				continue
+			}
+			body.Projects[i] = marshalAdminAdminChatTranscriptProjectToAdminChatTranscriptProjectResponseBody(val)
+		}
+	} else {
+		body.Projects = []*AdminChatTranscriptProjectResponseBody{}
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeResponseBody builds the HTTP response body from the
+// result of the "setChatTranscriptMode" endpoint of the "admin" service.
+func NewSetChatTranscriptModeResponseBody(res *admin.SetChatTranscriptModeResult) *SetChatTranscriptModeResponseBody {
+	body := &SetChatTranscriptModeResponseBody{}
+	if res.Changes != nil {
+		body.Changes = make([]*AdminChatTranscriptModeChangeResponseBody, len(res.Changes))
+		for i, val := range res.Changes {
+			if val == nil {
+				body.Changes[i] = nil
+				continue
+			}
+			body.Changes[i] = marshalAdminAdminChatTranscriptModeChangeToAdminChatTranscriptModeChangeResponseBody(val)
+		}
+	} else {
+		body.Changes = []*AdminChatTranscriptModeChangeResponseBody{}
 	}
 	return body
 }
@@ -63468,6 +63940,306 @@ func NewControlChatTranscriptBackfillGatewayErrorResponseBody(res *goa.ServiceEr
 	return body
 }
 
+// NewListChatTranscriptProjectsUnauthorizedResponseBody builds the HTTP
+// response body from the result of the "listChatTranscriptProjects" endpoint
+// of the "admin" service.
+func NewListChatTranscriptProjectsUnauthorizedResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsUnauthorizedResponseBody {
+	body := &ListChatTranscriptProjectsUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsForbiddenResponseBody builds the HTTP response
+// body from the result of the "listChatTranscriptProjects" endpoint of the
+// "admin" service.
+func NewListChatTranscriptProjectsForbiddenResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsForbiddenResponseBody {
+	body := &ListChatTranscriptProjectsForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsBadRequestResponseBody builds the HTTP response
+// body from the result of the "listChatTranscriptProjects" endpoint of the
+// "admin" service.
+func NewListChatTranscriptProjectsBadRequestResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsBadRequestResponseBody {
+	body := &ListChatTranscriptProjectsBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsNotFoundResponseBody builds the HTTP response
+// body from the result of the "listChatTranscriptProjects" endpoint of the
+// "admin" service.
+func NewListChatTranscriptProjectsNotFoundResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsNotFoundResponseBody {
+	body := &ListChatTranscriptProjectsNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsConflictResponseBody builds the HTTP response
+// body from the result of the "listChatTranscriptProjects" endpoint of the
+// "admin" service.
+func NewListChatTranscriptProjectsConflictResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsConflictResponseBody {
+	body := &ListChatTranscriptProjectsConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "listChatTranscriptProjects" endpoint
+// of the "admin" service.
+func NewListChatTranscriptProjectsUnsupportedMediaResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsUnsupportedMediaResponseBody {
+	body := &ListChatTranscriptProjectsUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsInvalidResponseBody builds the HTTP response
+// body from the result of the "listChatTranscriptProjects" endpoint of the
+// "admin" service.
+func NewListChatTranscriptProjectsInvalidResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsInvalidResponseBody {
+	body := &ListChatTranscriptProjectsInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "listChatTranscriptProjects" endpoint
+// of the "admin" service.
+func NewListChatTranscriptProjectsInvariantViolationResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsInvariantViolationResponseBody {
+	body := &ListChatTranscriptProjectsInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsUnexpectedResponseBody builds the HTTP response
+// body from the result of the "listChatTranscriptProjects" endpoint of the
+// "admin" service.
+func NewListChatTranscriptProjectsUnexpectedResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsUnexpectedResponseBody {
+	body := &ListChatTranscriptProjectsUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewListChatTranscriptProjectsGatewayErrorResponseBody builds the HTTP
+// response body from the result of the "listChatTranscriptProjects" endpoint
+// of the "admin" service.
+func NewListChatTranscriptProjectsGatewayErrorResponseBody(res *goa.ServiceError) *ListChatTranscriptProjectsGatewayErrorResponseBody {
+	body := &ListChatTranscriptProjectsGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeUnauthorizedResponseBody builds the HTTP response
+// body from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeUnauthorizedResponseBody(res *goa.ServiceError) *SetChatTranscriptModeUnauthorizedResponseBody {
+	body := &SetChatTranscriptModeUnauthorizedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeForbiddenResponseBody builds the HTTP response body
+// from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeForbiddenResponseBody(res *goa.ServiceError) *SetChatTranscriptModeForbiddenResponseBody {
+	body := &SetChatTranscriptModeForbiddenResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeBadRequestResponseBody builds the HTTP response body
+// from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeBadRequestResponseBody(res *goa.ServiceError) *SetChatTranscriptModeBadRequestResponseBody {
+	body := &SetChatTranscriptModeBadRequestResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeNotFoundResponseBody builds the HTTP response body
+// from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeNotFoundResponseBody(res *goa.ServiceError) *SetChatTranscriptModeNotFoundResponseBody {
+	body := &SetChatTranscriptModeNotFoundResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeConflictResponseBody builds the HTTP response body
+// from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeConflictResponseBody(res *goa.ServiceError) *SetChatTranscriptModeConflictResponseBody {
+	body := &SetChatTranscriptModeConflictResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeUnsupportedMediaResponseBody builds the HTTP
+// response body from the result of the "setChatTranscriptMode" endpoint of the
+// "admin" service.
+func NewSetChatTranscriptModeUnsupportedMediaResponseBody(res *goa.ServiceError) *SetChatTranscriptModeUnsupportedMediaResponseBody {
+	body := &SetChatTranscriptModeUnsupportedMediaResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeInvalidResponseBody builds the HTTP response body
+// from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeInvalidResponseBody(res *goa.ServiceError) *SetChatTranscriptModeInvalidResponseBody {
+	body := &SetChatTranscriptModeInvalidResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeInvariantViolationResponseBody builds the HTTP
+// response body from the result of the "setChatTranscriptMode" endpoint of the
+// "admin" service.
+func NewSetChatTranscriptModeInvariantViolationResponseBody(res *goa.ServiceError) *SetChatTranscriptModeInvariantViolationResponseBody {
+	body := &SetChatTranscriptModeInvariantViolationResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeUnexpectedResponseBody builds the HTTP response body
+// from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeUnexpectedResponseBody(res *goa.ServiceError) *SetChatTranscriptModeUnexpectedResponseBody {
+	body := &SetChatTranscriptModeUnexpectedResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
+// NewSetChatTranscriptModeGatewayErrorResponseBody builds the HTTP response
+// body from the result of the "setChatTranscriptMode" endpoint of the "admin"
+// service.
+func NewSetChatTranscriptModeGatewayErrorResponseBody(res *goa.ServiceError) *SetChatTranscriptModeGatewayErrorResponseBody {
+	body := &SetChatTranscriptModeGatewayErrorResponseBody{
+		Name:      res.Name,
+		ID:        res.ID,
+		Message:   res.Message,
+		Temporary: res.Temporary,
+		Timeout:   res.Timeout,
+		Fault:     res.Fault,
+	}
+	return body
+}
+
 // NewGetProjectRedeployPreviewUnauthorizedResponseBody builds the HTTP
 // response body from the result of the "getProjectRedeployPreview" endpoint of
 // the "admin" service.
@@ -72000,6 +72772,32 @@ func NewControlChatTranscriptBackfillPayload(body *ControlChatTranscriptBackfill
 	return v
 }
 
+// NewListChatTranscriptProjectsPayload builds a admin service
+// listChatTranscriptProjects endpoint payload.
+func NewListChatTranscriptProjectsPayload(organizationID string, adminSessionToken *string) *admin.ListChatTranscriptProjectsPayload {
+	v := &admin.ListChatTranscriptProjectsPayload{}
+	v.OrganizationID = organizationID
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
+// NewSetChatTranscriptModePayload builds a admin service setChatTranscriptMode
+// endpoint payload.
+func NewSetChatTranscriptModePayload(body *SetChatTranscriptModeRequestBody, adminSessionToken *string) *admin.SetChatTranscriptModePayload {
+	v := &admin.SetChatTranscriptModePayload{
+		OrganizationID: *body.OrganizationID,
+		TranscriptMode: *body.TranscriptMode,
+	}
+	v.ProjectIds = make([]string, len(body.ProjectIds))
+	for i, val := range body.ProjectIds {
+		v.ProjectIds[i] = val
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v
+}
+
 // NewGetProjectRedeployPreviewPayload builds a admin service
 // getProjectRedeployPreview endpoint payload.
 func NewGetProjectRedeployPreviewPayload(organizationID string, projectID string, adminSessionToken *string) *admin.GetProjectRedeployPreviewPayload {
@@ -73849,6 +74647,35 @@ func ValidateControlChatTranscriptBackfillRequestBody(body *ControlChatTranscrip
 	if body.Action != nil {
 		if !(*body.Action == "pause" || *body.Action == "resume" || *body.Action == "stop") {
 			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.action", *body.Action, []any{"pause", "resume", "stop"}))
+		}
+	}
+	return
+}
+
+// ValidateSetChatTranscriptModeRequestBody runs the validations defined on
+// SetChatTranscriptModeRequestBody
+func ValidateSetChatTranscriptModeRequestBody(body *SetChatTranscriptModeRequestBody) (err error) {
+	if body.OrganizationID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("organization_id", "body"))
+	}
+	if body.ProjectIds == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("project_ids", "body"))
+	}
+	if body.TranscriptMode == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("transcript_mode", "body"))
+	}
+	if len(body.ProjectIds) < 1 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.project_ids", body.ProjectIds, len(body.ProjectIds), 1, true))
+	}
+	if len(body.ProjectIds) > 1000 {
+		err = goa.MergeErrors(err, goa.InvalidLengthError("body.project_ids", body.ProjectIds, len(body.ProjectIds), 1000, false))
+	}
+	for _, e := range body.ProjectIds {
+		err = goa.MergeErrors(err, goa.ValidateFormat("body.project_ids[*]", e, goa.FormatUUID))
+	}
+	if body.TranscriptMode != nil {
+		if !(*body.TranscriptMode == "shadow") {
+			err = goa.MergeErrors(err, goa.InvalidEnumValueError("body.transcript_mode", *body.TranscriptMode, []any{"shadow"}))
 		}
 	}
 	return

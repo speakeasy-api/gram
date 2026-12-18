@@ -15,6 +15,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/chat/repo"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/metering"
 	"github.com/speakeasy-api/gram/server/internal/orgencryption"
@@ -251,7 +252,7 @@ func TestChatMessageWriterReplaysCommittedImportWithoutTheTranscriptKey(t *testi
 	keys := orgencryptiontest.New(t, ti.conn)
 	store, err := transcriptstore.New(ti.conn, keys.Service, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
 	require.NoError(t, err)
-	writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+	writer.WithTranscripts(transcriptstoretest.Shadow(t, ti.conn, store, ti.projectID))
 
 	written, err = writer.WriteExternal(ctx, ti.projectID, []chat.ExternalMessageWrite{imported("external-message-1")})
 	require.NoError(t, err, "the replay stores nothing, so it needs no key")

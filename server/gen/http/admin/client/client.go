@@ -516,6 +516,14 @@ type Client struct {
 	// to the controlChatTranscriptBackfill endpoint.
 	ControlChatTranscriptBackfillDoer goahttp.Doer
 
+	// ListChatTranscriptProjects Doer is the HTTP client used to make requests to
+	// the listChatTranscriptProjects endpoint.
+	ListChatTranscriptProjectsDoer goahttp.Doer
+
+	// SetChatTranscriptMode Doer is the HTTP client used to make requests to the
+	// setChatTranscriptMode endpoint.
+	SetChatTranscriptModeDoer goahttp.Doer
+
 	// GetProjectRedeployPreview Doer is the HTTP client used to make requests to
 	// the getProjectRedeployPreview endpoint.
 	GetProjectRedeployPreviewDoer goahttp.Doer
@@ -837,6 +845,8 @@ func NewClient(
 		ListChatTranscriptCompletionDoer:               doer,
 		StartChatTranscriptBackfillDoer:                doer,
 		ControlChatTranscriptBackfillDoer:              doer,
+		ListChatTranscriptProjectsDoer:                 doer,
+		SetChatTranscriptModeDoer:                      doer,
 		GetProjectRedeployPreviewDoer:                  doer,
 		RedeployProjectDoer:                            doer,
 		SearchAPIKeyRevocationTargetsDoer:              doer,
@@ -3889,6 +3899,54 @@ func (c *Client) ControlChatTranscriptBackfill() goa.Endpoint {
 		resp, err := c.ControlChatTranscriptBackfillDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "controlChatTranscriptBackfill", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// ListChatTranscriptProjects returns an endpoint that makes HTTP requests to
+// the admin service listChatTranscriptProjects server.
+func (c *Client) ListChatTranscriptProjects() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeListChatTranscriptProjectsRequest(c.encoder)
+		decodeResponse = DecodeListChatTranscriptProjectsResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildListChatTranscriptProjectsRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ListChatTranscriptProjectsDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "listChatTranscriptProjects", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetChatTranscriptMode returns an endpoint that makes HTTP requests to the
+// admin service setChatTranscriptMode server.
+func (c *Client) SetChatTranscriptMode() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetChatTranscriptModeRequest(c.encoder)
+		decodeResponse = DecodeSetChatTranscriptModeResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetChatTranscriptModeRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetChatTranscriptModeDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setChatTranscriptMode", err)
 		}
 		return decodeResponse(resp)
 	}

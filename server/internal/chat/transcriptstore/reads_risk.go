@@ -40,7 +40,7 @@ type ListMessageContentsRow = plainrepo.ListMessageContentsRow
 
 // ListMessageContents loads a batch of messages for risk analysis.
 func (t *Transcripts) ListMessageContents(ctx context.Context, db DBTX, projectID uuid.UUID, ids []uuid.UUID) ([]ListMessageContentsRow, error) {
-	rows, err := plainrepo.New(db).ListMessageContents(ctx, plainrepo.ListMessageContentsParams{OpenTranscripts: t.KeepsTranscripts(ctx, projectID), Ids: ids, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}})
+	rows, err := plainrepo.New(db).ListMessageContents(ctx, plainrepo.ListMessageContentsParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, projectID), Ids: ids, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}})
 	if err != nil {
 		return nil, fmt.Errorf("get message content batch: %w", err)
 	}
@@ -66,7 +66,7 @@ type GetChatMessageForUnmaskRow = plainrepo.GetChatMessageForUnmaskRow
 
 // GetChatMessageForUnmask loads the message a risk finding points at.
 func (t *Transcripts) GetChatMessageForUnmask(ctx context.Context, db DBTX, projectID, messageID uuid.UUID) (GetChatMessageForUnmaskRow, error) {
-	row, err := plainrepo.New(db).GetChatMessageForUnmask(ctx, plainrepo.GetChatMessageForUnmaskParams{OpenTranscripts: t.KeepsTranscripts(ctx, projectID), ID: messageID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}})
+	row, err := plainrepo.New(db).GetChatMessageForUnmask(ctx, plainrepo.GetChatMessageForUnmaskParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, projectID), ID: messageID, ProjectID: uuid.NullUUID{UUID: projectID, Valid: true}})
 	if err != nil {
 		return GetChatMessageForUnmaskRow{}, fmt.Errorf("get chat message for unmask: %w", err)
 	}
@@ -121,7 +121,7 @@ const (
 
 // ListJudgeWindowMessages loads a judge's evidence window, oldest first.
 func (t *Transcripts) ListJudgeWindowMessages(ctx context.Context, db DBTX, p JudgeWindowParams) ([]JudgeWindowMessage, error) {
-	rows, err := plainrepo.New(db).ListJudgeWindowMessages(ctx, plainrepo.ListJudgeWindowMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, p.ProjectID), AnchorID: p.AnchorID, ChatID: p.ChatID, ProjectID: p.ProjectID, OrganizationID: p.OrganizationID})
+	rows, err := plainrepo.New(db).ListJudgeWindowMessages(ctx, plainrepo.ListJudgeWindowMessagesParams{OpenTranscripts: t.KeepsTranscripts(ctx, db, p.ProjectID), AnchorID: p.AnchorID, ChatID: p.ChatID, ProjectID: p.ProjectID, OrganizationID: p.OrganizationID})
 	if err != nil {
 		return nil, fmt.Errorf("get judge message window: %w", err)
 	}

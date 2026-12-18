@@ -1,5 +1,5 @@
 -- name: GetProjectOrganizationID :one
--- The organization a listed project's transcripts are sealed under. The package
+-- The organization a project's transcripts are sealed under. The package
 -- comment in doc.go describes the queries in this file.
 SELECT organization_id FROM projects WHERE id = @project_id;
 

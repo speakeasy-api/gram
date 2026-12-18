@@ -3,13 +3,13 @@ package gram
 import (
 	"context"
 	"flag"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
 	"go.opentelemetry.io/otel/attribute"
@@ -17,151 +17,88 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/chat"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/fixturerepo"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
-func newTranscriptShadowCLIContext(t *testing.T, values map[string]string) *cli.Context {
+func newTranscriptCLIContextIn(t *testing.T, environment string) *cli.Context {
 	t.Helper()
-	return newTranscriptCLIContextIn(t, "", values)
+	return newOrgEncryptionCLIContext(t, map[string]string{"environment": environment})
 }
 
-func newTranscriptCLIContextIn(t *testing.T, environment string, values map[string]string) *cli.Context {
+func transcriptDatabase(t *testing.T, name string) *pgxpool.Pool {
 	t.Helper()
-	c := newOrgEncryptionCLIContext(t, map[string]string{"environment": environment})
-	set := flag.NewFlagSet("transcript-shadow", flag.ContinueOnError)
-	// Apply the flags without their environment variables, so a developer's
-	// shell cannot change what these tests see. Parallel tests cannot use
-	// t.Setenv, so the isolation lives here.
-	for _, f := range transcriptFlags() {
-		sliceFlag, ok := f.(*cli.StringSliceFlag)
-		require.True(t, ok)
-		withoutEnv := *sliceFlag
-		withoutEnv.EnvVars = nil
-		require.NoError(t, withoutEnv.Apply(set))
-	}
-	for key, value := range values {
-		require.NoError(t, set.Set(key, value))
-	}
-	return cli.NewContext(c.App, set, c)
-}
-
-func TestTranscriptShadowDisabled(t *testing.T) {
-	t.Setenv("GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS", "")
-	require.NoError(t, os.Unsetenv("GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS"))
-	t.Setenv("GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS", "")
-	require.NoError(t, os.Unsetenv("GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS"))
-	c := newTranscriptShadowCLIContext(t, nil)
-	require.Empty(t, c.StringSlice(chatTranscriptShadowProjectIDsFlag))
-	require.Empty(t, c.StringSlice(chatTranscriptEncryptedProjectIDsFlag))
-	shadow, _, err := configureTranscripts(t.Context(), c, nil, nil, orgEncryptionDeps{}, nil, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	infra, cleanup, err := testenv.Launch(t.Context(), testenv.LaunchOptions{Postgres: true})
 	require.NoError(t, err)
-	require.Nil(t, shadow)
-	require.False(t, shadow.KeepsTranscripts(t.Context(), uuid.New()))
-}
-
-func TestTranscriptProjectIDs(t *testing.T) {
-	t.Parallel()
-	first := uuid.MustParse("10000000-0000-4000-8000-000000000001")
-	second := uuid.MustParse("10000000-0000-4000-8000-000000000002")
-	ids, err := parseTranscriptProjectIDs("shadow", []string{first.String(), " " + second.String() + " ", first.String()})
+	t.Cleanup(func() { require.NoError(t, cleanup()) })
+	db, err := infra.CloneTestDatabase(t, name)
 	require.NoError(t, err)
-	require.Equal(t, []uuid.UUID{first, second}, ids)
-	ids, err = parseTranscriptProjectIDs("encrypted", []string{first.String()})
+	return db
+}
+
+// transcriptProject creates a project and stores its mode; "" is plaintext.
+func transcriptProject(t *testing.T, db *pgxpool.Pool, mode string) uuid.UUID {
+	t.Helper()
+	org, id := "org_"+uuid.NewString(), uuid.New()
+	q := fixturerepo.New(db)
+	_, err := q.CreateOrganization(t.Context(), org)
 	require.NoError(t, err)
-	require.Equal(t, []uuid.UUID{first}, ids)
-	for _, value := range []string{"", " ", "not-a-uuid", uuid.Nil.String()} {
-		t.Run(value, func(t *testing.T) {
-			t.Parallel()
-			_, err := parseTranscriptProjectIDs("shadow", []string{first.String(), value})
-			require.Error(t, err)
-			require.NotContains(t, err.Error(), first.String())
-		})
-	}
-}
-
-func TestTranscriptShadowRejectsInvalidConfiguration(t *testing.T) {
-	for _, name := range []string{chatTranscriptShadowProjectIDsFlag, chatTranscriptEncryptedProjectIDsFlag} {
-		for _, value := range []string{"", " ", "not-a-uuid", uuid.Nil.String(), "10000000-0000-4000-8000-000000000001,"} {
-			t.Run(name+"/"+value, func(t *testing.T) {
-				t.Setenv("GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS", "")
-				require.NoError(t, os.Unsetenv("GRAM_CHAT_TRANSCRIPT_SHADOW_PROJECT_IDS"))
-				t.Setenv("GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS", "")
-				require.NoError(t, os.Unsetenv("GRAM_CHAT_TRANSCRIPT_ENCRYPTED_PROJECT_IDS"))
-				c := newTranscriptShadowCLIContext(t, map[string]string{name: value})
-				_, _, err := configureTranscripts(t.Context(), c, nil, nil, orgEncryptionDeps{}, nil, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
-				require.Error(t, err)
-			})
-		}
-	}
-}
-
-func TestTranscriptProjectsRefuseAProjectOnBothLists(t *testing.T) {
-	t.Parallel()
-	both := uuid.MustParse("10000000-0000-4000-8000-000000000001")
-	other := uuid.MustParse("10000000-0000-4000-8000-000000000002")
-	c := newTranscriptShadowCLIContext(t, map[string]string{
-		chatTranscriptShadowProjectIDsFlag:    both.String(),
-		chatTranscriptEncryptedProjectIDsFlag: other.String() + "," + both.String(),
-	})
-	_, err := readTranscriptProjects(c)
-	require.ErrorContains(t, err, "also on the shadow list")
-	require.NotContains(t, err.Error(), both.String())
-	_, _, err = configureTranscripts(t.Context(), c, nil, nil, orgEncryptionDeps{}, nil, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
-	require.Error(t, err, "startup fails")
-
-	c = newTranscriptShadowCLIContext(t, map[string]string{
-		chatTranscriptShadowProjectIDsFlag:    both.String(),
-		chatTranscriptEncryptedProjectIDsFlag: other.String(),
-	})
-	projects, err := readTranscriptProjects(c)
+	_, err = q.CreateProject(t.Context(), id, org)
 	require.NoError(t, err)
-	require.Equal(t, []uuid.UUID{both}, projects.shadow)
-	require.Equal(t, []uuid.UUID{other}, projects.encrypted)
+	if mode == "" {
+		return id
+	}
+	_, err = q.SetTranscriptMode(t.Context(), mode, id)
+	require.NoError(t, err)
+	return id
 }
 
-func TestEncryptedTranscriptsNeedOrganizationEncryption(t *testing.T) {
+func TestSeedTranscriptShadowProjects(t *testing.T) {
 	t.Parallel()
-	c := newTranscriptShadowCLIContext(t, map[string]string{chatTranscriptEncryptedProjectIDsFlag: "10000000-0000-4000-8000-000000000001"})
-	_, _, err := configureTranscripts(t.Context(), c, nil, nil, orgEncryptionDeps{}, nil, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
-	require.ErrorContains(t, err, "organization encryption")
+	db := transcriptDatabase(t, "transcript_seed")
+	listed, encrypted, unlisted := transcriptProject(t, db, ""), transcriptProject(t, db, "encrypted"), transcriptProject(t, db, "")
+	c := newTranscriptSeedContext(t, " "+listed.String(), encrypted.String())
+	require.NoError(t, seedTranscriptShadowProjects(t.Context(), c, db))
+	require.NoError(t, seedTranscriptShadowProjects(t.Context(), c, db), "every process seeds at startup")
+
+	transcripts := transcriptstore.NewReadOnlyTranscripts()
+	for id, want := range map[uuid.UUID]transcriptstore.Mode{listed: transcriptstore.ModeShadow, encrypted: transcriptstore.ModeEncrypted, unlisted: transcriptstore.ModePlaintext} {
+		mode, err := transcripts.CurrentMode(t.Context(), db, id)
+		require.NoError(t, err)
+		require.Equal(t, want, mode)
+	}
 }
 
-func TestTranscriptFlags(t *testing.T) {
+func TestSeedTranscriptShadowProjectsRejectsABadList(t *testing.T) {
 	t.Parallel()
-	names := []string{chatTranscriptShadowProjectIDsFlag, chatTranscriptEncryptedProjectIDsFlag}
-	for _, item := range append(orgEncryptionFlags(), orgEncryptionServiceFlags()...) {
-		for _, name := range names {
-			require.NotContains(t, item.Names(), name)
-		}
-	}
-	for _, command := range []*cli.Command{newAdminCommand(), newNetworkIngressWorkerCommand()} {
-		for _, item := range command.Flags {
-			for _, name := range names {
-				require.NotContains(t, item.Names(), name, command.Name)
-			}
-		}
-	}
-	for _, command := range []*cli.Command{newStartCommand(), newWorkerCommand(), newMCPCommand(), newNetworkIngressServerCommand(), newStreamsCommand()} {
-		for _, name := range names {
-			requireFlag(t, command.Flags, name)
-		}
-	}
+	err := seedTranscriptShadowProjects(t.Context(), newTranscriptSeedContext(t, uuid.NewString(), "not-a-project"), nil)
+	require.ErrorContains(t, err, "position 2")
+	require.NotContains(t, err.Error(), "not-a-project")
+	require.NoError(t, seedTranscriptShadowProjects(t.Context(), newTranscriptSeedContext(t), nil), "an empty list seeds nothing")
 }
 
-// oneRowDB answers every query with one row of zero values, so a store read
-// reaches the step that opens transcripts without a database.
-type oneRowDB struct{}
-
-func (oneRowDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
-	return pgconn.CommandTag{}, nil
+func newTranscriptSeedContext(t *testing.T, values ...string) *cli.Context {
+	t.Helper()
+	set := flag.NewFlagSet("test", flag.ContinueOnError)
+	list := transcriptShadowSeedFlag()
+	list.EnvVars = nil // A list in the developer's environment must not leak in.
+	require.NoError(t, list.Apply(set))
+	for _, value := range values {
+		require.NoError(t, set.Set(chatTranscriptShadowProjectIDsFlag, value))
+	}
+	return cli.NewContext(cli.NewApp(), set, nil)
 }
 
-func (oneRowDB) Query(context.Context, string, ...any) (pgx.Rows, error) {
+// oneRowDB answers every query but the mode lookup with one row of zero
+// values, so a store read reaches the step that opens transcripts without a
+// message.
+type oneRowDB struct{ *pgxpool.Pool }
+
+func (db oneRowDB) Query(context.Context, string, ...any) (pgx.Rows, error) {
 	return &oneRow{next: true}, nil
 }
-
-func (oneRowDB) QueryRow(context.Context, string, ...any) pgx.Row { return &oneRow{next: true} }
 
 type oneRow struct{ next bool }
 
@@ -179,48 +116,32 @@ func (r *oneRow) Next() bool {
 	return next
 }
 
-// openOne reads one message of a listed project through a store read that
-// opens transcripts.
-func openOne(t *testing.T, transcripts *transcriptstore.Transcripts, projectID uuid.UUID) error {
+// openOne reads one message of a project through a store read that opens
+// transcripts.
+func openOne(t *testing.T, db *pgxpool.Pool, transcripts *transcriptstore.Transcripts, projectID uuid.UUID) error {
 	t.Helper()
-	_, err := transcripts.ListChatMessagesForMatch(t.Context(), oneRowDB{}, projectID, uuid.New(), 0)
+	_, err := transcripts.ListChatMessagesForMatch(t.Context(), oneRowDB{db}, projectID, uuid.New(), 0)
 	return err //nolint:wrapcheck // the test checks the store's own error.
-}
-
-func TestReadOnlyTranscripts(t *testing.T) {
-	t.Parallel()
-	none, err := configureReadOnlyTranscripts(t.Context(), newTranscriptShadowCLIContext(t, nil), nil, testenv.NewLogger(t), testenv.NewMeterProvider(t))
-	require.NoError(t, err)
-	require.Nil(t, none, "no project keeps transcripts")
-
-	listed := uuid.MustParse("10000000-0000-4000-8000-000000000001")
-	c := newTranscriptShadowCLIContext(t, map[string]string{chatTranscriptShadowProjectIDsFlag: listed.String()})
-	transcripts, err := configureReadOnlyTranscripts(t.Context(), c, nil, testenv.NewLogger(t), testenv.NewMeterProvider(t))
-	require.NoError(t, err)
-	require.NotNil(t, transcripts)
-	require.False(t, transcripts.KeepsTranscripts(t.Context(), listed), "a read-only process cannot open transcripts")
-
-	_, err = configureReadOnlyTranscripts(t.Context(), newTranscriptShadowCLIContext(t, map[string]string{chatTranscriptShadowProjectIDsFlag: "not-a-uuid"}), nil, testenv.NewLogger(t), testenv.NewMeterProvider(t))
-	require.Error(t, err)
 }
 
 func TestReadOnlyTranscriptsStrictInLocalDevelopment(t *testing.T) {
 	t.Parallel()
-	listed := uuid.MustParse("10000000-0000-4000-8000-000000000001")
-	encrypted := uuid.MustParse("10000000-0000-4000-8000-000000000002")
-	values := map[string]string{chatTranscriptShadowProjectIDsFlag: listed.String(), chatTranscriptEncryptedProjectIDsFlag: encrypted.String()}
+	db := transcriptDatabase(t, "transcript_guard")
+	plaintext, shadow, encrypted := transcriptProject(t, db, ""), transcriptProject(t, db, "shadow"), transcriptProject(t, db, "encrypted")
 
-	local, err := configureReadOnlyTranscripts(t.Context(), newTranscriptCLIContextIn(t, "local", values), nil, testenv.NewLogger(t), testenv.NewMeterProvider(t))
+	local, err := configureReadOnlyTranscripts(newTranscriptCLIContextIn(t, "local"), testenv.NewLogger(t), testenv.NewMeterProvider(t))
 	require.NoError(t, err)
-	require.ErrorIs(t, openOne(t, local, listed), transcriptstore.ErrPlaintextRead, "local development rejects the plaintext read")
+	require.ErrorIs(t, openOne(t, db, local, shadow), transcriptstore.ErrPlaintextRead, "local development rejects the plaintext read")
+	require.NoError(t, openOne(t, db, local, plaintext))
+	require.False(t, local.KeepsTranscripts(t.Context(), db, shadow), "a read-only process cannot open transcripts")
 
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
-	prod, err := configureReadOnlyTranscripts(t.Context(), newTranscriptCLIContextIn(t, "prod", values), nil, testenv.NewLogger(t), provider)
+	prod, err := configureReadOnlyTranscripts(newTranscriptCLIContextIn(t, "prod"), testenv.NewLogger(t), provider)
 	require.NoError(t, err)
-	require.NoError(t, openOne(t, prod, listed), "production serves the shadow read, logged and counted")
-	require.ErrorIs(t, openOne(t, prod, encrypted), transcriptstore.ErrPlaintextRead, "an encrypted project has no plaintext to serve")
+	require.NoError(t, openOne(t, db, prod, shadow), "production serves the shadow read, logged and counted")
+	require.ErrorIs(t, openOne(t, db, prod, encrypted), transcriptstore.ErrPlaintextRead, "an encrypted project has no plaintext to serve")
 
 	var collected metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(t.Context(), &collected))
@@ -240,24 +161,35 @@ func TestReadOnlyTranscriptsStrictInLocalDevelopment(t *testing.T) {
 		require.Equal(t, int64(1), point.Value)
 	}
 	require.ElementsMatch(t, []attribute.Set{
-		attribute.NewSet(attr.ProjectID(listed.String()), attr.TranscriptShadowReader("ListChatMessagesForMatch"), attr.Outcome("unopened")),
+		attribute.NewSet(attr.ProjectID(shadow.String()), attr.TranscriptShadowReader("ListChatMessagesForMatch"), attr.Outcome("unopened")),
 		attribute.NewSet(attr.ProjectID(encrypted.String()), attr.TranscriptShadowReader("ListChatMessagesForMatch"), attr.Outcome("unopened")),
 	}, []attribute.Set{points[0].Attributes, points[1].Attributes})
-
-	blank := newTranscriptCLIContextIn(t, "prod", map[string]string{chatTranscriptShadowProjectIDsFlag: ""})
-	_, err = configureReadOnlyTranscripts(t.Context(), blank, nil, testenv.NewLogger(t), testenv.NewMeterProvider(t))
-	require.Error(t, err, "an explicitly blank list must not disable reporting")
 }
 
-func TestReaderTranscriptsFallBackWithoutOrgEncryption(t *testing.T) {
+func TestTranscriptsFallBackWithoutOrgEncryption(t *testing.T) {
 	t.Parallel()
-	listed := uuid.MustParse("10000000-0000-4000-8000-000000000001")
-	c := newTranscriptCLIContextIn(t, "local", map[string]string{chatTranscriptEncryptedProjectIDsFlag: listed.String()})
-	transcripts, err := configureReaderTranscripts(t.Context(), c, nil, orgEncryptionDeps{}, nil, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	db := transcriptDatabase(t, "transcript_fallback")
+	encrypted := transcriptProject(t, db, "encrypted")
+	transcripts, stop, err := configureTranscripts(t.Context(), newTranscriptCLIContextIn(t, "local"), db, nil, orgEncryptionDeps{}, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
 	require.NoError(t, err)
-	require.NotNil(t, transcripts)
-	require.False(t, transcripts.KeepsTranscripts(t.Context(), listed), "without organization encryption streams cannot open transcripts")
-	require.ErrorIs(t, openOne(t, transcripts, listed), transcriptstore.ErrPlaintextRead, "so its reads go through the guard")
+	require.NoError(t, stop(t.Context()))
+	require.False(t, transcripts.KeepsTranscripts(t.Context(), db, encrypted), "without organization encryption it cannot open transcripts")
+	require.ErrorIs(t, openOne(t, db, transcripts, encrypted), transcriptstore.ErrPlaintextRead, "so its reads go through the guard")
+}
+
+// A writer without organization encryption cannot honor a shadow list, so it
+// refuses to start rather than write plaintext for the listed projects.
+func TestTranscriptsRejectAShadowListWithoutOrgEncryption(t *testing.T) {
+	t.Parallel()
+	writer, shutdown := chat.NewChatMessageWriter(testenv.NewLogger(t), nil, nil)
+	t.Cleanup(func() { require.NoError(t, shutdown(context.Background())) })
+	c := newTranscriptSeedContext(t, uuid.NewString())
+	_, _, err := configureTranscripts(t.Context(), c, nil, writer, orgEncryptionDeps{}, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	require.ErrorContains(t, err, "organization encryption is not")
+
+	_, stop, err := configureTranscripts(t.Context(), newTranscriptSeedContext(t), nil, writer, orgEncryptionDeps{}, testenv.NewLogger(t), testenv.NewTracerProvider(t), testenv.NewMeterProvider(t))
+	require.NoError(t, err, "without a list it starts")
+	require.NoError(t, stop(t.Context()))
 }
 
 // stop cancels the key refresh and waits for it to return, so the refresh

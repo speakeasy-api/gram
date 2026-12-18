@@ -269,6 +269,7 @@ export const AUDIT_ACTIONS = [
   "plugin:update",
   "project:create",
   "project:delete",
+  "project:set_chat_transcript_mode",
   "project:update",
   "query:create",
   "query:delete",
@@ -958,6 +959,9 @@ export function staticActionPhrase(action: AuditAction): string {
       return "updated project";
     case "project:delete":
       return "deleted project";
+    // Internal staff-only entry.
+    case "project:set_chat_transcript_mode":
+      return "changed the chat transcript mode of project";
 
     // Saved queries were replaced by widgets; these stay so audit rows
     // written before the change still read well.

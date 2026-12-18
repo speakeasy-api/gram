@@ -10,7 +10,7 @@ import (
 
 	gen "github.com/speakeasy-api/gram/server/gen/chat"
 	"github.com/speakeasy-api/gram/server/internal/chat/repo"
-	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptstore/transcriptstoretest"
 	"github.com/speakeasy-api/gram/server/internal/thirdparty/openrouter"
 )
 
@@ -86,7 +86,7 @@ func TestService_SummarizeToolCall_ResealsTheTranscript(t *testing.T) {
 
 	store, reader := newMeteredTranscriptStore(t, ti)
 	sealTranscripts(t, ti, store, messageID, result)
-	ti.writer.WithTranscripts(transcriptstore.NewTranscripts(store, ti.projectID))
+	ti.writer.WithTranscripts(transcriptstoretest.Shadow(t, ti.conn, store, ti.projectID))
 
 	_, err = ti.service.SummarizeToolCall(ctx, &gen.SummarizeToolCallPayload{
 		ID: chatID.String(), MessageID: messageID.String(), ToolCallID: "call_test",

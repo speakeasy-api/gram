@@ -91,24 +91,24 @@ func TestTranscriptsGateByProject(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	var none *Transcripts
-	require.False(t, none.KeepsTranscripts(t.Context(), f.project))
-	unlisted := uuid.New()
-	written := f.insert(t, none, unlisted)
+	require.False(t, none.KeepsTranscripts(t.Context(), f.db, f.project))
+	plainID := uuid.New()
+	written := f.insert(t, none, plainID)
 	require.Equal(t, "sensitive example", written.Content, "plaintext mode writes the plaintext")
 
-	other := NewTranscripts(f.store, uuid.New())
-	require.False(t, other.KeepsTranscripts(t.Context(), f.project))
-	offList := uuid.New()
-	f.insert(t, other, offList)
-	for _, id := range []uuid.UUID{unlisted, offList} {
+	other := shadowTranscripts(t, f.store, uuid.New())
+	require.False(t, other.KeepsTranscripts(t.Context(), f.db, f.project))
+	otherID := uuid.New()
+	f.insert(t, other, otherID)
+	for _, id := range []uuid.UUID{plainID, otherID} {
 		_, err := fixturerepo.New(f.db).MessageMetadata(t.Context(), id)
 		require.NoError(t, err, "every mode writes the metadata")
 		_, err = f.store.Load(t.Context(), f.org, f.project, id)
-		require.ErrorIs(t, err, ErrNotFound, "a project off the list seals nothing")
+		require.ErrorIs(t, err, ErrNotFound, "a plaintext project seals nothing")
 	}
 
-	enabled := NewTranscripts(f.store, f.project)
-	require.True(t, enabled.KeepsTranscripts(t.Context(), f.project))
+	enabled := shadowTranscripts(t, f.store, f.project)
+	require.True(t, enabled.KeepsTranscripts(t.Context(), f.db, f.project))
 	sealed := uuid.New()
 	written = f.insert(t, enabled, sealed)
 	require.Equal(t, "sensitive example", written.Content, "shadow mode keeps the plaintext")
@@ -149,7 +149,7 @@ func TestUpdateChatMessageKeepsEveryCopyCurrent(t *testing.T) {
 	id := uuid.New()
 	f.add(t, id)
 	f.capture(t, id)
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 
 	changed, err := f.updateBody(t, transcripts, f.chat, id, setNotes("changed note"))
 	require.NoError(t, err)
@@ -248,7 +248,7 @@ func TestUpdateChatMessageStartsFromTheTranscriptOrThePlaintext(t *testing.T) {
 			id := uuid.New()
 			f.add(t, id)
 			tc.prepare(f, id)
-			changed, err := f.updateBody(t, NewTranscripts(f.store, f.project), f.chat, id, setNotes("note"))
+			changed, err := f.updateBody(t, shadowTranscripts(t, f.store, f.project), f.chat, id, setNotes("note"))
 			require.NoError(t, err)
 			require.True(t, changed)
 			opened, err := f.store.Load(ctx, f.org, f.project, id)
@@ -259,12 +259,10 @@ func TestUpdateChatMessageStartsFromTheTranscriptOrThePlaintext(t *testing.T) {
 	}
 }
 
-// Listed projects without a store would silently skip encryption, so building
-// one fails fast. No projects and no store is a valid way to turn it off.
-func TestNewTranscriptsNeedsAStoreForListedProjects(t *testing.T) {
+// Without a store a process keeps every project in plaintext mode.
+func TestNewTranscriptsWithoutAStoreKeepsPlaintext(t *testing.T) {
 	t.Parallel()
-	require.Panics(t, func() { NewTranscripts(nil, uuid.New()) })
-	require.NotPanics(t, func() { require.False(t, NewTranscripts(nil).KeepsTranscripts(t.Context(), uuid.New())) })
+	require.False(t, NewTranscripts(nil).KeepsTranscripts(t.Context(), nil, uuid.New()))
 }
 
 // In encrypted mode the transcript is the only copy of the body: updates start
@@ -274,9 +272,9 @@ func TestEncryptedMode(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	ctx := t.Context()
-	encrypted := NewTranscripts(f.store).WithEncryptedProjects(f.project)
-	require.Equal(t, ModeEncrypted, encrypted.Mode(t.Context(), f.project))
-	require.True(t, encrypted.KeepsTranscripts(t.Context(), f.project))
+	encrypted := encryptedTranscripts(t, f.store, f.project)
+	require.Equal(t, ModeEncrypted, encrypted.Mode(t.Context(), f.db, f.project))
+	require.True(t, encrypted.KeepsTranscripts(t.Context(), f.db, f.project))
 	fixtures := fixturerepo.New(f.db)
 	open := func(id uuid.UUID) (chatrepo.ChatMessage, error) {
 		t.Helper()
@@ -349,17 +347,15 @@ func TestEncryptedMode(t *testing.T) {
 	require.ErrorIs(t, err, ErrMissingTranscript, "a read fails rather than serve the empty plaintext")
 }
 
-// A project is in one mode; only a store can seal, so encrypted mode needs one.
 func TestModes(t *testing.T) {
 	t.Parallel()
 	f := setup(t, false)
 	shadow, other := uuid.New(), uuid.New()
-	transcripts := NewTranscripts(f.store, shadow)
-	require.Equal(t, ModeShadow, transcripts.Mode(t.Context(), shadow))
-	require.Equal(t, ModePlaintext, transcripts.Mode(t.Context(), other))
+	transcripts := shadowTranscripts(t, f.store, shadow)
+	require.Equal(t, ModeShadow, transcripts.Mode(t.Context(), f.db, shadow))
+	require.Equal(t, ModePlaintext, transcripts.Mode(t.Context(), f.db, other))
 	var none *Transcripts
-	require.Equal(t, ModePlaintext, none.Mode(t.Context(), shadow))
-	require.Panics(t, func() { NewTranscripts(nil).WithEncryptedProjects(shadow) })
+	require.Equal(t, ModePlaintext, none.Mode(t.Context(), f.db, shadow))
 }
 
 // insert stores one message through InsertChatMessages in its own
@@ -394,7 +390,7 @@ func (f *fixture) insert(t *testing.T, transcripts *Transcripts, id uuid.UUID) r
 func TestInsertRefusesAnotherProjectsMessage(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
-	transcripts := NewTranscripts(f.store, f.project)
+	transcripts := shadowTranscripts(t, f.store, f.project)
 	other := chatrepo.CreateChatMessageParams{ID: uuid.New(), ChatID: f.chat, Role: "user", ProjectID: uuid.New(), Content: "EXAMPLE"}
 	_, err := transcripts.InsertChatMessages(t.Context(), f.db, f.org, f.project, []chatrepo.CreateChatMessageParams{other})
 	require.ErrorIs(t, err, ErrInvalid)
@@ -471,7 +467,7 @@ func TestInsertChatMessagesIsOneCopyPerBatch(t *testing.T) {
 			require.NoError(t, tx.Commit(ctx))
 
 			require.Equal(t, 1, log.copies)
-			require.Equal(t, tc.queries, log.names)
+			require.Equal(t, append([]string{"GetMode"}, tc.queries...), log.names)
 		})
 	}
 }
