@@ -4858,6 +4858,8 @@ CREATE TABLE IF NOT EXISTS remote_session_clients (
          WHEN organization_id IS NOT NULL THEN 'organization:' || organization_id
          ELSE 'global' END
   ) STORED,
+  -- Process credential adapter; credentials never enter this row.
+  managed_credential_source TEXT CHECK (managed_credential_source IS NULL OR managed_credential_source <> ''),
   remote_session_issuer_id uuid NOT NULL,
 
   client_id TEXT NOT NULL,
@@ -5084,6 +5086,8 @@ COMMENT ON COLUMN remote_session_clients.created_at IS '@access: confidential';
 COMMENT ON COLUMN remote_session_clients.updated_at IS '@access: confidential';
 COMMENT ON COLUMN remote_session_clients.deleted_at IS '@access: confidential';
 COMMENT ON COLUMN remote_session_clients.deleted IS '@access: confidential';
+
+COMMENT ON COLUMN remote_session_clients.managed_credential_source IS '@access: confidential';
 
 CREATE UNIQUE INDEX IF NOT EXISTS remote_session_clients_attachment_scope_key
 ON remote_session_clients (id, attachment_scope);

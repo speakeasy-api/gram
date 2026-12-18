@@ -102,7 +102,7 @@ sql:
         out: "../internal/catalogpromotion/repo"
         sql_package: "pgx/v5"
         omit_unused_structs: true
-  - schema: [schema.sql, sqlc_retired_columns.sql]
+  - schema: [schema.sql, sqlc_retired_columns.sql, sqlc_pending_schema.sql]
     queries: ./stub.sql
     engine: postgresql
     database:
@@ -358,7 +358,7 @@ sql:
         sql_package: "pgx/v5"
         omit_unused_structs: true
 
-  - schema: [schema.sql, sqlc_retired_columns.sql]
+  - schema: [schema.sql, sqlc_retired_columns.sql, sqlc_pending_schema.sql]
     queries: ../internal/identityproviderconnections/queries.sql
     engine: postgresql
     gen:
@@ -903,7 +903,7 @@ sql:
         sql_package: "pgx/v5"
         omit_unused_structs: true
 
-  - schema: [schema.sql, sqlc_retired_columns.sql]
+  - schema: [schema.sql, sqlc_retired_columns.sql, sqlc_pending_schema.sql]
     queries:
       - ../internal/remotesessions/queries.sql
       - ../internal/remotesessions/clientsecret_queries.sql

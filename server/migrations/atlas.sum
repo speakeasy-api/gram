@@ -1,4 +1,4 @@
-h1:fIT4uQNscxvBqXwBvGGksQxsdhtURej1U35jDCSbD9s=
+h1:8Svy56NGdou8SR6yn7p1QHVuZ8ocmPo22R9Yq5EBPFM=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -621,3 +621,4 @@ h1:fIT4uQNscxvBqXwBvGGksQxsdhtURej1U35jDCSbD9s=
 20261218094256_chat-transcript-modes.sql h1:vSkLlyJ0rqk731jesEE2e22DwyzsVO3X6VS/lTqjttA=
 20261218094312_chat-transcripts-old-format-index.sql h1:wENKd8+q45dfw/59CmM9f9f4gd3McsPrB7yI4leW6+I=
 20261218174406_platform-mcp-drop-onboarding-records.sql h1:tAZBsGB4pDmSd/pUvb4nAqhoJYSs+H9Diof3T51a4wk=
+20261218184742_remote-session-managed-credential-source.sql h1:3BNjKq/PbqyBbhrxDkFwA2tVMjfqjtf0ELSUg9UyLiU=
