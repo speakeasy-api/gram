@@ -1286,6 +1286,7 @@ func (s *Scanner) scanPolicyEnforce(ctx context.Context, policy repo.RiskPolicy,
 			if nativeFindings != nil && !llmMode {
 				promptInjectionFindings = nativeFindings[ra.SourcePromptInjection]
 			} else {
+				markLLMAwaited(ctx)
 				scanStarted := time.Now()
 				judgeMessage := judgemessage.New(messageType, toolName, text)
 				judgeMessage.AnchorID = baseProvenance.ChatMessageID
@@ -1384,6 +1385,9 @@ func (s *Scanner) scanPromptPolicy(ctx context.Context, policy repo.RiskPolicy, 
 	var scanResult scanners.Result
 	var verdict *promptpolicy.Verdict
 	if s.promptPolicy != nil {
+		if strings.TrimSpace(prompt) != "" {
+			markLLMAwaited(ctx)
+		}
 		// text is the type-appropriate body the hook layer already flattened:
 		// the prompt for user messages, tool-input JSON for tool_request,
 		// tool-output JSON for tool_response.
@@ -1549,6 +1553,27 @@ func (s *Scanner) dispatchEnforcementLanes(ctx context.Context, request Realtime
 	}
 	if outcome.Truncated {
 		trace.SpanFromContext(ctx).SetAttributes(attr.RiskEnforcementTruncated(true))
+	}
+	// The prompt-injection cascade, prompt-based judges and the LLM analyzer
+	// are model-backed. One counts once the request waited on it: it replied
+	// or ran out the deadline, not when its publish failed. The detached
+	// compared lane runs in shadow fail mode and never counts, since
+	// enforcement does not wait for it.
+	for _, lane := range lanes {
+		switch lane.Scanner {
+		case riskv1.EnforcementScanner_ENFORCEMENT_SCANNER_PROMPT_INJECTION, riskv1.EnforcementScanner_ENFORCEMENT_SCANNER_JUDGE:
+		case riskv1.EnforcementScanner_ENFORCEMENT_SCANNER_LLM_ANALYZER:
+			if plan.llmFailMode == failModeShadow {
+				continue
+			}
+		default:
+			continue
+		}
+		laneErr := outcome.Failed[lane]
+		if outcome.ByLane[lane] != nil || errors.Is(laneErr, context.DeadlineExceeded) || (laneErr == nil && outcome.Deadline) {
+			markLLMAwaited(ctx)
+			break
+		}
 	}
 
 	for _, lane := range nativeLanes {
