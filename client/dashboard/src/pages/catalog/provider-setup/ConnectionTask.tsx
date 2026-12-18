@@ -11,7 +11,8 @@ const usesAutomaticRegistration = (provider: string) =>
   provider === "greenhouse" ||
   provider === "airtable" ||
   provider === "hackerrank" ||
-  provider === "omni";
+  provider === "omni" ||
+  provider === "pendo";
 
 function LiveConnectionError() {
   const { s, live } = useSetup();
@@ -70,6 +71,18 @@ function LiveConnectionError() {
               : live.recovery === "signin"
                 ? "sign out of Omni, sign in to the intended organization, confirm it on Omni’s authorization page, and then sign in again before retrying the connection test."
                 : "retry the connection test."}
+          </p>
+        </>
+      )}
+      {s.provider === "pendo" && (
+        <>
+          <Correction step="region">Review Pendo region</Correction>
+          {" · "}
+          <Correction step="access">Review Pendo access</Correction>
+          <p>
+            Ask a subscription admin to confirm that read-only MCP tools are on
+            and write tools are off, then sign in again and retry the connection
+            test. The test lists tools without invoking them.
           </p>
         </>
       )}

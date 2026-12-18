@@ -7,6 +7,7 @@ import type { McpServer } from "@gram/client/models/components/mcpserver";
 import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
 import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
 import { netSuiteSelectionForUrl } from "@/pages/catalog/provider-setup/netsuite";
+import { pendoSelectionForUrl } from "@/pages/catalog/provider-setup/pendo";
 import { snowflakeSelectionForUrl } from "@/pages/catalog/provider-setup/snowflake";
 import {
   salesforceSelectionForUrl,
@@ -41,6 +42,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     airtable: ["com.airtable/mcp"],
     hackerrank: ["com.hackerrank/mcp"],
     omni: ["co.omni/mcp"],
+    pendo: ["io.pendo/mcp"],
     bigquery: ["com.googleapis.bigquery/mcp"],
     "compute-engine": ["com.googleapis.compute/mcp"],
   };
@@ -105,6 +107,7 @@ export function setupProviderForUrl(
       return "github";
     if (url.origin === "https://mcp.airtable.com" && path === "/mcp")
       return "airtable";
+    if (pendoSelectionForUrl(value)) return "pendo";
     if (
       url.origin === "https://bigquery.googleapis.com" &&
       url.pathname === "/mcp"
@@ -243,6 +246,13 @@ export function saveProviderProgress(key: string, state: State): void {
                 sourceFingerprint: state.sourceFingerprint,
               }
             : {}),
+          ...(state.provider === "pendo"
+            ? {
+                pendoRegion: state.values.pendoRegion,
+                configurationPending: state.configChanged,
+                sourceFingerprint: state.sourceFingerprint,
+              }
+            : {}),
           ...(state.provider === "okta"
             ? {
                 oktaOrg: state.values.oktaOrg,
@@ -291,7 +301,7 @@ export function loadProviderProgress(
 ): State {
   const initial = initialState(provider);
   Object.assign(initial.values, defaults);
-  if (["snowflake", "okta", "bamboohr", "netsuite"].includes(provider))
+  if (["snowflake", "okta", "bamboohr", "netsuite", "pendo"].includes(provider))
     initial.sourceFingerprint = sourceFingerprint;
   if (provider === "salesforce") {
     initial.sourceFingerprint = sourceFingerprint;
@@ -325,7 +335,8 @@ export function loadProviderProgress(
         provider === "snowflake" ||
         provider === "okta" ||
         provider === "bamboohr" ||
-        provider === "netsuite") &&
+        provider === "netsuite" ||
+        provider === "pendo") &&
       !!defaults &&
       !!sourceFingerprint &&
       (!("sourceFingerprint" in values) ||
@@ -403,6 +414,20 @@ export function loadProviderProgress(
         savedAccountId.length <= 2048
       )
         initial.values.netSuiteAccountId = savedAccountId;
+    }
+    if (provider === "pendo") {
+      initial.configChanged =
+        !changedSource &&
+        "configurationPending" in values &&
+        values.configurationPending === true;
+      const savedRegion = (values as Record<string, unknown>).pendoRegion;
+      if (
+        !changedSource &&
+        (!defaults || !sourceFingerprint || initial.configChanged) &&
+        typeof savedRegion === "string" &&
+        ["us", "us1", "eu", "japan", "australia"].includes(savedRegion)
+      )
+        initial.values.pendoRegion = savedRegion;
     }
     if (provider === "bamboohr") {
       initial.configChanged =

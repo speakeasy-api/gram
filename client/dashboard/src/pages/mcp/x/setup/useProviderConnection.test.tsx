@@ -145,7 +145,8 @@ function mount(
           provider === "snowflake" ||
           provider === "okta" ||
           provider === "bamboohr" ||
-          provider === "netsuite"
+          provider === "netsuite" ||
+          provider === "pendo"
           ? currentSource
           : undefined,
         onConfigured,
@@ -3064,6 +3065,113 @@ describe("Airtable DCR recovery", () => {
     expect(result.current.error).toMatch(/set Availability to Enabled/);
     expect(result.current.state.step).toBe("access");
     expect(mocks.commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("Pendo regional automatic registration", () => {
+  const source = {
+    url: "https://app.pendo.io/mcp/v0/shttp",
+    instanceUrl: "",
+  };
+
+  function pendingEuState(): Partial<State> {
+    const state = initialState("pendo");
+    return {
+      step: "access",
+      values: { ...state.values, pendoRegion: "eu" },
+      configChanged: true,
+    };
+  }
+
+  it("saves the selected region before requiring its destination credential", async () => {
+    mocks.remote.mockResolvedValue({ id: "upstream", url: source.url });
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://app.pendo.io",
+          remoteSessionClientId: "pendo-us-cimd",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [{ enabled: true, remoteSessionClientId: "pendo-us-cimd" }],
+    });
+
+    const { result } = mount("pendo", pendingEuState(), source);
+    await waitFor(() => expect(mocks.associations).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(result.current.state.sourceFingerprint).toBeTruthy(),
+    );
+    act(() => result.current.next());
+    await waitFor(() => expect(mocks.updateRemote).toHaveBeenCalledOnce());
+
+    expect(mocks.updateRemote).toHaveBeenCalledWith({
+      updateServerForm: {
+        id: "upstream",
+        url: "https://app.eu.pendo.io/mcp/v0/shttp",
+      },
+    });
+    await waitFor(() => expect(result.current.recovery).toBe("settings"));
+    expect(result.current.error).toMatch(/credential whose issuer matches/);
+    expect(result.current.state.step).toBe("access");
+  });
+
+  it("keeps the pending region through credential hydration and reload until saving", async () => {
+    const key = "pendo-pending-region-hydration";
+    mocks.remote.mockResolvedValue({ id: "upstream", url: source.url });
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://app.eu.pendo.io",
+          remoteSessionClientId: "pendo-cimd",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [{ enabled: true, remoteSessionClientId: "pendo-cimd" }],
+    });
+    mocks.client.mockResolvedValue({
+      id: "pendo-cimd",
+      clientId: "https://platform.example/cimd/pendo",
+      clientIdMetadataUri: "https://platform.example/cimd/pendo",
+      tokenEndpointAuthMethod: "none",
+      scope: [],
+    });
+    const first = mount("pendo", pendingEuState(), source);
+
+    await waitFor(() => expect(first.result.current.state.saved).toBe(true));
+    await waitFor(() =>
+      expect(first.result.current.state.sourceFingerprint).toBeTruthy(),
+    );
+    expect(first.result.current.state.configChanged).toBe(true);
+    saveProviderProgress(key, first.result.current.state);
+    const fingerprint = first.result.current.state.sourceFingerprint;
+    first.unmount();
+
+    const reopened = mount(
+      "pendo",
+      loadProviderProgress("pendo", key, { pendoRegion: "us" }, fingerprint),
+      source,
+    );
+    await waitFor(() => expect(reopened.result.current.state.saved).toBe(true));
+    expect(reopened.result.current.state.values.pendoRegion).toBe("eu");
+    expect(reopened.result.current.state.configChanged).toBe(true);
+
+    act(() => reopened.result.current.next());
+    await waitFor(() =>
+      expect(reopened.result.current.state.step).toBe("test"),
+    );
+    expect(mocks.updateRemote).toHaveBeenCalledExactlyOnceWith({
+      updateServerForm: {
+        id: "upstream",
+        url: "https://app.eu.pendo.io/mcp/v0/shttp",
+      },
+    });
+    expect(mocks.commit).not.toHaveBeenCalled();
+    expect(mocks.probe).not.toHaveBeenCalled();
+    sessionStorage.removeItem(key);
   });
 });
 

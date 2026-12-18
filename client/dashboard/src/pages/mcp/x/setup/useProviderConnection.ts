@@ -31,6 +31,10 @@ import {
   bigQueryOAuth,
 } from "@/pages/catalog/provider-setup/bigquery";
 import {
+  pendoConnection,
+  pendoSelectionForUrl,
+} from "@/pages/catalog/provider-setup/pendo";
+import {
   COMPUTE_ENGINE_SCOPE,
   computeEngineOAuth,
 } from "@/pages/catalog/provider-setup/compute-engine";
@@ -87,7 +91,8 @@ const usesAutomaticRegistration = (provider: State["provider"]) =>
   provider === "greenhouse" ||
   provider === "airtable" ||
   provider === "hackerrank" ||
-  provider === "omni";
+  provider === "omni" ||
+  provider === "pendo";
 
 const sameScopes = (
   left: readonly string[] | undefined,
@@ -199,7 +204,8 @@ type SelectedProviderConnection =
   | ReturnType<typeof snowflakeConnection>
   | ReturnType<typeof oktaConnection>
   | ReturnType<typeof bambooHRConnection>
-  | ReturnType<typeof netSuiteConnection>;
+  | ReturnType<typeof netSuiteConnection>
+  | ReturnType<typeof pendoConnection>;
 function selectedProviderConnection(
   provider: State["provider"],
   values: State["values"],
@@ -215,6 +221,8 @@ function selectedProviderConnection(
       return snowflakeConnection(values);
     case "salesforce":
       return salesforceConnection(values);
+    case "pendo":
+      return pendoConnection(values);
     case "airtable":
     case "hackerrank":
     case "omni":
@@ -273,6 +281,8 @@ function providerOAuthConfig(
       return bigQueryOAuth;
     case "compute-engine":
       return computeEngineOAuth;
+    case "pendo":
+      return pendoConnection({ pendoRegion: "us" })!;
     case "airtable":
     case "hackerrank":
     case "omni":
@@ -307,6 +317,8 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return ["mcp:hrw"];
     case "omni":
       return ["mcp:access"];
+    case "pendo":
+      return [];
     case "greenhouse":
       return ["greenhouse:mcp_client"];
     case "lattice":
@@ -335,6 +347,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "hackerrank":
       return ["none"];
     case "omni":
+    case "pendo":
       return ["none", "client_secret_post"];
     case "github":
     case "slack":
@@ -363,6 +376,8 @@ function sourceValues(
         ...salesforceSelectionForUrl(source.url),
         instanceUrl: source.instanceUrl ?? "",
       };
+    case "pendo":
+      return pendoSelectionForUrl(source.url) ?? {};
     case "airtable":
     case "hackerrank":
     case "omni":
@@ -439,6 +454,7 @@ export function useProviderConnection(
     "okta",
     "bamboohr",
     "netsuite",
+    "pendo",
   ].includes(providerKey);
   const selectedConnection = selectedProviderConnection(providerKey, s.values);
   const config = providerOAuthConfig(s, selectedConnection);
@@ -694,15 +710,18 @@ export function useProviderConnection(
       }
     }
     hydrated.current = true;
+    const sourceChanged =
+      configurableSource &&
+      !!selectedConnection &&
+      (selectedConnection.url !== appliedSource.current?.url ||
+        ("instanceUrl" in selectedConnection
+          ? (selectedConnection.instanceUrl ?? "")
+          : "") !== (appliedSource.current?.instanceUrl ?? ""));
     if (
       status.data &&
       (!configurableSource ||
-        (!s.configChanged &&
-          selectedConnection &&
-          selectedConnection.url === appliedSource.current?.url &&
-          ("instanceUrl" in selectedConnection
-            ? (selectedConnection.instanceUrl ?? "")
-            : "") === (appliedSource.current?.instanceUrl ?? "")))
+        (providerKey === "pendo" && !!selectedConnection) ||
+        (!s.configChanged && selectedConnection && !sourceChanged))
     ) {
       if (providerKey === "slack" && !s.accessChosen)
         dispatch({
@@ -730,7 +749,7 @@ export function useProviderConnection(
           clientCompatible,
         authorized: false,
         tested: false,
-        configChanged: scopeMismatch || !clientCompatible,
+        configChanged: sourceChanged || scopeMismatch || !clientCompatible,
       });
     }
   }, [
@@ -1159,6 +1178,25 @@ export function useProviderConnection(
 
   const save = async () => {
     if (activeSave.current !== null) return;
+    const run = generation.current;
+    // Persist a pending Pendo region before requiring its region-specific
+    // credential, so identity settings can discover the destination issuer.
+    if (providerKey === "pendo" && s.configChanged && !s.saved) {
+      setPhase("saving");
+      try {
+        await prepareProviderSource(run, true);
+      } catch {
+        if (generation.current === run)
+          fail(
+            "save",
+            `Couldn’t save the ${name} connection. Review the selected region and try again.`,
+            "settings",
+          );
+        return;
+      } finally {
+        if (generation.current === run) setPhase("idle");
+      }
+    }
     // Automatic registration is owned by the install and credential flows.
     // These wizards only reuse a matching enabled client; they never create one.
     if (usesAutomaticRegistration(providerKey) && !s.saved) {
@@ -1175,11 +1213,12 @@ export function useProviderConnection(
               ? "HackerRank automatic registration is not ready. Open identity settings and turn on the matching HackerRank credential, or add one with Dynamic Client Registration (DCR), then return to Setup."
               : providerKey === "omni"
                 ? "Omni automatic registration is not ready. Open identity settings and turn on the matching Omni credential, or add one with Client ID Metadata Document (CIMD) or Dynamic Client Registration (DCR), then return to Setup."
-                : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
+                : providerKey === "pendo"
+                  ? "Pendo automatic registration is not ready. Open identity settings and turn on a credential whose issuer matches the selected Pendo region, or add one with Client ID Metadata Document (CIMD), then return to Setup."
+                  : "Greenhouse automatic setup is not ready. Open identity settings and turn on the matching Greenhouse credential. If none exists, add a credential there, then return to Setup.";
       fail("save", message, "settings");
       return;
     }
-    const run = generation.current;
     if (s.saved && !s.values.clientId && !s.values.clientSecret) {
       if (usesAutomaticRegistration(providerKey)) {
         let current;
@@ -1204,6 +1243,22 @@ export function useProviderConnection(
             "availability",
           );
           return;
+        }
+      }
+      if (configurableSource) {
+        setPhase("saving");
+        try {
+          await prepareProviderSource(run, true);
+        } catch {
+          if (generation.current === run)
+            fail(
+              "save",
+              `Couldn’t save the ${name} connection. Review the selected region and try again.`,
+              "settings",
+            );
+          return;
+        } finally {
+          if (generation.current === run) setPhase("idle");
         }
       }
       if (onConfigured) {
@@ -1601,7 +1656,8 @@ export function useProviderConnection(
       ((providerKey === "clay" ||
         providerKey === "airtable" ||
         providerKey === "hackerrank" ||
-        providerKey === "omni") &&
+        providerKey === "omni" ||
+        providerKey === "pendo") &&
         s.step === "access") ||
       (providerKey === "greenhouse" && s.step === "client")
     )

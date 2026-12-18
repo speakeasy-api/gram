@@ -31,6 +31,7 @@ export type Provider =
   | "airtable"
   | "hackerrank"
   | "omni"
+  | "pendo"
   | "bigquery"
   | "compute-engine";
 export const names = {
@@ -47,6 +48,7 @@ export const names = {
   airtable: "Airtable",
   hackerrank: "HackerRank",
   omni: "Omni",
+  pendo: "Pendo",
   bigquery: "Google BigQuery",
   "compute-engine": "Google Compute Engine",
 };
@@ -56,6 +58,7 @@ const defaultValues = {
   netSuiteAccountId: "",
   bambooHRSubdomain: "",
   bambooHREntityScopes: "employees",
+  pendoRegion: "us",
   oktaAppType: "web",
   integration: "native",
   environment: "production",
@@ -144,6 +147,13 @@ export function steps(s: State): { id: string; title: string }[] {
       { id: "organization", title: "BambooHR account" },
       { id: "app", title: "Create OAuth app" },
       { id: "credentials", title: "Enter app credentials" },
+      { id: "test", title: "Connect and test" },
+    ];
+  if (s.provider === "pendo")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "region", title: "Choose Pendo region" },
+      { id: "access", title: "Enable read-only MCP" },
       { id: "test", title: "Connect and test" },
     ];
   if (s.provider === "airtable")
@@ -434,16 +444,22 @@ export function reduce(s: State, a: Action): State {
       return {
         ...s,
         values: {
-          ...(["snowflake", "okta", "bamboohr", "netsuite"].includes(s.provider)
+          ...(["snowflake", "okta", "bamboohr", "netsuite", "pendo"].includes(
+            s.provider,
+          )
             ? defaultValues
             : s.values),
           ...a.values,
           clientId: "",
           clientSecret: "",
         },
-        configChanged: ["snowflake", "okta", "bamboohr", "netsuite"].includes(
-          s.provider,
-        )
+        configChanged: [
+          "snowflake",
+          "okta",
+          "bamboohr",
+          "netsuite",
+          "pendo",
+        ].includes(s.provider)
           ? false
           : s.configChanged,
         sourceFingerprint: a.sourceFingerprint,
@@ -464,6 +480,7 @@ export function reduce(s: State, a: Action): State {
           ["oktaOrg", "oktaAppType"].includes(a.field)) ||
         (s.provider === "bamboohr" && a.field === "bambooHRSubdomain") ||
         (s.provider === "netsuite" && a.field === "netSuiteAccountId") ||
+        (s.provider === "pendo" && a.field === "pendoRegion") ||
         (s.provider === "snowflake" &&
           [
             "host",
@@ -511,7 +528,9 @@ export function reduce(s: State, a: Action): State {
         (s.provider === "salesforce" ||
           connectionChange ||
           (s.provider === "bamboohr" && a.field === "bambooHREntityScopes") ||
-          (["snowflake", "okta", "bamboohr", "netsuite"].includes(s.provider) &&
+          (["snowflake", "okta", "bamboohr", "netsuite", "pendo"].includes(
+            s.provider,
+          ) &&
             credentialChange)) &&
         a.source !== "configuration"
       )

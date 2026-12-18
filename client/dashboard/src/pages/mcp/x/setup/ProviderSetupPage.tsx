@@ -9,6 +9,7 @@ import { invalidateAllMetaMcpMembers } from "@gram/client/react-query/metaMcpMem
 import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
 import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
 import { netSuiteSelectionForUrl } from "@/pages/catalog/provider-setup/netsuite";
+import { pendoSelectionForUrl } from "@/pages/catalog/provider-setup/pendo";
 import { Button } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Alert";
 import { SetupBody } from "@/pages/catalog/provider-setup/SetupBody";
@@ -123,6 +124,16 @@ export function ProviderSetupPage({
         mcpServer={mcpServer}
         overviewHref={overview}
         initialValues={bambooHRSelectionForUrl(remote.data?.url) ?? undefined}
+      />
+    );
+  if (provider === "pendo")
+    return (
+      <ProviderSetupFlow
+        provider="pendo"
+        serverUrl={remote.data?.url ?? ""}
+        mcpServer={mcpServer}
+        overviewHref={overview}
+        initialValues={pendoSelectionForUrl(remote.data?.url) ?? undefined}
       />
     );
   if (provider === "salesforce")
@@ -286,7 +297,8 @@ function RetainedProviderSetup({
         provider === "snowflake" ||
         provider === "okta" ||
         provider === "bamboohr" ||
-        provider === "netsuite"
+        provider === "netsuite" ||
+        provider === "pendo"
         ? providerSourceFingerprint(mcpServer.remoteMcpServerId, {
             url: serverUrl,
             instanceUrl: sourceInstance,

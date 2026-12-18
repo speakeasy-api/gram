@@ -18,6 +18,12 @@ export const setupPlanCopy = {
     requirements:
       "You’ll need an Omni Organization Admin to enable AI, the MCP server, and Omni Agent for query and AI tools. Each person signs in with their own Omni account and permissions.",
   },
+  pendo: {
+    introduction:
+      "We’ll choose your Pendo region, enable read-only MCP access, sign in, and test the connection.",
+    requirements:
+      "You’ll need a Pendo subscription admin to enable read-only MCP access. Each person signs in with their own Pendo account and existing permissions.",
+  },
   hackerrank: {
     introduction:
       "We’ll confirm that HackerRank has enabled MCP access, sign in, and test the connection.",
@@ -161,6 +167,7 @@ export function taskTitle(s: State): string {
       "airtable",
       "hackerrank",
       "omni",
+      "pendo",
       "netsuite",
       "bigquery",
       "compute-engine",

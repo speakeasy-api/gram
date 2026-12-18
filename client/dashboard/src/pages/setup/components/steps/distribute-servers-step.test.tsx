@@ -159,6 +159,35 @@ describe("DistributeServersStep", () => {
     },
   );
 
+  it("excludes Pendo from automatic onboarding until region selection is supported", () => {
+    serverState.catalog.data.servers = [
+      {
+        registryId: "registry-1",
+        registrySpecifier: "io.pendo/mcp",
+        title: "Pendo",
+        description: "Pendo description",
+        supportsDcr: true,
+        remotes: [
+          {
+            url: "https://app.pendo.io/mcp/v0/shttp",
+            transportType: "streamable-http",
+          },
+          {
+            url: "https://app.eu.pendo.io/mcp/v0/shttp",
+            transportType: "streamable-http",
+          },
+        ],
+      },
+    ];
+
+    renderStep(() => {});
+
+    expect(screen.queryByRole("button", { name: /Pendo/ })).toBeNull();
+    expect(
+      screen.getByText("No auto-configurable servers available."),
+    ).toBeTruthy();
+  });
+
   it("keeps Vanta out of onboarding until a region can be selected", () => {
     serverState.catalog.data.servers = [
       {

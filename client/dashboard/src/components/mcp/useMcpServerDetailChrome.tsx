@@ -610,6 +610,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   airtable: "Airtable",
   hackerrank: "HackerRank",
   omni: "Omni",
+  pendo: "Pendo",
   clay: "Clay",
   greenhouse: "Greenhouse",
   slack: "Slack",

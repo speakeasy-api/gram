@@ -1,0 +1,40 @@
+{
+  "server": {
+    "name": "io.pendo/mcp",
+    "title": "Pendo",
+    "description": "Pendo's hosted MCP server for product analytics, guides, and visitor data.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.pendo.io",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://app.pendo.io/mcp/v0/shttp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://us1.app.pendo.io/mcp/v0/shttp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://app.eu.pendo.io/mcp/v0/shttp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://app.jpn.pendo.io/mcp/v0/shttp"
+      },
+      {
+        "type": "streamable-http",
+        "url": "https://app.au.pendo.io/mcp/v0/shttp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/pendo",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}

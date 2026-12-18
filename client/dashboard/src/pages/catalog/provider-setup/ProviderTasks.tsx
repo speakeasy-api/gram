@@ -6,6 +6,7 @@ import {
 import { AirtableTask } from "./AirtableTask";
 import { HackerRankTask } from "./HackerRankTask";
 import { OmniTask } from "./OmniTask";
+import { PendoTask } from "./PendoTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
 import { BambooHRTask } from "./BambooHRTask";
 import { NetSuiteTask, NetSuiteCredentialInstructions } from "./NetSuiteTask";
@@ -104,13 +105,15 @@ function credentialInstructions(
     | "bamboohr"
     | "airtable"
     | "hackerrank"
-    | "omni",
+    | "omni"
+    | "pendo",
   existing: boolean,
 ): ReactNode[] {
   if (
     provider === "airtable" ||
     provider === "hackerrank" ||
-    provider === "omni"
+    provider === "omni" ||
+    provider === "pendo"
   )
     return [];
   if (provider === "bamboohr")
@@ -173,7 +176,8 @@ function credentialInstructions(
 function Credentials() {
   const { s, dispatch, live } = useSetup();
   const saved = s.saved;
-  if (s.provider === "clay" || s.provider === "omni") return null;
+  if (s.provider === "clay" || s.provider === "omni" || s.provider === "pendo")
+    return null;
   return (
     <>
       {s.provider === "netsuite" && s.errors.netSuiteAccountId && (
@@ -774,6 +778,7 @@ export function ProviderTask({
   if (s.provider === "airtable") return <AirtableTask />;
   if (s.provider === "hackerrank") return <HackerRankTask />;
   if (s.provider === "omni") return <OmniTask />;
+  if (s.provider === "pendo") return <PendoTask />;
   if (s.provider === "okta") return <OktaTask />;
   if (s.provider === "netsuite") return <NetSuiteTask />;
   if (s.provider === "bamboohr") return <BambooHRTask />;

@@ -63,6 +63,7 @@ function serverKey(server: CatalogServer): string {
 function supportsOnboardingDistribution(server: CatalogServer): boolean {
   return (
     server.registrySpecifier !== "com.vanta/mcp" &&
+    server.registrySpecifier !== "io.pendo/mcp" &&
     supportsAutomaticOAuth(server)
   );
 }

@@ -10,6 +10,7 @@ import {
   providerProgressKey,
   providerSourceFingerprint,
   guidedSetupStatus,
+  catalogServerHasGuidedSetup,
 } from "./provider-setup";
 
 describe("Google Compute Engine setup routing", () => {
@@ -1015,6 +1016,85 @@ describe("Airtable guided setup routing", () => {
     const airtable = providerProgressKey("airtable", "u", "o", "p", "s");
     const slack = providerProgressKey("slack", "u", "o", "p", "s");
     expect(airtable).not.toBe(slack);
+  });
+});
+
+describe("Pendo source-bound progress", () => {
+  const us = { url: "https://app.pendo.io/mcp/v0/shttp" };
+  const baseline = providerSourceFingerprint("upstream", us);
+
+  it("retains a pending regional choice for the same source", () => {
+    const state = initialState("pendo");
+    state.sourceFingerprint = baseline;
+    state.values.pendoRegion = "eu";
+    state.configChanged = true;
+    state.step = "access";
+    saveProviderProgress("pendo-pending", state);
+
+    const restored = loadProviderProgress(
+      "pendo",
+      "pendo-pending",
+      { pendoRegion: "us" },
+      baseline,
+    );
+    expect(restored.values.pendoRegion).toBe("eu");
+    expect(restored.step).toBe("access");
+    expect(restored.configChanged).toBe(true);
+  });
+
+  it("uses the current region when the source changes outside setup", () => {
+    const state = initialState("pendo");
+    state.sourceFingerprint = baseline;
+    state.values.pendoRegion = "eu";
+    state.configChanged = true;
+    state.step = "access";
+    saveProviderProgress("pendo-stale", state);
+
+    const australia = { url: "https://app.au.pendo.io/mcp/v0/shttp" };
+    const restored = loadProviderProgress(
+      "pendo",
+      "pendo-stale",
+      { pendoRegion: "australia" },
+      providerSourceFingerprint("upstream", australia),
+    );
+    expect(restored.values.pendoRegion).toBe("australia");
+    expect(restored.step).toBe("region");
+    expect(restored.done).toEqual([]);
+  });
+});
+
+describe("Pendo guided setup routing", () => {
+  it("keeps a single Pendo region available to the catalogue guided install", () => {
+    const server = {
+      registrySpecifier: "io.pendo/mcp",
+      remotes: [
+        {
+          url: "https://app.eu.pendo.io/mcp/v0/shttp",
+          transportType: "streamable-http",
+        },
+      ],
+    } as Parameters<typeof catalogServerHasGuidedSetup>[0];
+
+    expect(catalogServerHasGuidedSetup(server)).toBe(true);
+  });
+
+  it("matches the catalogue entry and all exact regional endpoints", () => {
+    expect(setupProviderForEntry("io.pendo/mcp")).toBe("pendo");
+    for (const url of [
+      "https://app.pendo.io/mcp/v0/shttp",
+      "https://us1.app.pendo.io/mcp/v0/shttp",
+      "https://app.eu.pendo.io/mcp/v0/shttp",
+      "https://app.jpn.pendo.io/mcp/v0/shttp",
+      "https://app.au.pendo.io/mcp/v0/shttp",
+    ])
+      expect(setupProviderForUrl(url)).toBe("pendo");
+    for (const url of [
+      "https://app.pendo.io/mcp/v0/shttp/",
+      "https://app.pendo.io/mcp/v0/shttp?x=1",
+      "http://app.pendo.io/mcp/v0/shttp",
+      "https://evil.example/mcp/v0/shttp",
+    ])
+      expect(setupProviderForUrl(url)).toBeNull();
   });
 });
 
