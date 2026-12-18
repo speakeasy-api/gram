@@ -1,0 +1,20 @@
+{
+  "server": {
+    "name": "com.x.docs/mcp",
+    "title": "X Docs",
+    "description": "X's hosted MCP server for searching and reading X API documentation.",
+    "version": "1.0.0",
+    "websiteUrl": "https://docs.x.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://docs.x.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/x-docs"
+    }
+  }
+}
