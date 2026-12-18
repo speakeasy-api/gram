@@ -1,0 +1,20 @@
+{
+  "server": {
+    "name": "com.gem/mcp",
+    "title": "Gem",
+    "description": "Gem's hosted MCP server for candidates, jobs, and recruiting analytics.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.gem.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://mcp.gem.com/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.speakeasy.com/docs/ai-control-plane/guides/gem"
+    }
+  }
+}

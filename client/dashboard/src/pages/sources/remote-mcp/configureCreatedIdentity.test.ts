@@ -84,6 +84,48 @@ describe("configureCreatedRemoteMcpIdentity", () => {
     ).toEqual(expect.objectContaining({ registrationMethod: "dcr" }));
   });
 
+  it("forces public-client DCR for Gem catalogue installs", async () => {
+    mocks.discover.mockResolvedValueOnce({
+      available: true,
+      metadata: {
+        authorizationServers: ["https://www.gem.com"],
+        scopesSupported: ["openid", "email", "profile"],
+      },
+    });
+    mocks.fetchIssuer.mockResolvedValueOnce({
+      issuer: "https://www.gem.com",
+      authorizationEndpoint: "https://www.gem.com/oauth/mcp/authorize",
+      tokenEndpoint: "https://www.gem.com/oauth/mcp/token",
+      registrationEndpoint: "https://www.gem.com/oauth/mcp/register",
+      clientIdMetadataDocumentSupported: false,
+      tokenEndpointAuthMethodsSupported: ["none"],
+      codeChallengeMethodsSupported: ["S256"],
+    });
+
+    const result = await configureCreatedRemoteMcpIdentity({
+      client,
+      remoteMcpServer: {
+        ...remoteServer(),
+        catalogueEntry: "com.gem/mcp",
+        url: "https://mcp.gem.com/mcp",
+      },
+      mcpServer: mcpServer(),
+      identityMode: "user",
+    });
+
+    expect(result.status).toBe("configured");
+    expect(
+      mocks.commit.mock.calls[0]![0].commitServerIdentityConfigurationForm,
+    ).toEqual(
+      expect.objectContaining({
+        registrationMethod: "dcr",
+        clientConfiguration: expect.objectContaining({
+          tokenEndpointAuthMethod: "none",
+        }),
+      }),
+    );
+  });
+
   it("forces DCR for Airtable's hosted URL without a catalogue entry", async () => {
     const result = await configureCreatedRemoteMcpIdentity({
       client,

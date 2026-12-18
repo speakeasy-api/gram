@@ -40,7 +40,10 @@ type ConfigureCreatedIdentityInput = {
 function preferredRegistrationMethod(
   remoteMcpServer: Pick<RemoteMcpServer, "catalogueEntry" | "url">,
 ): "dcr" | undefined {
-  return isAirtableRemote(remoteMcpServer) ? "dcr" : undefined;
+  return isAirtableRemote(remoteMcpServer) ||
+    remoteMcpServer.catalogueEntry === "com.gem/mcp"
+    ? "dcr"
+    : undefined;
 }
 
 export type ConfigureCreatedIdentityResult =

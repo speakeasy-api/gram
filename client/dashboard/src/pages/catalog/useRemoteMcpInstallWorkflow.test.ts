@@ -476,6 +476,22 @@ describe("useRemoteMcpInstallWorkflow", () => {
     expect(result.current.serverConfigs[0]?.name).toBe("My Server_Governed");
   });
 
+  it("defaults Gem to User Identity", () => {
+    const servers = [
+      makeServer({
+        registrySpecifier: "com.gem/mcp",
+        remotes: [remote("https://mcp.gem.com/mcp")],
+      }),
+    ];
+    const { result } = renderHook(() =>
+      useRemoteMcpInstallWorkflow({ servers }),
+    );
+    if (result.current.phase !== "configure") {
+      throw new Error("unexpected phase");
+    }
+    expect(result.current.serverConfigs[0]?.identityMode).toBe("user");
+  });
+
   it.each([
     "https://mcp.vanta.com/mcp",
     "https://mcp.eu.vanta.com/mcp",

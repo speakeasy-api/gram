@@ -52,7 +52,7 @@ describe("requiresManualSetup", () => {
     ).toBe(true);
   });
 
-  it.each(["com.airtable/mcp", "com.vanta/mcp"])(
+  it.each(["com.airtable/mcp", "com.gem/mcp", "com.vanta/mcp"])(
     "treats %s as automatic despite unprojectable resource metadata",
     (registrySpecifier) => {
       const catalogServer = server(registrySpecifier, false);
