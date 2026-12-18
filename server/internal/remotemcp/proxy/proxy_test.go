@@ -1107,6 +1107,34 @@ func TestProxy_Get_StreamTerminatesOnIdleTimeout(t *testing.T) {
 	require.Contains(t, rr.Body.String(), `"step":0`, "first event must have reached the client before idle terminated the stream")
 }
 
+func TestProxy_Get_UpstreamBreakingOffListenStreamIsNotAFault(t *testing.T) {
+	t.Parallel()
+
+	// Upstream sends headers + one event, then drops the connection mid-body,
+	// as a server resetting the stream does. The client re-opens the listen
+	// stream, so the proxy must end it cleanly rather than report an error.
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprint(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"step\":0}}\n\n")
+		w.(http.Flusher).Flush()
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	p := newProxyForTest(t, upstream.URL)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/mcp/id", http.NoBody)
+	req.Header.Set("Accept", "text/event-stream")
+
+	rr := httptest.NewRecorder()
+	require.NoError(t, p.Get(rr, req), "an upstream breaking off the listen stream is not a proxy fault")
+	require.Contains(t, rr.Body.String(), `"step":0`, "first event must have reached the client before the upstream broke off")
+}
+
 func TestProxy_Post_StreamIdleTimeoutAnswersWithErrorEvent(t *testing.T) {
 	t.Parallel()
 
