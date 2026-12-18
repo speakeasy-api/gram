@@ -8211,6 +8211,52 @@ COMMENT ON COLUMN chat_message_transcripts.updated_at IS '@access: confidential'
 CREATE INDEX IF NOT EXISTS chat_message_transcripts_project_id_idx ON chat_message_transcripts (project_id);
 CREATE INDEX IF NOT EXISTS chat_message_transcripts_organization_id_idx ON chat_message_transcripts (organization_id);
 
+-- Transcripts still in the old format, which a backfill has to seal again. The
+-- index holds only those, so counting a project's old transcripts stays cheap
+-- and the index shrinks to nothing as they are resealed.
+CREATE INDEX IF NOT EXISTS chat_message_transcripts_project_id_source_hash_idx
+ON chat_message_transcripts (project_id)
+WHERE source_hash IS NOT NULL;
+
+-- How a project stores the protected fields of its chat messages. The mode
+-- decides whether they are written to the chat_messages columns, to an encrypted
+-- transcript, or to both. A project with no row is in plaintext mode.
+--
+-- Rows are never soft deleted or deleted by application code, only by the
+-- project delete cascade, and a project only moves from shadow to encrypted.
+-- Losing a row would send the project back to plaintext mode, where an update
+-- leaves its transcripts stale and blank columns read as empty messages. Who
+-- changed the mode is recorded in audit events, not here.
+CREATE TABLE IF NOT EXISTS project_chat_transcript_modes (
+  project_id UUID NOT NULL,
+  organization_id TEXT NOT NULL,
+  -- shadow | encrypted (app-validated).
+  mode TEXT NOT NULL CHECK (mode <> ''),
+  -- When the mode last changed. The move to encrypted waits until every write
+  -- that read the mode before it has ended.
+  mode_changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT project_chat_transcript_modes_pkey PRIMARY KEY (project_id),
+  -- Pins the row to the organization that owns the project. CASCADE rather than
+  -- SET NULL: a mode means nothing without its project.
+  CONSTRAINT project_chat_transcript_modes_organization_id_project_id_fkey FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE CASCADE
+);
+
+COMMENT ON COLUMN project_chat_transcript_modes.project_id IS '@access: confidential';
+COMMENT ON COLUMN project_chat_transcript_modes.organization_id IS '@access: confidential';
+COMMENT ON COLUMN project_chat_transcript_modes.mode IS 'shadow or encrypted. A project with no row is in plaintext mode.
+@access: confidential';
+COMMENT ON COLUMN project_chat_transcript_modes.mode_changed_at IS '@access: confidential';
+COMMENT ON COLUMN project_chat_transcript_modes.created_at IS '@access: confidential';
+COMMENT ON COLUMN project_chat_transcript_modes.updated_at IS '@access: confidential';
+
+-- Lists an organization's projects by mode, and backs the foreign key cascade.
+CREATE INDEX IF NOT EXISTS project_chat_transcript_modes_organization_id_project_id_idx
+ON project_chat_transcript_modes (organization_id, project_id);
+
 -- Provider tool-call IDs of an assistant message, so a tool result can find
 -- the message that issued its call without reading or decrypting tool_calls.
 -- Rewritten whenever the transcript is sealed, from the same snapshot.

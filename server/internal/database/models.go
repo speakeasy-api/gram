@@ -6314,6 +6314,22 @@ type ProjectAllowedOrigin struct {
 	Deleted bool
 }
 
+type ProjectChatTranscriptMode struct {
+	// @access: confidential
+	ProjectID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// shadow or encrypted. A project with no row is in plaintext mode.
+	// @access: confidential
+	Mode string
+	// @access: confidential
+	ModeChangedAt pgtype.Timestamptz
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
+}
+
 type ProjectManagedAssistant struct {
 	// @access: confidential
 	ProjectID uuid.UUID

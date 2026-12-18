@@ -1,4 +1,4 @@
-h1:v03IckzEnfWITIwd/XTnup5bhfWRy9/nTa5bDtq7xZE=
+h1:xhM5MoxPRvtkMsBijVDKemp8ao0xCwtP6iK9u4SPtRY=
 20250502122425_initial-tables.sql h1:Hu3O60/bB4fjZpUay8FzyOjw6vngp087zU+U/wVKn7k=
 20250502130852_initial-indexes.sql h1:oYbnwi9y9PPTqu7uVbSPSALhCY8XF3rv03nDfG4b7mo=
 20250502154250_relax-http-security-fields.sql h1:0+OYIDq7IHmx7CP5BChVwfpF2rOSrRDxnqawXio2EVo=
@@ -618,3 +618,5 @@ h1:v03IckzEnfWITIwd/XTnup5bhfWRy9/nTa5bDtq7xZE=
 20261217213806_organization_email_suppression.sql h1:hM8gUmAdyxwCLJXHVI3K1d1hDgumfj2n8Od0p+V1Y/M=
 20261217213823_trial_email_suppression.sql h1:DInACZtHNNquh3Y4s5th9ATWPbjiBvGkTW3bJYfMd54=
 20261218002633_platform-mcp-server-readiness.sql h1:BrfiBsZ2Knujgj5dbCPxqYxCtwicGg7nFt9hSQENBvw=
+20261218094256_chat-transcript-modes.sql h1:vSkLlyJ0rqk731jesEE2e22DwyzsVO3X6VS/lTqjttA=
+20261218094312_chat-transcripts-old-format-index.sql h1:wENKd8+q45dfw/59CmM9f9f4gd3McsPrB7yI4leW6+I=
