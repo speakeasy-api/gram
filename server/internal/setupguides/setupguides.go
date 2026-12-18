@@ -18,7 +18,7 @@ const (
 	// silently rots. A test pins this constant to go.mod, so a dependency bump
 	// that forgets it fails CI.
 	ModulePath    = "github.com/speakeasy-api/mcp-setup-docs/go"
-	PinnedVersion = "v0.3.17"
+	PinnedVersion = "v0.3.18"
 )
 
 // Guide identifies one published setup guide.
