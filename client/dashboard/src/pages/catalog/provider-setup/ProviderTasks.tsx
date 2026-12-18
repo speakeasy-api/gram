@@ -9,6 +9,7 @@ import { GCAITask } from "./GCAITask";
 import { OmniTask } from "./OmniTask";
 import { ThoughtSpotTask } from "./ThoughtSpotTask";
 import { PendoTask } from "./PendoTask";
+import { PigmentTask } from "./PigmentTask";
 import { OktaTask, OktaCredentialInstructions } from "./OktaTask";
 import { BambooHRTask } from "./BambooHRTask";
 import { NetSuiteTask, NetSuiteCredentialInstructions } from "./NetSuiteTask";
@@ -186,7 +187,12 @@ function Credentials() {
     s.provider === "salesforce" &&
     saved &&
     live.savedTokenEndpointAuthMethod === "none";
-  if (s.provider === "clay" || s.provider === "omni" || s.provider === "pendo")
+  if (
+    s.provider === "clay" ||
+    s.provider === "omni" ||
+    s.provider === "pendo" ||
+    s.provider === "pigment"
+  )
     return null;
   return (
     <>
@@ -804,6 +810,7 @@ export function ProviderTask({
   if (s.provider === "omni") return <OmniTask />;
   if (s.provider === "thoughtspot") return <ThoughtSpotTask />;
   if (s.provider === "pendo") return <PendoTask />;
+  if (s.provider === "pigment") return <PigmentTask />;
   if (s.provider === "okta") return <OktaTask />;
   if (s.provider === "netsuite") return <NetSuiteTask />;
   if (s.provider === "bamboohr") return <BambooHRTask />;

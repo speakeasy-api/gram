@@ -246,6 +246,61 @@ describe("Snowflake setup state", () => {
   );
 });
 
+it("requires callback confirmation again when the Pigment workspace changes", () => {
+  const initial = initialState("pigment");
+  const changed = reduce(
+    {
+      ...initial,
+      saved: true,
+      authorized: true,
+      tested: true,
+      values: {
+        ...initial.values,
+        pigmentWorkspaceUrl: "https://pigment.app/api/mcp/public/first",
+        pigmentCallbackAllowed: "confirmed",
+      },
+    },
+    {
+      type: "field",
+      field: "pigmentWorkspaceUrl",
+      value: "https://pigment.app/api/mcp/public/second",
+    },
+  );
+
+  expect(changed.values.pigmentCallbackAllowed).toBe("");
+  expect(changed.configChanged).toBe(true);
+  expect([changed.saved, changed.authorized, changed.tested]).toEqual([
+    false,
+    false,
+    false,
+  ]);
+});
+
+it("requires callback confirmation again when the callback URL changes", () => {
+  const initial = initialState("pigment");
+  const changed = reduce(
+    {
+      ...initial,
+      values: {
+        ...initial.values,
+        pigmentCallbackUrl: "https://old.example/callback",
+        pigmentCallbackAllowed: "confirmed",
+      },
+    },
+    {
+      type: "field",
+      field: "pigmentCallbackUrl",
+      value: "https://new.example/callback",
+      source: "configuration",
+    },
+  );
+
+  expect(changed.values.pigmentCallbackUrl).toBe(
+    "https://new.example/callback",
+  );
+  expect(changed.values.pigmentCallbackAllowed).toBe("");
+});
+
 it("clears old Snowflake instructions when another editor changes the source", () => {
   const initial = initialState("snowflake");
   const next = reduce(

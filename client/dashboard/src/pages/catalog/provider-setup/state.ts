@@ -1,4 +1,5 @@
 import { salesforceConnection, salesforceMyDomain } from "./salesforce";
+import { pigmentConnection, pigmentWorkspaceUrl } from "./pigment";
 import { oktaConnection, oktaOrg } from "./okta";
 import { netSuiteAccountId, netSuiteConnection } from "./netsuite";
 import {
@@ -34,6 +35,7 @@ export type Provider =
   | "omni"
   | "thoughtspot"
   | "pendo"
+  | "pigment"
   | "bigquery"
   | "compute-engine";
 export const names = {
@@ -53,6 +55,7 @@ export const names = {
   omni: "Omni",
   thoughtspot: "ThoughtSpot",
   pendo: "Pendo",
+  pigment: "Pigment",
   bigquery: "Google BigQuery",
   "compute-engine": "Google Compute Engine",
 };
@@ -63,6 +66,9 @@ const defaultValues = {
   bambooHRSubdomain: "",
   bambooHREntityScopes: "employees",
   pendoRegion: "us",
+  pigmentWorkspaceUrl: "",
+  pigmentCallbackUrl: "",
+  pigmentCallbackAllowed: "",
   oktaAppType: "web",
   integration: "native",
   environment: "production",
@@ -157,6 +163,14 @@ export function steps(s: State): { id: string; title: string }[] {
       { id: "begin", title: "Setup plan" },
       { id: "region", title: "Choose Pendo region" },
       { id: "access", title: "Enable read-only MCP" },
+      { id: "test", title: "Connect and test" },
+    ];
+  if (s.provider === "pigment")
+    return [
+      { id: "begin", title: "Setup plan" },
+      { id: "enable", title: "Enable Pigment MCP" },
+      { id: "workspace", title: "Pigment workspace" },
+      { id: "client", title: "Allow the callback URL" },
       { id: "test", title: "Connect and test" },
     ];
   if (s.provider === "airtable")
@@ -293,11 +307,29 @@ export function ready(s: State): boolean {
         roleAllowed(s.values.accessRole))) &&
     (s.provider !== "salesforce" ||
       (!s.configChanged && !!salesforceConnection(s.values))) &&
+    (s.provider !== "pigment" ||
+      (!s.configChanged &&
+        !!pigmentConnection(s.values) &&
+        s.values.pigmentCallbackAllowed === "confirmed")) &&
     (s.provider !== "github" || orgValid(s))
   );
 }
 export function validate(s: State): State["errors"] {
   const errors: State["errors"] = {};
+  if (s.provider === "pigment") {
+    if (
+      ["workspace", "client", "test"].includes(s.step) &&
+      !pigmentWorkspaceUrl(s.values.pigmentWorkspaceUrl)
+    )
+      errors.pigmentWorkspaceUrl =
+        "Paste the complete generated URL in the form https://pigment.app/api/mcp/public/{id}.";
+    if (
+      ["client", "test"].includes(s.step) &&
+      s.values.pigmentCallbackAllowed !== "confirmed"
+    )
+      errors.pigmentCallbackAllowed =
+        "Confirm that a Pigment administrator saved the callback URL before continuing.";
+  }
   if (s.provider === "bamboohr") {
     if (
       ["organization", "credentials"].includes(s.step) &&
@@ -452,9 +484,14 @@ export function reduce(s: State, a: Action): State {
       return {
         ...s,
         values: {
-          ...(["snowflake", "okta", "bamboohr", "netsuite", "pendo"].includes(
-            s.provider,
-          )
+          ...([
+            "snowflake",
+            "okta",
+            "bamboohr",
+            "netsuite",
+            "pendo",
+            "pigment",
+          ].includes(s.provider)
             ? defaultValues
             : s.values),
           ...a.values,
@@ -467,6 +504,7 @@ export function reduce(s: State, a: Action): State {
           "bamboohr",
           "netsuite",
           "pendo",
+          "pigment",
         ].includes(s.provider)
           ? false
           : s.configChanged,
@@ -489,6 +527,7 @@ export function reduce(s: State, a: Action): State {
         (s.provider === "bamboohr" && a.field === "bambooHRSubdomain") ||
         (s.provider === "netsuite" && a.field === "netSuiteAccountId") ||
         (s.provider === "pendo" && a.field === "pendoRegion") ||
+        (s.provider === "pigment" && a.field === "pigmentWorkspaceUrl") ||
         (s.provider === "snowflake" &&
           [
             "host",
@@ -516,6 +555,12 @@ export function reduce(s: State, a: Action): State {
         ),
       };
       if (
+        s.provider === "pigment" &&
+        a.field === "pigmentCallbackUrl" &&
+        s.values.pigmentCallbackAllowed === "confirmed"
+      )
+        next.values.pigmentCallbackAllowed = "";
+      if (
         a.field === "appChoice" ||
         connectionChange ||
         (s.provider === "salesforce" &&
@@ -530,14 +575,20 @@ export function reduce(s: State, a: Action): State {
         next.values.clientId = "";
         next.values.clientSecret = "";
         next.showSecret = false;
+        if (s.provider === "pigment") next.values.pigmentCallbackAllowed = "";
       }
       if (
         (s.provider === "salesforce" ||
           connectionChange ||
           (s.provider === "bamboohr" && a.field === "bambooHREntityScopes") ||
-          (["snowflake", "okta", "bamboohr", "netsuite", "pendo"].includes(
-            s.provider,
-          ) &&
+          ([
+            "snowflake",
+            "okta",
+            "bamboohr",
+            "netsuite",
+            "pendo",
+            "pigment",
+          ].includes(s.provider) &&
             credentialChange)) &&
         a.source !== "configuration"
       )

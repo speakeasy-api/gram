@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   oktaUrl: "https://example.okta.com/mcp",
   snowflakeUrl:
     "https://example.snowflakecomputing.com/api/v2/databases/APP/schemas/PUBLIC/mcp-servers/MCP",
+  pigmentCallbackAllowed: "",
   initiallyValidated: false,
   initialStep: "test",
   pending: "",
@@ -90,6 +91,7 @@ vi.mock("@gram/client/react-query/getRemoteMcpServer", () => ({
       salesforce:
         "https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads",
       snowflake: mocks.snowflakeUrl,
+      pigment: "https://pigment.app/api/mcp/public/workspace-id",
       thoughtspot: "https://agent.thoughtspot.app/mcp",
     };
     return { data: { url: urls[mocks.provider] } };
@@ -125,6 +127,7 @@ vi.mock("./provider-setup", async (importOriginal) => {
           ...state.values,
           ...defaults,
           org: "example-org",
+          pigmentCallbackAllowed: mocks.pigmentCallbackAllowed,
         },
         sourceFingerprint,
       };
@@ -270,6 +273,7 @@ beforeEach(() => {
   mocks.snowflakeUrl =
     "https://example.snowflakecomputing.com/api/v2/databases/APP/schemas/PUBLIC/mcp-servers/MCP";
   mocks.initiallyValidated = false;
+  mocks.pigmentCallbackAllowed = "";
   mocks.initialStep = "test";
   mocks.pending = "";
   mocks.error = "";
@@ -526,17 +530,38 @@ it.each(["lattice", "snowflake", "okta"] as const)(
   },
 );
 
+it("hydrates the installed Pigment workspace and binds progress to its source", () => {
+  mocks.provider = "pigment";
+  mocks.initialStep = "begin";
+  render(<Setup />);
+
+  expect(screen.getByRole("heading", { name: "Setup plan" })).toBeDefined();
+  expect(mocks.loadProgress).toHaveBeenCalledWith(
+    "pigment",
+    expect.any(String),
+    {
+      pigmentWorkspaceUrl: "https://pigment.app/api/mcp/public/workspace-id",
+    },
+    providerSourceFingerprint(server.remoteMcpServerId!, {
+      url: "https://pigment.app/api/mcp/public/workspace-id",
+    }),
+  );
+});
+
 it.each([
   ["snowflake", false],
   ["snowflake", true],
   ["okta", false],
   ["okta", true],
+  ["pigment", false],
+  ["pigment", true],
   ["thoughtspot", false],
   ["thoughtspot", true],
 ] as const)(
   "keeps the %s server setup destination (customize=%s)",
   async (provider, customize) => {
     mocks.provider = provider;
+    mocks.pigmentCallbackAllowed = provider === "pigment" ? "confirmed" : "";
     mocks.entry =
       "/setup?attachToGateway=gateway-id" +
       (customize
@@ -564,6 +589,18 @@ it.each([
     );
   },
 );
+
+it("resumes completed Pigment setup at the missing callback prerequisite", () => {
+  mocks.provider = "pigment";
+  mocks.initialStep = "test";
+  render(
+    <Setup mcpServer={{ ...server, setupGuideCompletedAt: new Date() }} />,
+  );
+
+  expect(
+    screen.getByRole("heading", { name: "Allow the callback URL" }),
+  ).toBeDefined();
+});
 
 describe("recorded setup completion", () => {
   it("records completion once, then opens Overview", async () => {

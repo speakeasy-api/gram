@@ -19,8 +19,20 @@ import {
   netSuiteSpecifier,
 } from "./provider-setup/netsuite";
 import { snowflakeSelectionForUrl } from "./provider-setup/snowflake";
+import {
+  pigmentRemoteTemplate,
+  pigmentSelectionForUrl,
+  pigmentSpecifier,
+} from "./provider-setup/pigment";
 
-export type AccountProvider = "snowflake" | "okta" | "bamboohr" | "netsuite";
+const accountProviders = [
+  "snowflake",
+  "okta",
+  "bamboohr",
+  "netsuite",
+  "pigment",
+] as const;
+export type AccountProvider = (typeof accountProviders)[number];
 type AccountCatalogCandidate = {
   registrySpecifier: string;
   remotes?:
@@ -33,6 +45,7 @@ export const accountSpecifiers = {
   okta: oktaSpecifier,
   bamboohr: bambooHRSpecifier,
   netsuite: netSuiteSpecifier,
+  pigment: pigmentSpecifier,
 };
 export function accountCatalogProvider(
   server: AccountCatalogCandidate,
@@ -47,6 +60,15 @@ export function accountCatalogProvider(
     )
   )
     return "bamboohr";
+  if (
+    server.registrySpecifier === pigmentSpecifier &&
+    server.remotes?.some(
+      (r) =>
+        r.url === pigmentRemoteTemplate &&
+        r.transportType === "streamable-http",
+    )
+  )
+    return "pigment";
   if (
     server.registrySpecifier === netSuiteSpecifier &&
     server.remotes?.some(
@@ -73,16 +95,12 @@ export const accountSetupUrls: Record<AccountProvider, string> = {
   okta: "https://www.okta.com/speakeasy-mcp-setup",
   bamboohr: "https://www.bamboohr.com/speakeasy-mcp-setup",
   netsuite: "https://www.netsuite.com/speakeasy-mcp-setup",
+  pigment: "https://pigment.app/speakeasy-mcp-setup",
 };
 export function pendingAccountProvider(
   url: string | undefined,
 ): AccountProvider | null {
-  for (const provider of [
-    "snowflake",
-    "okta",
-    "bamboohr",
-    "netsuite",
-  ] as const) {
+  for (const provider of accountProviders) {
     if (url === accountSetupUrls[provider]) return provider;
   }
   return null;
@@ -105,5 +123,7 @@ export function accountCatalogUrlMatches(
       return bambooHRSelectionForUrl(url) !== null;
     case "netsuite":
       return netSuiteSelectionForUrl(url) !== null;
+    case "pigment":
+      return pigmentSelectionForUrl(url) !== null;
   }
 }

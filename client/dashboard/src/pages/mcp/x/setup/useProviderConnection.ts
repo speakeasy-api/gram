@@ -35,6 +35,10 @@ import {
   pendoSelectionForUrl,
 } from "@/pages/catalog/provider-setup/pendo";
 import {
+  pigmentConnection,
+  pigmentSelectionForUrl,
+} from "@/pages/catalog/provider-setup/pigment";
+import {
   COMPUTE_ENGINE_SCOPE,
   computeEngineOAuth,
 } from "@/pages/catalog/provider-setup/compute-engine";
@@ -86,6 +90,11 @@ import { invalidateAllRemoteSessionClients } from "@gram/client/react-query/remo
 import { invalidateAllMcpServers } from "@gram/client/react-query/mcpServers";
 import { invalidateAllUserSessionIssuers } from "@gram/client/react-query/userSessionIssuers";
 import { invalidateAllRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
+import {
+  detectAuthorizationServer,
+  issuerFormFromDraft,
+} from "@/pages/sources/remote-mcp/detectAuthorizationServer";
+import { serverIdentityAuthMethod } from "@/lib/authorization-servers/model/clientConfiguration";
 
 const sameScopes = (
   left: readonly string[] | undefined,
@@ -222,7 +231,8 @@ type SelectedProviderConnection =
   | ReturnType<typeof oktaConnection>
   | ReturnType<typeof bambooHRConnection>
   | ReturnType<typeof netSuiteConnection>
-  | ReturnType<typeof pendoConnection>;
+  | ReturnType<typeof pendoConnection>
+  | ReturnType<typeof pigmentConnection>;
 function selectedProviderConnection(
   provider: State["provider"],
   values: State["values"],
@@ -240,6 +250,8 @@ function selectedProviderConnection(
       return salesforceConnection(values);
     case "pendo":
       return pendoConnection(values);
+    case "pigment":
+      return pigmentConnection(values);
     case "airtable":
     case "hackerrank":
     case "gc-ai":
@@ -302,6 +314,13 @@ function providerOAuthConfig(
       return computeEngineOAuth;
     case "pendo":
       return pendoConnection({ pendoRegion: "us" })!;
+    case "pigment":
+      return {
+        name: "Pigment",
+        issuer: "https://pigment.invalid",
+        authorizationEndpoint: "https://pigment.invalid/authorize",
+        tokenEndpoint: "https://pigment.invalid/token",
+      };
     case "airtable":
     case "hackerrank":
     case "gc-ai":
@@ -341,6 +360,7 @@ function providerScopes(provider: State["provider"], access: string): string[] {
       return ["mcp:access"];
     case "thoughtspot":
     case "pendo":
+    case "pigment":
       return [];
     case "greenhouse":
       return ["greenhouse:mcp_client"];
@@ -373,6 +393,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
       return ["none"];
     case "omni":
     case "pendo":
+    case "pigment":
       return ["none", "client_secret_post"];
     case "thoughtspot":
       return ["client_secret_basic"];
@@ -405,6 +426,8 @@ function sourceValues(
       };
     case "pendo":
       return pendoSelectionForUrl(source.url) ?? {};
+    case "pigment":
+      return pigmentSelectionForUrl(source.url) ?? {};
     case "airtable":
     case "hackerrank":
     case "gc-ai":
@@ -484,6 +507,7 @@ export function useProviderConnection(
     "bamboohr",
     "netsuite",
     "pendo",
+    "pigment",
   ].includes(providerKey);
   const selectedConnection = selectedProviderConnection(providerKey, s.values);
   const config = providerOAuthConfig(s, selectedConnection);
@@ -500,6 +524,8 @@ export function useProviderConnection(
     providerKey === "okta" ? oktaConnection(s.values)?.authMethod : undefined;
   const sdk = useSdkClient();
   const session = useSession();
+  const [pigmentIssuer, setPigmentIssuer] = useState<string | null>(null);
+  const [pigmentDiscoveryFailed, setPigmentDiscoveryFailed] = useState(false);
   const project = useProject();
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<
@@ -536,6 +562,43 @@ export function useProviderConnection(
   const hydrated = useRef(false);
   const appliedSource = useRef(source ? { ...source } : undefined);
   const observedSource = useRef({ ...source, id: server.remoteMcpServerId });
+  const pigmentDiscoveryTarget =
+    providerKey === "pigment" &&
+    selectedConnection &&
+    server.remoteMcpServerId &&
+    source?.url === selectedConnection.url
+      ? `${server.remoteMcpServerId}:${source.url}`
+      : null;
+  const discoverPigmentIssuer = useCallback(async () => {
+    if (!pigmentDiscoveryTarget || !server.remoteMcpServerId) {
+      setPigmentIssuer(null);
+      setPigmentDiscoveryFailed(false);
+      return;
+    }
+    try {
+      // Reopening setup only needs the issuer used by the saved credential.
+      // Keep this lookup read-only; DCR capability refresh belongs to Save.
+      const detected = await detectAuthorizationServer(
+        sdk,
+        server.remoteMcpServerId,
+      );
+      if (detected.kind === "unavailable") {
+        setPigmentDiscoveryFailed(true);
+        return;
+      }
+      setPigmentIssuer(
+        detected.kind === "existing"
+          ? detected.issuer.issuer
+          : detected.draft.issuer,
+      );
+      setPigmentDiscoveryFailed(false);
+    } catch {
+      setPigmentDiscoveryFailed(true);
+    }
+  }, [pigmentDiscoveryTarget, sdk, server.remoteMcpServerId]);
+  useEffect(() => {
+    void discoverPigmentIssuer();
+  }, [discoverPigmentIssuer]);
   useEffect(() => {
     if (!configurableSource || !source) return;
     const previous = observedSource.current;
@@ -591,6 +654,13 @@ export function useProviderConnection(
     },
     [cancelPopup],
   );
+  const credentialIssuer =
+    providerKey === "pigment" && pigmentIssuer ? pigmentIssuer : config.issuer;
+  useEffect(() => {
+    if (providerKey !== "pigment") return;
+    hydrated.current = false;
+    observedClient.current = null;
+  }, [pigmentIssuer, providerKey]);
   const targetKey = JSON.stringify([
     project.id,
     server.id,
@@ -609,7 +679,7 @@ export function useProviderConnection(
   const [loadedTarget, setLoadedTarget] = useState(targetKey);
   const configuration = useServerClientConfiguration(
     server.id,
-    config.issuer,
+    credentialIssuer,
     usesAutomaticRegistration(providerKey),
     providerKey === "gc-ai" ? GC_AI_CONFIDENTIAL_AUTH_METHODS : undefined,
   );
@@ -884,17 +954,19 @@ export function useProviderConnection(
         url: upstream.url,
         instanceUrl: currentInstance,
       };
-      if (providerKey === "salesforce")
+      if (providerKey === "salesforce" || providerKey === "pigment")
         registerRollback?.(async () => {
           if (generation.current !== run) throw new ConfigurationChanged();
           const latestTarget = await sdk.mcpServers.get({ id: server.id });
           const latestRemote = await sdk.remoteMcp.getServer({ id });
-          const latestHeaders = await sdk.remoteMcp.listServerHeaders({
-            remoteMcpServerId: id,
-          });
-          const latestInstance = salesforceInstanceConfiguration(
-            latestHeaders.headers,
-          );
+          const latestHeaders =
+            providerKey === "salesforce"
+              ? await sdk.remoteMcp.listServerHeaders({ remoteMcpServerId: id })
+              : { headers: [] };
+          const latestInstance =
+            providerKey === "salesforce"
+              ? salesforceInstanceConfiguration(latestHeaders.headers)
+              : { header: undefined, instanceUrl: "" };
           const latestLinks = await sdk.mcpServers.list();
           const applied = appliedSource.current;
           if (
@@ -906,7 +978,8 @@ export function useProviderConnection(
             latestTarget.environmentId !== server.environmentId ||
             !applied ||
             latestRemote.url !== applied.url ||
-            latestInstance.instanceUrl !== (applied.instanceUrl ?? "")
+            (providerKey === "salesforce" &&
+              latestInstance.instanceUrl !== (applied.instanceUrl ?? ""))
           )
             throw new ConfigurationChanged();
           if (latestRemote.url !== originalSource.url) {
@@ -918,7 +991,10 @@ export function useProviderConnection(
               url: originalSource.url,
             };
           }
-          if (latestInstance.instanceUrl !== originalSource.instanceUrl) {
+          if (
+            providerKey === "salesforce" &&
+            latestInstance.instanceUrl !== originalSource.instanceUrl
+          ) {
             if (instance) {
               const form = {
                 name: instance.name,
@@ -1233,7 +1309,11 @@ export function useProviderConnection(
     }
     // Automatic registration is owned by the install and credential flows.
     // These wizards only reuse a matching enabled client; they never create one.
-    if (usesAutomaticRegistration(providerKey) && !s.saved) {
+    if (
+      usesAutomaticRegistration(providerKey) &&
+      providerKey !== "pigment" &&
+      !s.saved
+    ) {
       const airtableCimd =
         providerKey === "airtable" && !!status.data?.client.clientIdMetadataUri;
       const message =
@@ -1327,6 +1407,7 @@ export function useProviderConnection(
       dispatch({ type: "connection", configChanged: true });
     let rollbackSource: (() => Promise<void>) | undefined;
     let identityCommitted = false;
+    let resolvedPigmentIssuer: string | undefined;
     try {
       await prepareProviderSource(run, true, (rollback) => {
         rollbackSource = rollback;
@@ -1365,12 +1446,31 @@ export function useProviderConnection(
         });
       }
       let provider;
-      try {
-        provider = await sdk.remoteSessionIssuers.get({
-          issuer: config.issuer,
-        });
-      } catch (err) {
-        if (!isNotFoundError(err)) throw err;
+      let discoveredPigmentProvider;
+      if (providerKey === "pigment") {
+        if (!current.remoteMcpServerId) throw new ConfigurationChanged();
+        const detected = await detectAuthorizationServer(
+          sdk,
+          current.remoteMcpServerId,
+          { requireRegistrationEndpoint: true },
+        );
+        if (detected.kind === "unavailable")
+          throw new Error("Pigment OAuth discovery is unavailable.");
+        if (detected.kind === "existing") {
+          provider = detected.issuer;
+          resolvedPigmentIssuer = detected.issuer.issuer;
+        } else {
+          discoveredPigmentProvider = detected.draft;
+          resolvedPigmentIssuer = detected.draft.issuer;
+        }
+      } else {
+        try {
+          provider = await sdk.remoteSessionIssuers.get({
+            issuer: config.issuer,
+          });
+        } catch (err) {
+          if (!isNotFoundError(err)) throw err;
+        }
       }
       if (generation.current !== run) return;
       // Re-read immediately before committing: another editor may have changed
@@ -1407,37 +1507,57 @@ export function useProviderConnection(
             providerId: provider?.id,
             createProvider: provider
               ? undefined
-              : {
-                  issuer: config.issuer,
-                  slug: `${providerKey}-${server.id.slice(0, 8)}${issuerDigest ? `-${issuerDigest}` : ""}`,
-                  name,
-                  authorizationEndpoint: config.authorizationEndpoint,
-                  tokenEndpoint: config.tokenEndpoint,
-                  authorizationResponseIssParameterSupported:
-                    providerKey === "github" ||
-                    providerKey === "bigquery" ||
-                    providerKey === "compute-engine",
-                  tokenEndpointAuthMethodsSupported:
-                    providerTokenMethods(providerKey),
-                  responseTypesSupported: ["code"],
-                  codeChallengeMethodsSupported: ["S256"],
-                  grantTypesSupported: ["authorization_code", "refresh_token"],
-                },
-            clientMode: "manual",
+              : discoveredPigmentProvider
+                ? issuerFormFromDraft(
+                    discoveredPigmentProvider,
+                    `${providerKey}-${server.id.slice(0, 8)}`,
+                  )
+                : {
+                    issuer: config.issuer,
+                    slug: `${providerKey}-${server.id.slice(0, 8)}${issuerDigest ? `-${issuerDigest}` : ""}`,
+                    name,
+                    authorizationEndpoint: config.authorizationEndpoint,
+                    tokenEndpoint: config.tokenEndpoint,
+                    authorizationResponseIssParameterSupported:
+                      providerKey === "github" ||
+                      providerKey === "bigquery" ||
+                      providerKey === "compute-engine",
+                    tokenEndpointAuthMethodsSupported:
+                      providerTokenMethods(providerKey),
+                    responseTypesSupported: ["code"],
+                    codeChallengeMethodsSupported: ["S256"],
+                    grantTypesSupported: [
+                      "authorization_code",
+                      "refresh_token",
+                    ],
+                  },
+            clientMode: providerKey === "pigment" ? "auto" : "manual",
+            registrationMethod: providerKey === "pigment" ? "dcr" : undefined,
             clientConfiguration: {
-              clientId: s.values.clientId.trim(),
+              clientId:
+                providerKey === "pigment"
+                  ? undefined
+                  : s.values.clientId.trim(),
               clientSecret:
                 providerKey === "lattice" ||
                 (providerKey === "okta" && s.values.oktaAppType === "native") ||
-                providerKey === "netsuite"
+                providerKey === "netsuite" ||
+                providerKey === "pigment"
                   ? undefined
                   : s.values.clientSecret.trim(),
               tokenEndpointAuthMethod:
-                providerKey === "lattice"
-                  ? "none"
-                  : providerKey === "thoughtspot"
-                    ? "client_secret_basic"
-                    : (selectedConnection?.authMethod ?? "client_secret_post"),
+                providerKey === "pigment"
+                  ? serverIdentityAuthMethod(
+                      provider?.tokenEndpointAuthMethodsSupported ??
+                        discoveredPigmentProvider?.tokenEndpointAuthMethodsSupported ??
+                        [],
+                    )
+                  : providerKey === "lattice"
+                    ? "none"
+                    : providerKey === "thoughtspot"
+                      ? "client_secret_basic"
+                      : (selectedConnection?.authMethod ??
+                        "client_secret_post"),
               scope: providerKey === "okta" ? undefined : requestedScopes,
             },
           },
@@ -1445,6 +1565,10 @@ export function useProviderConnection(
       );
       if (result.status !== "registered" && result.status !== "linked")
         throw new Error(`Couldn’t save ${name} app credentials.`);
+      if (providerKey === "pigment" && result.status === "linked")
+        throw new Error(
+          "Pigment reused the existing client instead of registering a new one.",
+        );
       identityCommitted = true;
       if (generation.current !== run) return;
       // A disabled catalog install must serve its private OAuth endpoint before sign-in.
@@ -1494,7 +1618,9 @@ export function useProviderConnection(
         } catch {
           fail(
             "save",
-            "Salesforce connection settings may be partially saved. Review the Remote URL and MCP-Instance-URL in identity settings before retrying credentials.",
+            providerKey === "pigment"
+              ? "Pigment connection settings may be partially saved. Review the Remote URL in identity settings before retrying."
+              : "Salesforce connection settings may be partially saved. Review the Remote URL and MCP-Instance-URL in identity settings before retrying credentials.",
             "settings",
           );
           return;
@@ -1518,6 +1644,8 @@ export function useProviderConnection(
       if (activeSave.current === run) {
         activeSave.current = null;
         setPhase("idle");
+        if (identityCommitted && resolvedPigmentIssuer)
+          setPigmentIssuer(resolvedPigmentIssuer);
       }
       if (configurableSource) {
         await Promise.all([
@@ -1697,7 +1825,8 @@ export function useProviderConnection(
         providerKey === "omni" ||
         providerKey === "pendo") &&
         s.step === "access") ||
-      (providerKey === "greenhouse" && s.step === "client")
+      ((providerKey === "greenhouse" || providerKey === "pigment") &&
+        s.step === "client")
     )
       await save();
     else dispatch({ type: "next" });
@@ -1711,12 +1840,15 @@ export function useProviderConnection(
     pending,
     error:
       failure?.message ??
-      (status.error
-        ? `Couldn’t load saved ${name} credentials. Try again.`
-        : null),
+      (pigmentDiscoveryFailed
+        ? "Couldn’t discover Pigment’s Authorization Server. Try again."
+        : status.error
+          ? `Couldn’t load saved ${name} credentials. Try again.`
+          : null),
     errorStep: failure?.step ?? "save",
     recovery: failure?.recovery,
     retryLoad: () => {
+      if (providerKey === "pigment") void discoverPigmentIssuer();
       void status.refetch().catch(() => {});
     },
     cancelSignIn: () => {
@@ -1727,7 +1859,7 @@ export function useProviderConnection(
       dispatch({ type: "connection", authorized: false, tested: false });
     },
     toolCount,
-    loading: status.isLoading || status.isError,
+    loading: status.isLoading || status.isError || pigmentDiscoveryFailed,
     callbackUrl: status.data?.client.callbackUrl,
     savedClientId:
       providerKey === "airtable" && status.data?.client.clientIdMetadataUri

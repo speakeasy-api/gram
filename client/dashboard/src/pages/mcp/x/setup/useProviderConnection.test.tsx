@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   sessions: vi.fn(),
   commit: vi.fn(),
   provider: vi.fn(),
+  fetchProviderMetadata: vi.fn(),
+  discoverProtectedResource: vi.fn(),
   issuer: vi.fn(),
   createIssuer: vi.fn(),
   server: vi.fn(),
@@ -77,7 +79,10 @@ vi.mock("@/contexts/Sdk", () => {
         return result;
       },
     },
-    remoteSessionIssuers: { get: mocks.provider },
+    remoteSessionIssuers: {
+      get: mocks.provider,
+      fetchMetadata: mocks.fetchProviderMetadata,
+    },
     userSessionIssuers: { get: mocks.issuer, create: mocks.createIssuer },
     mcpServers: {
       get: mocks.server,
@@ -87,6 +92,7 @@ vi.mock("@/contexts/Sdk", () => {
     remoteMcp: {
       getServer: mocks.remote,
       updateServer: mocks.updateRemote,
+      discoverProtectedResourceMetadata: mocks.discoverProtectedResource,
       listServerHeaders: mocks.headers,
       createServerHeader: mocks.createHeader,
       updateServerHeader: mocks.updateHeader,
@@ -160,7 +166,8 @@ function mount(
           provider === "okta" ||
           provider === "bamboohr" ||
           provider === "netsuite" ||
-          provider === "pendo"
+          provider === "pendo" ||
+          provider === "pigment"
           ? currentSource
           : undefined,
         onConfigured,
@@ -3151,6 +3158,356 @@ describe("Airtable DCR recovery", () => {
     expect(result.current.state.step).toBe("access");
     expect(mocks.commit).not.toHaveBeenCalled();
   });
+});
+
+describe("Pigment automatic registration", () => {
+  it("restores the live workspace when DCR reuses an existing client", async () => {
+    const original = "https://pigment.app/api/mcp/public/original";
+    const replacement = "https://pigment.app/api/mcp/public/replacement";
+    const issuer = "https://auth.pigment.app";
+    mocks.remote.mockResolvedValue({ id: "upstream", url: original });
+    mocks.discoverProtectedResource.mockResolvedValue({
+      available: true,
+      metadata: { authorizationServers: [issuer] },
+    });
+    mocks.provider.mockResolvedValue({
+      id: "pigment-provider",
+      issuer,
+      authorizationEndpoint: `${issuer}/authorize`,
+      tokenEndpoint: `${issuer}/token`,
+      registrationEndpoint: `${issuer}/register`,
+      tokenEndpointAuthMethodsSupported: ["none"],
+    });
+    mocks.commit.mockResolvedValue({ status: "linked" });
+    const initial = initialState("pigment");
+    const { result } = mount(
+      "pigment",
+      {
+        step: "client",
+        values: {
+          ...initial.values,
+          pigmentWorkspaceUrl: replacement,
+          pigmentCallbackUrl: "https://platform.example/callback",
+          pigmentCallbackAllowed: "confirmed",
+        },
+        configChanged: true,
+      },
+      { url: original, instanceUrl: "" },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() =>
+      expect(result.current.state.sourceFingerprint).toBeTruthy(),
+    );
+
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.error).toMatch(/Couldn’t save/));
+
+    expect(mocks.updateRemote).toHaveBeenNthCalledWith(1, {
+      updateServerForm: { id: "upstream", url: replacement },
+    });
+    expect(mocks.updateRemote).toHaveBeenNthCalledWith(2, {
+      updateServerForm: { id: "upstream", url: original },
+    });
+    expect(result.current.state.step).toBe("client");
+    expect(result.current.state.saved).toBe(false);
+  });
+
+  it("finishes registration when background issuer discovery resolves during the save", async () => {
+    const workspace = "https://pigment.app/api/mcp/public/workspace-id";
+    const issuer = "https://auth.pigment.app";
+    let finishBackground!: (value: unknown) => void;
+    const background = new Promise((resolve) => {
+      finishBackground = resolve;
+    });
+    mocks.remote.mockResolvedValue({ id: "upstream", url: workspace });
+    mocks.discoverProtectedResource
+      .mockImplementationOnce(() => background)
+      .mockResolvedValue({
+        available: true,
+        metadata: { authorizationServers: [issuer] },
+      });
+    mocks.provider.mockResolvedValue({
+      id: "pigment-provider",
+      issuer,
+      authorizationEndpoint: `${issuer}/authorize`,
+      tokenEndpoint: `${issuer}/token`,
+      registrationEndpoint: `${issuer}/register`,
+      tokenEndpointAuthMethodsSupported: ["none"],
+    });
+    let finishCommit!: (value: { status: string }) => void;
+    mocks.commit.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishCommit = resolve;
+        }),
+    );
+    const configured = vi.fn().mockResolvedValue(undefined);
+    const initial = initialState("pigment");
+    const { result } = mount(
+      "pigment",
+      {
+        step: "client",
+        values: {
+          ...initial.values,
+          pigmentWorkspaceUrl: workspace,
+          pigmentCallbackUrl: "https://platform.example/callback",
+          pigmentCallbackAllowed: "confirmed",
+        },
+      },
+      { url: workspace, instanceUrl: "" },
+      configured,
+    );
+
+    await waitFor(() =>
+      expect(mocks.discoverProtectedResource).toHaveBeenCalledTimes(1),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.next());
+    await waitFor(() => expect(mocks.commit).toHaveBeenCalled());
+    await act(async () =>
+      finishBackground({
+        available: true,
+        metadata: { authorizationServers: [issuer] },
+      }),
+    );
+    await act(async () => finishCommit({ status: "registered" }));
+
+    await waitFor(() => expect(configured).toHaveBeenCalled());
+    expect(result.current.error).toBeNull();
+  });
+
+  it("retries read-only issuer discovery when reopening setup", async () => {
+    const workspace = "https://pigment.app/api/mcp/public/workspace-id";
+    const issuer = "https://auth.pigment.app";
+    mocks.remote.mockResolvedValue({ id: "upstream", url: workspace });
+    mocks.discoverProtectedResource
+      .mockResolvedValueOnce({ available: false })
+      .mockResolvedValue({
+        available: true,
+        metadata: { authorizationServers: [issuer] },
+      });
+    mocks.provider.mockResolvedValue({
+      id: "pigment-provider",
+      issuer,
+      authorizationEndpoint: `${issuer}/authorize`,
+      tokenEndpoint: `${issuer}/token`,
+    });
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: issuer,
+          remoteSessionClientId: "pigment-client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.authentication.mockResolvedValue({
+      clients: [{ enabled: true, remoteSessionClientId: "pigment-client" }],
+    });
+    mocks.client.mockResolvedValue({
+      id: "pigment-client",
+      clientId: "registered-pigment-client",
+      remoteSessionIssuerId: "pigment-provider",
+      tokenEndpointAuthMethod: "none",
+      scope: [],
+      callbackUrl: "https://platform.example/callback",
+    });
+    const initial = initialState("pigment");
+    const { result } = mount(
+      "pigment",
+      {
+        step: "test",
+        values: {
+          ...initial.values,
+          pigmentWorkspaceUrl: workspace,
+          pigmentCallbackUrl: "https://platform.example/callback",
+          pigmentCallbackAllowed: "confirmed",
+        },
+      },
+      { url: workspace, instanceUrl: "" },
+    );
+
+    await waitFor(() =>
+      expect(result.current.error).toMatch(/discover Pigment/),
+    );
+    act(() => result.current.retryLoad());
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.error).toBeNull();
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("renders before a workspace URL is entered", async () => {
+    const { result } = mount("pigment", { step: "workspace" });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.state.values.pigmentWorkspaceUrl).toBe("");
+  });
+
+  it("saves the generated endpoint and finds the DCR credential", async () => {
+    const pending = "https://pigment.app/speakeasy-mcp-setup";
+    const workspace = "https://pigment.app/api/mcp/public/workspace-id";
+    const source = { url: pending, instanceUrl: "" };
+    mocks.remote.mockResolvedValue({ id: "upstream", url: pending });
+    mocks.discoverProtectedResource.mockResolvedValue({
+      available: true,
+      metadata: { authorizationServers: ["https://auth.pigment.app"] },
+    });
+    mocks.provider.mockRejectedValue(
+      Object.assign(new Error("not found"), { statusCode: 404 }),
+    );
+    mocks.fetchProviderMetadata.mockResolvedValue({
+      issuer: "https://auth.pigment.app",
+      authorizationEndpoint: "https://auth.pigment.app/authorize",
+      tokenEndpoint: "https://auth.pigment.app/token",
+      registrationEndpoint: "https://auth.pigment.app/register",
+      tokenEndpointAuthMethodsSupported: ["none"],
+      responseTypesSupported: ["code"],
+      codeChallengeMethodsSupported: ["S256"],
+      grantTypesSupported: ["authorization_code", "refresh_token"],
+    });
+    mocks.commit.mockImplementation(async () => {
+      mocks.associations.mockResolvedValue({
+        associations: [
+          {
+            issuerUrl: "https://auth.pigment.app",
+            remoteSessionClientId: "pigment-client",
+            serverCount: 1,
+          },
+        ],
+      });
+      mocks.authentication.mockResolvedValue({
+        clients: [{ enabled: true, remoteSessionClientId: "pigment-client" }],
+      });
+      mocks.client.mockResolvedValue({
+        id: "pigment-client",
+        clientId: "registered-pigment-client",
+        remoteSessionIssuerId: "pigment-provider",
+        tokenEndpointAuthMethod: "none",
+        scope: [],
+        callbackUrl: "https://platform.example/callback",
+      });
+      mocks.provider.mockResolvedValue({
+        id: "pigment-provider",
+        issuer: "https://auth.pigment.app",
+      });
+      return { status: "registered" };
+    });
+    const popup = {
+      closed: true,
+      location: { href: "" },
+      focus: vi.fn(),
+      close: vi.fn(),
+    };
+    vi.mocked(window.open).mockReturnValue(popup as unknown as Window);
+    const state = initialState("pigment");
+    const { result } = mount(
+      "pigment",
+      {
+        step: "client",
+        values: {
+          ...state.values,
+          pigmentWorkspaceUrl: workspace,
+          pigmentCallbackAllowed: "confirmed",
+        },
+        configChanged: true,
+      },
+      source,
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() =>
+      expect(result.current.state.sourceFingerprint).toBeTruthy(),
+    );
+    act(() => result.current.next());
+    await waitFor(() => expect(result.current.state.saved).toBe(true));
+    expect(result.current.error).toBeNull();
+    expect(result.current.state.step).toBe("test");
+
+    expect(mocks.updateRemote).toHaveBeenCalledWith({
+      updateServerForm: { id: "upstream", url: workspace },
+    });
+    expect(mocks.commit).toHaveBeenCalledWith({
+      commitServerIdentityConfigurationForm: expect.objectContaining({
+        clientMode: "auto",
+        registrationMethod: "dcr",
+        createProvider: expect.objectContaining({
+          issuer: "https://auth.pigment.app",
+          authorizationEndpoint: "https://auth.pigment.app/authorize",
+          tokenEndpoint: "https://auth.pigment.app/token",
+          registrationEndpoint: "https://auth.pigment.app/register",
+        }),
+        clientConfiguration: expect.objectContaining({
+          clientId: undefined,
+          clientSecret: undefined,
+          tokenEndpointAuthMethod: "none",
+        }),
+      }),
+    });
+    act(() => result.current.signIn());
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(result.current.state.authorized).toBe(true));
+
+    act(() => result.current.testConnection());
+    await waitFor(() => expect(result.current.state.tested).toBe(true));
+    expect(result.current.toolCount).toBe(2);
+    expect(mocks.probe).toHaveBeenCalled();
+  });
+
+  it.each(["existing", "new"] as const)(
+    "rejects %s Pigment OAuth metadata without a DCR endpoint",
+    async (kind) => {
+      const pending = "https://pigment.app/speakeasy-mcp-setup";
+      const workspace = "https://pigment.app/api/mcp/public/workspace-id";
+      const source = { url: pending, instanceUrl: "" };
+      mocks.remote.mockResolvedValue({ id: "upstream", url: pending });
+      mocks.discoverProtectedResource.mockResolvedValue({
+        available: true,
+        metadata: { authorizationServers: ["https://auth.pigment.app"] },
+      });
+      const metadata = {
+        id: "pigment-provider",
+        issuer: "https://auth.pigment.app",
+        authorizationEndpoint: "https://auth.pigment.app/authorize",
+        tokenEndpoint: "https://auth.pigment.app/token",
+        tokenEndpointAuthMethodsSupported: ["none"],
+      };
+      if (kind === "existing") mocks.provider.mockResolvedValue(metadata);
+      else {
+        mocks.provider.mockRejectedValue(
+          Object.assign(new Error("not found"), { statusCode: 404 }),
+        );
+        mocks.fetchProviderMetadata.mockResolvedValue(metadata);
+      }
+      const initial = initialState("pigment");
+      const { result } = mount(
+        "pigment",
+        {
+          step: "client",
+          values: {
+            ...initial.values,
+            pigmentWorkspaceUrl: workspace,
+            pigmentCallbackAllowed: "confirmed",
+          },
+          configChanged: true,
+        },
+        source,
+      );
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await waitFor(() =>
+        expect(result.current.state.sourceFingerprint).toBeTruthy(),
+      );
+
+      act(() => result.current.next());
+      await waitFor(() =>
+        expect(result.current.error).toMatch(/Couldn’t save/),
+      );
+
+      expect(mocks.commit).not.toHaveBeenCalled();
+      expect(result.current.state.saved).toBe(false);
+    },
+  );
 });
 
 describe("Pendo regional automatic registration", () => {

@@ -613,6 +613,7 @@ const SETUP_PROVIDER_NAME: Record<SetupProvider, string> = {
   omni: "Omni",
   thoughtspot: "ThoughtSpot",
   pendo: "Pendo",
+  pigment: "Pigment",
   clay: "Clay",
   greenhouse: "Greenhouse",
   slack: "Slack",

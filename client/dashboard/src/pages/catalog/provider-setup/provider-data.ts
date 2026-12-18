@@ -30,6 +30,12 @@ export const setupPlanCopy = {
     requirements:
       "You’ll need a paid GC AI plan and a GC AI account. An organization admin must separately enable MCP under Settings > API before tools can run, but you can add the server and sign in first.",
   },
+  pigment: {
+    introduction:
+      "We’ll enable Pigment MCP, add the generated workspace endpoint, allow the callback URL, sign in, and test the connection.",
+    requirements:
+      "You’ll need a Pigment Security Administrator, Workspace Administrator, or Primary Owner to enable MCP and authorize the callback URL. Each person signs in with their own Pigment account and existing permissions.",
+  },
   pendo: {
     introduction:
       "We’ll choose your Pendo region, enable read-only MCP access, sign in, and test the connection.",
@@ -123,7 +129,8 @@ export function usesAutomaticRegistration(
     provider === "hackerrank" ||
     provider === "gc-ai" ||
     provider === "omni" ||
-    provider === "pendo"
+    provider === "pendo" ||
+    provider === "pigment"
   );
 }
 
@@ -196,6 +203,7 @@ export function taskTitle(s: State): string {
       "omni",
       "thoughtspot",
       "pendo",
+      "pigment",
       "netsuite",
       "bigquery",
       "compute-engine",

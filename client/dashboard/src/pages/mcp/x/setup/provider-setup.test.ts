@@ -1135,6 +1135,93 @@ describe("Pendo source-bound progress", () => {
   });
 });
 
+describe("Pigment source-bound progress", () => {
+  const workspace = "https://pigment.app/api/mcp/public/workspace-id";
+  const callback = "https://platform.example/callback";
+  const source = { url: workspace };
+  const baseline = providerSourceFingerprint("upstream", source);
+
+  it("restores the workspace and callback confirmation for the same source", () => {
+    const state = initialState("pigment");
+    state.sourceFingerprint = baseline;
+    state.values.pigmentWorkspaceUrl = workspace;
+    state.values.pigmentCallbackUrl = callback;
+    state.values.pigmentCallbackAllowed = "confirmed";
+    state.configChanged = true;
+    state.step = "client";
+    saveProviderProgress("pigment-pending", state);
+
+    const restored = loadProviderProgress(
+      "pigment",
+      "pigment-pending",
+      { pigmentWorkspaceUrl: workspace },
+      baseline,
+    );
+
+    expect(restored.values.pigmentWorkspaceUrl).toBe(workspace);
+    expect(restored.values.pigmentCallbackUrl).toBe(callback);
+    expect(restored.values.pigmentCallbackAllowed).toBe("confirmed");
+    expect(restored.step).toBe("client");
+    expect(restored.configChanged).toBe(true);
+  });
+
+  it("uses the installed workspace and clears confirmation when the source changes", () => {
+    const state = initialState("pigment");
+    state.sourceFingerprint = baseline;
+    state.values.pigmentWorkspaceUrl = workspace;
+    state.values.pigmentCallbackUrl = callback;
+    state.values.pigmentCallbackAllowed = "confirmed";
+    state.configChanged = true;
+    state.step = "test";
+    state.done = ["enable", "workspace", "client"];
+    saveProviderProgress("pigment-stale", state);
+
+    const replacement = "https://pigment.app/api/mcp/public/replacement";
+    const restored = loadProviderProgress(
+      "pigment",
+      "pigment-stale",
+      { pigmentWorkspaceUrl: replacement },
+      providerSourceFingerprint("upstream", { url: replacement }),
+    );
+
+    expect(restored.values.pigmentWorkspaceUrl).toBe(replacement);
+    expect(restored.values.pigmentCallbackAllowed).toBe("");
+    expect(restored.step).toBe("client");
+    expect(restored.done).toEqual([]);
+  });
+
+  it("resumes at the first missing Pigment prerequisite", () => {
+    const missingWorkspace = initialState("pigment");
+    missingWorkspace.sourceFingerprint = baseline;
+    missingWorkspace.step = "test";
+    saveProviderProgress("pigment-no-workspace", missingWorkspace);
+
+    expect(
+      loadProviderProgress(
+        "pigment",
+        "pigment-no-workspace",
+        undefined,
+        baseline,
+      ).step,
+    ).toBe("workspace");
+
+    const missingCallback = initialState("pigment");
+    missingCallback.sourceFingerprint = baseline;
+    missingCallback.values.pigmentWorkspaceUrl = workspace;
+    missingCallback.step = "test";
+    saveProviderProgress("pigment-no-callback", missingCallback);
+
+    expect(
+      loadProviderProgress(
+        "pigment",
+        "pigment-no-callback",
+        { pigmentWorkspaceUrl: workspace },
+        baseline,
+      ).step,
+    ).toBe("client");
+  });
+});
+
 describe("Pendo guided setup routing", () => {
   it("keeps a single Pendo region available to the catalogue guided install", () => {
     const server = {

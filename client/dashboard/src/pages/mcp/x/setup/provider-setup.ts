@@ -8,6 +8,7 @@ import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
 import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
 import { netSuiteSelectionForUrl } from "@/pages/catalog/provider-setup/netsuite";
 import { pendoSelectionForUrl } from "@/pages/catalog/provider-setup/pendo";
+import { pigmentSelectionForUrl } from "@/pages/catalog/provider-setup/pigment";
 import { snowflakeSelectionForUrl } from "@/pages/catalog/provider-setup/snowflake";
 import {
   salesforceSelectionForUrl,
@@ -45,6 +46,7 @@ const setupProviderEntries: Partial<Record<SetupProvider, readonly string[]>> =
     omni: ["co.omni/mcp"],
     thoughtspot: ["com.thoughtspot/mcp"],
     pendo: ["io.pendo/mcp"],
+    pigment: ["com.pigment/mcp"],
     bigquery: ["com.googleapis.bigquery/mcp"],
     "compute-engine": ["com.googleapis.compute/mcp"],
   };
@@ -91,6 +93,7 @@ export function setupProviderForUrl(
   if (pending) return pending;
   if (bambooHRSelectionForUrl(value)) return "bamboohr";
   if (netSuiteSelectionForUrl(value)) return "netsuite";
+  if (pigmentSelectionForUrl(value)) return "pigment";
   try {
     const url = new URL(value);
     if (
@@ -257,6 +260,15 @@ export function saveProviderProgress(key: string, state: State): void {
                 sourceFingerprint: state.sourceFingerprint,
               }
             : {}),
+          ...(state.provider === "pigment"
+            ? {
+                pigmentWorkspaceUrl: state.values.pigmentWorkspaceUrl,
+                pigmentCallbackUrl: state.values.pigmentCallbackUrl,
+                pigmentCallbackAllowed: state.values.pigmentCallbackAllowed,
+                configurationPending: state.configChanged,
+                sourceFingerprint: state.sourceFingerprint,
+              }
+            : {}),
           ...(state.provider === "okta"
             ? {
                 oktaOrg: state.values.oktaOrg,
@@ -305,7 +317,11 @@ export function loadProviderProgress(
 ): State {
   const initial = initialState(provider);
   Object.assign(initial.values, defaults);
-  if (["snowflake", "okta", "bamboohr", "netsuite", "pendo"].includes(provider))
+  if (
+    ["snowflake", "okta", "bamboohr", "netsuite", "pendo", "pigment"].includes(
+      provider,
+    )
+  )
     initial.sourceFingerprint = sourceFingerprint;
   if (provider === "salesforce") {
     initial.sourceFingerprint = sourceFingerprint;
@@ -341,7 +357,8 @@ export function loadProviderProgress(
         provider === "okta" ||
         provider === "bamboohr" ||
         provider === "netsuite" ||
-        provider === "pendo") &&
+        provider === "pendo" ||
+        provider === "pigment") &&
       !!defaults &&
       !!sourceFingerprint &&
       (!("sourceFingerprint" in values) ||
@@ -424,6 +441,40 @@ export function loadProviderProgress(
         ["us", "us1", "eu", "japan", "australia"].includes(savedRegion)
       )
         initial.values.pendoRegion = savedRegion;
+    }
+    if (provider === "pigment") {
+      initial.configChanged =
+        !changedSource &&
+        "configurationPending" in values &&
+        values.configurationPending === true;
+      const savedWorkspace = (values as Record<string, unknown>)
+        .pigmentWorkspaceUrl;
+      if (
+        !changedSource &&
+        (!defaults || !sourceFingerprint || initial.configChanged) &&
+        typeof savedWorkspace === "string" &&
+        savedWorkspace.length <= 2048 &&
+        pigmentSelectionForUrl(savedWorkspace)
+      )
+        initial.values.pigmentWorkspaceUrl = savedWorkspace;
+      const savedCallbackUrl = (values as Record<string, unknown>)
+        .pigmentCallbackUrl;
+      if (
+        typeof savedCallbackUrl === "string" &&
+        savedCallbackUrl.length <= 2048
+      )
+        initial.values.pigmentCallbackUrl = savedCallbackUrl;
+      const savedCallback = (values as Record<string, unknown>)
+        .pigmentCallbackAllowed;
+      if (
+        !changedSource &&
+        savedCallback === "confirmed" &&
+        typeof savedCallbackUrl === "string" &&
+        savedCallbackUrl !== "" &&
+        savedWorkspace === initial.values.pigmentWorkspaceUrl &&
+        pigmentSelectionForUrl(initial.values.pigmentWorkspaceUrl)
+      )
+        initial.values.pigmentCallbackAllowed = "confirmed";
     }
     if (provider === "bamboohr") {
       initial.configChanged =
@@ -522,6 +573,21 @@ export function loadProviderProgress(
     )
       initial.step = value.step;
     if (changedSource) initial.step = steps(initial)[1]!.id;
+    if (provider === "pigment") {
+      const prerequisite = !pigmentSelectionForUrl(
+        initial.values.pigmentWorkspaceUrl,
+      )
+        ? "workspace"
+        : initial.values.pigmentCallbackAllowed !== "confirmed"
+          ? "client"
+          : null;
+      if (
+        prerequisite &&
+        (changedSource ||
+          validSteps.indexOf(initial.step) > validSteps.indexOf(prerequisite))
+      )
+        initial.step = prerequisite;
+    }
     if (
       !changedSource &&
       !legacySalesforceRevision &&
@@ -532,7 +598,9 @@ export function loadProviderProgress(
         (id: unknown): id is string =>
           typeof id === "string" &&
           validSteps.includes(id) &&
-          !["credentials", "test"].includes(id),
+          !["credentials", "test"].includes(id) &&
+          (provider !== "pigment" ||
+            validSteps.indexOf(id) < validSteps.indexOf(initial.step)),
       );
     return initial;
   } catch {

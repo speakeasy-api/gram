@@ -10,6 +10,7 @@ import { oktaSelectionForUrl } from "@/pages/catalog/provider-setup/okta";
 import { bambooHRSelectionForUrl } from "@/pages/catalog/provider-setup/bamboohr";
 import { netSuiteSelectionForUrl } from "@/pages/catalog/provider-setup/netsuite";
 import { pendoSelectionForUrl } from "@/pages/catalog/provider-setup/pendo";
+import { pigmentSelectionForUrl } from "@/pages/catalog/provider-setup/pigment";
 import { Button } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Alert";
 import { SetupBody } from "@/pages/catalog/provider-setup/SetupBody";
@@ -49,6 +50,7 @@ const GATEWAY_HANDOFF_PROVIDERS = new Set<SetupProvider>([
   "okta",
   "bamboohr",
   "netsuite",
+  "pigment",
   "thoughtspot",
 ]);
 
@@ -146,6 +148,16 @@ export function ProviderSetupPage({
         mcpServer={mcpServer}
         overviewHref={overview}
         initialValues={pendoSelectionForUrl(remote.data?.url) ?? undefined}
+      />
+    );
+  if (provider === "pigment")
+    return (
+      <ProviderSetupFlow
+        provider="pigment"
+        serverUrl={remote.data?.url ?? ""}
+        mcpServer={mcpServer}
+        overviewHref={overview}
+        initialValues={pigmentSelectionForUrl(remote.data?.url) ?? undefined}
       />
     );
   if (provider === "salesforce")
@@ -307,7 +319,8 @@ function RetainedProviderSetup({
         provider === "okta" ||
         provider === "bamboohr" ||
         provider === "netsuite" ||
-        provider === "pendo"
+        provider === "pendo" ||
+        provider === "pigment"
         ? providerSourceFingerprint(mcpServer.remoteMcpServerId, {
             url: serverUrl,
             instanceUrl: sourceInstance,
@@ -319,6 +332,12 @@ function RetainedProviderSetup({
     const ids = steps(progress).map((step) => step.id);
     if (!mcpServer.setupGuideCompletedAt || !ids.includes("test"))
       return progress;
+    if (provider === "pigment") {
+      if (!pigmentSelectionForUrl(progress.values.pigmentWorkspaceUrl))
+        return { ...progress, step: "workspace" };
+      if (progress.values.pigmentCallbackAllowed !== "confirmed")
+        return { ...progress, step: "client" };
+    }
     return {
       ...progress,
       step: "test",

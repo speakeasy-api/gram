@@ -33,8 +33,13 @@ export type DetectionFailure =
   | "metadata_failed"
   /** The metadata named a different issuer than the server pointed at. */
   | "issuer_mismatch"
-  /** The metadata lacks the authorization or token endpoint. */
+  /** The metadata lacks an endpoint required by the caller. */
   | "missing_endpoints";
+
+export type DetectAuthorizationServerOptions = RequestOptions & {
+  /** Only select an issuer that supports dynamic client registration. */
+  requireRegistrationEndpoint?: boolean;
+};
 
 /**
  * Looks up the authorization server a remote MCP server advertises. A server
@@ -44,8 +49,13 @@ export type DetectionFailure =
 export async function detectAuthorizationServer(
   client: Gram,
   remoteMcpServerId: string,
-  options?: RequestOptions,
+  options?: DetectAuthorizationServerOptions,
 ): Promise<DetectedAuthorizationServer> {
+  let requireRegistrationEndpoint = false;
+  let requestOptions: RequestOptions | undefined;
+  if (options) {
+    ({ requireRegistrationEndpoint = false, ...requestOptions } = options);
+  }
   let advertised: string[] = [];
   try {
     const resource = await client.remoteMcp.discoverProtectedResourceMetadata(
@@ -53,7 +63,7 @@ export async function detectAuthorizationServer(
         discoverProtectedResourceMetadataRequestBody: { remoteMcpServerId },
       },
       undefined,
-      options,
+      requestOptions,
     );
     advertised = resource.available
       ? (resource.metadata?.authorizationServers ?? [])
@@ -69,7 +79,8 @@ export async function detectAuthorizationServer(
     const detected = await resolveAuthorizationServer(
       client,
       authorizationServer,
-      options,
+      requestOptions,
+      requireRegistrationEndpoint,
     );
     if (detected.kind !== "unavailable") return detected;
     firstFailure ??= detected;
@@ -86,7 +97,8 @@ export async function detectAuthorizationServer(
 async function resolveAuthorizationServer(
   client: Gram,
   authorizationServer: string,
-  options?: RequestOptions,
+  options: RequestOptions | undefined,
+  requireRegistrationEndpoint: boolean,
 ): Promise<DetectedAuthorizationServer> {
   let issuer: RemoteSessionIssuer | null;
   try {
@@ -102,9 +114,33 @@ async function resolveAuthorizationServer(
     issuer = null;
   }
   if (issuer) {
-    return issuer.authorizationEndpoint && issuer.tokenEndpoint
-      ? { kind: "existing", issuer }
-      : { kind: "unavailable", reason: "existing_incomplete" };
+    if (!issuer.authorizationEndpoint || !issuer.tokenEndpoint) {
+      return { kind: "unavailable", reason: "existing_incomplete" };
+    }
+    if (!requireRegistrationEndpoint || issuer.registrationEndpoint) {
+      return { kind: "existing", issuer };
+    }
+
+    // Saved metadata can predate the issuer enabling DCR. Refresh through the
+    // dedicated endpoint so the discovered endpoint is persisted for the
+    // registration request that follows.
+    try {
+      const refreshed = await client.remoteSessionIssuers.refreshMetadata(
+        { riskIDRequestBody: { id: issuer.id } },
+        undefined,
+        options,
+      );
+      if (
+        refreshed.issuer.authorizationEndpoint &&
+        refreshed.issuer.tokenEndpoint &&
+        refreshed.issuer.registrationEndpoint
+      ) {
+        return { kind: "existing", issuer: refreshed.issuer };
+      }
+      return { kind: "unavailable", reason: "missing_endpoints" };
+    } catch {
+      return { kind: "unavailable", reason: "metadata_failed" };
+    }
   }
 
   let draft: RemoteSessionIssuerDraft;
@@ -127,6 +163,9 @@ async function resolveAuthorizationServer(
     return { kind: "unavailable", reason: "issuer_mismatch" };
   }
   if (!draft.authorizationEndpoint || !draft.tokenEndpoint) {
+    return { kind: "unavailable", reason: "missing_endpoints" };
+  }
+  if (requireRegistrationEndpoint && !draft.registrationEndpoint) {
     return { kind: "unavailable", reason: "missing_endpoints" };
   }
   return { kind: "new", draft };
