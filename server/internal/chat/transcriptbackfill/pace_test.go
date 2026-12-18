@@ -43,9 +43,9 @@ func TestSealKeepsToTheSpeedLimit(t *testing.T) {
 		sealed int
 		want   time.Duration
 	}{
-		{name: "a fast chunk waits", takes: 300 * time.Millisecond, sealed: ChunkSize, want: 4 * time.Second},
-		{name: "a small chunk waits less", takes: 0, sealed: ChunkSize / 4, want: time.Second},
-		{name: "a slow chunk does not wait", takes: 6 * time.Second, sealed: ChunkSize, want: 6 * time.Second},
+		{name: "a fast chunk waits", takes: 300 * time.Millisecond, sealed: ChunkSize, want: pace(ChunkSize)},
+		{name: "a small chunk waits less", takes: 0, sealed: ChunkSize / 4, want: pace(ChunkSize / 4)},
+		{name: "a slow chunk does not wait", takes: pace(ChunkSize) + 2*time.Second, sealed: ChunkSize, want: pace(ChunkSize) + 2*time.Second},
 		{name: "a chunk that wrote nothing does not wait", takes: time.Millisecond, sealed: 0, want: time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

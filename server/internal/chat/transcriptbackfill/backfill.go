@@ -42,12 +42,14 @@ const (
 	Concurrency = 4
 
 	// MaxMessagesPerSecond is the most messages a run seals a second, all
-	// chunks at once together. Production's disk grows by itself, but only
-	// looks every 30 seconds whether it must. A sealed message takes about
-	// 8 KiB, and as much again in the write-ahead log, so this writes about
-	// 0.5 GiB between two looks. The disk grows while it still has about
-	// 15 GiB free, so it stays far ahead.
-	MaxMessagesPerSecond = 1000
+	// chunks at once together. Every commit on the database waits until the
+	// write-ahead log is flushed up to it, so the log a run writes delays the
+	// commits of user requests. At 1,000 a second, production's commit p95
+	// rose from 2 ms to about 900 ms and hook requests slowed down. 300 a
+	// second writes about a third of that log. A sealed message takes about
+	// 8 KiB, so the disk grows about 9 GiB an hour, which its automatic
+	// growth stays far ahead of.
+	MaxMessagesPerSecond = 300
 
 	// sliceMessages is the most messages one slice holds. The chunks of a
 	// slice follow each other, so a project larger than this is sealed from
