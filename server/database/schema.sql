@@ -16007,137 +16007,6 @@ ON admin_mcp_write_events (oauth_client_id) WHERE oauth_client_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS admin_mcp_write_events_subject_created_idx
 ON admin_mcp_write_events (subject_urn, created_at);
 
--- Typed milestone rows are durable product evidence. Event names and allowed
--- target fields are validated by the owning application contract, not SQL enums.
-CREATE TABLE IF NOT EXISTS platform_mcp_onboarding_milestones (
-  id uuid NOT NULL DEFAULT generate_uuidv7(),
-  organization_id TEXT NOT NULL,
-  milestone TEXT NOT NULL,
-  connection_id uuid,
-  connection_generation uuid,
-  -- The real user the milestone is attributed to, and the surface that recorded
-  -- it. A surface acting under assistant identity holds no OAuth connection, so
-  -- its evidence is keyed by user instead. Values are validated in application
-  -- code so the vocabulary can grow without a migration.
-  user_id TEXT,
-  acting_surface TEXT,
-  project_id uuid,
-  mcp_key TEXT NOT NULL DEFAULT '',
-  attempt_id uuid,
-  product_day date,
-
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-
-  CONSTRAINT platform_mcp_onboarding_milestones_pkey PRIMARY KEY (id),
-  CONSTRAINT platform_mcp_onboarding_milestones_organization_id_fkey
-    FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_onboarding_milestones_organization_connection_fkey
-    FOREIGN KEY (organization_id, connection_id)
-    REFERENCES platform_mcp_connections (organization_id, id)
-    ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_onboarding_milestones_organization_project_fkey
-    FOREIGN KEY (organization_id, project_id)
-    REFERENCES projects (organization_id, id)
-    ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_onboarding_milestones_connection_generation_check CHECK (
-    milestone NOT IN (
-      'authorization_succeeded',
-      'authorization_failed',
-      'connection_ready',
-      'catalog_explored',
-      'first_read_succeeded',
-      'first_write_succeeded',
-      'read_only_cohort'
-    )
-    OR (connection_id IS NOT NULL AND connection_generation IS NOT NULL)
-    -- A connection-less surface records the same evidence against its user, and
-    -- is connection-free on both columns: a row with a half-set pair would fall
-    -- between the two unique indexes below and have no idempotency grain.
-    OR (user_id IS NOT NULL AND connection_id IS NULL AND connection_generation IS NULL)
-  ),
-  CONSTRAINT platform_mcp_onboarding_milestones_first_value_target_check CHECK (
-    milestone <> 'first_value_achieved'
-    OR (project_id IS NOT NULL AND mcp_key <> '')
-  ),
-  CONSTRAINT platform_mcp_onboarding_milestones_repeat_day_check CHECK (
-    milestone <> 'repeat_day_value' OR product_day IS NOT NULL
-  )
-);
-
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.organization_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.milestone IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.connection_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.connection_generation IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.user_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.acting_surface IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.project_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.mcp_key IS '@access: restricted';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.attempt_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.product_day IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_milestones.created_at IS '@access: confidential';
-
--- Authorization, connection, read/write, and cohort-block evidence are once per
--- Platform connection generation. Other milestone types use the target/attempt
--- grains below and are checked by their owning application contract.
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_connection_generation_key
-ON platform_mcp_onboarding_milestones (milestone, connection_id, connection_generation)
-WHERE connection_id IS NOT NULL
-  AND connection_generation IS NOT NULL
-  AND milestone IN (
-    'authorization_succeeded',
-    'authorization_failed',
-    'connection_ready',
-    'catalog_explored',
-    'first_read_succeeded',
-    'first_write_succeeded',
-    'read_only_cohort'
-  );
-
--- The same evidence recorded by a connection-less surface has no generation to
--- key on, so its grain is the acting user. Without this a surface acting under
--- assistant identity would append a new row on every catalogue search.
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_user_key
-ON platform_mcp_onboarding_milestones (organization_id, milestone, user_id)
-WHERE connection_id IS NULL
-  AND connection_generation IS NULL
-  AND user_id IS NOT NULL
-  AND milestone IN (
-    'authorization_succeeded',
-    'authorization_failed',
-    'connection_ready',
-    'catalog_explored',
-    'first_read_succeeded',
-    'first_write_succeeded',
-    'read_only_cohort'
-  );
-
--- Lifecycle facts are current-connection evidence, so their idempotency grain
--- includes connection_generation. A reauthorized connection must record its own
--- registration, readiness, and distribution milestones.
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_attempt_target_key
-ON platform_mcp_onboarding_milestones (organization_id, milestone, project_id, mcp_key, attempt_id, connection_generation) NULLS NOT DISTINCT
-WHERE attempt_id IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_first_value_key
-ON platform_mcp_onboarding_milestones (organization_id, project_id, mcp_key) NULLS NOT DISTINCT
-WHERE milestone = 'first_value_achieved';
-
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_repeat_day_value_key
-ON platform_mcp_onboarding_milestones (organization_id, product_day) NULLS NOT DISTINCT
-WHERE milestone = 'repeat_day_value';
-
-CREATE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_connection_id_idx
-ON platform_mcp_onboarding_milestones (connection_id)
-WHERE connection_id IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_project_id_idx
-ON platform_mcp_onboarding_milestones (project_id)
-WHERE project_id IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS platform_mcp_onboarding_milestones_organization_created_at_idx
-ON platform_mcp_onboarding_milestones (organization_id, created_at DESC);
-
 -- Catalog registrations persist the desired Platform-owned component stack for
 -- one canonical catalog entry. They do not store provider credentials, URLs,
 -- or arbitrary setup state.
@@ -16741,169 +16610,6 @@ ON chat_session_links (project_id, parent_chat_id, child_chat_id) WHERE child_ch
 CREATE INDEX IF NOT EXISTS chat_session_links_organization_project_idx
 ON chat_session_links (organization_id, project_id);
 
-CREATE TABLE IF NOT EXISTS platform_mcp_onboarding_workflows (
-  id uuid NOT NULL DEFAULT generate_uuidv7(),
-  organization_id TEXT NOT NULL,
-  initiating_subject_urn TEXT NOT NULL,
-  source_surface TEXT NOT NULL,
-  client_family TEXT NOT NULL,
-  agent_configuration_copied_at timestamptz,
-  connection_id uuid,
-  connection_generation uuid,
-  selected_project_id uuid,
-  selected_registration_id uuid,
-  status TEXT NOT NULL DEFAULT 'active',
-  correlation_id uuid NOT NULL DEFAULT generate_uuidv7(),
-  expires_at timestamptz NOT NULL,
-  closed_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CONSTRAINT platform_mcp_onboarding_workflows_pkey PRIMARY KEY (id),
-  CONSTRAINT platform_mcp_onboarding_workflows_initiating_subject_urn_check CHECK (initiating_subject_urn <> ''),
-  CONSTRAINT platform_mcp_onboarding_workflows_source_surface_check CHECK (source_surface <> ''),
-  CONSTRAINT platform_mcp_onboarding_workflows_client_family_check CHECK (client_family <> ''),
-  CONSTRAINT platform_mcp_onboarding_workflows_status_check CHECK (status <> ''),
-  CONSTRAINT platform_mcp_onboarding_workflows_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_onboarding_workflows_organization_connection_fkey FOREIGN KEY (organization_id, connection_id) REFERENCES platform_mcp_connections (organization_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_onboarding_workflows_organization_project_fkey FOREIGN KEY (organization_id, selected_project_id) REFERENCES projects (organization_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_onboarding_workflows_project_registration_fkey FOREIGN KEY (selected_project_id, selected_registration_id) REFERENCES platform_mcp_catalog_registrations (project_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_onboarding_workflows_selected_target_check CHECK ((selected_project_id IS NULL) = (selected_registration_id IS NULL)),
-  CONSTRAINT platform_mcp_onboarding_workflows_connection_generation_check CHECK ((connection_id IS NULL) = (connection_generation IS NULL))
-);
-
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.organization_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.initiating_subject_urn IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.source_surface IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.client_family IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.agent_configuration_copied_at IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.connection_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.connection_generation IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.selected_project_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.selected_registration_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.status IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.correlation_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.expires_at IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.closed_at IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.created_at IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_onboarding_workflows.updated_at IS '@access: confidential';
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_workflows_organization_id_id_key ON platform_mcp_onboarding_workflows (organization_id, id);
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_workflows_active_subject_key ON platform_mcp_onboarding_workflows (organization_id, initiating_subject_urn) WHERE status = 'active';
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_onboarding_workflows_correlation_id_key ON platform_mcp_onboarding_workflows (correlation_id);
-CREATE INDEX IF NOT EXISTS platform_mcp_onboarding_workflows_organization_updated_at_idx ON platform_mcp_onboarding_workflows (organization_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS platform_mcp_onboarding_workflows_expires_at_idx ON platform_mcp_onboarding_workflows (expires_at) WHERE status = 'active';
-
-CREATE TABLE IF NOT EXISTS platform_mcp_distributions (
-  id uuid NOT NULL DEFAULT generate_uuidv7(),
-  organization_id TEXT NOT NULL,
-  project_id uuid NOT NULL,
-  registration_id uuid NOT NULL,
-  default_plugin_id uuid NOT NULL,
-  -- Nullable during expand; later exact-plugin writers dual-write this and the
-  -- legacy default_plugin_id until compatibility readers become the rollback floor.
-  plugin_id uuid,
-  plugin_server_id uuid,
-  state TEXT NOT NULL,
-  version BIGINT NOT NULL,
-  attachment_was_created boolean NOT NULL,
-  publication_state TEXT NOT NULL DEFAULT 'pending',
-  publication_updated_at timestamptz,
-  -- Nullable together: a surface acting under assistant identity holds no
-  -- OAuth connection, and distributions must still be attributable.
-  connection_id uuid,
-  connection_generation uuid,
-  -- The real user the row is attributed to, and the surface that made it
-  -- ('platform_mcp', 'project_assistant', 'dashboard'). Values are validated
-  -- in application code so the vocabulary can grow without a migration.
-  user_id TEXT,
-  acting_surface TEXT,
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CONSTRAINT platform_mcp_distributions_pkey PRIMARY KEY (id),
-  CONSTRAINT platform_mcp_distributions_connection_generation_check
-    CHECK ((connection_id IS NULL) = (connection_generation IS NULL)),
-  CONSTRAINT platform_mcp_distributions_connectionless_actor_check
-    CHECK (connection_id IS NOT NULL OR (user_id IS NOT NULL AND acting_surface IS NOT NULL)),
-  CONSTRAINT platform_mcp_distributions_state_check CHECK (state <> ''),
-  CONSTRAINT platform_mcp_distributions_version_check CHECK (version > 0),
-  CONSTRAINT platform_mcp_distributions_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_distributions_organization_project_fkey FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_distributions_project_registration_fkey FOREIGN KEY (project_id, registration_id) REFERENCES platform_mcp_catalog_registrations (project_id, id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_distributions_project_default_plugin_fkey FOREIGN KEY (project_id, default_plugin_id) REFERENCES plugins (project_id, id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_distributions_project_plugin_fkey FOREIGN KEY (project_id, plugin_id) REFERENCES plugins (project_id, id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_distributions_default_plugin_plugin_server_fkey FOREIGN KEY (default_plugin_id, plugin_server_id) REFERENCES plugin_servers (plugin_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_distributions_organization_connection_fkey FOREIGN KEY (organization_id, connection_id) REFERENCES platform_mcp_connections (organization_id, id) ON DELETE CASCADE
-);
-
-COMMENT ON COLUMN platform_mcp_distributions.id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.organization_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.project_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.registration_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.default_plugin_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.plugin_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.plugin_server_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.state IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.version IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.attachment_was_created IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.publication_state IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.publication_updated_at IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.connection_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.connection_generation IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.user_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.acting_surface IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.created_at IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_distributions.updated_at IS '@access: confidential';
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_distributions_identity_key ON platform_mcp_distributions (organization_id, project_id, registration_id, default_plugin_id);
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_distributions_project_registration_id_key ON platform_mcp_distributions (project_id, registration_id, id);
-CREATE INDEX IF NOT EXISTS platform_mcp_distributions_project_default_plugin_idx ON platform_mcp_distributions (project_id, default_plugin_id);
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_distributions_plugin_identity_key ON platform_mcp_distributions (organization_id, project_id, registration_id, plugin_id) WHERE plugin_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS platform_mcp_distributions_project_plugin_idx ON platform_mcp_distributions (project_id, plugin_id) WHERE plugin_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS platform_mcp_distributions_organization_connection_idx ON platform_mcp_distributions (organization_id, connection_id);
-CREATE INDEX IF NOT EXISTS platform_mcp_distributions_organization_actor_idx ON platform_mcp_distributions (organization_id, user_id, acting_surface) WHERE connection_id IS NULL;
-CREATE INDEX IF NOT EXISTS platform_mcp_distributions_project_plugin_server_idx ON platform_mcp_distributions (project_id, plugin_server_id) WHERE plugin_server_id IS NOT NULL;
-
-CREATE TABLE IF NOT EXISTS platform_mcp_selected_use_evidence (
-  id uuid NOT NULL DEFAULT generate_uuidv7(),
-  organization_id TEXT NOT NULL,
-  project_id uuid NOT NULL,
-  registration_id uuid NOT NULL,
-  distribution_id uuid NOT NULL,
-  distribution_version BIGINT NOT NULL,
-  workflow_id uuid,
-  tool_name TEXT NOT NULL,
-  tool_category TEXT NOT NULL,
-  request_reference TEXT,
-  succeeded_at timestamptz NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CONSTRAINT platform_mcp_selected_use_evidence_pkey PRIMARY KEY (id),
-  CONSTRAINT platform_mcp_selected_use_evidence_tool_name_check CHECK (tool_name <> ''),
-  CONSTRAINT platform_mcp_selected_use_evidence_tool_category_check CHECK (tool_category <> ''),
-  CONSTRAINT platform_mcp_selected_use_evidence_distribution_version_check CHECK (distribution_version > 0),
-  CONSTRAINT platform_mcp_selected_use_evidence_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
-  CONSTRAINT platform_mcp_selected_use_evidence_organization_project_fkey FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_selected_use_evidence_project_registration_fkey FOREIGN KEY (project_id, registration_id) REFERENCES platform_mcp_catalog_registrations (project_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_selected_use_evidence_project_registration_distribution_fkey FOREIGN KEY (project_id, registration_id, distribution_id) REFERENCES platform_mcp_distributions (project_id, registration_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_selected_use_evidence_organization_workflow_fkey FOREIGN KEY (organization_id, workflow_id) REFERENCES platform_mcp_onboarding_workflows (organization_id, id) ON DELETE NO ACTION
-);
-
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.organization_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.project_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.registration_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.distribution_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.distribution_version IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.workflow_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.tool_name IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.tool_category IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.request_reference IS '@access: restricted';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.succeeded_at IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_selected_use_evidence.created_at IS '@access: confidential';
-CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_selected_use_evidence_distribution_version_key ON platform_mcp_selected_use_evidence (distribution_id, distribution_version);
-CREATE INDEX IF NOT EXISTS platform_mcp_selected_use_evidence_project_registration_idx ON platform_mcp_selected_use_evidence (project_id, registration_id);
-CREATE INDEX IF NOT EXISTS platform_mcp_selected_use_evidence_project_registration_distribution_idx ON platform_mcp_selected_use_evidence (project_id, registration_id, distribution_id);
-CREATE INDEX IF NOT EXISTS platform_mcp_selected_use_evidence_organization_project_succeeded_at_idx ON platform_mcp_selected_use_evidence (organization_id, project_id, succeeded_at DESC);
-CREATE INDEX IF NOT EXISTS platform_mcp_selected_use_evidence_workflow_id_idx ON platform_mcp_selected_use_evidence (workflow_id) WHERE workflow_id IS NOT NULL;
-
 CREATE TABLE IF NOT EXISTS platform_mcp_feedback (
   id uuid NOT NULL DEFAULT generate_uuidv7(),
   organization_id TEXT NOT NULL,
@@ -16911,7 +16617,6 @@ CREATE TABLE IF NOT EXISTS platform_mcp_feedback (
   connection_id uuid,
   connection_generation uuid,
   project_id uuid,
-  workflow_id uuid,
   request_reference TEXT,
   category TEXT NOT NULL,
   idempotency_key TEXT NOT NULL,
@@ -16941,7 +16646,6 @@ CREATE TABLE IF NOT EXISTS platform_mcp_feedback (
   CONSTRAINT platform_mcp_feedback_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
   CONSTRAINT platform_mcp_feedback_organization_connection_fkey FOREIGN KEY (organization_id, connection_id) REFERENCES platform_mcp_connections (organization_id, id) ON DELETE NO ACTION,
   CONSTRAINT platform_mcp_feedback_organization_project_fkey FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE NO ACTION,
-  CONSTRAINT platform_mcp_feedback_organization_workflow_fkey FOREIGN KEY (organization_id, workflow_id) REFERENCES platform_mcp_onboarding_workflows (organization_id, id) ON DELETE NO ACTION,
   CONSTRAINT platform_mcp_feedback_connection_generation_check CHECK ((connection_id IS NULL) = (connection_generation IS NULL))
 );
 
@@ -16951,7 +16655,6 @@ COMMENT ON COLUMN platform_mcp_feedback.subject_urn IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_feedback.connection_id IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_feedback.connection_generation IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_feedback.project_id IS '@access: confidential';
-COMMENT ON COLUMN platform_mcp_feedback.workflow_id IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_feedback.request_reference IS '@access: restricted';
 COMMENT ON COLUMN platform_mcp_feedback.category IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_feedback.idempotency_key IS '@access: opaque-confidential';
@@ -16973,7 +16676,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_feedback_organization_subject_ide
 CREATE INDEX IF NOT EXISTS platform_mcp_feedback_organization_created_at_idx ON platform_mcp_feedback (organization_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS platform_mcp_feedback_organization_subject_created_at_idx ON platform_mcp_feedback (organization_id, subject_urn, created_at DESC);
 CREATE INDEX IF NOT EXISTS platform_mcp_feedback_organization_connection_created_at_idx ON platform_mcp_feedback (organization_id, connection_id, created_at DESC) WHERE connection_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS platform_mcp_feedback_organization_workflow_created_at_idx ON platform_mcp_feedback (organization_id, workflow_id, created_at DESC) WHERE workflow_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS platform_mcp_feedback_expires_at_idx ON platform_mcp_feedback (expires_at);
 
 CREATE TABLE IF NOT EXISTS killswitch_prescriptions (

@@ -5685,45 +5685,6 @@ type PlatformMcpConnection struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
-type PlatformMcpDistribution struct {
-	// @access: confidential
-	ID uuid.UUID
-	// @access: confidential
-	OrganizationID string
-	// @access: confidential
-	ProjectID uuid.UUID
-	// @access: confidential
-	RegistrationID uuid.UUID
-	// @access: confidential
-	DefaultPluginID uuid.UUID
-	// @access: confidential
-	PluginID uuid.NullUUID
-	// @access: confidential
-	PluginServerID uuid.NullUUID
-	// @access: confidential
-	State string
-	// @access: confidential
-	Version int64
-	// @access: confidential
-	AttachmentWasCreated bool
-	// @access: confidential
-	PublicationState string
-	// @access: confidential
-	PublicationUpdatedAt pgtype.Timestamptz
-	// @access: confidential
-	ConnectionID uuid.NullUUID
-	// @access: confidential
-	ConnectionGeneration uuid.NullUUID
-	// @access: confidential
-	UserID pgtype.Text
-	// @access: confidential
-	ActingSurface pgtype.Text
-	// @access: confidential
-	CreatedAt pgtype.Timestamptz
-	// @access: confidential
-	UpdatedAt pgtype.Timestamptz
-}
-
 type PlatformMcpFeedback struct {
 	// @access: confidential
 	ID uuid.UUID
@@ -5737,8 +5698,6 @@ type PlatformMcpFeedback struct {
 	ConnectionGeneration uuid.NullUUID
 	// @access: confidential
 	ProjectID uuid.NullUUID
-	// @access: confidential
-	WorkflowID uuid.NullUUID
 	// @access: restricted
 	RequestReference pgtype.Text
 	// @access: confidential
@@ -5800,68 +5759,6 @@ type PlatformMcpOauthClient struct {
 	ClientIDMetadataCacheExpiresAt pgtype.Timestamptz
 	// @access: opaque-confidential
 	ClientIDMetadataEtag pgtype.Text
-	// @access: confidential
-	CreatedAt pgtype.Timestamptz
-	// @access: confidential
-	UpdatedAt pgtype.Timestamptz
-}
-
-type PlatformMcpOnboardingMilestone struct {
-	// @access: confidential
-	ID uuid.UUID
-	// @access: confidential
-	OrganizationID string
-	// @access: confidential
-	Milestone string
-	// @access: confidential
-	ConnectionID uuid.NullUUID
-	// @access: confidential
-	ConnectionGeneration uuid.NullUUID
-	// @access: confidential
-	UserID pgtype.Text
-	// @access: confidential
-	ActingSurface pgtype.Text
-	// @access: confidential
-	ProjectID uuid.NullUUID
-	// @access: restricted
-	McpKey string
-	// @access: confidential
-	AttemptID uuid.NullUUID
-	// @access: confidential
-	ProductDay pgtype.Date
-	// @access: confidential
-	CreatedAt pgtype.Timestamptz
-}
-
-type PlatformMcpOnboardingWorkflow struct {
-	// @access: confidential
-	ID uuid.UUID
-	// @access: confidential
-	OrganizationID string
-	// @access: confidential
-	InitiatingSubjectUrn string
-	// @access: confidential
-	SourceSurface string
-	// @access: confidential
-	ClientFamily string
-	// @access: confidential
-	AgentConfigurationCopiedAt pgtype.Timestamptz
-	// @access: confidential
-	ConnectionID uuid.NullUUID
-	// @access: confidential
-	ConnectionGeneration uuid.NullUUID
-	// @access: confidential
-	SelectedProjectID uuid.NullUUID
-	// @access: confidential
-	SelectedRegistrationID uuid.NullUUID
-	// @access: confidential
-	Status string
-	// @access: confidential
-	CorrelationID uuid.UUID
-	// @access: confidential
-	ExpiresAt pgtype.Timestamptz
-	// @access: confidential
-	ClosedAt pgtype.Timestamptz
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
@@ -5938,33 +5835,6 @@ type PlatformMcpReadiness struct {
 	CreatedAt pgtype.Timestamptz
 	// @access: confidential
 	UpdatedAt pgtype.Timestamptz
-}
-
-type PlatformMcpSelectedUseEvidence struct {
-	// @access: confidential
-	ID uuid.UUID
-	// @access: confidential
-	OrganizationID string
-	// @access: confidential
-	ProjectID uuid.UUID
-	// @access: confidential
-	RegistrationID uuid.UUID
-	// @access: confidential
-	DistributionID uuid.UUID
-	// @access: confidential
-	DistributionVersion int64
-	// @access: confidential
-	WorkflowID uuid.NullUUID
-	// @access: confidential
-	ToolName string
-	// @access: confidential
-	ToolCategory string
-	// @access: restricted
-	RequestReference pgtype.Text
-	// @access: confidential
-	SucceededAt pgtype.Timestamptz
-	// @access: confidential
-	CreatedAt pgtype.Timestamptz
 }
 
 type PlatformMcpServerReadiness struct {
