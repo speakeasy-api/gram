@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1105,6 +1106,70 @@ func TestProxy_Get_StreamTerminatesOnIdleTimeout(t *testing.T) {
 	require.NoError(t, err, "idle termination of the standalone listen stream is its expected end, not a fault")
 	require.Less(t, elapsed, 1*time.Second, "idle stream must terminate within ~StreamingTimeout, not wait for NonStreamingTimeout")
 	require.Contains(t, rr.Body.String(), `"step":0`, "first event must have reached the client before idle terminated the stream")
+}
+
+func TestProxy_Get_UpstreamBreakingOffListenStream(t *testing.T) {
+	t.Parallel()
+
+	// Upstream sends headers + one event, then drops the connection mid-body,
+	// as a server resetting the stream does. For a remote MCP server the
+	// client re-opens the listen stream, so the proxy ends it cleanly with a
+	// warning. For a tunneled server the immediate upstream is the tunnel
+	// gateway, a first-party hop, so the break stays an error.
+	cases := map[string]struct {
+		tunnelID string
+		wantErr  bool
+	}{
+		"remote server":   {tunnelID: "", wantErr: false},
+		"tunneled server": {tunnelID: "test-tunnel", wantErr: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			broke := make(chan error, 1)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				_, _ = fmt.Fprint(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"step\":0}}\n\n")
+				rc := http.NewResponseController(w)
+				if err := rc.Flush(); err != nil {
+					broke <- fmt.Errorf("flush: %w", err)
+					return
+				}
+				conn, _, err := rc.Hijack()
+				if err != nil {
+					broke <- fmt.Errorf("hijack: %w", err)
+					return
+				}
+				broke <- conn.Close()
+			}))
+			t.Cleanup(upstream.Close)
+
+			var logs bytes.Buffer
+			p := newProxyForTest(t, upstream.URL)
+			p.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{AddSource: false, Level: slog.LevelDebug, ReplaceAttr: nil}))
+			p.Identity.TunneledMCPServerID = tc.tunnelID
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/mcp/id", http.NoBody)
+			req.Header.Set("Accept", "text/event-stream")
+
+			rr := httptest.NewRecorder()
+			err := p.Get(rr, req)
+			require.NoError(t, <-broke, "the upstream must have sent the event and dropped the connection")
+			require.Contains(t, rr.Body.String(), `"step":0`, "first event must have reached the client before the upstream broke off")
+
+			if tc.wantErr {
+				require.Error(t, err, "a break on the tunnel gateway hop is a fault")
+				require.Contains(t, logs.String(), `"msg":"relay mcp listen stream`)
+				require.NotContains(t, logs.String(), "remote mcp server broke off listen stream")
+				return
+			}
+			require.NoError(t, err, "a remote server breaking off the listen stream is not a proxy fault")
+			require.Contains(t, logs.String(), `"level":"WARN","msg":"remote mcp server broke off listen stream"`)
+			require.NotContains(t, logs.String(), `"level":"ERROR"`)
+		})
+	}
 }
 
 func TestProxy_Post_StreamIdleTimeoutAnswersWithErrorEvent(t *testing.T) {

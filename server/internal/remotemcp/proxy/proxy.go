@@ -634,7 +634,20 @@ func (p *Proxy) Get(w http.ResponseWriter, r *http.Request) (err error) {
 			// A GET stream is never interrupted: it closes when the drain
 			// starts.
 			return nil
-		case StreamEndRequestCanceled, StreamEndError:
+		case StreamEndError:
+			if _, read := errors.AsType[*upstreamReadError](streamErr); read && p.Identity.TunneledMCPServerID == "" {
+				// The remote MCP server, or a proxy in front of it, broke off
+				// the listen stream mid-read, such as with an HTTP/2 stream
+				// reset. Like an upstream close, the client re-opens the
+				// stream, so this is not a fault of the proxy. A tunneled
+				// server's immediate upstream is our own tunnel gateway, so a
+				// break there stays an error.
+				p.Logger.WarnContext(ctx, "remote mcp server broke off listen stream",
+					attr.SlogComponent("remotemcp.proxy"), attr.SlogError(streamErr))
+				return nil
+			}
+			return oops.E(oops.CodeUnexpected, streamErr, "relay mcp listen stream").LogError(ctx, p.Logger)
+		case StreamEndRequestCanceled:
 			return oops.E(oops.CodeUnexpected, streamErr, "relay mcp listen stream").LogError(ctx, p.Logger)
 		}
 		return nil
