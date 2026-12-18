@@ -24,6 +24,26 @@ type GenerateChatTitleParams struct {
 // for a minute.
 const chatTitleStartTimeout = 2 * time.Second
 
+const (
+	// chatTitleActivityTimeout bounds one attempt: loading the chat's latest
+	// generation and one LLM call. Very large chats can take tens of seconds
+	// to read while the database is busy, and nobody waits on a title, so the
+	// budget is generous rather than tight.
+	chatTitleActivityTimeout = 2 * time.Minute
+
+	// chatTitleMaxAttempts is how many times the activity runs before the
+	// chat keeps its current title.
+	chatTitleMaxAttempts = 3
+
+	// chatTitleRetryInterval is the wait before the first retry; it doubles
+	// for the next one.
+	chatTitleRetryInterval = 5 * time.Second
+
+	// chatTitleRunTimeout bounds the whole run: every attempt at its full
+	// timeout plus both retry waits (5 s and 10 s), rounded up.
+	chatTitleRunTimeout = chatTitleMaxAttempts*chatTitleActivityTimeout + time.Minute
+)
+
 // TemporalChatTitleGenerator starts the title workflow. Each caller declares
 // the ChatTitleGenerator interface it consumes.
 type TemporalChatTitleGenerator struct {
@@ -50,16 +70,16 @@ func ExecuteGenerateChatTitleWorkflow(ctx context.Context, env *tenv.Environment
 		ID:                    id,
 		TaskQueue:             string(env.Queue()),
 		WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE,
-		WorkflowRunTimeout:    1 * time.Minute,
+		WorkflowRunTimeout:    chatTitleRunTimeout,
 	}, GenerateChatTitleWorkflow, params)
 }
 
 func GenerateChatTitleWorkflow(ctx workflow.Context, params GenerateChatTitleParams) error {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 30 * time.Second,
+		StartToCloseTimeout: chatTitleActivityTimeout,
 		RetryPolicy: &temporal.RetryPolicy{
-			MaximumAttempts:    3,
-			InitialInterval:    5 * time.Second,
+			MaximumAttempts:    chatTitleMaxAttempts,
+			InitialInterval:    chatTitleRetryInterval,
 			BackoffCoefficient: 2.0,
 			MaximumInterval:    30 * time.Second,
 		},
