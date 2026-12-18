@@ -1,0 +1,25 @@
+{
+  "server": {
+    "name": "com.elmohq/mcp",
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "title": "Elmo",
+    "description": "Elmo's hosted MCP server for AI visibility, brand tracking, and answer engine optimization.",
+    "version": "1.0.0",
+    "websiteUrl": "https://www.elmohq.com",
+    "remotes": [
+      {
+        "type": "streamable-http",
+        "url": "https://app.elmohq.com/api/mcp"
+      }
+    ]
+  },
+  "_meta": {
+    "com.speakeasy.ai/catalog": {
+      "documentationUrl": "https://www.elmohq.com/docs/api/mcp",
+      "authDiscoveryStatus": "complete",
+      "authSetup": "dcr",
+      "supportsCimd": true,
+      "supportsDcr": true
+    }
+  }
+}
