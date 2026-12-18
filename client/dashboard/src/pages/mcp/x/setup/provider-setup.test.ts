@@ -301,7 +301,7 @@ describe("Salesforce source-bound progress", () => {
       );
       const restored = loadProviderProgress("salesforce", "sf-prototype");
       expect(restored.values.integration).toBe("native");
-      expect(restored.values.path).toBe("own");
+      expect(restored.values).not.toHaveProperty("path");
       expect(restored.values.appChoice).toBe("new");
       expect(restored.values.instanceUrl).toBe("");
       expect(restored.values.salesforceServer).toBe("sobject-reads");
@@ -312,30 +312,102 @@ describe("Salesforce source-bound progress", () => {
       expect(restored.done).not.toContain("install");
     },
   );
-  it("persists documented app paths and native Salesforce choices in revision 4", () => {
+  it("preserves compatible revision 4 choices but resets obsolete progress", () => {
+    const fingerprint = "salesforce-source";
+    sessionStorage.setItem(
+      "sf-revision-4",
+      JSON.stringify({
+        revision: 4,
+        step: "oauth",
+        done: ["begin", "choices", "salesforce-org", "app"],
+        values: {
+          environment: "sandbox",
+          salesforceServer: "sobject-all",
+          salesforceDomain: "https://example--uat.sandbox.my.salesforce.com",
+          path: "own",
+          appChoice: "existing",
+          configurationPending: true,
+          sourceFingerprint: fingerprint,
+        },
+      }),
+    );
+    const restored = loadProviderProgress(
+      "salesforce",
+      "sf-revision-4",
+      {
+        ...initialState("salesforce").values,
+        environment: "production",
+        salesforceServer: "sobject-reads",
+      },
+      fingerprint,
+    );
+    expect(restored.values.environment).toBe("sandbox");
+    expect(restored.values.salesforceServer).toBe("sobject-all");
+    expect(restored.values.salesforceDomain).toBe(
+      "https://example--uat.sandbox.my.salesforce.com",
+    );
+    expect(restored.values).not.toHaveProperty("path");
+    expect(restored.values.appChoice).toBe("new");
+    expect(restored.configChanged).toBe(true);
+    expect(restored.saved || restored.authorized || restored.tested).toBe(
+      false,
+    );
+    expect(restored.step).toBe("begin");
+    expect(restored.done).toEqual([]);
+  });
+  it("preserves a clean revision 4 saved configuration while resetting its steps", () => {
+    const fingerprint = "salesforce-source";
+    sessionStorage.setItem(
+      "sf-revision-4-clean",
+      JSON.stringify({
+        revision: 4,
+        step: "test",
+        done: ["begin", "choices", "credentials", "test"],
+        values: {
+          environment: "production",
+          salesforceServer: "sobject-reads",
+          salesforceDomain: "",
+          configurationPending: false,
+          sourceFingerprint: fingerprint,
+        },
+      }),
+    );
+    const restored = loadProviderProgress(
+      "salesforce",
+      "sf-revision-4-clean",
+      initialState("salesforce").values,
+      fingerprint,
+    );
+    expect(restored.configChanged).toBe(false);
+    expect(restored.step).toBe("begin");
+    expect(restored.done).toEqual([]);
+    expect(restored.saved || restored.authorized || restored.tested).toBe(
+      false,
+    );
+  });
+  it("persists native Salesforce choices in revision 5", () => {
     const state = initialState("salesforce");
     Object.assign(state.values, {
       clientId: "private-id",
       clientSecret: "private-secret",
       integration: "hosted",
-      path: "support",
       instanceUrl: "https://example.my.salesforce.com",
       appChoice: "existing",
     });
     saveProviderProgress("sf-current", state);
     const saved = JSON.parse(sessionStorage.getItem("sf-current")!);
-    expect(saved.revision).toBe(4);
+    expect(saved.revision).toBe(5);
     expect(saved.values).not.toHaveProperty("integration");
-    expect(saved.values.path).toBe("support");
+    expect(saved.values).not.toHaveProperty("path");
     expect(saved.values).not.toHaveProperty("instanceUrl");
-    expect(saved.values.appChoice).toBe("existing");
+    expect(saved.values).not.toHaveProperty("appChoice");
     expect(sessionStorage.getItem("sf-current")).not.toContain("private-");
   });
-  it("ignores a legacy hosted integration field while retaining documented app and server choices", () => {
+  it("normalizes obsolete branches in a revision 5 snapshot", () => {
     sessionStorage.setItem(
       "sf-injected",
       JSON.stringify({
-        revision: 4,
+        revision: 5,
         step: "support",
         done: ["install"],
         values: {
@@ -350,12 +422,12 @@ describe("Salesforce source-bound progress", () => {
     );
     const state = loadProviderProgress("salesforce", "sf-injected");
     expect(state.values.integration).toBe("native");
-    expect(state.values.path).toBe("support");
-    expect(state.values.appChoice).toBe("existing");
+    expect(state.values).not.toHaveProperty("path");
+    expect(state.values.appChoice).toBe("new");
     expect(state.values.instanceUrl).toBe("");
     expect(state.values.salesforceServer).toBe("data360");
-    expect(state.step).toBe("support");
-    expect(state.done).toContain("install");
+    expect(state.step).toBe("begin");
+    expect(state.done).not.toContain("install");
   });
 });
 

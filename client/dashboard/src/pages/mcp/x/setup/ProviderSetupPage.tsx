@@ -306,7 +306,7 @@ function RetainedProviderSetup({
         : undefined,
     );
     // A completed setup reopens on its connection check, not the plan. A
-    // saved path without one (Salesforce support) keeps its own step.
+    // saved path without one keeps its own step.
     const ids = steps(progress).map((step) => step.id);
     if (!mcpServer.setupGuideCompletedAt || !ids.includes("test"))
       return progress;

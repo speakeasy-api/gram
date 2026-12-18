@@ -1,9 +1,8 @@
 import { useNewRemoteSessionClientCallbackUrl } from "@gram/client/react-query/newRemoteSessionClientCallbackUrl.js";
-import { Layers, ShieldCheck, ShieldCog, CopyPlus } from "lucide-react";
+import { ShieldCheck, ShieldCog } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { useSetup } from "./setup-context";
 import {
-  AppChoice,
   CallbackUrlStatus,
   Choices,
   Correction,
@@ -11,7 +10,6 @@ import {
   ExternalAction,
   InProvider,
   Note,
-  ProviderFieldInstructions,
   Section,
   SetupGroup,
   SetupField,
@@ -19,19 +17,13 @@ import {
 import {
   salesforceConnection,
   salesforceServers,
-  salesforceAppInstallationUrl,
   salesforceMyDomain,
 } from "./salesforce";
 
 /** Provider instructions follow the current published Salesforce setup guide. */
 export function SalesforceTask(): JSX.Element {
   const { s, live } = useSetup();
-  const existing = s.values.appChoice === "existing";
   const connection = salesforceConnection(s.values);
-  const installationUrl = salesforceAppInstallationUrl(
-    s.values.environment,
-    s.values.salesforceDomain,
-  );
   const invalidDomain =
     s.values.salesforceDomain.trim() &&
     !salesforceMyDomain(s.values.salesforceDomain, s.values.environment);
@@ -44,58 +36,15 @@ export function SalesforceTask(): JSX.Element {
   const callback = useNewRemoteSessionClientCallbackUrl(undefined, undefined, {
     throwOnError: false,
   });
-  const redirectUrl = s.saved ? live.callbackUrl : callback.data?.callbackUrl;
+  const redirectUrl = callback.data?.callbackUrl;
   const server = salesforceServers.find(
-    (x) => x.id === s.values.salesforceServer,
+    (item) => item.id === s.values.salesforceServer,
   );
-  const basicFields: Parameters<typeof ProviderFieldInstructions>[0]["items"] =
-    [
-      {
-        label: "Distribution State",
-        description: (
-          <>
-            Select <strong>Local</strong> for the app in this org.
-          </>
-        ),
-      },
-    ];
-  if (!existing)
-    basicFields.unshift(
-      {
-        label: "App Name",
-        description:
-          "Enter a descriptive name for the app in Salesforce. You can use the suggested name below.",
-        copyValue: "Speakeasy MCP",
-      },
-      {
-        label: "Contact Email",
-        description: "Enter the email of the administrator or app owner.",
-      },
-    );
+
   switch (s.step) {
     case "choices":
       return (
         <>
-          <Choices
-            field="path"
-            label="Setup method"
-            options={[
-              {
-                value: "own",
-                title: "Use your own app",
-                description:
-                  "Create or configure an app in your Salesforce org.",
-                icon: Layers,
-              },
-              {
-                value: "support",
-                title: "Use Speakeasy’s app",
-                description:
-                  "Install Speakeasy’s Salesforce app, then finish OAuth with support.",
-                icon: CopyPlus,
-              },
-            ]}
-          />
           <Choices
             field="environment"
             label="Salesforce org type"
@@ -130,9 +79,9 @@ export function SalesforceTask(): JSX.Element {
                 })
               }
             >
-              {salesforceServers.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.title}
+              {salesforceServers.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
                 </option>
               ))}
             </select>
@@ -147,9 +96,23 @@ export function SalesforceTask(): JSX.Element {
               </Section>
             )}
           </SetupGroup>
+          {s.values.salesforceServer === "headless-360" && (
+            <Alert variant="warning">
+              Salesforce will retire Headless 360 on March 8, 2027. Migrate to
+              the Salesforce MCP Server before then. See{" "}
+              <a
+                href="https://developer.salesforce.com/docs/platform/hosted-mcp-servers/references/reference/headless-360-mcp.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Salesforce migration guidance
+              </a>
+              .
+            </Alert>
+          )}
           <p className="mt-4">
-            Use the same org for the app and sign-in. This flow does not cover
-            scratch orgs.
+            Use the same org for agent registration and sign-in. This flow does
+            not cover scratch orgs.
           </p>
           {connection && (
             <details className="mt-5">
@@ -183,8 +146,8 @@ export function SalesforceTask(): JSX.Element {
             }
           />
           <p className="mt-4">
-            If your org requires signing in through its own domain. Leave this
-            blank to use standard login.
+            If your org requires signing in through its own domain, enter it
+            here. Leave this blank to use standard login.
           </p>
         </>
       );
@@ -192,202 +155,87 @@ export function SalesforceTask(): JSX.Element {
       return (
         <>
           {domainCorrection}
-          <AppChoice
-            descriptions={[
-              "Register a new External Client App in your Salesforce org.",
-              "Configure an External Client App you already manage in that org.",
-            ]}
-          />
           <ExternalAction
             title="Open Salesforce"
             label="Open Salesforce"
             href={connection?.issuer}
             disabled={!connection}
           />
-          <InProvider
-            actions={[
-              <>
-                Open <strong>Setup → External Client App Manager</strong>.
-              </>,
-              existing ? (
-                <>Open the app you want to use.</>
-              ) : (
-                <>
-                  Select <strong>New External Client App</strong>.
-                </>
-              ),
-              <>
-                In Salesforce’s <strong>Basic Information</strong> section,
-                enter the app details shown below.
-              </>,
-            ]}
+          <Note>
+            You need <strong>Manage Headless Toolkit</strong> permission. A
+            production org must also have usage-based billing enabled.
+          </Note>
+          <ExternalAction
+            title="Salesforce registration instructions"
+            label="Open registration instructions"
+            href="https://help.salesforce.com/s/articleView?id=platform.headless_toolkit_app_register_third_party_agents.htm&type=5"
           />
-          <Section title="Basic information">
-            <ProviderFieldInstructions items={basicFields} />
-          </Section>
-        </>
-      );
-    case "oauth":
-      return (
-        <>
           <InProvider
             actions={[
               <>
-                Expand <strong>API (Enable OAuth Settings)</strong> and enable
-                OAuth.
+                Open the <strong>Headless Toolkit App</strong>.
               </>,
               <>
-                Set <strong>Callback URL</strong> to the address below.
+                Follow Salesforce’s instructions to register this MCP client as
+                a third-party agent. Choose a provider (hosted) client so the
+                registration supplies both a Consumer Key and Consumer Secret.
               </>,
               <>
-                Select each scope shown below in{" "}
-                <strong>Available OAuth Scopes</strong>, then use the right
-                arrow to move it to <strong>Selected OAuth Scopes</strong>.
+                Set <strong>Redirect URL</strong> to the address below, then
+                finish registering the agent. Registration creates the External
+                Client App used by this connection.
               </>,
             ]}
           />
           {redirectUrl ? (
-            <CopyValue label="Callback URL" value={redirectUrl} />
+            <CopyValue label="Redirect URL" value={redirectUrl} />
           ) : (
             <CallbackUrlStatus
-              label="callback URL"
+              label="redirect URL"
               isError={callback.isError}
               retry={() => callback.refetch()}
             />
           )}
-          <Section title="OAuth scopes">
-            <ProviderFieldInstructions
-              items={[
-                {
-                  label: "Access MCP servers (mcp_api)",
-                  description:
-                    "Allows the app to access Salesforce MCP servers on your behalf.",
-                },
-                {
-                  label: "Perform requests at any time (refresh_token)",
-                  description:
-                    "Allows the connection to refresh access without asking you to sign in again each time an access token expires.",
-                },
-              ]}
-            />
-          </Section>
-        </>
-      );
-    case "security":
-      return (
-        <>
-          <InProvider
-            actions={[
-              <>
-                Open the app’s <strong>Security</strong> settings.
-              </>,
-              <>
-                Enable{" "}
-                <strong>
-                  Issue JSON Web Token (JWT)-based access tokens for named users
-                </strong>
-                .
-              </>,
-              <>
-                Leave <strong>Require Secret for Web Server Flow</strong> and{" "}
-                <strong>Require Secret for Refresh Token Flow</strong> off
-              </>,
-              <>Leave other editable security requirements off</>,
-              existing ? (
-                <>Save the changes.</>
-              ) : (
-                <>
-                  Select <strong>Create</strong>.
-                </>
-              ),
-            ]}
-          />
-          {!existing && (
-            <Note>
-              The app can take up to 30 minutes to become operational. If
-              sign-in fails immediately, allow that time before changing the
-              configuration.
-            </Note>
-          )}
+          <Note>
+            Speakeasy requests the <code>mcp_api</code> and{" "}
+            <code>refresh_token</code> scopes when a person signs in.
+          </Note>
         </>
       );
     case "activation":
       return (
         <>
+          {s.values.salesforceServer === "headless-360" && (
+            <Alert variant="warning">
+              Salesforce will retire Headless 360 on March 8, 2027. Migrate to
+              the Salesforce MCP Server before then.
+            </Alert>
+          )}
+          <ExternalAction
+            title="Prepare your Salesforce org"
+            label="Open org preparation instructions"
+            href="https://help.salesforce.com/s/articleView?id=platform.headless_toolkit_app_org_prep.htm&type=5"
+          />
           {!!server?.prerequisites.length && (
             <Note>{server.prerequisites.join(" ")}</Note>
           )}
           <InProvider
             actions={[
               <>
-                Open <strong>Setup → API Catalog → MCP Servers</strong>.
+                In <strong>Setup</strong>, enter <strong>MCP Servers</strong> in{" "}
+                <strong>Quick Find</strong>, then select{" "}
+                <strong>MCP Servers</strong> under <strong>API Catalog</strong>.
               </>,
               <>
                 Find <strong>{server?.title}</strong> (
                 <code>{s.values.salesforceServer}</code>).
               </>,
               <>
-                Enable that server in the same org as your External Client App.
+                Enable that server in the org where you’ll register the agent.
               </>,
             ]}
           />
           <p className="mt-4">Activation can take up to two minutes.</p>
-        </>
-      );
-    case "install":
-      return (
-        <>
-          {domainCorrection}
-          <ExternalAction
-            title="Install Speakeasy’s Salesforce app"
-            label="Open Salesforce installation"
-            href={installationUrl}
-            disabled={!installationUrl}
-          />
-          <InProvider
-            actions={[
-              <>
-                Install Speakeasy’s Salesforce application into the intended
-                org.
-              </>,
-              <>
-                After installation, contact Speakeasy support to finish OAuth
-                and coordinate the selected endpoint and server activation.
-              </>,
-            ]}
-          />
-          <Note>
-            Installation alone does not complete OAuth. Continue for the support
-            handoff instructions; this page does not verify installation.
-          </Note>
-        </>
-      );
-    case "support":
-      return (
-        <>
-          <InProvider
-            actions={[
-              <>Contact Speakeasy support to finish OAuth setup.</>,
-              <>
-                Share the selected endpoint below and coordinate server
-                activation in the same Salesforce org.
-              </>,
-            ]}
-          />
-          {connection && (
-            <CopyValue label="Selected MCP endpoint" value={connection.url} />
-          )}
-          <ExternalAction
-            title="Support handoff"
-            label="Read support instructions"
-            href="https://www.speakeasy.com/docs/ai-control-plane/guides/salesforce#contact-speakeasy-support"
-          />
-          <Note>
-            Your next step is with Speakeasy support. This page has no verified
-            completion signal for that handoff and will not mark the connection
-            complete.{" "}
-            <Correction step="choices">Choose another setup method</Correction>.
-          </Note>
         </>
       );
     default:

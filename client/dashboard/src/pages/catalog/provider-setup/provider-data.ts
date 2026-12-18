@@ -98,9 +98,9 @@ export const setupPlanCopy = {
   },
   salesforce: {
     introduction:
-      "Choose a Salesforce MCP server and either create your own External Client App or install Speakeasy’s Salesforce app and finish OAuth with support.",
+      "Choose a Salesforce MCP server, register an agent in the Headless Toolkit App, add its credentials, and test the connection.",
     requirements:
-      "You’ll need Salesforce System Administrator access—or a teammate who can help—in an API-enabled production or sandbox org with Hosted MCP Servers available. Salesforce documents availability for Enterprise Edition and above.",
+      "You’ll need Manage Headless Toolkit permission—or a teammate who can help—in an API-enabled production or sandbox org with Hosted MCP Servers available. Production orgs also require usage-based billing.",
   },
 } satisfies Record<
   State["provider"],

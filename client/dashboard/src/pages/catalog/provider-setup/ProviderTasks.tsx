@@ -139,9 +139,9 @@ function credentialInstructions(
   if (provider === "salesforce")
     return [
       <>
-        Open your app’s{" "}
-        <strong>Settings → OAuth Settings → Consumer Key and Secret</strong>,
-        complete any verification prompt, and copy the Consumer Key below.
+        In Salesforce, open <strong>Agent Identity</strong>, select the
+        registered agent, then open <strong>Consumer Key and Secret</strong>.
+        Complete any verification prompt and copy both values below.
       </>,
     ];
   const copyCredentials = (
@@ -179,6 +179,10 @@ function credentialInstructions(
 function Credentials() {
   const { s, dispatch, live } = useSetup();
   const saved = s.saved;
+  const legacySalesforceClient =
+    s.provider === "salesforce" &&
+    saved &&
+    live.savedTokenEndpointAuthMethod === "none";
   if (s.provider === "clay" || s.provider === "omni" || s.provider === "pendo")
     return null;
   return (
@@ -248,6 +252,13 @@ function Credentials() {
           <Correction step="server">Review server details</Correction>
         </Alert>
       )}
+      {legacySalesforceClient && (
+        <Note>
+          This saved Salesforce client uses the legacy Consumer Key-only flow.
+          Select <strong>Update credentials</strong> to replace it with
+          registered-agent credentials.
+        </Note>
+      )}
       <SetupField
         field="clientId"
         label={s.provider === "salesforce" ? "Consumer Key" : "Client ID"}
@@ -257,16 +268,22 @@ function Credentials() {
           s.provider === "salesforce" ? "Paste Consumer Key" : "Paste Client ID"
         }
       />
-      {s.provider !== "salesforce" &&
+      {!legacySalesforceClient &&
         s.provider !== "lattice" &&
         s.provider !== "netsuite" &&
         !(s.provider === "okta" && s.values.oktaAppType === "native") && (
           <SetupField
             field="clientSecret"
-            label="Client Secret"
+            label={
+              s.provider === "salesforce" ? "Consumer Secret" : "Client Secret"
+            }
             disabled={saved}
             value={saved ? "••••••••" : undefined}
-            placeholder="Paste Client Secret"
+            placeholder={
+              s.provider === "salesforce"
+                ? "Paste Consumer Secret"
+                : "Paste Client Secret"
+            }
           />
         )}
       {saved && (

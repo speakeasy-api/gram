@@ -1,7 +1,11 @@
 import { waitForHookState as waitFor } from "@/test/waitForHookState";
 import { accountSetupUrls } from "@/pages/catalog/account-provider";
 import { snowflakeSetupUrl } from "@/pages/catalog/snowflake-install";
-import { loadProviderProgress, saveProviderProgress } from "./provider-setup";
+import {
+  loadProviderProgress,
+  providerSourceFingerprint,
+  saveProviderProgress,
+} from "./provider-setup";
 import { queryKeyRemoteSessionClient } from "@gram/client/react-query/remoteSessionClient";
 import { queryKeyMcpServerAuthentication } from "@gram/client/react-query/mcpServerAuthentication";
 import { useReducer, type PropsWithChildren } from "react";
@@ -137,6 +141,15 @@ function mount(
       const [state, dispatch] = useReducer(reduce, {
         ...initialState(provider),
         ...override,
+        ...(provider === "salesforce"
+          ? {
+              values: {
+                ...initialState(provider).values,
+                ...override.values,
+                clientSecret: override.values?.clientSecret || "secret",
+              },
+            }
+          : {}),
       });
       const connection = useProviderConnection(
         state,
@@ -1605,6 +1618,63 @@ describe("Slack permission choice hydration", () => {
 });
 
 describe("Salesforce shared actions", () => {
+  it("reopens a clean revision 4 install with its saved client", async () => {
+    const key = "salesforce-revision-4-reopen";
+    const source = {
+      url: "https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads",
+      instanceUrl: "",
+    };
+    const fingerprint = providerSourceFingerprint(
+      server.remoteMcpServerId,
+      source,
+    );
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({
+        revision: 4,
+        step: "test",
+        done: ["begin", "choices", "credentials"],
+        values: {
+          environment: "production",
+          salesforceServer: "sobject-reads",
+          salesforceDomain: "",
+          configurationPending: false,
+          sourceFingerprint: fingerprint,
+        },
+      }),
+    );
+    mocks.associations.mockResolvedValue({
+      associations: [
+        {
+          issuerUrl: "https://login.salesforce.com",
+          remoteSessionClientId: "client",
+          serverCount: 1,
+        },
+      ],
+    });
+    mocks.client.mockResolvedValue({
+      id: "client",
+      clientId: "consumer-key",
+      callbackUrl: "https://old.example/callback",
+      tokenEndpointAuthMethod: "client_secret_post",
+      scope: ["mcp_api", "refresh_token"],
+    });
+    const restored = loadProviderProgress(
+      "salesforce",
+      key,
+      initialState("salesforce").values,
+      fingerprint,
+    );
+    const mounted = mount("salesforce", restored, source);
+    await waitFor(() => expect(mounted.result.current.state.saved).toBe(true));
+    expect(mounted.result.current.state.configChanged).toBe(false);
+    expect(mounted.result.current.state.step).toBe("begin");
+    expect(mounted.result.current.callbackUrl).toBe(
+      "https://old.example/callback",
+    );
+    sessionStorage.removeItem(key);
+  });
+
   it("hydrates externally selected My Domain endpoints and clears the domain when returning to a standard endpoint", async () => {
     const source = {
       url: "https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads",
@@ -1665,7 +1735,7 @@ describe("Salesforce shared actions", () => {
       "https://example-dev-ed.develop.my.salesforce-setup.com/",
     ],
   ])(
-    "registers the %s OAuth provider and saves a native public client",
+    "registers the %s OAuth provider and saves a registered-agent client",
     async (environment, salesforceServer, path, issuer, salesforceDomain) => {
       mocks.provider.mockRejectedValue({ statusCode: 404 });
       const s = initialState("salesforce");
@@ -1700,8 +1770,8 @@ describe("Salesforce shared actions", () => {
           }),
           clientConfiguration: {
             clientId: "key",
-            clientSecret: undefined,
-            tokenEndpointAuthMethod: "none",
+            clientSecret: "secret",
+            tokenEndpointAuthMethod: "client_secret_post",
             scope: ["mcp_api", "refresh_token"],
           },
         }),
@@ -1731,19 +1801,6 @@ describe("Salesforce shared actions", () => {
       expect(mocks.commit).not.toHaveBeenCalled();
     },
   );
-  it("does not save credentials or mutate the source on the documented support handoff path", async () => {
-    const initial = initialState("salesforce");
-    const { result } = mount("salesforce", {
-      step: "credentials",
-      values: { ...initial.values, path: "support", clientId: "key" },
-    });
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    act(() => result.current.next());
-    await waitFor(() => expect(result.current.error).toBeTruthy());
-    expect(result.current.state.saved).toBe(false);
-    expect(mocks.updateRemote).not.toHaveBeenCalled();
-    expect(mocks.commit).not.toHaveBeenCalled();
-  });
   it("does not bind credentials after a configuration write fails and supports retry", async () => {
     mocks.updateRemote.mockRejectedValueOnce(new Error("unavailable"));
     const s = initialState("salesforce");
@@ -1965,6 +2022,12 @@ describe("Salesforce source safeguards", () => {
       mounted.result.current.changeField({
         field: "clientId",
         value: "reviewed-key",
+      }),
+    );
+    act(() =>
+      mounted.result.current.changeField({
+        field: "clientSecret",
+        value: "reviewed-secret",
       }),
     );
     act(() =>

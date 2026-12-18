@@ -197,13 +197,7 @@ export function SetupBody({
             ) : (
               <Button
                 variant="primary"
-                disabled={
-                  !!live.pending ||
-                  live.loading ||
-                  (s.provider === "salesforce" &&
-                    s.values.path === "support" &&
-                    s.step === "support")
-                }
+                disabled={!!live.pending || live.loading}
                 onClick={live.next}
               >
                 <Button.Text>

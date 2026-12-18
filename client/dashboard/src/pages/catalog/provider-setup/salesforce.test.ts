@@ -4,7 +4,6 @@ import {
   salesforceConnection,
   salesforceSelectionForUrl,
   salesforceInstance,
-  salesforceAppInstallationUrl,
   salesforceMyDomain,
 } from "./salesforce";
 import {
@@ -101,7 +100,7 @@ describe("documented Salesforce connection contract", () => {
         authorizationEndpoint: `${issuer}/services/oauth2/authorize`,
         tokenEndpoint: `${issuer}/services/oauth2/token`,
         instanceUrl: null,
-        authMethod: "none",
+        authMethod: "client_secret_post",
       });
       expect(salesforceSelectionForUrl(url)).toMatchObject({
         environment,
@@ -129,17 +128,6 @@ describe("documented Salesforce connection contract", () => {
     // Environment choices remain editable so a mismatched domain can be corrected next.
     expect(validate({ ...s, step: "choices" })).toEqual({});
   });
-  it.each([
-    ["production", "login.salesforce.com"],
-    ["sandbox", "test.salesforce.com"],
-  ])(
-    "opens the %s package installer for the selected org type",
-    (environment, host) => {
-      expect(salesforceAppInstallationUrl(environment)).toBe(
-        `https://${host}/packaging/installPackage.apexp?p0=04tdM000000cNGXQA2`,
-      );
-    },
-  );
   it.each([
     [
       "sobject-reads",
@@ -180,7 +168,10 @@ describe("documented Salesforce connection contract", () => {
         expect(salesforceSelectionForUrl(url)).toEqual(selection);
         expect(setupProviderForUrl(url)).toBe("salesforce");
         const s = initialState("salesforce");
-        Object.assign(s.values, selection, { clientId: "key" });
+        Object.assign(s.values, selection, {
+          clientId: "key",
+          clientSecret: "secret",
+        });
         expect(salesforceConnection(s.values)).toMatchObject({
           url,
           issuer:
@@ -188,7 +179,7 @@ describe("documented Salesforce connection contract", () => {
               ? "https://test.salesforce.com"
               : "https://login.salesforce.com",
           scopes: ["mcp_api", "refresh_token"],
-          authMethod: "none",
+          authMethod: "client_secret_post",
           instanceUrl: null,
         });
         expect(validate({ ...s, step: "credentials" })).toEqual({});
@@ -234,11 +225,15 @@ describe("documented Salesforce connection contract", () => {
     expect(salesforceInstance(url)).toBeNull();
   });
 
-  it("accepts the documented Consumer Key-only configuration", () => {
+  it("requires Consumer Key and Consumer Secret", () => {
     const s = { ...initialState("salesforce"), step: "credentials" };
     s.values.clientId = "key";
+    expect(validate(s).clientSecret).toBe("Enter Consumer Secret.");
+    s.values.clientSecret = "secret";
     expect(validate(s)).toEqual({});
-    expect(salesforceConnection(s.values)?.authMethod).toBe("none");
+    expect(salesforceConnection(s.values)?.authMethod).toBe(
+      "client_secret_post",
+    );
   });
 
   it("invalidates credentials and verification when server or environment changes", () => {
@@ -270,10 +265,8 @@ describe("documented Salesforce connection contract", () => {
       "begin",
       "choices",
       "salesforce-org",
-      "app",
-      "oauth",
-      "security",
       "activation",
+      "app",
       "credentials",
       "test",
     ]);
@@ -289,32 +282,6 @@ describe("documented Salesforce connection contract", () => {
         { type: "complete" },
       ).screen,
     ).toBe("success");
-  });
-
-  it("describes the selected native endpoint on the documented support path without granting readiness or completion", () => {
-    const s = initialState("salesforce");
-    s.values.path = "support";
-    s.values.environment = "sandbox";
-    s.values.salesforceServer = "data360";
-    expect(salesforceConnection(s.values)?.url).toBe(
-      "https://api.salesforce.com/platform/mcp/v1/data/sandbox/data360",
-    );
-    const rail = steps(s).map((step) => step.id);
-    expect(rail).toContain("install");
-    expect(rail).toContain("support");
-    expect(rail).not.toContain("credentials");
-    const handoff = reduce({ ...s, step: "install" }, { type: "next" });
-    expect(handoff.step).toBe("support");
-    expect(reduce(handoff, { type: "next" }).step).toBe("support");
-    expect(ready({ ...s, saved: true, authorized: true, tested: true })).toBe(
-      false,
-    );
-    expect(
-      reduce(
-        { ...s, saved: true, authorized: true, tested: true },
-        { type: "complete" },
-      ).screen,
-    ).toBe("setup");
   });
 
   it("restores documented choices without credentials or verified results", () => {

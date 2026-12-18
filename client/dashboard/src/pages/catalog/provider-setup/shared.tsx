@@ -2,12 +2,7 @@ import { useSetup } from "./setup-context";
 import { useState, type ReactNode, type ComponentType } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/Field";
+import { Field, FieldError, FieldLabel } from "@/components/ui/Field";
 import { RadioCard, RadioCardGroup } from "@/components/ui/RadioCard";
 import { ArrowUpRight, CirclePlus, SquareDashed } from "lucide-react";
 import { type FieldName, names } from "./state";
@@ -384,28 +379,6 @@ export function CopyValue({
     </div>
   );
 }
-export function ProviderFieldInstructions({
-  items,
-}: {
-  items: { label: string; description: ReactNode; copyValue?: string }[];
-}): JSX.Element {
-  return (
-    <dl className="space-y-6">
-      {items.map(({ label, description, copyValue }) => (
-        <div key={label}>
-          <dt className="text-sm font-medium">{label}</dt>
-          <dd className="mt-2">
-            <FieldDescription>{description}</FieldDescription>
-            {copyValue !== undefined && (
-              <CopyValue label={label} value={copyValue} hideLabel />
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export function Correction({
   step,
   children,

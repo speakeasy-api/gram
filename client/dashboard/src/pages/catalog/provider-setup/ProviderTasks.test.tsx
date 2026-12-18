@@ -285,18 +285,18 @@ describe("Lattice setup tasks", () => {
 function SalesforceFixture({
   step,
   integration = "native",
-  path = "own",
   salesforceServer = "sobject-reads",
   salesforceDomain = "",
   saved = false,
+  savedCallbackUrl,
   savedTokenEndpointAuthMethod,
 }: {
   step: string;
   integration?: string;
-  path?: string;
   salesforceServer?: string;
   salesforceDomain?: string;
   saved?: boolean;
+  savedCallbackUrl?: string;
   savedTokenEndpointAuthMethod?: string;
 }) {
   const [s, dispatch] = useReducer(reduce, {
@@ -306,7 +306,6 @@ function SalesforceFixture({
     values: {
       ...initialState("salesforce").values,
       integration,
-      path,
       salesforceServer,
       salesforceDomain,
     },
@@ -316,7 +315,10 @@ function SalesforceFixture({
       value={{
         s,
         dispatch,
-        live: connectionFixture(dispatch, { savedTokenEndpointAuthMethod }),
+        live: connectionFixture(dispatch, {
+          callbackUrl: savedCallbackUrl,
+          savedTokenEndpointAuthMethod,
+        }),
       }}
     >
       <ProviderTask serverName="Salesforce" />
@@ -324,7 +326,7 @@ function SalesforceFixture({
     </SetupContext>
   );
 }
-it("offers the documented app methods, org types and seven native servers", async () => {
+it("offers the documented org types and seven native servers", async () => {
   const user = userEvent.setup();
   render(<SalesforceFixture step="choices" />);
   expect(screen.getByRole("radio", { name: "Production" })).toBeDefined();
@@ -343,11 +345,7 @@ it("offers the documented app methods, org types and seven native servers", asyn
   expect(
     screen.queryByRole("group", { name: "Salesforce connection" }),
   ).toBeNull();
-  expect(screen.getByRole("group", { name: "Setup method" })).toBeDefined();
-  expect(screen.getByRole("radio", { name: "Use your own app" })).toBeDefined();
-  expect(
-    screen.getByRole("radio", { name: "Use Speakeasy’s app" }),
-  ).toBeDefined();
+  expect(screen.queryByRole("group", { name: "Setup method" })).toBeNull();
   expect(screen.queryByLabelText("Salesforce instance URL")).toBeNull();
   await user.selectOptions(
     screen.getByLabelText("Salesforce server"),
@@ -361,11 +359,23 @@ it("offers the documented app methods, org types and seven native servers", asyn
     ),
   ).toBeDefined();
 });
-it("reuses shared app registration controls for the own-app instructions", () => {
+it("guides agent registration in the Headless Toolkit App", () => {
   render(<SalesforceFixture step="app" />);
-  expect(screen.getByText("New External Client App")).toBeDefined();
-  expect(screen.getByRole("radiogroup", { name: "OAuth app" })).toBeDefined();
-  expect(screen.queryByText("Use Speakeasy’s app")).toBeNull();
+  expect(screen.getByText("Headless Toolkit App")).toBeDefined();
+  expect(
+    screen.getByRole("link", { name: "Open registration instructions" }),
+  ).toBeDefined();
+  expect(
+    screen.getByText(/register this MCP client as a third-party agent/),
+  ).toBeDefined();
+  expect(screen.getByText(/Manage Headless Toolkit/)).toBeDefined();
+  expect(screen.getByText(/usage-based billing/)).toBeDefined();
+  expect(screen.getByText(/provider \(hosted\) client/)).toBeDefined();
+  expect(screen.getByLabelText("Redirect URL")).toHaveProperty(
+    "value",
+    "https://current.example/callback",
+  );
+  expect(screen.queryByText("New External Client App")).toBeNull();
 });
 it("validates My Domain before opening the app setup in that org", async () => {
   const user = userEvent.setup();
@@ -378,6 +388,12 @@ it("validates My Domain before opening the app setup in that org", async () => {
   ).toBeDefined();
   await user.clear(input);
   await user.type(input, "https://example.my.salesforce.com/");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(
+    screen.getByRole("link", {
+      name: "Open org preparation instructions",
+    }),
+  ).toBeDefined();
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(
     screen.getByRole("link", { name: "Open Salesforce" }).getAttribute("href"),
@@ -397,6 +413,7 @@ it("corrects a pasted Developer Edition Setup URL in the domain field", async ()
     "https://example-dev-ed.develop.my.salesforce.com",
   );
   await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(
     screen.getByRole("link", { name: "Open Salesforce" }).getAttribute("href"),
   ).toBe("https://example-dev-ed.develop.my.salesforce.com");
@@ -405,50 +422,77 @@ it("keeps standard production login when My Domain is blank", async () => {
   const user = userEvent.setup();
   render(<SalesforceFixture step="salesforce-org" />);
   await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(
     screen.getByRole("link", { name: "Open Salesforce" }).getAttribute("href"),
   ).toBe("https://login.salesforce.com");
 });
-it.each(["app", "install"])(
-  "offers domain correction for an invalid Salesforce domain on %s",
-  async (step) => {
-    const user = userEvent.setup();
-    render(
-      <SalesforceFixture
-        step={step}
-        path={step === "install" ? "support" : "own"}
-        salesforceDomain="example--uat.sandbox.my.salesforce.com"
-      />,
-    );
-    const label =
-      step === "install" ? "Open Salesforce installation" : "Open Salesforce";
-    expect(screen.getByRole("button", { name: label })).toHaveProperty(
-      "disabled",
-      true,
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Review Salesforce domain" }),
-    );
-    expect(
-      screen.getByLabelText("Salesforce Domain (optional)"),
-    ).toHaveProperty("value", "example--uat.sandbox.my.salesforce.com");
-  },
-);
-it("uses the real Salesforce callback and native scopes", () => {
-  render(<SalesforceFixture step="oauth" />);
-  expect(screen.getByLabelText("Callback URL")).toHaveProperty(
+it("offers domain correction for an invalid Salesforce domain", async () => {
+  const user = userEvent.setup();
+  render(
+    <SalesforceFixture
+      step="app"
+      salesforceDomain="example--uat.sandbox.my.salesforce.com"
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Open Salesforce" }),
+  ).toHaveProperty("disabled", true);
+  await user.click(
+    screen.getByRole("button", { name: "Review Salesforce domain" }),
+  );
+  expect(screen.getByLabelText("Salesforce Domain (optional)")).toHaveProperty(
+    "value",
+    "example--uat.sandbox.my.salesforce.com",
+  );
+});
+it("shows the new-client redirect URL during replacement registration", () => {
+  render(
+    <SalesforceFixture
+      step="app"
+      saved
+      savedCallbackUrl="https://old.example/callback"
+    />,
+  );
+  expect(screen.getByLabelText("Redirect URL")).toHaveProperty(
     "value",
     "https://current.example/callback",
   );
-  expect(screen.getByText("Access MCP servers (mcp_api)")).toBeDefined();
-  expect(
-    screen.getByText("Perform requests at any time (refresh_token)"),
-  ).toBeDefined();
+  expect(screen.getByText("mcp_api")).toBeDefined();
+  expect(screen.getByText("refresh_token")).toBeDefined();
+  expect(screen.queryByDisplayValue("https://old.example/callback")).toBeNull();
 });
-it("shows only the documented Consumer Key credential", () => {
+it.each(["choices", "activation"])(
+  "warns that Headless 360 is retiring on the %s step",
+  (step) => {
+    render(<SalesforceFixture step={step} salesforceServer="headless-360" />);
+    expect(
+      screen.getByText(/Salesforce will retire Headless 360 on March 8, 2027/),
+    ).toBeDefined();
+  },
+);
+it("requires the registered agent Consumer Key and Consumer Secret", async () => {
+  const user = userEvent.setup();
   render(<SalesforceFixture step="credentials" />);
   expect(screen.getByLabelText("Consumer Key")).toBeDefined();
-  expect(screen.queryByLabelText(/Client Secret/)).toBeNull();
+  expect(screen.getByLabelText("Consumer Secret")).toBeDefined();
+  await user.type(screen.getByLabelText("Consumer Key"), "consumer-key");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(screen.getByText("Enter Consumer Secret.")).toBeDefined();
+});
+it("does not invent a saved secret for legacy key-only clients", () => {
+  render(
+    <SalesforceFixture
+      step="credentials"
+      saved
+      savedTokenEndpointAuthMethod="none"
+    />,
+  );
+  expect(screen.queryByLabelText("Consumer Secret")).toBeNull();
+  expect(screen.getByText(/legacy Consumer Key-only flow/)).toBeDefined();
+  expect(
+    screen.getByRole("button", { name: "Update credentials" }),
+  ).toBeDefined();
 });
 it("shows invalid SObject selection from credentials and offers correction", async () => {
   const user = userEvent.setup();
@@ -467,7 +511,7 @@ it("shows invalid SObject selection from credentials and offers correction", asy
   expect(screen.queryByLabelText("Consumer Key")).toBeNull();
 });
 it.each([
-  ["salesforce", "oauth", "callback URL"],
+  ["salesforce", "app", "redirect URL"],
   ["github", "app", "authorization callback URL"],
   ["slack", "app", "redirect URL"],
 ] as const)(
@@ -680,7 +724,7 @@ describe("Snowflake instructions", () => {
 it.each([
   ["github", "GitHub", "permission to manage OAuth apps"],
   ["slack", "Slack", "permission to manage an app"],
-  ["salesforce", "Salesforce", "Salesforce System Administrator access"],
+  ["salesforce", "Salesforce", "Manage Headless Toolkit permission"],
 ] as const)(
   "uses the shared setup-plan card with %s content",
   (provider, name, requirement) => {
@@ -698,7 +742,7 @@ it.each([
     expect(screen.getByText(requirement, { exact: false })).toBeDefined();
     if (provider === "salesforce") {
       expect(
-        screen.getByText("create your own External Client App", {
+        screen.getByText("register an agent in the Headless Toolkit App", {
           exact: false,
         }),
       ).toBeDefined();
@@ -709,41 +753,6 @@ it.each([
     }
   },
 );
-
-it("renders the published installation link and support handoff details", async () => {
-  const user = userEvent.setup();
-  render(<SalesforceFixture step="choices" />);
-  await user.click(screen.getByText("Sandbox", { exact: true }));
-  await user.click(screen.getByText("Use Speakeasy’s app", { exact: true }));
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect(
-    screen
-      .getByRole("link", { name: "Open Salesforce installation" })
-      .getAttribute("href"),
-  ).toBe(
-    "https://test.salesforce.com/packaging/installPackage.apexp?p0=04tdM000000cNGXQA2",
-  );
-  expect(
-    screen.getByText(/Installation alone does not complete OAuth/),
-  ).toBeDefined();
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect(
-    screen
-      .getByRole("link", { name: "Read support instructions" })
-      .getAttribute("href"),
-  ).toBe(
-    "https://www.speakeasy.com/docs/ai-control-plane/guides/salesforce#contact-speakeasy-support",
-  );
-  expect(screen.getByLabelText("Selected MCP endpoint")).toHaveProperty(
-    "value",
-    "https://api.salesforce.com/platform/mcp/v1/sandbox/platform/sobject-reads",
-  );
-  expect(
-    screen.getByText(/Your next step is with Speakeasy support/),
-  ).toBeDefined();
-  expect(screen.queryByLabelText("Consumer Key")).toBeNull();
-});
 
 it("explains why Open Okta is disabled on hover and keyboard focus", async () => {
   const { TooltipProvider } = await import("@/components/ui/Tooltip");

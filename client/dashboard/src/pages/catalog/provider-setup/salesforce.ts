@@ -1,22 +1,6 @@
 import type { CatalogServer } from "../hooks";
 import type { RemoteMcpServerHeader } from "@gram/client/models/components/remotemcpserverheader";
 
-export function salesforceAppInstallationUrl(
-  environment: string,
-  domain = "",
-): string | undefined {
-  const selected = domain.trim()
-    ? salesforceMyDomain(domain, environment)
-    : null;
-  if (domain.trim() && !selected) return undefined;
-  const origin =
-    selected?.origin ??
-    (environment === "sandbox"
-      ? "https://test.salesforce.com"
-      : "https://login.salesforce.com");
-  return `${origin}/packaging/installPackage.apexp?p0=04tdM000000cNGXQA2`;
-}
-
 export const salesforceInstanceHeader = "MCP-Instance-URL";
 const isSalesforceInstanceHeader = (name: string): boolean =>
   name.toLowerCase() === salesforceInstanceHeader.toLowerCase();
@@ -309,6 +293,6 @@ export function salesforceConnection(values: Selection): {
     url: nativeUrl(server, values.environment, domain?.name, domain?.partition),
     instanceUrl: null,
     scopes: salesforceScopes(),
-    authMethod: "none",
+    authMethod: "client_secret_post",
   };
 }

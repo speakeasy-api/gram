@@ -45,7 +45,6 @@ const mocks = vi.hoisted(() => ({
     "https://example.snowflakecomputing.com/api/v2/databases/APP/schemas/PUBLIC/mcp-servers/MCP",
   initiallyValidated: false,
   initialStep: "test",
-  salesforcePath: "own",
   pending: "",
   error: "",
   loading: false,
@@ -125,7 +124,6 @@ vi.mock("./provider-setup", async (importOriginal) => {
           ...state.values,
           ...defaults,
           org: "example-org",
-          path: mocks.salesforcePath,
         },
         sourceFingerprint,
       };
@@ -272,7 +270,6 @@ beforeEach(() => {
     "https://example.snowflakecomputing.com/api/v2/databases/APP/schemas/PUBLIC/mcp-servers/MCP";
   mocks.initiallyValidated = false;
   mocks.initialStep = "test";
-  mocks.salesforcePath = "own";
   mocks.pending = "";
   mocks.error = "";
   mocks.loading = false;
@@ -500,27 +497,6 @@ describe("Salesforce instance header entry", () => {
   );
 });
 
-it("allows Salesforce installation instructions but disables Continue at the support handoff", async () => {
-  mocks.provider = "salesforce";
-  mocks.initialStep = "install";
-  mocks.salesforcePath = "support";
-  const user = userEvent.setup();
-  render(<Setup />);
-  const next = () =>
-    screen.getByRole<HTMLButtonElement>("button", { name: "Continue" });
-  expect(next().disabled).toBe(false);
-  await user.click(next());
-  expect(
-    screen
-      .getByRole("button", { name: /Finish with support/ })
-      .getAttribute("aria-current"),
-  ).toBe("step");
-  expect(next().disabled).toBe(true);
-  expect(screen.queryByRole("button", { name: "Complete setup" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Back" }));
-  expect(next().disabled).toBe(false);
-});
-
 it.each(["lattice", "snowflake", "okta"] as const)(
   "opens the installed %s Setup page with its setup guide",
   (provider) => {
@@ -679,20 +655,6 @@ describe("recorded setup completion", () => {
         "/overview",
       ),
     );
-  });
-
-  it("keeps a completed Salesforce setup on its support handoff", () => {
-    mocks.provider = "salesforce";
-    mocks.initialStep = "support";
-    mocks.salesforcePath = "support";
-    render(
-      <Setup mcpServer={{ ...server, setupGuideCompletedAt: new Date() }} />,
-    );
-    expect(
-      screen
-        .getByRole("button", { name: /Finish with support/ })
-        .getAttribute("aria-current"),
-    ).toBe("step");
   });
 
   it("opens an unfinished setup where its progress left off", () => {

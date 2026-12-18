@@ -216,7 +216,7 @@ export function saveProviderProgress(key: string, state: State): void {
     sessionStorage.setItem(
       key,
       JSON.stringify({
-        revision: state.provider === "salesforce" ? 4 : 2,
+        revision: state.provider === "salesforce" ? 5 : 2,
         step: state.step,
         done: state.done.filter(
           (step) => !["credentials", "test"].includes(step),
@@ -228,8 +228,6 @@ export function saveProviderProgress(key: string, state: State): void {
                 environment: state.values.environment,
                 salesforceServer: state.values.salesforceServer,
                 salesforceDomain: state.values.salesforceDomain,
-                path: state.values.path,
-                appChoice: state.values.appChoice,
                 configurationPending: state.configChanged,
                 sourceFingerprint: state.sourceFingerprint,
               }
@@ -310,7 +308,6 @@ export function loadProviderProgress(
     initial.sourceFingerprint = sourceFingerprint;
     Object.assign(initial.values, {
       integration: "native",
-      path: "own",
       instanceUrl: "",
       appChoice: "new",
     });
@@ -322,7 +319,7 @@ export function loadProviderProgress(
       typeof value !== "object" ||
       !("revision" in value) ||
       (provider === "salesforce"
-        ? value.revision !== 4
+        ? value.revision !== 4 && value.revision !== 5
         : value.revision !== 1 && value.revision !== 2)
     )
       return initial;
@@ -333,6 +330,8 @@ export function loadProviderProgress(
     )
       return initial;
     const { values } = value;
+    const legacySalesforceRevision =
+      provider === "salesforce" && value.revision === 4;
     const changedSource =
       (provider === "salesforce" ||
         provider === "snowflake" ||
@@ -385,16 +384,7 @@ export function loadProviderProgress(
         )
           initial.values[field] = candidate;
       }
-      if (
-        "path" in values &&
-        (values.path === "own" || values.path === "support")
-      )
-        initial.values.path = values.path;
-      if (
-        "appChoice" in values &&
-        (values.appChoice === "new" || values.appChoice === "existing")
-      )
-        initial.values.appChoice = values.appChoice;
+      initial.values.appChoice = "new";
       if (!salesforceConnection({ ...initial.values, salesforceDomain: "" })) {
         initial.values.environment = defaults?.environment ?? "production";
         initial.values.salesforceServer =
@@ -522,13 +512,19 @@ export function loadProviderProgress(
     const validSteps = steps(initial).map((step) => step.id);
     if (
       !changedSource &&
+      !legacySalesforceRevision &&
       "step" in value &&
       typeof value.step === "string" &&
       validSteps.includes(value.step)
     )
       initial.step = value.step;
     if (changedSource) initial.step = steps(initial)[1]!.id;
-    if (!changedSource && "done" in value && Array.isArray(value.done))
+    if (
+      !changedSource &&
+      !legacySalesforceRevision &&
+      "done" in value &&
+      Array.isArray(value.done)
+    )
       initial.done = value.done.filter(
         (id: unknown): id is string =>
           typeof id === "string" &&

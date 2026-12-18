@@ -67,7 +67,6 @@ const defaultValues = {
   salesforceServer: "sobject-reads",
   salesforceDomain: "",
   instanceUrl: "",
-  path: "own",
   appChoice: "new",
   clientId: "",
   clientSecret: "",
@@ -234,18 +233,10 @@ export function steps(s: State): { id: string; title: string }[] {
       { id: "choices", title: "Choose your connection" },
       { id: "salesforce-org", title: "Salesforce organization" },
     ];
-    if (s.values.path === "support")
-      return [
-        ...start,
-        { id: "install", title: "Install Speakeasy’s app" },
-        { id: "support", title: "Finish with support" },
-      ];
     return [
       ...start,
-      { id: "app", title: "App basics" },
-      { id: "oauth", title: "OAuth settings" },
-      { id: "security", title: "Security settings" },
-      { id: "activation", title: "Enable Salesforce MCP" },
+      { id: "activation", title: "Prepare Salesforce" },
+      { id: "app", title: "Register agent" },
       { id: "credentials", title: "Enter app credentials" },
       { id: "test", title: "Connect and test" },
     ];
@@ -292,9 +283,7 @@ export function ready(s: State): boolean {
         !!snowflakeConnection(s.values) &&
         roleAllowed(s.values.accessRole))) &&
     (s.provider !== "salesforce" ||
-      (s.values.path === "own" &&
-        !s.configChanged &&
-        !!salesforceConnection(s.values))) &&
+      (!s.configChanged && !!salesforceConnection(s.values))) &&
     (s.provider !== "github" || orgValid(s))
   );
 }
@@ -362,13 +351,15 @@ export function validate(s: State): State["errors"] {
           ? "Enter Consumer Key."
           : "Enter Client ID.";
     if (
-      s.provider !== "salesforce" &&
       s.provider !== "lattice" &&
       !(s.provider === "okta" && s.values.oktaAppType === "native") &&
       s.provider !== "netsuite" &&
       !s.values.clientSecret.trim()
     )
-      errors.clientSecret = "Enter Client Secret.";
+      errors.clientSecret =
+        s.provider === "salesforce"
+          ? "Enter Consumer Secret."
+          : "Enter Client Secret.";
   }
   if (s.provider === "snowflake") {
     const v = s.values;
@@ -525,7 +516,6 @@ export function reduce(s: State, a: Action): State {
             "salesforceServer",
             "salesforceDomain",
             "instanceUrl",
-            "path",
           ].includes(a.field))
       ) {
         next.values.clientId = "";
@@ -561,12 +551,6 @@ export function reduce(s: State, a: Action): State {
           }
         : s;
     case "next": {
-      if (
-        s.provider === "salesforce" &&
-        s.values.path === "support" &&
-        s.step === "support"
-      )
-        return s;
       const errors = validate(s);
       if (Object.keys(errors).length) return { ...s, errors };
       const list = steps(s),

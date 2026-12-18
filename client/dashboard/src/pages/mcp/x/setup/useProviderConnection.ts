@@ -350,7 +350,7 @@ function providerTokenMethods(provider: State["provider"]): string[] {
     case "netsuite":
       return ["none"];
     case "salesforce":
-      return ["none", "client_secret_post"];
+      return ["client_secret_post"];
     case "airtable":
       return ["none", "client_secret_basic"];
     case "gc-ai":
@@ -824,12 +824,7 @@ export function useProviderConnection(
           ? selected.instanceUrl
           : undefined;
       const id = server.remoteMcpServerId;
-      if (
-        !selected ||
-        !id ||
-        (providerKey === "salesforce" && s.values.path !== "own")
-      )
-        throw new ConfigurationChanged();
+      if (!selected || !id) throw new ConfigurationChanged();
       const target = await sdk.mcpServers.get({ id: server.id });
       if (
         generation.current !== run ||
@@ -1418,7 +1413,6 @@ export function useProviderConnection(
             clientConfiguration: {
               clientId: s.values.clientId.trim(),
               clientSecret:
-                providerKey === "salesforce" ||
                 providerKey === "lattice" ||
                 (providerKey === "okta" && s.values.oktaAppType === "native") ||
                 providerKey === "netsuite"

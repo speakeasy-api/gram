@@ -2,13 +2,13 @@
 
 Use this reference for differences between implemented providers. The [developer code map](../../../../client/dashboard/src/pages/catalog/provider-setup/README.md) locates owning helpers and tests; the [backend contract](../../../../server/internal/remotesessions/SETUP.md) owns shared API semantics. Verify upstream requirements against the linked primary sources when changing them. Product guides may still describe manual setup; merged code and reviewed decisions establish the guided journey.
 
-| Provider   | Guided integration and branches                                                         | Credential / OAuth differences                                             |
-| ---------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Slack      | Official `https://mcp.slack.com/mcp`; new/existing app and read/all permissions         | Client ID + secret; Slack-only scope synchronization and grant revocation  |
-| GitHub     | Official `https://api.githubcopilot.com/mcp`; new/existing organization-owned OAuth app | Client ID + secret; Device Flow off; no Slack permission synchronization   |
-| Salesforce | Native Salesforce servers; own External Client App or Speakeasy app/support handoff     | Own app uses Consumer Key only; support handoff is not verified completion |
-| Snowflake  | `com.snowflake/cortex-mcp`; existing/new native server                                  | Account OAuth, required ID + primary secret, PKCE, `client_secret_post`    |
-| Okta       | `com.okta/managed-mcp`; new/existing Web or Native app                                  | Web: ID + secret / `client_secret_basic`; Native: ID / `none`; both PKCE   |
+| Provider   | Guided integration and branches                                                         | Credential / OAuth differences                                            |
+| ---------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Slack      | Official `https://mcp.slack.com/mcp`; new/existing app and read/all permissions         | Client ID + secret; Slack-only scope synchronization and grant revocation |
+| GitHub     | Official `https://api.githubcopilot.com/mcp`; new/existing organization-owned OAuth app | Client ID + secret; Device Flow off; no Slack permission synchronization  |
+| Salesforce | Native Salesforce servers; register an agent in the Headless Toolkit App                | Registered-agent client requires Consumer Key + Consumer Secret           |
+| Snowflake  | `com.snowflake/cortex-mcp`; existing/new native server                                  | Account OAuth, required ID + primary secret, PKCE, `client_secret_post`   |
+| Okta       | `com.okta/managed-mcp`; new/existing Web or Native app                                  | Web: ID + secret / `client_secret_basic`; Native: ID / `none`; both PKCE  |
 
 Registry names alone do not establish compatibility: match the supported remote template or endpoint. The one exception is the catalogue entry an installed server recorded (`catalogueEntry` on the remote MCP server). The server records it only when the installed URL is one of that code catalogue entry's versions, so `setupProviderFor` in `provider-setup.ts` matches it first. That keeps a guided setup opening after a new catalogue version changes the URL. A guided setup for a code catalogue entry registers the entry's name in `setupProviderEntries`. When an entry adds a version with a new URL, also teach the URL matchers the new endpoint, because catalog listings, installs that recorded no entry, and the setup flow itself still use the URL. Native Salesforce, Snowflake and Okta are distinct from their older integrations. Generic Manual/Shared credential resolution of account-specific URL templates is outside the guided User Identity contract; do not claim those paths are implemented by this wizard.
 
@@ -26,11 +26,13 @@ A new `com.salesforce/hosted-mcp` catalogue version whose endpoints `salesforce.
 
 Source: [published Salesforce setup guide](https://www.speakeasy.com/docs/ai-control-plane/guides/salesforce).
 
-The implemented flow has **two app methods** against Salesforce-native MCP endpoints: install Speakeasy’s Salesforce application and finish OAuth with support, or create your own External Client App and configure credentials. Both select production/sandbox and one of seven native servers: the four SObject variants, Data 360, Headless 360 (Beta), or Tableau Next. Keep each server’s prerequisites and endpoint mapping. These app methods do not select different MCP implementations.
+New Salesforce connections use one path against Salesforce-native MCP endpoints: register an agent in the Headless Toolkit App. Agent registration creates the External Client App. The flow selects production/sandbox and one of seven native servers: the four SObject variants, Data 360, Headless 360 (Beta), or Tableau Next. Keep each server’s prerequisites and endpoint mapping.
 
 My Domain handling belongs to `salesforce.ts`: preserve normalization, production/sandbox/Developer Edition distinctions, and the separation from the legacy `MCP-Instance-URL` header. Domain edits invalidate credentials and verification; source-bound progress restores the selected domain. Consult [Salesforce server URLs](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/server-urls.html) when changing endpoint construction.
 
-The installation URL comes from the guide and lives in `salesforce.ts`. Installation alone does not finish OAuth. The support page supplies the selected native endpoint and links to the published support instructions; it stops at that handoff without inventing tickets, activation polling, or a completion signal. The own-app path saves Consumer Key-only credentials with native `mcp_api refresh_token` scopes and uses the shared real sign-in/test actions. Consumer Key-only compatibility needs live verification evidence; implemented credential serialization alone does not establish it.
+Registration requires the **Manage Headless Toolkit** permission. Production orgs also require usage-based billing. Enter the Speakeasy Redirect URL during agent registration, then use **Agent Identity → registered agent → Consumer Key and Secret** to supply both required credentials. The client uses `client_secret_post` with the native `mcp_api refresh_token` scopes and the shared real sign-in/test actions.
+
+Manual External Client App creation is deprecated for new connections. An existing manually created External Client App continues to work only until 2027-12-08; the guided setup does not offer that legacy path.
 
 The older fixed-endpoint registry integration is a distinct server and retains generic configuration. It is not a hosting-mode alternative within the guide’s native setup.
 
