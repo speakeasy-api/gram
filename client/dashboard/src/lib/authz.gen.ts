@@ -271,7 +271,7 @@ export function org(id: string): {
     /** org:demo_admin_read: View organization admin data (demo) */
     demoAdminRead: (): Check =>
       newCheck("org:demo_admin_read", "org", id, {}, [id]),
-    /** org:hooks_ingest: Send hook events */
+    /** org:hooks_ingest: Send agent session data */
     hooksIngest: (projectId: string): Check =>
       newCheck("org:hooks_ingest", "org", id, { projectId: projectId }, [id, projectId]),
   };

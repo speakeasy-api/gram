@@ -23,6 +23,7 @@ import {
   useResourceLinkMaps,
   type ResourceLinkMaps,
 } from "@/pages/access/useResourceLinkMaps";
+import { HOOKS_INGEST_SCOPE } from "./agent-hook-events";
 import { ANY_RESOURCE } from "./agent-api-key-grants";
 import {
   agentPolicyBroadGrantLabel,
@@ -78,7 +79,11 @@ export function AgentPermissionEditor({
   for (const definition of policyScopes) {
     if (!isAgentPolicyEditorScope(definition.slug)) continue;
     if (view.preservedScopes.includes(definition.slug)) continue;
-    const copy = categoryCopy(definition.category ?? definition.resourceType);
+    const copy = categoryCopy(
+      definition.slug === HOOKS_INGEST_SCOPE
+        ? "hooks"
+        : (definition.category ?? definition.resourceType),
+    );
     const existing = groups.find((group) => group.label === copy.label);
     if (existing) existing.scopes.push(definition);
     else

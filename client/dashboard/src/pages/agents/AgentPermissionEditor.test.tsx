@@ -91,7 +91,7 @@ vi.mock("@gram/client/react-query/listAgentPolicyScopes.js", () => ({
                 "device_agent",
                 "Sync device agent plugins",
               ),
-              policyScope("org:hooks_ingest", "org", "Send hook events"),
+              policyScope("org:hooks_ingest", "org", "Send agent session data"),
             ],
           },
     isLoading: mocks.scopesLoading,
@@ -179,6 +179,14 @@ beforeEach(() => {
   mocks.remove.mockResolvedValue({});
 });
 describe("Agent permission editor", () => {
+  it("lists session data under Agent session capture", () => {
+    setup();
+    openPlatform();
+    fireEvent.click(screen.getByRole("button", { name: "Add permissions" }));
+    expect(screen.getByText("Agent session capture")).toBeTruthy();
+    expect(screen.getByText("Send agent session data")).toBeTruthy();
+  });
+
   it("creates inference grants for multiple projects through the canonical permission picker", async () => {
     setup();
     openPlatform();

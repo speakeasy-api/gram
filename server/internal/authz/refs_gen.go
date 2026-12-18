@@ -37,7 +37,7 @@ func (r OrgRef) DemoAdminRead() Check {
 	return newRefCheck(ScopeOrgDemoAdminRead, r.id.String(), r.dimensions())
 }
 
-// HooksIngest requests ScopeOrgHooksIngest: Let an agent send AI-tool hook events and telemetry.
+// HooksIngest requests ScopeOrgHooksIngest: Send session data and telemetry from coding agents to a project.
 func (r OrgRef) HooksIngest(project ProjectID) Check {
 	dimensions := r.dimensions()
 	if dimensions == nil {

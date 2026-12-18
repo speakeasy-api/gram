@@ -441,19 +441,19 @@ describe("platform areas", () => {
       ]),
     ).toEqual([
       ["Organization", "org:read", "org:admin", []],
-      ["Hook events", undefined, undefined, ["org:hooks_ingest"]],
+      ["Agent session capture", undefined, undefined, ["org:hooks_ingest"]],
       ["Projects", "project:read", "project:write", []],
       ["Plugins", undefined, undefined, ["plugin:write"]],
       ["Agent sessions", "chat:read", "chat:write", []],
     ]);
   });
 
-  it("splits device agent, hook events, channels, team memory and mcp:create into their own cards and tab groups", () => {
+  it("groups the served permissions by product area", () => {
     const served = ListScopesResult$inboundSchema.parse(servedCatalogue).scopes;
     const areas = platformAreas(served);
     const groups = groupPlatformAreas(areas);
     expect(groups.map((g) => [g.title, g.areas.map((a) => a.label)])).toEqual([
-      ["Organization", ["Organization", "Device agent", "Hook events"]],
+      ["Organization", ["Organization", "Device agent"]],
       [
         "Projects",
         [
@@ -469,8 +469,8 @@ describe("platform areas", () => {
       ],
       ["Agents", ["Agents", "Workload identities"]],
       [
-        "Other members' activity",
-        ["Agent sessions", "Tool logs", "Team memory"],
+        "Activity",
+        ["Agent session capture", "Agent sessions", "Tool logs", "Team memory"],
       ],
     ]);
   });

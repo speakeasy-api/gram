@@ -65,8 +65,8 @@
     },
     {
       "slug": "org:hooks_ingest",
-      "label": "Send hook events",
-      "description": "Let an agent send AI-tool hook events and telemetry.",
+      "label": "Send agent session data",
+      "description": "Send session data and telemetry from coding agents to a project.",
       "resource_type": "org",
       "category": "org",
       "sensitive": false,

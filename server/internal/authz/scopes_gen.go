@@ -18,7 +18,7 @@ const (
 	ScopeOrgBlockedAdmin Scope = "org:blocked_admin"
 	// ScopeOrgDemoAdminRead is "View organization admin data (demo)": View what an organization admin can view, such as costs and risk findings, without changing anything. Only the read-only demo organization holds it.
 	ScopeOrgDemoAdminRead Scope = "org:demo_admin_read"
-	// ScopeOrgHooksIngest is "Send hook events": Let an agent send AI-tool hook events and telemetry.
+	// ScopeOrgHooksIngest is "Send agent session data": Send session data and telemetry from coding agents to a project.
 	ScopeOrgHooksIngest Scope = "org:hooks_ingest"
 	// ScopeChatRead is "View agent sessions": Read and pin other members' agent session transcripts, and reveal secrets flagged in Risk Events. Everyone keeps their own sessions and those of agents they own or edit.
 	ScopeChatRead Scope = "chat:read"

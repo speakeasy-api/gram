@@ -17,13 +17,13 @@ import {
   KeyRound,
   Laptop,
   MessagesSquare,
+  Monitor,
   Puzzle,
   ScrollText,
   Server,
   Shield,
   Sparkles,
   UserCog,
-  Webhook,
   type LucideIcon,
 } from "lucide-react";
 import { useMemo, type JSX, type ReactNode } from "react";
@@ -52,7 +52,7 @@ import { isProjectScopedResourceType } from "./types";
 const AREA_ICONS: Record<string, LucideIcon> = {
   org: Building2,
   device_agent: Laptop,
-  hooks: Webhook,
+  hooks: Monitor,
   project: FolderKanban,
   mcp_servers: Server,
   environment: KeyRound,
@@ -88,7 +88,7 @@ function scopeCanNarrowToProjects(scope: ScopeDefinition): boolean {
 
 /**
  * Everything a role or key can see or change outside MCP servers: one list
- * per section, grouped under Organization, Projects, Agents, and Other members' activity.
+ * per section, grouped under Organization, Projects, Agents, and Activity.
  * A permission that can be limited to some projects gets an access picker;
  * a plain yes or no gets a Switch. Manage always includes View.
  */

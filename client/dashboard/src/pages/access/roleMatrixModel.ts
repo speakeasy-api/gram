@@ -690,8 +690,9 @@ const CATEGORY_COPY: Record<string, { label: string; description: string }> = {
     description: "The agent installed on members' machines.",
   },
   hooks: {
-    label: "Hook events",
-    description: "AI-tool hook events and telemetry sent to a project.",
+    label: "Agent session capture",
+    description:
+      "Allow agents to send session data and telemetry to a project. Manage organization-wide capture in Logs.",
   },
   project: {
     label: "Projects",
@@ -743,10 +744,9 @@ const CATEGORY_COPY: Record<string, { label: string; description: string }> = {
 };
 
 /**
- * Per-scope card grouping overrides so distinct product concepts do not share
- * a card (e.g., Channels separate from Projects, Device agent and Hook events
- * separate from Organization, Team memory separate from Agent sessions, and
- * Create MCP servers as its own card under Projects).
+ * Give distinct product concepts their own rows even when they share a
+ * catalogue category. For example, session capture is an org permission
+ * displayed alongside agent sessions.
  */
 const SCOPE_AREA_OVERRIDE: Record<string, string> = {
   "device_agent:sync": "device_agent",
@@ -777,7 +777,7 @@ const TAB_GROUP_SPECS: {
     id: "organization",
     title: "Organization",
     description: "Settings that span every project.",
-    categories: ["org", "device_agent", "hooks"],
+    categories: ["org", "device_agent"],
   },
   {
     id: "projects",
@@ -803,9 +803,10 @@ const TAB_GROUP_SPECS: {
   },
   {
     id: "activity",
-    title: "Other members' activity",
-    description: "Reading what other members did. Everyone keeps their own.",
-    categories: ["session", "log", "team_memory"],
+    title: "Activity",
+    description:
+      "Send session data, view other members' activity, and access team memory.",
+    categories: ["hooks", "session", "log", "team_memory"],
   },
 ];
 

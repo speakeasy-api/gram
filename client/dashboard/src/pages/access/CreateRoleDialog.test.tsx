@@ -98,6 +98,7 @@ vi.mock("@gram/client/react-query/directoryRoleMappings.js", () => ({
 vi.mock("@gram/client/react-query/listScopes.js", async () => {
   // Descriptions the editor must show verbatim come from the served catalogue.
   const served = (await import("./listScopes.fixture.json")).default.scopes;
+  const capture = served.find((scope) => scope.slug === "org:hooks_ingest")!;
   const servedDescription = (slug: string) =>
     served.find((scope) => scope.slug === slug)?.description;
   return {
@@ -155,6 +156,14 @@ vi.mock("@gram/client/react-query/listScopes.js", async () => {
                   // neither includes Connect.
                   subScopes: action === "write" ? ["mcp:read"] : [],
                 })),
+                {
+                  slug: capture.slug,
+                  label: capture.label,
+                  description: capture.description,
+                  resourceType: capture.resource_type,
+                  category: capture.category,
+                  visibility: capture.visibility,
+                },
                 ...mocks.extraScopes,
               ],
             },
@@ -309,7 +318,7 @@ function openSection(
 
 /** Ensure Platform access is active (all four groups render in one scroll). */
 function openPlatformTab(
-  _tab: "Organization" | "Projects" | "Agents" | "Other members' activity",
+  _tab: "Organization" | "Projects" | "Agents" | "Activity",
 ) {
   openSection("Platform Access");
 }
@@ -333,7 +342,7 @@ function openProject(name: string) {
 
 /** Toggle a single-permission platform switch on its tab. */
 function togglePlatformSwitch(
-  tab: "Organization" | "Projects" | "Agents" | "Other members' activity",
+  tab: "Organization" | "Projects" | "Agents" | "Activity",
   label: string,
 ) {
   openPlatformTab(tab);
@@ -862,9 +871,18 @@ describe("saving from the footer", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
+  it("saves the session capture permission as the existing ingestion grant", () => {
+    renderEditor(role);
+    togglePlatformSwitch("Activity", "Send agent session data");
+    submit("Save role");
+    expect(
+      mocks.update.mock.calls[0]![0].request.updateRoleForm.addGrants,
+    ).toEqual([{ scope: "org:hooks_ingest", selectors: undefined }]);
+  });
+
   it("saves in one click, sensitive access included", () => {
     renderEditor(role);
-    openPlatformTab("Other members' activity");
+    openPlatformTab("Activity");
     chooseAccess("View tool logs", "All projects");
     submit("Save role");
     expect(mocks.update).toHaveBeenCalledOnce();
@@ -894,7 +912,7 @@ describe("saving from the footer", () => {
 
   it("keeps grants the role gained meanwhile when it is read again before saving", () => {
     const { reread } = renderEditor(role);
-    openPlatformTab("Other members' activity");
+    openPlatformTab("Activity");
     chooseAccess("View tool logs", "All projects");
     const linear = [{ resourceKind: "mcp" as const, resourceId: "server-b" }];
     reread({ ...role, grants: [{ scope: "mcp:connect", selectors: linear }] });
@@ -1804,7 +1822,7 @@ describe("connection activity", () => {
 
   it("says View tool logs shows everyone's connection activity", () => {
     renderEditor(role);
-    openPlatformTab("Other members' activity");
+    openPlatformTab("Activity");
     expect(
       screen
         .getByLabelText(/^About View tool logs: /)
