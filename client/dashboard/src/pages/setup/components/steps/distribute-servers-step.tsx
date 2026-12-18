@@ -59,6 +59,14 @@ function serverKey(server: CatalogServer): string {
   return `${server.registryId}-${server.registrySpecifier}`;
 }
 
+/** Onboarding cannot ask which regional endpoint to install. */
+function supportsOnboardingDistribution(server: CatalogServer): boolean {
+  return (
+    server.registrySpecifier !== "com.vanta/mcp" &&
+    supportsAutomaticOAuth(server)
+  );
+}
+
 function CatalogErrorBanner({
   mode,
   onRetry,
@@ -190,7 +198,7 @@ export function DistributeServersStep({
   // Onboarding offers advertised automatic OAuth setup; installation still
   // checks live readiness. Unconfirmed or manual setup stays in the full catalog.
   const autoConfigurableServers = useMemo(
-    () => servers.filter(supportsAutomaticOAuth),
+    () => servers.filter(supportsOnboardingDistribution),
     [servers],
   );
 

@@ -52,11 +52,14 @@ describe("requiresManualSetup", () => {
     ).toBe(true);
   });
 
-  it("treats Airtable as automatic despite its origin-scoped resource metadata", () => {
-    const airtable = server("com.airtable/mcp", false);
-    expect(serverSetupType(airtable)).toBe("auto");
-    expect(extractAuthType(airtable)).toBe("oauth");
-  });
+  it.each(["com.airtable/mcp", "com.vanta/mcp"])(
+    "treats %s as automatic despite unprojectable resource metadata",
+    (registrySpecifier) => {
+      const catalogServer = server(registrySpecifier, false);
+      expect(serverSetupType(catalogServer)).toBe("auto");
+      expect(extractAuthType(catalogServer)).toBe("oauth");
+    },
+  );
 
   it("recognizes CIMD and explicit no-auth endpoints as automatic", () => {
     const cimd = { ...server("cimd/server", false), supportsCimd: true };

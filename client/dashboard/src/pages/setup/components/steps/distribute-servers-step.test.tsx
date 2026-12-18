@@ -159,6 +159,36 @@ describe("DistributeServersStep", () => {
     },
   );
 
+  it("keeps Vanta out of onboarding until a region can be selected", () => {
+    serverState.catalog.data.servers = [
+      {
+        registryId: "registry-vanta",
+        registrySpecifier: "com.vanta/mcp",
+        title: "Vanta",
+        description: "Vanta description",
+        supportsDcr: false,
+        remotes: [
+          {
+            url: "https://mcp.vanta.com/mcp",
+            transportType: "streamable-http",
+          },
+          {
+            url: "https://mcp.eu.vanta.com/mcp",
+            transportType: "streamable-http",
+          },
+          {
+            url: "https://mcp.aus.vanta.com/mcp",
+            transportType: "streamable-http",
+          },
+        ],
+      },
+    ];
+
+    renderStep(() => {});
+
+    expect(screen.queryByRole("button", { name: /Vanta/ })).toBeNull();
+  });
+
   it("keeps successful deployment instructions visible until Finish completes the step", async () => {
     serverState.catalog.data.servers = [
       {

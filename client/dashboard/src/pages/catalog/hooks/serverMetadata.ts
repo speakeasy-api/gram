@@ -14,12 +14,13 @@ export interface ParsedServerMetadata {
 
 /**
  * Automatic OAuth setup still verifies the live issuer during installation.
- * Airtable is explicit because its origin-scoped resource metadata cannot be
- * projected onto the exact /mcp catalogue remote.
+ * Airtable and Vanta are explicit because their protected-resource metadata
+ * cannot be projected onto their exact catalogue remotes.
  */
 export function supportsAutomaticOAuth(server: CatalogServer): boolean {
   return (
     server.registrySpecifier === "com.airtable/mcp" ||
+    server.registrySpecifier === "com.vanta/mcp" ||
     server.supportsDcr ||
     server.supportsCimd === true ||
     server.authSetup === "dcr" ||

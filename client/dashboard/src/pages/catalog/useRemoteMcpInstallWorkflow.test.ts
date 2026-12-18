@@ -476,6 +476,26 @@ describe("useRemoteMcpInstallWorkflow", () => {
     expect(result.current.serverConfigs[0]?.name).toBe("My Server_Governed");
   });
 
+  it.each([
+    "https://mcp.vanta.com/mcp",
+    "https://mcp.eu.vanta.com/mcp",
+    "https://mcp.aus.vanta.com/mcp",
+  ])("defaults Vanta User Identity for %s", (url) => {
+    const servers = [
+      makeServer({
+        registrySpecifier: "com.vanta/mcp",
+        remotes: [remote(url)],
+      }),
+    ];
+    const { result } = renderHook(() =>
+      useRemoteMcpInstallWorkflow({ servers }),
+    );
+    if (result.current.phase !== "configure") {
+      throw new Error("unexpected phase");
+    }
+    expect(result.current.serverConfigs[0]?.identityMode).toBe("user");
+  });
+
   it("blocks install when no server has a compatible remote", () => {
     const servers = [makeServer({ remotes: [] })];
     const { result } = renderHook(() =>
