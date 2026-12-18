@@ -650,7 +650,8 @@ export function pluginRepositoryMigrationsSearchQuery(
   };
 }
 
-// The latest chat transcript backfill, or null when there is none.
+// The latest chat transcript backfill, or a null run when there is none, and
+// the speed limit.
 export const chatTranscriptBackfillQuery = queryOptions({
   queryKey: ["gram-admin-chat-transcript-backfill"] as const,
   queryFn: getChatTranscriptBackfill,

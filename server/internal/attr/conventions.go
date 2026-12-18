@@ -1437,6 +1437,9 @@ const (
 	TranscriptBackfillUntilMessageIDKey = attribute.Key("gram.transcript_backfill.until_message_id")
 	// TranscriptBackfillChunkLimitKey is the most messages one chunk of a backfill may pass.
 	TranscriptBackfillChunkLimitKey = attribute.Key("gram.transcript_backfill.chunk_limit")
+	// TranscriptBackfillMaxMessagesPerSecondKey is the speed limit of the chat transcript backfill: the most messages
+	// a run seals a second, all chunks at once together.
+	TranscriptBackfillMaxMessagesPerSecondKey = attribute.Key("gram.transcript_backfill.max_messages_per_second")
 	// TranscriptBackfillTotalMessagesKey is how many messages a backfill, or one organization of it, covers.
 	TranscriptBackfillTotalMessagesKey = attribute.Key("gram.transcript_backfill.total_messages")
 	// TranscriptBackfillPassedMessagesKey is how many messages a backfill or one chunk of it has passed.
@@ -5378,6 +5381,13 @@ func TranscriptBackfillChunkLimit(v int32) attribute.KeyValue {
 }
 func SlogTranscriptBackfillChunkLimit(v int32) slog.Attr {
 	return slog.Int64(string(TranscriptBackfillChunkLimitKey), int64(v))
+}
+
+func TranscriptBackfillMaxMessagesPerSecond(v int) attribute.KeyValue {
+	return TranscriptBackfillMaxMessagesPerSecondKey.Int(v)
+}
+func SlogTranscriptBackfillMaxMessagesPerSecond(v int) slog.Attr {
+	return slog.Int(string(TranscriptBackfillMaxMessagesPerSecondKey), v)
 }
 
 func TranscriptBackfillTotalMessages(v int64) attribute.KeyValue {

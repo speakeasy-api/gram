@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	gen "github.com/speakeasy-api/gram/server/gen/admin"
+	adminserver "github.com/speakeasy-api/gram/server/gen/http/admin/server"
 	"github.com/speakeasy-api/gram/server/internal/chat/transcriptbackfill"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 )
@@ -165,5 +166,73 @@ func TestChatTranscriptBackfills_RequireAnOperatorAndABackend(t *testing.T) {
 	requireOopsCode(t, err, oops.CodeUnauthorized)
 	_, err = svc.ControlChatTranscriptBackfill(ctx, &gen.ControlChatTranscriptBackfillPayload{Action: "pause"})
 	requireOopsCode(t, err, oops.CodeUnauthorized)
+	_, err = svc.SetChatTranscriptBackfillSpeed(ctx, &gen.SetChatTranscriptBackfillSpeedPayload{MaxMessagesPerSecond: 500})
+	requireOopsCode(t, err, oops.CodeUnauthorized)
 	require.Nil(t, backfills.run)
+}
+
+// The speed limit shows with no run, and a change shows on the next read.
+func TestSetChatTranscriptBackfillSpeed(t *testing.T) {
+	t.Parallel()
+	ctx, svc, _ := newTranscriptBackfillAdmin(t)
+	// The key is global, so this test keeps it in a Redis database of its own.
+	redisClient, err := infra.NewRedisClient(t, 3)
+	require.NoError(t, err)
+	svc.chatTranscriptBackfillSpeed = transcriptbackfill.NewSpeedLimit(redisClient)
+
+	got, err := svc.GetChatTranscriptBackfill(ctx, &gen.GetChatTranscriptBackfillPayload{})
+	require.NoError(t, err)
+	require.Nil(t, got.Run)
+	require.Equal(t, transcriptbackfill.DefaultMessagesPerSecond, *got.MaxMessagesPerSecond)
+
+	set, err := svc.SetChatTranscriptBackfillSpeed(ctx, &gen.SetChatTranscriptBackfillSpeedPayload{MaxMessagesPerSecond: 800})
+	require.NoError(t, err)
+	require.Equal(t, 800, set.MaxMessagesPerSecond)
+	got, err = svc.GetChatTranscriptBackfill(ctx, &gen.GetChatTranscriptBackfillPayload{})
+	require.NoError(t, err)
+	require.Equal(t, 800, *got.MaxMessagesPerSecond)
+
+	_, err = svc.SetChatTranscriptBackfillSpeed(ctx, &gen.SetChatTranscriptBackfillSpeedPayload{MaxMessagesPerSecond: transcriptbackfill.FastestMessagesPerSecond + 1})
+	requireOopsCode(t, err, oops.CodeBadRequest)
+	got, err = svc.GetChatTranscriptBackfill(ctx, &gen.GetChatTranscriptBackfillPayload{})
+	require.NoError(t, err)
+	require.Equal(t, 800, *got.MaxMessagesPerSecond)
+}
+
+// A speed limit that cannot be read hides only itself: the run and its
+// controls stay, and staff can overwrite the bad value.
+func TestGetChatTranscriptBackfill_ShowsTheRunWhenTheSpeedLimitIsUnreadable(t *testing.T) {
+	t.Parallel()
+	ctx, svc, backfills := newTranscriptBackfillAdmin(t)
+	redisClient, err := infra.NewRedisClient(t, 4)
+	require.NoError(t, err)
+	svc.chatTranscriptBackfillSpeed = transcriptbackfill.NewSpeedLimit(redisClient)
+	require.NoError(t, redisClient.Set(ctx, "chat-transcript-backfill:max-messages-per-second", "fast", 0).Err())
+	backfills.run = new(transcriptbackfill.NewState([]string{"org_a"}, "staff@example.com"))
+
+	got, err := svc.GetChatTranscriptBackfill(ctx, &gen.GetChatTranscriptBackfillPayload{})
+	require.NoError(t, err)
+	require.NotNil(t, got.Run)
+	require.Equal(t, "running", got.Run.BackfillStatus)
+	require.Nil(t, got.MaxMessagesPerSecond)
+
+	_, err = svc.SetChatTranscriptBackfillSpeed(ctx, &gen.SetChatTranscriptBackfillSpeedPayload{MaxMessagesPerSecond: 600})
+	require.NoError(t, err)
+	got, err = svc.GetChatTranscriptBackfill(ctx, &gen.GetChatTranscriptBackfillPayload{})
+	require.NoError(t, err)
+	require.Equal(t, 600, *got.MaxMessagesPerSecond)
+}
+
+// The design repeats the bounds of the speed limit, so they must stay in step.
+func TestSetChatTranscriptBackfillSpeed_DesignKeepsToTheBounds(t *testing.T) {
+	t.Parallel()
+	for limit, valid := range map[int]bool{
+		transcriptbackfill.SlowestMessagesPerSecond - 1: false,
+		transcriptbackfill.SlowestMessagesPerSecond:     true,
+		transcriptbackfill.FastestMessagesPerSecond:     true,
+		transcriptbackfill.FastestMessagesPerSecond + 1: false,
+	} {
+		err := adminserver.ValidateSetChatTranscriptBackfillSpeedRequestBody(&adminserver.SetChatTranscriptBackfillSpeedRequestBody{MaxMessagesPerSecond: new(limit)})
+		require.Equal(t, valid, err == nil, "limit %d", limit)
+	}
 }

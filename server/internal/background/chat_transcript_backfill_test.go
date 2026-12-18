@@ -456,7 +456,7 @@ func (f failingTranscripts) Backfill(context.Context, string, uuid.UUID, uuid.UU
 func TestChatTranscriptBackfillKeepsDatabaseTextOutOfTheHistory(t *testing.T) {
 	t.Parallel()
 	err := maskedError{cause: errors.New("invalid input: the customer's prompt")}
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), nil, failingTranscripts{err: err})
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), nil, failingTranscripts{err: err}, transcriptbackfill.FixedSpeedLimit(transcriptbackfill.DefaultMessagesPerSecond))
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestActivityEnvironment()
 	activities := &chatTranscriptBackfillActivities{sealer: sealer}

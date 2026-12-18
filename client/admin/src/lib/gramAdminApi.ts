@@ -1448,11 +1448,41 @@ export type ChatTranscriptCompletionPage = {
   next_cursor?: string;
 };
 
-export async function getChatTranscriptBackfill(): Promise<ChatTranscriptBackfill | null> {
-  const result = await gramAdminFetch<{ run?: ChatTranscriptBackfill }>(
-    "/admin/chatTranscriptBackfill.get",
+/** The latest run, and the speed limit every run keeps to. */
+export type ChatTranscriptBackfillState = {
+  /** null when there is no run. */
+  run: ChatTranscriptBackfill | null;
+  /** The most messages a run seals a second, all chunks together.
+   * Undefined when the server could not read it. */
+  max_messages_per_second?: number;
+};
+
+export async function getChatTranscriptBackfill(): Promise<ChatTranscriptBackfillState> {
+  const result = await gramAdminFetch<{
+    run?: ChatTranscriptBackfill;
+    max_messages_per_second?: number;
+  }>("/admin/chatTranscriptBackfill.get");
+  return {
+    run: result.run ?? null,
+    max_messages_per_second: result.max_messages_per_second,
+  };
+}
+
+/** Bounds of the speed limit, as the server enforces them. */
+export const chatTranscriptBackfillSpeedBounds = { min: 50, max: 3000 };
+
+export async function setChatTranscriptBackfillSpeed(
+  maxMessagesPerSecond: number,
+): Promise<number> {
+  const result = await gramAdminMutation<{ max_messages_per_second: number }>(
+    "/admin/chatTranscriptBackfill.speed",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ max_messages_per_second: maxMessagesPerSecond }),
+    },
   );
-  return result.run ?? null;
+  return result.max_messages_per_second;
 }
 
 export async function listChatTranscriptOrganizations(): Promise<

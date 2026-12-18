@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,15 +42,17 @@ const (
 	// Concurrency is how many chunks a run seals at once, whatever it covers.
 	Concurrency = 4
 
-	// MaxMessagesPerSecond is the most messages a run seals a second, all
-	// chunks at once together. Every commit on the database waits until the
-	// write-ahead log is flushed up to it, so the log a run writes delays the
-	// commits of user requests. At 1,000 a second, production's commit p95
-	// rose from 2 ms to about 900 ms and hook requests slowed down. 300 a
-	// second writes about a third of that log. A sealed message takes about
-	// 8 KiB, so the disk grows about 9 GiB an hour, which its automatic
-	// growth stays far ahead of.
-	MaxMessagesPerSecond = 300
+	// speedLimitReadTimeout bounds one read of the speed limit. The chunk is
+	// committed by then and its activity has 3 minutes in all, so a Redis that
+	// hangs must not use them up waiting. A healthy read takes about a
+	// millisecond.
+	speedLimitReadTimeout = 2 * time.Second
+
+	// speedLimitRecheck is the longest a chunk waits for the speed limit
+	// before it reads the limit again, so a change applies within seconds
+	// even to a chunk in the middle of its wait. A run reads it at most
+	// Concurrency times in that interval.
+	speedLimitRecheck = 5 * time.Second
 
 	// sliceMessages is the most messages one slice holds. The chunks of a
 	// slice follow each other, so a project larger than this is sealed from
@@ -572,15 +575,26 @@ type Sealer struct {
 	tracer      trace.Tracer
 	db          *pgxpool.Pool
 	transcripts Transcripts
+
+	// speedLimit gives the most messages a run seals a second. Seal reads it
+	// again every speedLimitRecheck while it waits, so a change applies
+	// within seconds.
+	speedLimit SpeedLimitReader
+
+	// lastSpeedLimit is the last speed limit read, zero before the first.
+	// Chunks run at once, so it is atomic.
+	lastSpeedLimit atomic.Int64
 }
 
 // NewSealer returns a Sealer.
-func NewSealer(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, transcripts Transcripts) *Sealer {
+func NewSealer(logger *slog.Logger, tracerProvider trace.TracerProvider, db *pgxpool.Pool, transcripts Transcripts, speedLimit SpeedLimitReader) *Sealer {
 	return &Sealer{
-		logger:      logger.With(attr.SlogComponent("transcriptbackfill")),
-		tracer:      tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/chat/transcriptbackfill"),
-		db:          db,
-		transcripts: transcripts,
+		logger:         logger.With(attr.SlogComponent("transcriptbackfill")),
+		tracer:         tracerProvider.Tracer("github.com/speakeasy-api/gram/server/internal/chat/transcriptbackfill"),
+		db:             db,
+		transcripts:    transcripts,
+		speedLimit:     speedLimit,
+		lastSpeedLimit: atomic.Int64{},
 	}
 }
 
@@ -679,8 +693,9 @@ type Chunk struct {
 	Limit int32
 }
 
-// Seal seals the chunk, then waits until it has taken as long as
-// MaxMessagesPerSecond asks for.
+// Seal seals the chunk, then waits until it has taken as long as the speed
+// limit asks for. It reads the limit again every speedLimitRecheck while it
+// waits, so a change made meanwhile shortens or lengthens the wait.
 func (s *Sealer) Seal(ctx context.Context, chunk Chunk) (transcriptstore.BackfillPage, error) {
 	started := time.Now()
 	page, err := s.seal(ctx, chunk)
@@ -688,19 +703,52 @@ func (s *Sealer) Seal(ctx context.Context, chunk Chunk) (transcriptstore.Backfil
 		return transcriptstore.BackfillPage{}, err
 	}
 
-	// The chunk is committed, so a worker that shuts down ends the wait and
-	// still reports it.
-	select {
-	case <-time.After(pace(page.Sealed) - time.Since(started)):
-	case <-ctx.Done():
+	for {
+		wait := pace(page.Sealed, s.messagesPerSecond(ctx, chunk)) - time.Since(started)
+		if wait <= 0 {
+			return page, nil
+		}
+		// The chunk is committed, so a worker that shuts down ends the wait
+		// and still reports it.
+		select {
+		case <-time.After(min(wait, speedLimitRecheck)):
+		case <-ctx.Done():
+			return page, nil
+		}
 	}
-	return page, nil
+}
+
+// messagesPerSecond is the speed limit in force. A chunk is already committed
+// when it is read, so a limit that cannot be read in speedLimitReadTimeout does
+// not fail the chunk: the last limit read stays in force, capped at the
+// default. The cap matters because staff may have saved a slowdown this
+// worker cannot see, so it never runs faster than the measured safe rate
+// while blind.
+func (s *Sealer) messagesPerSecond(ctx context.Context, chunk Chunk) int {
+	readCtx, cancel := context.WithTimeout(ctx, speedLimitReadTimeout)
+	defer cancel()
+
+	limit, err := s.speedLimit.Get(readCtx)
+	if err == nil {
+		s.lastSpeedLimit.Store(int64(limit))
+		return limit
+	}
+
+	fallback := min(cmp.Or(int(s.lastSpeedLimit.Load()), DefaultMessagesPerSecond), DefaultMessagesPerSecond)
+	s.logger.WarnContext(ctx, "chat transcript backfill could not read its speed limit; keeping the last one, at most the default",
+		attr.SlogError(err),
+		attr.SlogOrganizationID(chunk.OrganizationID),
+		attr.SlogProjectID(chunk.ProjectID.String()),
+		attr.SlogTranscriptBackfillMaxMessagesPerSecond(fallback),
+	)
+	return fallback
 }
 
 // pace is the least time a chunk that sealed this many messages may take, when
-// Concurrency chunks run at once.
-func pace(sealed int) time.Duration {
-	return time.Duration(sealed) * Concurrency * time.Second / MaxMessagesPerSecond
+// Concurrency chunks run at once and all of them together seal at most
+// messagesPerSecond.
+func pace(sealed, messagesPerSecond int) time.Duration {
+	return time.Duration(sealed) * Concurrency * time.Second / time.Duration(messagesPerSecond)
 }
 
 func (s *Sealer) seal(ctx context.Context, chunk Chunk) (transcriptstore.BackfillPage, error) {

@@ -93,7 +93,18 @@ var AdminChatTranscriptModeChange = Type("AdminChatTranscriptModeChange", func()
 // watches its load and pauses it from the dashboard; a staff tool that
 // starts long-running sealing without that view adds risk, not reach. A mode
 // change cannot be undone, so it stays there too, beside the counts that show
-// how far each project is.
+// how far each project is. The speed limit stays there for the same reason:
+// raising it adds load to the production database, so it belongs beside the
+// run's live rate and the pause button.
+//
+// The speed limit bounds match transcriptbackfill.SlowestMessagesPerSecond and
+// transcriptbackfill.FastestMessagesPerSecond. The design does not import that
+// package, which pulls in the database and Redis clients.
+const (
+	chatTranscriptBackfillSlowest = 50
+	chatTranscriptBackfillFastest = 3000
+)
+
 func chatTranscriptBackfillMethods() {
 	Method("getChatTranscriptBackfill", func() {
 		Description("Returns the latest chat transcript backfill with its progress and estimate, or no run when there is none. A finished run is returned for as long as Temporal keeps it.")
@@ -102,6 +113,7 @@ func chatTranscriptBackfillMethods() {
 		})
 		Result(func() {
 			Attribute("run", AdminChatTranscriptBackfill)
+			Attribute("max_messages_per_second", Int, "The speed limit: the most messages a run seals a second, all chunks at once together. A running backfill applies a change within seconds. Absent when it could not be read.")
 		})
 		HTTP(func() {
 			GET("/admin/chatTranscriptBackfill.get")
@@ -173,6 +185,27 @@ func chatTranscriptBackfillMethods() {
 		Result(AdminChatTranscriptBackfill)
 		HTTP(func() {
 			POST("/admin/chatTranscriptBackfill.control")
+			Response(StatusOK)
+		})
+		Meta("openapi:generate", "false")
+	})
+
+	Method("setChatTranscriptBackfillSpeed", func() {
+		Description("Sets the speed limit of chat transcript backfills: the most messages a run seals a second, all chunks at once together. A running backfill applies it within seconds, with no restart.")
+		Payload(func() {
+			security.AdminAuthPayload()
+			Attribute("max_messages_per_second", Int, "The new speed limit.", func() {
+				Minimum(chatTranscriptBackfillSlowest)
+				Maximum(chatTranscriptBackfillFastest)
+			})
+			Required("max_messages_per_second")
+		})
+		Result(func() {
+			Attribute("max_messages_per_second", Int, "The speed limit now stored.")
+			Required("max_messages_per_second")
+		})
+		HTTP(func() {
+			POST("/admin/chatTranscriptBackfill.speed")
 			Response(StatusOK)
 		})
 		Meta("openapi:generate", "false")

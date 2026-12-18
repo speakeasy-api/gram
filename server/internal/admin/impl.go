@@ -42,6 +42,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/catalogpromotion"
 	"github.com/speakeasy-api/gram/server/internal/chat/analysis"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptbackfill"
 	"github.com/speakeasy-api/gram/server/internal/chatanalysis"
 	"github.com/speakeasy-api/gram/server/internal/constants"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
@@ -166,6 +167,10 @@ type Service struct {
 	// chatTranscriptBackfills starts, reads and controls the chat transcript
 	// backfill. Nil leaves those endpoints unavailable.
 	chatTranscriptBackfills ChatTranscriptBackfills
+
+	// chatTranscriptBackfillSpeed keeps the backfill's speed limit, which a
+	// running backfill reads after every chunk.
+	chatTranscriptBackfillSpeed ChatTranscriptBackfillSpeed
 
 	// chatTranscriptKeys makes the keys that transcripts are sealed with. Nil
 	// leaves changes of a project's transcript mode unavailable.
@@ -373,17 +378,18 @@ func NewService(
 		supportHandoffIssuer: supporthandoff.NewIssuer(
 			supporthandoff.NewStore(adminCache),
 		),
-		workos:                  workosClient,
-		openRouter:              openRouter,
-		openRouterSpendCap:      openRouterSpendCap,
-		openRouterUsage:         openRouter,
-		productFeatures:         productFeatures,
-		chatAnalysisSignaler:    chatAnalysisSignaler,
-		memoryEvalStarter:       nil,
-		chatTranscriptBackfills: nil,
-		chatTranscriptKeys:      nil,
-		audit:                   audit.NewLogger(),
-		scopes:                  remotemcp.NewStaffScopes(logger, db, audit.NewLogger()),
+		workos:                      workosClient,
+		openRouter:                  openRouter,
+		openRouterSpendCap:          openRouterSpendCap,
+		openRouterUsage:             openRouter,
+		productFeatures:             productFeatures,
+		chatAnalysisSignaler:        chatAnalysisSignaler,
+		memoryEvalStarter:           nil,
+		chatTranscriptBackfills:     nil,
+		chatTranscriptBackfillSpeed: transcriptbackfill.NewSpeedLimit(redisClient),
+		chatTranscriptKeys:          nil,
+		audit:                       audit.NewLogger(),
+		scopes:                      remotemcp.NewStaffScopes(logger, db, audit.NewLogger()),
 		loginStates: cache.NewTypedObjectCache[LoginState](
 			logger.With(attr.SlogCacheNamespace("admin_login_state")),
 			adminCache,
@@ -722,6 +728,7 @@ func Attach(mux goahttp.Muxer, service *Service) {
 	server.ListChatTranscriptCompletion = service.preauthorizeAdmin(server.ListChatTranscriptCompletion)
 	server.StartChatTranscriptBackfill = service.strictAdminJSON(server.StartChatTranscriptBackfill, func() any { return new(adminserver.StartChatTranscriptBackfillRequestBody) })
 	server.ControlChatTranscriptBackfill = service.strictAdminJSON(server.ControlChatTranscriptBackfill, func() any { return new(adminserver.ControlChatTranscriptBackfillRequestBody) })
+	server.SetChatTranscriptBackfillSpeed = service.strictAdminJSON(server.SetChatTranscriptBackfillSpeed, func() any { return new(adminserver.SetChatTranscriptBackfillSpeedRequestBody) })
 	server.ListChatTranscriptProjects = service.preauthorizeAdmin(server.ListChatTranscriptProjects)
 	server.SetChatTranscriptMode = service.strictAdminJSON(server.SetChatTranscriptMode, func() any { return new(adminserver.SetChatTranscriptModeRequestBody) })
 	server.GetOrganizationEncryption = service.preauthorizeAdmin(server.GetOrganizationEncryption)

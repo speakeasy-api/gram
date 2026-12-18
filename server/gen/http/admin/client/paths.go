@@ -632,6 +632,11 @@ func ControlChatTranscriptBackfillAdminPath() string {
 	return "/admin/chatTranscriptBackfill.control"
 }
 
+// SetChatTranscriptBackfillSpeedAdminPath returns the URL path to the admin service setChatTranscriptBackfillSpeed HTTP endpoint.
+func SetChatTranscriptBackfillSpeedAdminPath() string {
+	return "/admin/chatTranscriptBackfill.speed"
+}
+
 // ListChatTranscriptProjectsAdminPath returns the URL path to the admin service listChatTranscriptProjects HTTP endpoint.
 func ListChatTranscriptProjectsAdminPath() string {
 	return "/admin/chatTranscriptMode.projects"

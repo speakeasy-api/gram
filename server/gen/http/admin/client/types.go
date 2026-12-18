@@ -790,6 +790,13 @@ type ControlChatTranscriptBackfillRequestBody struct {
 	Action string `form:"action" json:"action" xml:"action"`
 }
 
+// SetChatTranscriptBackfillSpeedRequestBody is the type of the "admin" service
+// "setChatTranscriptBackfillSpeed" endpoint HTTP request body.
+type SetChatTranscriptBackfillSpeedRequestBody struct {
+	// The new speed limit.
+	MaxMessagesPerSecond int `form:"max_messages_per_second" json:"max_messages_per_second" xml:"max_messages_per_second"`
+}
+
 // SetChatTranscriptModeRequestBody is the type of the "admin" service
 // "setChatTranscriptMode" endpoint HTTP request body.
 type SetChatTranscriptModeRequestBody struct {
@@ -4052,6 +4059,10 @@ type BackfillMcpConnectGrantsResponseBody struct {
 // "getChatTranscriptBackfill" endpoint HTTP response body.
 type GetChatTranscriptBackfillResponseBody struct {
 	Run *AdminChatTranscriptBackfillResponseBody `form:"run,omitempty" json:"run,omitempty" xml:"run,omitempty"`
+	// The speed limit: the most messages a run seals a second, all chunks at once
+	// together. A running backfill applies a change within seconds. Absent when it
+	// could not be read.
+	MaxMessagesPerSecond *int `form:"max_messages_per_second,omitempty" json:"max_messages_per_second,omitempty" xml:"max_messages_per_second,omitempty"`
 }
 
 // ListChatTranscriptOrganizationsResponseBody is the type of the "admin"
@@ -4166,6 +4177,13 @@ type ControlChatTranscriptBackfillResponseBody struct {
 	PausedBy *string `form:"paused_by,omitempty" json:"paused_by,omitempty" xml:"paused_by,omitempty"`
 	// When the run completed or was stopped.
 	FinishedAt *string `form:"finished_at,omitempty" json:"finished_at,omitempty" xml:"finished_at,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedResponseBody is the type of the "admin"
+// service "setChatTranscriptBackfillSpeed" endpoint HTTP response body.
+type SetChatTranscriptBackfillSpeedResponseBody struct {
+	// The speed limit now stored.
+	MaxMessagesPerSecond *int `form:"max_messages_per_second,omitempty" json:"max_messages_per_second,omitempty" xml:"max_messages_per_second,omitempty"`
 }
 
 // ListChatTranscriptProjectsResponseBody is the type of the "admin" service
@@ -28730,6 +28748,196 @@ type ControlChatTranscriptBackfillGatewayErrorResponseBody struct {
 	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
 }
 
+// SetChatTranscriptBackfillSpeedUnauthorizedResponseBody is the type of the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response body
+// for the "unauthorized" error.
+type SetChatTranscriptBackfillSpeedUnauthorizedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedForbiddenResponseBody is the type of the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response body
+// for the "forbidden" error.
+type SetChatTranscriptBackfillSpeedForbiddenResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedBadRequestResponseBody is the type of the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response body
+// for the "bad_request" error.
+type SetChatTranscriptBackfillSpeedBadRequestResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedNotFoundResponseBody is the type of the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response body
+// for the "not_found" error.
+type SetChatTranscriptBackfillSpeedNotFoundResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedConflictResponseBody is the type of the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response body
+// for the "conflict" error.
+type SetChatTranscriptBackfillSpeedConflictResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody is the type of
+// the "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response
+// body for the "unsupported_media" error.
+type SetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedInvalidResponseBody is the type of the "admin"
+// service "setChatTranscriptBackfillSpeed" endpoint HTTP response body for the
+// "invalid" error.
+type SetChatTranscriptBackfillSpeedInvalidResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedInvariantViolationResponseBody is the type of
+// the "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response
+// body for the "invariant_violation" error.
+type SetChatTranscriptBackfillSpeedInvariantViolationResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedUnexpectedResponseBody is the type of the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response body
+// for the "unexpected" error.
+type SetChatTranscriptBackfillSpeedUnexpectedResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
+// SetChatTranscriptBackfillSpeedGatewayErrorResponseBody is the type of the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint HTTP response body
+// for the "gateway_error" error.
+type SetChatTranscriptBackfillSpeedGatewayErrorResponseBody struct {
+	// Name is the name of this class of errors.
+	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
+	// ID is a unique identifier for this particular occurrence of the problem.
+	ID *string `form:"id,omitempty" json:"id,omitempty" xml:"id,omitempty"`
+	// Message is a human-readable explanation specific to this occurrence of the
+	// problem.
+	Message *string `form:"message,omitempty" json:"message,omitempty" xml:"message,omitempty"`
+	// Is the error temporary?
+	Temporary *bool `form:"temporary,omitempty" json:"temporary,omitempty" xml:"temporary,omitempty"`
+	// Is the error a timeout?
+	Timeout *bool `form:"timeout,omitempty" json:"timeout,omitempty" xml:"timeout,omitempty"`
+	// Is the error a server-side fault?
+	Fault *bool `form:"fault,omitempty" json:"fault,omitempty" xml:"fault,omitempty"`
+}
+
 // ListChatTranscriptProjectsUnauthorizedResponseBody is the type of the
 // "admin" service "listChatTranscriptProjects" endpoint HTTP response body for
 // the "unauthorized" error.
@@ -41262,6 +41470,16 @@ func NewStartChatTranscriptBackfillRequestBody(p *admin.StartChatTranscriptBackf
 func NewControlChatTranscriptBackfillRequestBody(p *admin.ControlChatTranscriptBackfillPayload) *ControlChatTranscriptBackfillRequestBody {
 	body := &ControlChatTranscriptBackfillRequestBody{
 		Action: p.Action,
+	}
+	return body
+}
+
+// NewSetChatTranscriptBackfillSpeedRequestBody builds the HTTP request body
+// from the payload of the "setChatTranscriptBackfillSpeed" endpoint of the
+// "admin" service.
+func NewSetChatTranscriptBackfillSpeedRequestBody(p *admin.SetChatTranscriptBackfillSpeedPayload) *SetChatTranscriptBackfillSpeedRequestBody {
+	body := &SetChatTranscriptBackfillSpeedRequestBody{
+		MaxMessagesPerSecond: p.MaxMessagesPerSecond,
 	}
 	return body
 }
@@ -63381,7 +63599,9 @@ func NewBackfillMcpConnectGrantsGatewayError(body *BackfillMcpConnectGrantsGatew
 // NewGetChatTranscriptBackfillResultOK builds a "admin" service
 // "getChatTranscriptBackfill" endpoint result from a HTTP "OK" response.
 func NewGetChatTranscriptBackfillResultOK(body *GetChatTranscriptBackfillResponseBody) *admin.GetChatTranscriptBackfillResult {
-	v := &admin.GetChatTranscriptBackfillResult{}
+	v := &admin.GetChatTranscriptBackfillResult{
+		MaxMessagesPerSecond: body.MaxMessagesPerSecond,
+	}
 	if body.Run != nil {
 		v.Run = unmarshalAdminChatTranscriptBackfillResponseBodyToAdminAdminChatTranscriptBackfill(body.Run)
 	}
@@ -64233,6 +64453,166 @@ func NewControlChatTranscriptBackfillUnexpected(body *ControlChatTranscriptBackf
 // NewControlChatTranscriptBackfillGatewayError builds a admin service
 // controlChatTranscriptBackfill endpoint gateway_error error.
 func NewControlChatTranscriptBackfillGatewayError(body *ControlChatTranscriptBackfillGatewayErrorResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedResultOK builds a "admin" service
+// "setChatTranscriptBackfillSpeed" endpoint result from a HTTP "OK" response.
+func NewSetChatTranscriptBackfillSpeedResultOK(body *SetChatTranscriptBackfillSpeedResponseBody) *admin.SetChatTranscriptBackfillSpeedResult {
+	v := &admin.SetChatTranscriptBackfillSpeedResult{
+		MaxMessagesPerSecond: *body.MaxMessagesPerSecond,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedUnauthorized builds a admin service
+// setChatTranscriptBackfillSpeed endpoint unauthorized error.
+func NewSetChatTranscriptBackfillSpeedUnauthorized(body *SetChatTranscriptBackfillSpeedUnauthorizedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedForbidden builds a admin service
+// setChatTranscriptBackfillSpeed endpoint forbidden error.
+func NewSetChatTranscriptBackfillSpeedForbidden(body *SetChatTranscriptBackfillSpeedForbiddenResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedBadRequest builds a admin service
+// setChatTranscriptBackfillSpeed endpoint bad_request error.
+func NewSetChatTranscriptBackfillSpeedBadRequest(body *SetChatTranscriptBackfillSpeedBadRequestResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedNotFound builds a admin service
+// setChatTranscriptBackfillSpeed endpoint not_found error.
+func NewSetChatTranscriptBackfillSpeedNotFound(body *SetChatTranscriptBackfillSpeedNotFoundResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedConflict builds a admin service
+// setChatTranscriptBackfillSpeed endpoint conflict error.
+func NewSetChatTranscriptBackfillSpeedConflict(body *SetChatTranscriptBackfillSpeedConflictResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedUnsupportedMedia builds a admin service
+// setChatTranscriptBackfillSpeed endpoint unsupported_media error.
+func NewSetChatTranscriptBackfillSpeedUnsupportedMedia(body *SetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedInvalid builds a admin service
+// setChatTranscriptBackfillSpeed endpoint invalid error.
+func NewSetChatTranscriptBackfillSpeedInvalid(body *SetChatTranscriptBackfillSpeedInvalidResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedInvariantViolation builds a admin service
+// setChatTranscriptBackfillSpeed endpoint invariant_violation error.
+func NewSetChatTranscriptBackfillSpeedInvariantViolation(body *SetChatTranscriptBackfillSpeedInvariantViolationResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedUnexpected builds a admin service
+// setChatTranscriptBackfillSpeed endpoint unexpected error.
+func NewSetChatTranscriptBackfillSpeedUnexpected(body *SetChatTranscriptBackfillSpeedUnexpectedResponseBody) *goa.ServiceError {
+	v := &goa.ServiceError{
+		Name:      *body.Name,
+		ID:        *body.ID,
+		Message:   *body.Message,
+		Temporary: *body.Temporary,
+		Timeout:   *body.Timeout,
+		Fault:     *body.Fault,
+	}
+
+	return v
+}
+
+// NewSetChatTranscriptBackfillSpeedGatewayError builds a admin service
+// setChatTranscriptBackfillSpeed endpoint gateway_error error.
+func NewSetChatTranscriptBackfillSpeedGatewayError(body *SetChatTranscriptBackfillSpeedGatewayErrorResponseBody) *goa.ServiceError {
 	v := &goa.ServiceError{
 		Name:      *body.Name,
 		ID:        *body.ID,
@@ -76796,6 +77176,15 @@ func ValidateControlChatTranscriptBackfillResponseBody(body *ControlChatTranscri
 	}
 	if body.FinishedAt != nil {
 		err = goa.MergeErrors(err, goa.ValidateFormat("body.finished_at", *body.FinishedAt, goa.FormatDateTime))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedResponseBody runs the validations
+// defined on SetChatTranscriptBackfillSpeedResponseBody
+func ValidateSetChatTranscriptBackfillSpeedResponseBody(body *SetChatTranscriptBackfillSpeedResponseBody) (err error) {
+	if body.MaxMessagesPerSecond == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("max_messages_per_second", "body"))
 	}
 	return
 }
@@ -108884,6 +109273,252 @@ func ValidateControlChatTranscriptBackfillUnexpectedResponseBody(body *ControlCh
 // validations defined on
 // controlChatTranscriptBackfill_gateway_error_response_body
 func ValidateControlChatTranscriptBackfillGatewayErrorResponseBody(body *ControlChatTranscriptBackfillGatewayErrorResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedUnauthorizedResponseBody runs the
+// validations defined on
+// setChatTranscriptBackfillSpeed_unauthorized_response_body
+func ValidateSetChatTranscriptBackfillSpeedUnauthorizedResponseBody(body *SetChatTranscriptBackfillSpeedUnauthorizedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedForbiddenResponseBody runs the
+// validations defined on setChatTranscriptBackfillSpeed_forbidden_response_body
+func ValidateSetChatTranscriptBackfillSpeedForbiddenResponseBody(body *SetChatTranscriptBackfillSpeedForbiddenResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedBadRequestResponseBody runs the
+// validations defined on
+// setChatTranscriptBackfillSpeed_bad_request_response_body
+func ValidateSetChatTranscriptBackfillSpeedBadRequestResponseBody(body *SetChatTranscriptBackfillSpeedBadRequestResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedNotFoundResponseBody runs the
+// validations defined on setChatTranscriptBackfillSpeed_not_found_response_body
+func ValidateSetChatTranscriptBackfillSpeedNotFoundResponseBody(body *SetChatTranscriptBackfillSpeedNotFoundResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedConflictResponseBody runs the
+// validations defined on setChatTranscriptBackfillSpeed_conflict_response_body
+func ValidateSetChatTranscriptBackfillSpeedConflictResponseBody(body *SetChatTranscriptBackfillSpeedConflictResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody runs the
+// validations defined on
+// setChatTranscriptBackfillSpeed_unsupported_media_response_body
+func ValidateSetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody(body *SetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedInvalidResponseBody runs the
+// validations defined on setChatTranscriptBackfillSpeed_invalid_response_body
+func ValidateSetChatTranscriptBackfillSpeedInvalidResponseBody(body *SetChatTranscriptBackfillSpeedInvalidResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedInvariantViolationResponseBody runs
+// the validations defined on
+// setChatTranscriptBackfillSpeed_invariant_violation_response_body
+func ValidateSetChatTranscriptBackfillSpeedInvariantViolationResponseBody(body *SetChatTranscriptBackfillSpeedInvariantViolationResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedUnexpectedResponseBody runs the
+// validations defined on
+// setChatTranscriptBackfillSpeed_unexpected_response_body
+func ValidateSetChatTranscriptBackfillSpeedUnexpectedResponseBody(body *SetChatTranscriptBackfillSpeedUnexpectedResponseBody) (err error) {
+	if body.Name == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
+	}
+	if body.ID == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("id", "body"))
+	}
+	if body.Message == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("message", "body"))
+	}
+	if body.Temporary == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("temporary", "body"))
+	}
+	if body.Timeout == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("timeout", "body"))
+	}
+	if body.Fault == nil {
+		err = goa.MergeErrors(err, goa.MissingFieldError("fault", "body"))
+	}
+	return
+}
+
+// ValidateSetChatTranscriptBackfillSpeedGatewayErrorResponseBody runs the
+// validations defined on
+// setChatTranscriptBackfillSpeed_gateway_error_response_body
+func ValidateSetChatTranscriptBackfillSpeedGatewayErrorResponseBody(body *SetChatTranscriptBackfillSpeedGatewayErrorResponseBody) (err error) {
 	if body.Name == nil {
 		err = goa.MergeErrors(err, goa.MissingFieldError("name", "body"))
 	}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/audit"
 	"github.com/speakeasy-api/gram/server/internal/cache"
+	"github.com/speakeasy-api/gram/server/internal/chat/transcriptbackfill"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcpregistry"
@@ -108,6 +109,8 @@ func newTestAdminServiceOnDB(t *testing.T, conn *pgxpool.Pool) (context.Context,
 		loginStates:      cache.NewTypedObjectCache[LoginState](logger, adminCache, cache.SuffixNone),
 		HookClientsCache: NewHookClientsCache(logger, adminCache, nil, nil),
 		productFeatures:  productfeatures.NewClient(logger, tracerProvider, conn, redisClient),
+
+		chatTranscriptBackfillSpeed: transcriptbackfill.NewSpeedLimit(redisClient),
 
 		organizationIssuerHosts: testOrganizationIssuerHosts,
 	}

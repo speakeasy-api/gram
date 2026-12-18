@@ -146,6 +146,7 @@ type Server struct {
 	ListChatTranscriptCompletion               http.Handler
 	StartChatTranscriptBackfill                http.Handler
 	ControlChatTranscriptBackfill              http.Handler
+	SetChatTranscriptBackfillSpeed             http.Handler
 	ListChatTranscriptProjects                 http.Handler
 	SetChatTranscriptMode                      http.Handler
 	GetProjectRedeployPreview                  http.Handler
@@ -346,6 +347,7 @@ func New(
 			{"ListChatTranscriptCompletion", "GET", "/admin/chatTranscriptBackfill.completion"},
 			{"StartChatTranscriptBackfill", "POST", "/admin/chatTranscriptBackfill.start"},
 			{"ControlChatTranscriptBackfill", "POST", "/admin/chatTranscriptBackfill.control"},
+			{"SetChatTranscriptBackfillSpeed", "POST", "/admin/chatTranscriptBackfill.speed"},
 			{"ListChatTranscriptProjects", "GET", "/admin/chatTranscriptMode.projects"},
 			{"SetChatTranscriptMode", "POST", "/admin/chatTranscriptMode.set"},
 			{"GetProjectRedeployPreview", "GET", "/admin/project.redeployPreview"},
@@ -518,6 +520,7 @@ func New(
 		ListChatTranscriptCompletion:               NewListChatTranscriptCompletionHandler(e.ListChatTranscriptCompletion, mux, decoder, encoder, errhandler, formatter),
 		StartChatTranscriptBackfill:                NewStartChatTranscriptBackfillHandler(e.StartChatTranscriptBackfill, mux, decoder, encoder, errhandler, formatter),
 		ControlChatTranscriptBackfill:              NewControlChatTranscriptBackfillHandler(e.ControlChatTranscriptBackfill, mux, decoder, encoder, errhandler, formatter),
+		SetChatTranscriptBackfillSpeed:             NewSetChatTranscriptBackfillSpeedHandler(e.SetChatTranscriptBackfillSpeed, mux, decoder, encoder, errhandler, formatter),
 		ListChatTranscriptProjects:                 NewListChatTranscriptProjectsHandler(e.ListChatTranscriptProjects, mux, decoder, encoder, errhandler, formatter),
 		SetChatTranscriptMode:                      NewSetChatTranscriptModeHandler(e.SetChatTranscriptMode, mux, decoder, encoder, errhandler, formatter),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewHandler(e.GetProjectRedeployPreview, mux, decoder, encoder, errhandler, formatter),
@@ -697,6 +700,7 @@ func (s *Server) Use(m func(http.Handler) http.Handler) {
 	s.ListChatTranscriptCompletion = m(s.ListChatTranscriptCompletion)
 	s.StartChatTranscriptBackfill = m(s.StartChatTranscriptBackfill)
 	s.ControlChatTranscriptBackfill = m(s.ControlChatTranscriptBackfill)
+	s.SetChatTranscriptBackfillSpeed = m(s.SetChatTranscriptBackfillSpeed)
 	s.ListChatTranscriptProjects = m(s.ListChatTranscriptProjects)
 	s.SetChatTranscriptMode = m(s.SetChatTranscriptMode)
 	s.GetProjectRedeployPreview = m(s.GetProjectRedeployPreview)
@@ -875,6 +879,7 @@ func Mount(mux goahttp.Muxer, h *Server) {
 	MountListChatTranscriptCompletionHandler(mux, h.ListChatTranscriptCompletion)
 	MountStartChatTranscriptBackfillHandler(mux, h.StartChatTranscriptBackfill)
 	MountControlChatTranscriptBackfillHandler(mux, h.ControlChatTranscriptBackfill)
+	MountSetChatTranscriptBackfillSpeedHandler(mux, h.SetChatTranscriptBackfillSpeed)
 	MountListChatTranscriptProjectsHandler(mux, h.ListChatTranscriptProjects)
 	MountSetChatTranscriptModeHandler(mux, h.SetChatTranscriptMode)
 	MountGetProjectRedeployPreviewHandler(mux, h.GetProjectRedeployPreview)
@@ -7626,6 +7631,60 @@ func NewControlChatTranscriptBackfillHandler(
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
 		ctx = context.WithValue(ctx, goa.MethodKey, "controlChatTranscriptBackfill")
+		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
+		payload, err := decodeRequest(r)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		res, err := endpoint(ctx, payload)
+		if err != nil {
+			if err := encodeError(ctx, w, err); err != nil && errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+			return
+		}
+		if err := encodeResponse(ctx, w, res); err != nil {
+			if errhandler != nil {
+				errhandler(ctx, w, err)
+			}
+		}
+	})
+}
+
+// MountSetChatTranscriptBackfillSpeedHandler configures the mux to serve the
+// "admin" service "setChatTranscriptBackfillSpeed" endpoint.
+func MountSetChatTranscriptBackfillSpeedHandler(mux goahttp.Muxer, h http.Handler) {
+	f, ok := h.(http.HandlerFunc)
+	if !ok {
+		f = func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+		}
+	}
+	mux.Handle("POST", "/admin/chatTranscriptBackfill.speed", f)
+}
+
+// NewSetChatTranscriptBackfillSpeedHandler creates a HTTP handler which loads
+// the HTTP request and calls the "admin" service
+// "setChatTranscriptBackfillSpeed" endpoint.
+func NewSetChatTranscriptBackfillSpeedHandler(
+	endpoint goa.Endpoint,
+	mux goahttp.Muxer,
+	decoder func(*http.Request) goahttp.Decoder,
+	encoder func(context.Context, http.ResponseWriter) goahttp.Encoder,
+	errhandler func(context.Context, http.ResponseWriter, error),
+	formatter func(ctx context.Context, err error) goahttp.Statuser,
+) http.Handler {
+	var (
+		decodeRequest  = DecodeSetChatTranscriptBackfillSpeedRequest(mux, decoder)
+		encodeResponse = EncodeSetChatTranscriptBackfillSpeedResponse(encoder)
+		encodeError    = EncodeSetChatTranscriptBackfillSpeedError(encoder, formatter)
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), goahttp.AcceptTypeKey, r.Header.Get("Accept"))
+		ctx = context.WithValue(ctx, goa.MethodKey, "setChatTranscriptBackfillSpeed")
 		ctx = context.WithValue(ctx, goa.ServiceKey, "admin")
 		payload, err := decodeRequest(r)
 		if err != nil {

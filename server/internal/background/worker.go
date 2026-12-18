@@ -702,7 +702,7 @@ func NewTemporalWorker(
 		opts.RemoteSessionRefreshPolicy,
 	)
 	activities.memoryEvalRunner = opts.MemoryEvals
-	registerChatTranscriptBackfill(temporalWorker, transcriptbackfill.NewSealer(logger, tracerProvider, opts.DB, opts.Transcripts))
+	registerChatTranscriptBackfill(temporalWorker, transcriptbackfill.NewSealer(logger, tracerProvider, opts.DB, opts.Transcripts, chatTranscriptBackfillSpeedLimit(opts.RedisClient)))
 	activities.channelsMessageBodies = opts.ChannelsMessageBodies
 
 	if opts.FleetHealthCache != nil {
@@ -1451,6 +1451,15 @@ func signInEpochs(redisClient *redis.Client) signins.EpochRaiser {
 		return nil
 	}
 	return sessions.NewEpochStore(redisClient)
+}
+
+// chatTranscriptBackfillSpeedLimit is the speed limit staff set from the admin
+// page. A worker without Redis keeps to the default.
+func chatTranscriptBackfillSpeedLimit(redisClient *redis.Client) transcriptbackfill.SpeedLimitReader {
+	if redisClient == nil {
+		return transcriptbackfill.FixedSpeedLimit(transcriptbackfill.DefaultMessagesPerSecond)
+	}
+	return transcriptbackfill.NewSpeedLimit(redisClient)
 }
 
 // organizationIssuerHostsOr returns hosts, or def when hosts names no server.

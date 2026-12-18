@@ -29876,6 +29876,241 @@ func DecodeControlChatTranscriptBackfillResponse(decoder func(*http.Response) go
 	}
 }
 
+// BuildSetChatTranscriptBackfillSpeedRequest instantiates a HTTP request
+// object with method and path set to call the "admin" service
+// "setChatTranscriptBackfillSpeed" endpoint
+func (c *Client) BuildSetChatTranscriptBackfillSpeedRequest(ctx context.Context, v any) (*http.Request, error) {
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SetChatTranscriptBackfillSpeedAdminPath()}
+	req, err := http.NewRequest("POST", u.String(), nil)
+	if err != nil {
+		return nil, goahttp.ErrInvalidURL("admin", "setChatTranscriptBackfillSpeed", u.String(), err)
+	}
+	if ctx != nil {
+		req = req.WithContext(ctx)
+	}
+
+	return req, nil
+}
+
+// EncodeSetChatTranscriptBackfillSpeedRequest returns an encoder for requests
+// sent to the admin setChatTranscriptBackfillSpeed server.
+func EncodeSetChatTranscriptBackfillSpeedRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) error {
+	return func(req *http.Request, v any) error {
+		p, ok := v.(*admin.SetChatTranscriptBackfillSpeedPayload)
+		if !ok {
+			return goahttp.ErrInvalidType("admin", "setChatTranscriptBackfillSpeed", "*admin.SetChatTranscriptBackfillSpeedPayload", v)
+		}
+		if p.AdminSessionToken != nil {
+			head := *p.AdminSessionToken
+			req.Header.Set("Authorization", head)
+		}
+		body := NewSetChatTranscriptBackfillSpeedRequestBody(p)
+		if err := encoder(req).Encode(&body); err != nil {
+			return goahttp.ErrEncodingError("admin", "setChatTranscriptBackfillSpeed", err)
+		}
+		return nil
+	}
+}
+
+// DecodeSetChatTranscriptBackfillSpeedResponse returns a decoder for responses
+// returned by the admin setChatTranscriptBackfillSpeed endpoint. restoreBody
+// controls whether the response body should be restored after having been read.
+// DecodeSetChatTranscriptBackfillSpeedResponse may return the following errors:
+//   - "unauthorized" (type *goa.ServiceError): http.StatusUnauthorized
+//   - "forbidden" (type *goa.ServiceError): http.StatusForbidden
+//   - "bad_request" (type *goa.ServiceError): http.StatusBadRequest
+//   - "not_found" (type *goa.ServiceError): http.StatusNotFound
+//   - "conflict" (type *goa.ServiceError): http.StatusConflict
+//   - "unsupported_media" (type *goa.ServiceError): http.StatusUnsupportedMediaType
+//   - "invalid" (type *goa.ServiceError): http.StatusUnprocessableEntity
+//   - "invariant_violation" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "unexpected" (type *goa.ServiceError): http.StatusInternalServerError
+//   - "gateway_error" (type *goa.ServiceError): http.StatusBadGateway
+//   - error: internal error
+func DecodeSetChatTranscriptBackfillSpeedResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (any, error) {
+		if restoreBody {
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, err
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer resp.Body.Close()
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			var (
+				body SetChatTranscriptBackfillSpeedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			res := NewSetChatTranscriptBackfillSpeedResultOK(&body)
+			return res, nil
+		case http.StatusUnauthorized:
+			var (
+				body SetChatTranscriptBackfillSpeedUnauthorizedResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedUnauthorizedResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedUnauthorized(&body)
+		case http.StatusForbidden:
+			var (
+				body SetChatTranscriptBackfillSpeedForbiddenResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedForbiddenResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedForbidden(&body)
+		case http.StatusBadRequest:
+			var (
+				body SetChatTranscriptBackfillSpeedBadRequestResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedBadRequestResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedBadRequest(&body)
+		case http.StatusNotFound:
+			var (
+				body SetChatTranscriptBackfillSpeedNotFoundResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedNotFoundResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedNotFound(&body)
+		case http.StatusConflict:
+			var (
+				body SetChatTranscriptBackfillSpeedConflictResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedConflictResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedConflict(&body)
+		case http.StatusUnsupportedMediaType:
+			var (
+				body SetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedUnsupportedMediaResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedUnsupportedMedia(&body)
+		case http.StatusUnprocessableEntity:
+			var (
+				body SetChatTranscriptBackfillSpeedInvalidResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedInvalidResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedInvalid(&body)
+		case http.StatusInternalServerError:
+			en := resp.Header.Get("goa-error")
+			switch en {
+			case "invariant_violation":
+				var (
+					body SetChatTranscriptBackfillSpeedInvariantViolationResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+				}
+				err = ValidateSetChatTranscriptBackfillSpeedInvariantViolationResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+				}
+				return nil, NewSetChatTranscriptBackfillSpeedInvariantViolation(&body)
+			case "unexpected":
+				var (
+					body SetChatTranscriptBackfillSpeedUnexpectedResponseBody
+					err  error
+				)
+				err = decoder(resp).Decode(&body)
+				if err != nil {
+					return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+				}
+				err = ValidateSetChatTranscriptBackfillSpeedUnexpectedResponseBody(&body)
+				if err != nil {
+					return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+				}
+				return nil, NewSetChatTranscriptBackfillSpeedUnexpected(&body)
+			default:
+				body, _ := io.ReadAll(resp.Body)
+				return nil, goahttp.ErrInvalidResponse("admin", "setChatTranscriptBackfillSpeed", resp.StatusCode, string(body))
+			}
+		case http.StatusBadGateway:
+			var (
+				body SetChatTranscriptBackfillSpeedGatewayErrorResponseBody
+				err  error
+			)
+			err = decoder(resp).Decode(&body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			err = ValidateSetChatTranscriptBackfillSpeedGatewayErrorResponseBody(&body)
+			if err != nil {
+				return nil, goahttp.ErrValidationError("admin", "setChatTranscriptBackfillSpeed", err)
+			}
+			return nil, NewSetChatTranscriptBackfillSpeedGatewayError(&body)
+		default:
+			body, _ := io.ReadAll(resp.Body)
+			return nil, goahttp.ErrInvalidResponse("admin", "setChatTranscriptBackfillSpeed", resp.StatusCode, string(body))
+		}
+	}
+}
+
 // BuildListChatTranscriptProjectsRequest instantiates a HTTP request object
 // with method and path set to call the "admin" service
 // "listChatTranscriptProjects" endpoint

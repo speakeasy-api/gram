@@ -35,12 +35,15 @@ import {
   chatTranscriptProjectsKey,
 } from "@/lib/adminQueries";
 import {
+  chatTranscriptBackfillSpeedBounds,
   controlChatTranscriptBackfill,
   errorMessage,
   getChatTranscriptBackfill,
+  setChatTranscriptBackfillSpeed,
   startChatTranscriptBackfill,
   type ChatTranscriptBackfillAction,
   type ChatTranscriptBackfillOrganization,
+  type ChatTranscriptBackfillState,
 } from "@/lib/gramAdminApi";
 
 import {
@@ -71,8 +74,10 @@ const pageRows = 100;
 const runQuery = queryOptions({
   ...chatTranscriptBackfillQuery,
   queryFn: async ({ client, queryKey }) => {
-    const before = client.getQueryData<Backfill | null>(queryKey);
-    const run = await getChatTranscriptBackfill();
+    const before =
+      client.getQueryData<ChatTranscriptBackfillState>(queryKey)?.run;
+    const state = await getChatTranscriptBackfill();
+    const run = state.run;
     // The completion counts are from before the run, so count again once it
     // pauses or ends.
     if (before && isActive(before) && !(run && isActive(run))) {
@@ -81,10 +86,12 @@ const runQuery = queryOptions({
       });
       void client.invalidateQueries({ queryKey: chatTranscriptProjectsKey });
     }
-    return run;
+    return state;
   },
   refetchInterval: (query) =>
-    query.state.data && isActive(query.state.data) ? pollMs : idlePollMs,
+    query.state.data?.run && isActive(query.state.data.run)
+      ? pollMs
+      : idlePollMs,
 });
 
 const statusVariant: Record<
@@ -107,20 +114,16 @@ const actionToast: Record<ChatTranscriptBackfillAction, string> = {
 };
 
 export function ChatTranscriptBackfillsPage(): JSX.Element {
-  const run = useQuery(runQuery);
+  const state = useQuery(runQuery);
+  const run = state.data?.run ?? null;
   const organizations = useQuery(chatTranscriptOrganizationsQuery);
   // Counting every organization takes a while. It fills in behind a page that
   // already works.
   const completion = useQuery(chatTranscriptCompletionQuery);
 
   const all = useMemo(
-    () =>
-      rows(
-        organizations.data ?? [],
-        completion.data ?? new Map(),
-        run.data ?? null,
-      ),
-    [organizations.data, completion.data, run.data],
+    () => rows(organizations.data ?? [], completion.data ?? new Map(), run),
+    [organizations.data, completion.data, run],
   );
 
   return (
@@ -140,10 +143,17 @@ export function ChatTranscriptBackfillsPage(): JSX.Element {
         </p>
       </div>
 
-      {run.error ? (
-        <p className="text-sm text-destructive">{errorMessage(run.error)}</p>
+      {state.error ? (
+        <p className="text-sm text-destructive">{errorMessage(state.error)}</p>
       ) : null}
-      {run.data ? <RunCard run={run.data} /> : null}
+      {state.data && run ? (
+        <RunCard run={run} speed={state.data.max_messages_per_second} />
+      ) : null}
+      {state.data && !run ? (
+        <section className="rounded-lg border p-4">
+          <SpeedLimit current={state.data.max_messages_per_second} />
+        </section>
+      ) : null}
 
       {organizations.error ? (
         <p className="text-sm text-destructive">
@@ -153,7 +163,7 @@ export function ChatTranscriptBackfillsPage(): JSX.Element {
       <Organizations
         all={all}
         loading={organizations.isLoading}
-        run={run.data ?? null}
+        run={run}
         countError={
           completion.error ? errorMessage(completion.error) : undefined
         }
@@ -164,7 +174,7 @@ export function ChatTranscriptBackfillsPage(): JSX.Element {
   );
 }
 
-function RunCard({ run }: { run: Backfill }) {
+function RunCard({ run, speed }: { run: Backfill; speed: number | undefined }) {
   const client = useQueryClient();
   const [confirm, confirmDialog] = useConfirmDialog();
   const control = useMutation({
@@ -270,9 +280,10 @@ function RunCard({ run }: { run: Backfill }) {
           {run.concurrency} chunks at once
           {run.messages_per_second === undefined
             ? ""
-            : `, ${Math.round(run.messages_per_second).toLocaleString()} messages/s`}
+            : `, ${Math.round(run.messages_per_second).toLocaleString()} messages/s on average`}
         </span>
       </div>
+      <SpeedLimit current={speed} />
       {run.last_error ? (
         <p className="text-sm text-destructive">{run.last_error}</p>
       ) : null}
@@ -284,6 +295,86 @@ function RunCard({ run }: { run: Backfill }) {
       ) : null}
       {confirmDialog}
     </section>
+  );
+}
+
+// The speed limit every run keeps to. A running backfill reads it again every
+// few seconds, so a change needs no restart. current is undefined when the
+// server could not read it; staff can still save a new one over it.
+function SpeedLimit({ current }: { current: number | undefined }) {
+  const client = useQueryClient();
+  // What the operator typed. null shows the stored limit, which the poll keeps
+  // current.
+  const [draft, setDraft] = useState<string | null>(null);
+  const { min, max } = chatTranscriptBackfillSpeedBounds;
+  const stored = current === undefined ? "" : String(current);
+  const value = draft ?? stored;
+  const limit = Number(value);
+  const valid =
+    value.trim() !== "" &&
+    Number.isInteger(limit) &&
+    limit >= min &&
+    limit <= max;
+  const save = useMutation({
+    mutationFn: setChatTranscriptBackfillSpeed,
+    onSuccess: (stored) => {
+      toast.success(
+        `Speed limit set to ${stored.toLocaleString()} messages/s.`,
+      );
+      setDraft(null);
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+    onSettled: () =>
+      client.invalidateQueries({
+        queryKey: chatTranscriptBackfillQuery.queryKey,
+      }),
+  });
+
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) save.mutate(limit);
+      }}
+    >
+      <label htmlFor="backfill-speed-limit" className="font-medium">
+        Speed limit
+      </label>
+      <Input
+        id="backfill-speed-limit"
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        value={value}
+        disabled={save.isPending}
+        onChange={(e) =>
+          setDraft(e.target.value === stored ? null : e.target.value)
+        }
+        className="w-28 tabular-nums"
+        aria-invalid={draft !== null && !valid}
+      />
+      <span className="text-muted-foreground">messages/s</span>
+      <Button
+        type="submit"
+        size="sm"
+        variant="outline"
+        disabled={!valid || limit === current || save.isPending}
+      >
+        Save
+      </Button>
+      {current === undefined ? (
+        <span className="text-destructive">
+          Speed limit unavailable. Save one to replace it.
+        </span>
+      ) : null}
+      <span className="text-muted-foreground">
+        {min.toLocaleString()} to {max.toLocaleString()}. A running backfill
+        applies it within seconds.
+      </span>
+    </form>
   );
 }
 

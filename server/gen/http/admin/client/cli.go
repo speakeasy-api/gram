@@ -4495,6 +4495,40 @@ func BuildControlChatTranscriptBackfillPayload(adminControlChatTranscriptBackfil
 	return v, nil
 }
 
+// BuildSetChatTranscriptBackfillSpeedPayload builds the payload for the admin
+// setChatTranscriptBackfillSpeed endpoint from CLI flags.
+func BuildSetChatTranscriptBackfillSpeedPayload(adminSetChatTranscriptBackfillSpeedBody string, adminSetChatTranscriptBackfillSpeedAdminSessionToken string) (*admin.SetChatTranscriptBackfillSpeedPayload, error) {
+	var err error
+	var body SetChatTranscriptBackfillSpeedRequestBody
+	{
+		err = json.Unmarshal([]byte(adminSetChatTranscriptBackfillSpeedBody), &body)
+		if err != nil {
+			return nil, fmt.Errorf("invalid JSON for body, \nerror: %s, \nexample of valid JSON:\n%s", err, "'{\n      \"max_messages_per_second\": 51\n   }'")
+		}
+		if body.MaxMessagesPerSecond < 50 {
+			err = goa.MergeErrors(err, goa.InvalidRangeError("body.max_messages_per_second", body.MaxMessagesPerSecond, 50, true))
+		}
+		if body.MaxMessagesPerSecond > 3000 {
+			err = goa.MergeErrors(err, goa.InvalidRangeError("body.max_messages_per_second", body.MaxMessagesPerSecond, 3000, false))
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	var adminSessionToken *string
+	{
+		if adminSetChatTranscriptBackfillSpeedAdminSessionToken != "" {
+			adminSessionToken = &adminSetChatTranscriptBackfillSpeedAdminSessionToken
+		}
+	}
+	v := &admin.SetChatTranscriptBackfillSpeedPayload{
+		MaxMessagesPerSecond: body.MaxMessagesPerSecond,
+	}
+	v.AdminSessionToken = adminSessionToken
+
+	return v, nil
+}
+
 // BuildListChatTranscriptProjectsPayload builds the payload for the admin
 // listChatTranscriptProjects endpoint from CLI flags.
 func BuildListChatTranscriptProjectsPayload(adminListChatTranscriptProjectsOrganizationID string, adminListChatTranscriptProjectsAdminSessionToken string) (*admin.ListChatTranscriptProjectsPayload, error) {

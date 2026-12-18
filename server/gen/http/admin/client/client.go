@@ -516,6 +516,10 @@ type Client struct {
 	// to the controlChatTranscriptBackfill endpoint.
 	ControlChatTranscriptBackfillDoer goahttp.Doer
 
+	// SetChatTranscriptBackfillSpeed Doer is the HTTP client used to make requests
+	// to the setChatTranscriptBackfillSpeed endpoint.
+	SetChatTranscriptBackfillSpeedDoer goahttp.Doer
+
 	// ListChatTranscriptProjects Doer is the HTTP client used to make requests to
 	// the listChatTranscriptProjects endpoint.
 	ListChatTranscriptProjectsDoer goahttp.Doer
@@ -845,6 +849,7 @@ func NewClient(
 		ListChatTranscriptCompletionDoer:               doer,
 		StartChatTranscriptBackfillDoer:                doer,
 		ControlChatTranscriptBackfillDoer:              doer,
+		SetChatTranscriptBackfillSpeedDoer:             doer,
 		ListChatTranscriptProjectsDoer:                 doer,
 		SetChatTranscriptModeDoer:                      doer,
 		GetProjectRedeployPreviewDoer:                  doer,
@@ -3899,6 +3904,30 @@ func (c *Client) ControlChatTranscriptBackfill() goa.Endpoint {
 		resp, err := c.ControlChatTranscriptBackfillDoer.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("admin", "controlChatTranscriptBackfill", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
+// SetChatTranscriptBackfillSpeed returns an endpoint that makes HTTP requests
+// to the admin service setChatTranscriptBackfillSpeed server.
+func (c *Client) SetChatTranscriptBackfillSpeed() goa.Endpoint {
+	var (
+		encodeRequest  = EncodeSetChatTranscriptBackfillSpeedRequest(c.encoder)
+		decodeResponse = DecodeSetChatTranscriptBackfillSpeedResponse(c.decoder, c.RestoreResponseBody)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildSetChatTranscriptBackfillSpeedRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		err = encodeRequest(req, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.SetChatTranscriptBackfillSpeedDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("admin", "setChatTranscriptBackfillSpeed", err)
 		}
 		return decodeResponse(resp)
 	}

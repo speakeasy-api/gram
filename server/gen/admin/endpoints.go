@@ -142,6 +142,7 @@ type Endpoints struct {
 	ListChatTranscriptCompletion               goa.Endpoint
 	StartChatTranscriptBackfill                goa.Endpoint
 	ControlChatTranscriptBackfill              goa.Endpoint
+	SetChatTranscriptBackfillSpeed             goa.Endpoint
 	ListChatTranscriptProjects                 goa.Endpoint
 	SetChatTranscriptMode                      goa.Endpoint
 	GetProjectRedeployPreview                  goa.Endpoint
@@ -338,6 +339,7 @@ func NewEndpoints(s Service) *Endpoints {
 		ListChatTranscriptCompletion:               NewListChatTranscriptCompletionEndpoint(s, a.APIKeyAuth),
 		StartChatTranscriptBackfill:                NewStartChatTranscriptBackfillEndpoint(s, a.APIKeyAuth),
 		ControlChatTranscriptBackfill:              NewControlChatTranscriptBackfillEndpoint(s, a.APIKeyAuth),
+		SetChatTranscriptBackfillSpeed:             NewSetChatTranscriptBackfillSpeedEndpoint(s, a.APIKeyAuth),
 		ListChatTranscriptProjects:                 NewListChatTranscriptProjectsEndpoint(s, a.APIKeyAuth),
 		SetChatTranscriptMode:                      NewSetChatTranscriptModeEndpoint(s, a.APIKeyAuth),
 		GetProjectRedeployPreview:                  NewGetProjectRedeployPreviewEndpoint(s, a.APIKeyAuth),
@@ -514,6 +516,7 @@ func (e *Endpoints) Use(m func(goa.Endpoint) goa.Endpoint) {
 	e.ListChatTranscriptCompletion = m(e.ListChatTranscriptCompletion)
 	e.StartChatTranscriptBackfill = m(e.StartChatTranscriptBackfill)
 	e.ControlChatTranscriptBackfill = m(e.ControlChatTranscriptBackfill)
+	e.SetChatTranscriptBackfillSpeed = m(e.SetChatTranscriptBackfillSpeed)
 	e.ListChatTranscriptProjects = m(e.ListChatTranscriptProjects)
 	e.SetChatTranscriptMode = m(e.SetChatTranscriptMode)
 	e.GetProjectRedeployPreview = m(e.GetProjectRedeployPreview)
@@ -3396,6 +3399,29 @@ func NewControlChatTranscriptBackfillEndpoint(s Service, authAPIKeyFn security.A
 			return nil, err
 		}
 		return s.ControlChatTranscriptBackfill(ctx, p)
+	}
+}
+
+// NewSetChatTranscriptBackfillSpeedEndpoint returns an endpoint function that
+// calls the method "setChatTranscriptBackfillSpeed" of service "admin".
+func NewSetChatTranscriptBackfillSpeedEndpoint(s Service, authAPIKeyFn security.AuthAPIKeyFunc) goa.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		p := req.(*SetChatTranscriptBackfillSpeedPayload)
+		var err error
+		sc := security.APIKeyScheme{
+			Name:           "admin_auth",
+			Scopes:         []string{},
+			RequiredScopes: []string{},
+		}
+		var key string
+		if p.AdminSessionToken != nil {
+			key = *p.AdminSessionToken
+		}
+		ctx, err = authAPIKeyFn(ctx, key, &sc)
+		if err != nil {
+			return nil, err
+		}
+		return s.SetChatTranscriptBackfillSpeed(ctx, p)
 	}
 }
 

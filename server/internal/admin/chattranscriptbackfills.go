@@ -33,6 +33,17 @@ type ChatTranscriptBackfills interface {
 	Control(ctx context.Context, control transcriptbackfill.Control) error
 }
 
+// ChatTranscriptBackfillSpeed reads and stores the backfill's speed limit, in
+// messages a second.
+type ChatTranscriptBackfillSpeed interface {
+	// Get returns the limit, or the default when none is set.
+	Get(ctx context.Context) (int, error)
+
+	// Set fails with transcriptbackfill.ErrSpeedLimitOutOfRange when the
+	// limit is out of range.
+	Set(ctx context.Context, limit int) error
+}
+
 // SetChatTranscriptBackfills enables the chat transcript backfill endpoints.
 // Nil leaves them unavailable.
 func (s *Service) SetChatTranscriptBackfills(backfills ChatTranscriptBackfills) {
@@ -52,14 +63,42 @@ func (s *Service) GetChatTranscriptBackfill(ctx context.Context, _ *gen.GetChatT
 		return nil, err
 	}
 
+	// The run and its controls matter more than the limit, so a limit that
+	// cannot be read leaves only itself out. Staff can still set a new one.
+	limit, err := s.chatTranscriptBackfillSpeed.Get(ctx)
+	speed := &limit
+	if err != nil {
+		s.logger.WarnContext(ctx, "chat transcript backfill speed limit could not be read", attr.SlogError(err))
+		speed = nil
+	}
+
 	run, err := backfills.Get(ctx)
 	if errors.Is(err, transcriptbackfill.ErrNotFound) {
-		return &gen.GetChatTranscriptBackfillResult{Run: nil}, nil
+		return &gen.GetChatTranscriptBackfillResult{Run: nil, MaxMessagesPerSecond: speed}, nil
 	}
 	if err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "get chat transcript backfill").LogError(ctx, s.logger)
 	}
-	return &gen.GetChatTranscriptBackfillResult{Run: chatTranscriptBackfillView(run)}, nil
+	return &gen.GetChatTranscriptBackfillResult{Run: chatTranscriptBackfillView(run), MaxMessagesPerSecond: speed}, nil
+}
+
+func (s *Service) SetChatTranscriptBackfillSpeed(ctx context.Context, payload *gen.SetChatTranscriptBackfillSpeedPayload) (*gen.SetChatTranscriptBackfillSpeedResult, error) {
+	if _, err := s.transcriptBackfills(ctx); err != nil {
+		return nil, err
+	}
+	if _, err := chatTranscriptBackfillOperator(ctx); err != nil {
+		return nil, err
+	}
+
+	err := s.chatTranscriptBackfillSpeed.Set(ctx, payload.MaxMessagesPerSecond)
+	if errors.Is(err, transcriptbackfill.ErrSpeedLimitOutOfRange) {
+		return nil, oops.E(oops.CodeBadRequest, err, "%s", err.Error()).LogWarn(ctx, s.logger)
+	}
+	if err != nil {
+		return nil, oops.E(oops.CodeUnexpected, err, "set chat transcript backfill speed limit").LogError(ctx, s.logger)
+	}
+	s.auditChatTranscriptBackfill(ctx, "speed", attr.SlogTranscriptBackfillMaxMessagesPerSecond(payload.MaxMessagesPerSecond))
+	return &gen.SetChatTranscriptBackfillSpeedResult{MaxMessagesPerSecond: payload.MaxMessagesPerSecond}, nil
 }
 
 func (s *Service) ListChatTranscriptOrganizations(ctx context.Context, _ *gen.ListChatTranscriptOrganizationsPayload) (*gen.ListChatTranscriptOrganizationsResult, error) {

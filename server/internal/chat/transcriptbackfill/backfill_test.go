@@ -29,7 +29,7 @@ import (
 var infra *testenv.Environment
 
 func TestMain(m *testing.M) {
-	env, cleanup, err := testenv.Launch(context.Background(), testenv.LaunchOptions{Postgres: true})
+	env, cleanup, err := testenv.Launch(context.Background(), testenv.LaunchOptions{Postgres: true, Redis: true})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func setup(t *testing.T, messages int) *fixture {
 func TestARunSealsTheShadowProjectsOnly(t *testing.T) {
 	t.Parallel()
 	f := setup(t, 3)
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstoretest.Shadow(t, f.db, f.store, f.shadow))
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstoretest.Shadow(t, f.db, f.store, f.shadow), transcriptbackfill.FixedSpeedLimit(transcriptbackfill.DefaultMessagesPerSecond))
 
 	state := transcriptbackfill.NewState([]string{f.org}, "staff@example.com")
 	plan, err := sealer.Plan(t.Context(), state.Unplanned)
@@ -134,7 +134,7 @@ func TestAFailedChunkSaysWhereAndWhy(t *testing.T) {
 	var output bytes.Buffer
 	recorder := tracetest.NewSpanRecorder()
 	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-	sealer := transcriptbackfill.NewSealer(slog.New(slog.NewJSONHandler(&output, nil)), tracerProvider, f.db, transcripts)
+	sealer := transcriptbackfill.NewSealer(slog.New(slog.NewJSONHandler(&output, nil)), tracerProvider, f.db, transcripts, transcriptbackfill.FixedSpeedLimit(transcriptbackfill.DefaultMessagesPerSecond))
 
 	holder, err := transcripts.Begin(t.Context(), f.db, f.org, f.shadow)
 	require.NoError(t, err)
@@ -171,7 +171,7 @@ func TestAFailedChunkSaysWhereAndWhy(t *testing.T) {
 func TestSealRefusesAProjectThatLeftShadowMode(t *testing.T) {
 	t.Parallel()
 	f := setup(t, 1)
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstore.NewTranscripts(f.store))
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstore.NewTranscripts(f.store), transcriptbackfill.FixedSpeedLimit(transcriptbackfill.DefaultMessagesPerSecond))
 
 	_, err := sealer.Seal(t.Context(), transcriptbackfill.Chunk{OrganizationID: f.org, ProjectID: f.shadow, Limit: transcriptbackfill.ChunkSize})
 	require.ErrorIs(t, err, transcriptstore.ErrNotShadow)
@@ -184,7 +184,7 @@ func TestSealRefusesAnotherOrganizationsProject(t *testing.T) {
 	_, err := fixturerepo.New(f.db).CreateOrganization(t.Context(), other)
 	require.NoError(t, err)
 	store := transcriptstoretest.NewStore(t, f.db, other)
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstoretest.Shadow(t, f.db, store, f.shadow))
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, transcriptstoretest.Shadow(t, f.db, store, f.shadow), transcriptbackfill.FixedSpeedLimit(transcriptbackfill.DefaultMessagesPerSecond))
 
 	_, err = sealer.Seal(t.Context(), transcriptbackfill.Chunk{OrganizationID: other, ProjectID: f.shadow, Limit: transcriptbackfill.ChunkSize})
 	require.ErrorIs(t, err, transcriptstore.ErrNotOwned, "a wrong pair must fail, not read as a finished project")
@@ -193,7 +193,7 @@ func TestSealRefusesAnotherOrganizationsProject(t *testing.T) {
 func TestPlanFailsWhenAModeCannotBeRead(t *testing.T) {
 	t.Parallel()
 	f := setup(t, 1)
-	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, unreadable{transcriptstore.NewTranscripts(f.store)})
+	sealer := transcriptbackfill.NewSealer(testenv.NewLogger(t), testenv.NewTracerProvider(t), f.db, unreadable{transcriptstore.NewTranscripts(f.store)}, transcriptbackfill.FixedSpeedLimit(transcriptbackfill.DefaultMessagesPerSecond))
 
 	_, err := sealer.Plan(t.Context(), []string{f.org})
 	require.ErrorIs(t, err, transcriptstore.ErrModeUnknown, "a guess would skip projects that need sealing")

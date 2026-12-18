@@ -193,6 +193,7 @@ admin.searchAPIKeyRevocationTargets | admin_auth | none
 admin.serveImage | public | none
 admin.setAIProductDocumentEnabled | admin_auth | none
 admin.setAdoptionDashboardUrl | admin_auth | none
+admin.setChatTranscriptBackfillSpeed | admin_auth | none
 admin.setChatTranscriptMode | admin_auth | none
 admin.setDcrAdmissionMode | admin_auth | none
 admin.setHooksRolloutDefault | admin_auth | none

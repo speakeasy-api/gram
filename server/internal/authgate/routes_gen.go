@@ -503,6 +503,7 @@ var routes = map[string]route{
 	"POST /admin/apiKeys.revoke":                                               {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/assets.uploadImage":                                           {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/chatTranscriptBackfill.control":                               {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
+	"POST /admin/chatTranscriptBackfill.speed":                                 {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/chatTranscriptBackfill.start":                                 {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/chatTranscriptMode.set":                                       {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
 	"POST /admin/cimdClientCandidates.approve":                                 {headers: []string{"Authorization"}, cookies: []string{"gram_admin"}},
