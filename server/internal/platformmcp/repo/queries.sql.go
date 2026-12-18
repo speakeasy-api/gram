@@ -19,7 +19,7 @@ SET registration_id = $1,
 WHERE id = $2
   AND organization_id = $3
   AND status = 'pending'
-RETURNING id, organization_id, project_id, registration_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
+RETURNING id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
 `
 
 type AttachPlatformMCPOperationReceiptRegistrationParams struct {
@@ -36,6 +36,7 @@ func (q *Queries) AttachPlatformMCPOperationReceiptRegistration(ctx context.Cont
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -62,7 +63,7 @@ SET registration_id = $1,
     updated_at = clock_timestamp()
 WHERE id = $5
   AND organization_id = $6
-RETURNING id, organization_id, project_id, registration_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
+RETURNING id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
 `
 
 type CompletePlatformMCPOperationReceiptParams struct {
@@ -89,6 +90,7 @@ func (q *Queries) CompletePlatformMCPOperationReceipt(ctx context.Context, arg C
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -580,7 +582,7 @@ INSERT INTO platform_mcp_operation_receipts (
     $13,
     $14
 )
-RETURNING id, organization_id, project_id, registration_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
+RETURNING id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
 `
 
 type CreatePlatformMCPOperationReceiptParams struct {
@@ -623,6 +625,7 @@ func (q *Queries) CreatePlatformMCPOperationReceipt(ctx context.Context, arg Cre
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -2362,7 +2365,7 @@ func (q *Queries) GetPlatformMCPOnboardingReadiness(ctx context.Context, arg Get
 }
 
 const getPlatformMCPOperationReceipt = `-- name: GetPlatformMCPOperationReceipt :one
-SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.registration_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
+SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.registration_id, receipt.mcp_server_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
 FROM platform_mcp_operation_receipts AS receipt
 LEFT JOIN platform_mcp_connections AS connection
   ON connection.id = receipt.connection_id
@@ -2407,6 +2410,7 @@ func (q *Queries) GetPlatformMCPOperationReceipt(ctx context.Context, arg GetPla
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -2591,7 +2595,7 @@ func (q *Queries) GetPlatformMCPPluginMembershipVersion(ctx context.Context, arg
 }
 
 const getPlatformMCPProjectCreationReceipt = `-- name: GetPlatformMCPProjectCreationReceipt :one
-SELECT id, organization_id, project_id, registration_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
+SELECT id, organization_id, project_id, registration_id, mcp_server_id, connection_id, connection_generation, user_id, acting_surface, operation, idempotency_key, input_hash, status, result_code, result_payload, expires_at, created_at, updated_at
 FROM platform_mcp_operation_receipts
 WHERE organization_id = $1
   AND user_id = $2
@@ -2629,6 +2633,7 @@ func (q *Queries) GetPlatformMCPProjectCreationReceipt(ctx context.Context, arg 
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,
@@ -3315,7 +3320,7 @@ func (q *Queries) GetRemoteAdmissionTargetForMCPServer(ctx context.Context, arg 
 }
 
 const getUnexpiredPlatformMCPOperationReceipt = `-- name: GetUnexpiredPlatformMCPOperationReceipt :one
-SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.registration_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
+SELECT receipt.id, receipt.organization_id, receipt.project_id, receipt.registration_id, receipt.mcp_server_id, receipt.connection_id, receipt.connection_generation, receipt.user_id, receipt.acting_surface, receipt.operation, receipt.idempotency_key, receipt.input_hash, receipt.status, receipt.result_code, receipt.result_payload, receipt.expires_at, receipt.created_at, receipt.updated_at
 FROM platform_mcp_operation_receipts AS receipt
 LEFT JOIN platform_mcp_connections AS connection
   ON connection.id = receipt.connection_id
@@ -3362,6 +3367,7 @@ func (q *Queries) GetUnexpiredPlatformMCPOperationReceipt(ctx context.Context, a
 		&i.OrganizationID,
 		&i.ProjectID,
 		&i.RegistrationID,
+		&i.McpServerID,
 		&i.ConnectionID,
 		&i.ConnectionGeneration,
 		&i.UserID,

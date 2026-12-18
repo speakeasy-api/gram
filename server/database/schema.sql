@@ -16213,6 +16213,9 @@ CREATE TABLE IF NOT EXISTS platform_mcp_operation_receipts (
   organization_id TEXT NOT NULL,
   project_id uuid NOT NULL,
   registration_id uuid,
+  -- The MCP server a register operation added or found already added. Null
+  -- for other operations, and while a register operation is pending.
+  mcp_server_id uuid,
   -- Nullable for the same reason as on catalog registrations: an assistant
   -- write has no OAuth connection.
   connection_id uuid,
@@ -16249,13 +16252,16 @@ CREATE TABLE IF NOT EXISTS platform_mcp_operation_receipts (
   CONSTRAINT platform_mcp_operation_receipts_organization_connection_fkey
     FOREIGN KEY (organization_id, connection_id) REFERENCES platform_mcp_connections (organization_id, id) ON DELETE CASCADE,
   CONSTRAINT platform_mcp_operation_receipts_project_registration_fkey
-    FOREIGN KEY (project_id, registration_id) REFERENCES platform_mcp_catalog_registrations (project_id, id) ON DELETE NO ACTION
+    FOREIGN KEY (project_id, registration_id) REFERENCES platform_mcp_catalog_registrations (project_id, id) ON DELETE NO ACTION,
+  CONSTRAINT platform_mcp_operation_receipts_mcp_server_fkey
+    FOREIGN KEY (project_id, mcp_server_id) REFERENCES mcp_servers (project_id, id) ON DELETE CASCADE
 );
 
 COMMENT ON COLUMN platform_mcp_operation_receipts.id IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_operation_receipts.organization_id IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_operation_receipts.project_id IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_operation_receipts.registration_id IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_operation_receipts.mcp_server_id IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_operation_receipts.connection_id IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_operation_receipts.connection_generation IS '@access: confidential';
 COMMENT ON COLUMN platform_mcp_operation_receipts.user_id IS '@access: confidential';
@@ -16299,6 +16305,9 @@ ON platform_mcp_operation_receipts (organization_id, connection_id);
 
 CREATE INDEX IF NOT EXISTS platform_mcp_operation_receipts_project_registration_idx
 ON platform_mcp_operation_receipts (project_id, registration_id);
+
+CREATE INDEX IF NOT EXISTS platform_mcp_operation_receipts_project_mcp_server_idx
+ON platform_mcp_operation_receipts (project_id, mcp_server_id);
 
 -- Setup handoffs use an opaque hash. The authenticated dashboard rechecks all
 -- bound state before redeeming one; no bearer URL or provider secret is stored.
@@ -16475,6 +16484,81 @@ ON platform_mcp_readiness (organization_id, connection_id);
 CREATE INDEX IF NOT EXISTS platform_mcp_readiness_organization_actor_idx
 ON platform_mcp_readiness (organization_id, user_id, acting_surface)
 WHERE connection_id IS NULL;
+
+-- Readiness is mutable current evidence that one caller can use one MCP
+-- server: one exact connection generation (or, for a caller with no OAuth
+-- connection, one user and surface) and one opaque provider-authorization
+-- state. It is a cache: a missing row means the server has not been checked.
+CREATE TABLE IF NOT EXISTS platform_mcp_server_readiness (
+  id uuid NOT NULL DEFAULT generate_uuidv7(),
+  organization_id TEXT NOT NULL,
+  project_id uuid NOT NULL,
+  mcp_server_id uuid NOT NULL,
+  -- Null together for a surface acting under assistant identity, which holds
+  -- no OAuth connection. Its evidence is attributed by user_id and
+  -- acting_surface instead.
+  connection_id uuid,
+  connection_generation uuid,
+  -- The real user the row is attributed to, and the surface that made it
+  -- ('platform_mcp', 'project_assistant', 'dashboard').
+  user_id TEXT,
+  acting_surface TEXT,
+  provider_authorization_fingerprint TEXT NOT NULL,
+  state TEXT NOT NULL,
+  evidence_code TEXT,
+  checked_at timestamptz NOT NULL,
+  expires_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+
+  CONSTRAINT platform_mcp_server_readiness_pkey PRIMARY KEY (id),
+  CONSTRAINT platform_mcp_server_readiness_organization_id_fkey
+    FOREIGN KEY (organization_id) REFERENCES organization_metadata (id) ON DELETE CASCADE,
+  CONSTRAINT platform_mcp_server_readiness_organization_project_fkey
+    FOREIGN KEY (organization_id, project_id) REFERENCES projects (organization_id, id) ON DELETE CASCADE,
+  CONSTRAINT platform_mcp_server_readiness_organization_connection_fkey
+    FOREIGN KEY (organization_id, connection_id) REFERENCES platform_mcp_connections (organization_id, id) ON DELETE CASCADE,
+  CONSTRAINT platform_mcp_server_readiness_mcp_server_fkey
+    FOREIGN KEY (project_id, mcp_server_id) REFERENCES mcp_servers (project_id, id) ON DELETE CASCADE
+);
+
+COMMENT ON COLUMN platform_mcp_server_readiness.id IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.organization_id IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.project_id IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.mcp_server_id IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.connection_id IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.connection_generation IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.user_id IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.acting_surface IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.provider_authorization_fingerprint IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.state IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.evidence_code IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.checked_at IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.expires_at IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.created_at IS '@access: confidential';
+COMMENT ON COLUMN platform_mcp_server_readiness.updated_at IS '@access: confidential';
+
+-- The upsert arbiter for evidence written through an OAuth connection.
+CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_server_readiness_connection_binding_key
+ON platform_mcp_server_readiness (mcp_server_id, connection_id, connection_generation, provider_authorization_fingerprint)
+WHERE connection_id IS NOT NULL;
+
+-- The upsert arbiter for evidence written by a caller with no connection.
+CREATE UNIQUE INDEX IF NOT EXISTS platform_mcp_server_readiness_actor_binding_key
+ON platform_mcp_server_readiness (mcp_server_id, user_id, acting_surface, provider_authorization_fingerprint)
+WHERE connection_id IS NULL;
+
+CREATE INDEX IF NOT EXISTS platform_mcp_server_readiness_mcp_server_checked_at_idx
+ON platform_mcp_server_readiness (mcp_server_id, checked_at DESC);
+
+CREATE INDEX IF NOT EXISTS platform_mcp_server_readiness_project_mcp_server_idx
+ON platform_mcp_server_readiness (project_id, mcp_server_id);
+
+CREATE INDEX IF NOT EXISTS platform_mcp_server_readiness_organization_project_idx
+ON platform_mcp_server_readiness (organization_id, project_id);
+
+CREATE INDEX IF NOT EXISTS platform_mcp_server_readiness_organization_connection_idx
+ON platform_mcp_server_readiness (organization_id, connection_id);
 
 -- Session handoff links: short-lived capability URLs through which a rendered
 -- session-handoff document can be fetched by a cloud agent or another machine

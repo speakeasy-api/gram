@@ -5878,6 +5878,8 @@ type PlatformMcpOperationReceipt struct {
 	// @access: confidential
 	RegistrationID uuid.NullUUID
 	// @access: confidential
+	McpServerID uuid.NullUUID
+	// @access: confidential
 	ConnectionID uuid.NullUUID
 	// @access: confidential
 	ConnectionGeneration uuid.NullUUID
@@ -5963,6 +5965,39 @@ type PlatformMcpSelectedUseEvidence struct {
 	SucceededAt pgtype.Timestamptz
 	// @access: confidential
 	CreatedAt pgtype.Timestamptz
+}
+
+type PlatformMcpServerReadiness struct {
+	// @access: confidential
+	ID uuid.UUID
+	// @access: confidential
+	OrganizationID string
+	// @access: confidential
+	ProjectID uuid.UUID
+	// @access: confidential
+	McpServerID uuid.UUID
+	// @access: confidential
+	ConnectionID uuid.NullUUID
+	// @access: confidential
+	ConnectionGeneration uuid.NullUUID
+	// @access: confidential
+	UserID pgtype.Text
+	// @access: confidential
+	ActingSurface pgtype.Text
+	// @access: confidential
+	ProviderAuthorizationFingerprint string
+	// @access: confidential
+	State string
+	// @access: confidential
+	EvidenceCode pgtype.Text
+	// @access: confidential
+	CheckedAt pgtype.Timestamptz
+	// @access: confidential
+	ExpiresAt pgtype.Timestamptz
+	// @access: confidential
+	CreatedAt pgtype.Timestamptz
+	// @access: confidential
+	UpdatedAt pgtype.Timestamptz
 }
 
 type PlatformMcpSession struct {

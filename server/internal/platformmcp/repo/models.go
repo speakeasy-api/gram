@@ -157,6 +157,8 @@ type PlatformMcpOperationReceipt struct {
 	// @access: confidential
 	RegistrationID uuid.NullUUID
 	// @access: confidential
+	McpServerID uuid.NullUUID
+	// @access: confidential
 	ConnectionID uuid.NullUUID
 	// @access: confidential
 	ConnectionGeneration uuid.NullUUID
