@@ -60,6 +60,7 @@ type CandidateInspection struct {
 	AutomaticClientRegistration string         `json:"automatic_client_registration,omitempty" jsonschema:"for a remote URL that requires sign-in: how an OAuth client is obtained from its provider without manual setup. dynamic_client_registration or client_id_metadata_document means connecting the provider is automatic and only the user's sign-in remains; none means a client must be configured by hand in the dashboard"`
 	SetupIntent                 string         `json:"setup_intent,omitempty"`
 	SetupCategory               SetupCategory  `json:"setup_category,omitempty"`
+	ConnectivityWarning         string         `json:"connectivity_warning,omitempty" jsonschema:"remote URL only: present when the URL is acceptable but the server could not be reached or did not answer as an MCP server; it can still be added, and its tools are unknown"`
 	Actions                     []RepairAction `json:"actions,omitempty"`
 }
 
@@ -159,6 +160,11 @@ func registerCandidateInspectionTool(reg *Registrar, catalog Catalog, directRemo
 				return directRemoteInspectionUnavailableToolResult(setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable))
 			}
 			inspection, err := directRemote.Inspect(ctx, remoteURL)
+			if connectivity, ok := errors.AsType[*DirectRemoteConnectivityError](err); ok {
+				category := setupCategoryFromError(err)
+				unverified := connectivity.unverifiedInspection()
+				return nil, CandidateInspection{CanonicalURL: unverified.CanonicalURL, Transport: unverified.Transport, Trust: unverified.Trust, Authentication: unverified.Authentication, RequiresDashboardSetup: unverified.RequiresDashboardSetup, SetupCategory: category, ConnectivityWarning: connectivity.warning(), Actions: connectivityWarningActions(category)}, nil
+			}
 			if err != nil {
 				if result, ok := operationBudgetToolResult(err); ok {
 					return result, CandidateInspection{}, nil

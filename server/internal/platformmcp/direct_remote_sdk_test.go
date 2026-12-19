@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -20,6 +21,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/speakeasy-api/gram/server/internal/dns"
+	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
@@ -602,4 +605,92 @@ func TestDirectRemoteSDKRejectsEmptyCallResponses(t *testing.T) {
 	}))
 	_, err := inspector.Inspect(t.Context(), "https://remote.example.test/mcp")
 	require.Equal(t, SetupCategoryInvalidMCPResponse, setupCategoryFromError(err))
+}
+
+func TestDirectRemoteInspectionSeparatesConnectivityFromRefusal(t *testing.T) {
+	t.Parallel()
+
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{"127.0.0.0/8"}, guardian.WithResolver(dns.NewMockResolver(dns.MockResolverConfig{
+		LookupIPFunc: func(context.Context, string, string) ([]net.IP, error) {
+			return []net.IP{net.ParseIP("8.8.8.8")}, nil
+		},
+	})))
+	require.NoError(t, err)
+
+	refused := func(*http.Request) (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+	}
+	notMCP := func(r *http.Request) (*http.Response, error) {
+		return directRemoteTestResponse(r, http.StatusNotFound, `not found`), nil
+	}
+	unsafeRedirect := func(r *http.Request) (*http.Response, error) {
+		response := directRemoteTestResponse(r, http.StatusTemporaryRedirect, ``)
+		response.Header.Set("Location", "https://127.0.0.1/mcp")
+		return response, nil
+	}
+	for _, tc := range []struct {
+		name         string
+		rawURL       string
+		transport    directRemoteTestRoundTripper
+		connectivity bool
+		category     SetupCategory
+	}{
+		{"connection refused", "https://REMOTE.example.test/mcp", refused, true, SetupCategoryUnreachable},
+		{"not an MCP endpoint", "https://remote.example.test/mcp", notMCP, true, SetupCategoryInvalidMCPResponse},
+		{"unsafe redirect", "https://remote.example.test/mcp", unsafeRedirect, false, SetupCategoryUnsafeTargetOrRedirect},
+		{"blocked address", "https://127.0.0.1/mcp", refused, false, SetupCategoryUnsafeTargetOrRedirect},
+		{"credentials in URL", "https://user:pass@remote.example.test/mcp", refused, false, SetupCategoryInvalidURL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			inspector := &directRemoteHTTPInspector{inspector: NewGuardianDirectRemoteInspector(testenv.NewLogger(t), policy), transport: tc.transport}
+			_, err := inspector.Inspect(t.Context(), tc.rawURL)
+
+			require.Equal(t, tc.category, setupCategoryFromError(err))
+			connectivity, ok := errors.AsType[*DirectRemoteConnectivityError](err)
+			require.Equal(t, tc.connectivity, ok)
+			if ok {
+				require.Equal(t, "https://remote.example.test/mcp", connectivity.CanonicalURL)
+			}
+		})
+	}
+}
+
+func TestDirectRemoteInspectionReportsOutagesAsTemporarilyUnavailable(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+
+			inspector := directRemoteHTTPFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+			}))
+			_, err := inspector.Inspect(t.Context(), "https://remote.example.test/mcp")
+
+			_, ok := errors.AsType[*DirectRemoteConnectivityError](err)
+			require.True(t, ok)
+			require.Equal(t, SetupCategoryTemporarilyUnavailable, setupCategoryFromError(err))
+		})
+	}
+}
+
+func TestDirectRemoteInspectionKeepsSignInWhenMetadataIsUnavailable(t *testing.T) {
+	t.Parallel()
+
+	inspector := directRemoteHTTPFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	_, err := inspector.Inspect(t.Context(), "https://remote.example.test/mcp")
+
+	connectivity, ok := errors.AsType[*DirectRemoteConnectivityError](err)
+	require.True(t, ok)
+	require.True(t, connectivity.SignInRequired)
+	require.Contains(t, connectivity.warning(), "requires sign-in")
+	require.Equal(t, "authentication_required", connectivity.unverifiedInspection().Authentication)
 }

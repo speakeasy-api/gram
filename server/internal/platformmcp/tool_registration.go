@@ -35,7 +35,8 @@ type RegisterRemoteMCPToolInput struct {
 	ProjectSlug    string `json:"project_slug,omitempty" jsonschema:"the project's slug, as list_projects returns it; omit it to use the organization's Default project"`
 	RemoteURL      string `json:"remote_url" jsonschema:"HTTPS Streamable HTTP MCP URL; safe endpoint query parameters are supported, but fragments, userinfo, headers, credentials, and credential-like query parameters are not accepted"`
 	DisplayName    string `json:"display_name,omitempty" jsonschema:"optional project-local display name for the MCP; maximum 256 bytes; when omitted, the name the server reports for itself is used, or else the URL's host name; a new server's slug and address are derived from this name"`
-	IdempotencyKey string `json:"idempotency_key" jsonschema:"caller-generated idempotency key; reuse only to retry the same project and canonical remote URL"`
+	IdempotencyKey string `json:"idempotency_key" jsonschema:"caller-generated; reuse only to retry the same project and URL"`
+	Force          bool   `json:"force,omitempty" jsonschema:"add an unreachable server; only if the user agrees"`
 }
 
 type RegisterRemoteMCPToolOutput struct {
@@ -48,6 +49,11 @@ type RegisterRemoteMCPToolOutput struct {
 	AutomaticClientRegistration string `json:"automatic_client_registration,omitempty" jsonschema:"for a server that requires sign-in, the automatic OAuth client setup its provider offers: dynamic_client_registration, client_id_metadata_document, or none when it offers neither or OAuth discovery is incomplete; next_action says whether sign-in can be connected in chat (connect_sign_in) or needs the dashboard setup"`
 	NextAction                  string `json:"next_action"`
 	DashboardSetupURL           string `json:"dashboard_setup_url,omitempty"`
+
+	// ConnectivityWarning and SetupCategory are set together.
+	ConnectivityWarning string `json:"connectivity_warning,omitempty" jsonschema:"present when the server is in the project but its connection check failed; next_action is then check_connection"`
+
+	SetupCategory SetupCategory `json:"setup_category,omitempty"`
 }
 
 // registerCatalogRegistrationTool registers a server from the reviewed catalogue.
@@ -117,7 +123,7 @@ func registerRemoteRegistrationTool(reg *Registrar, registrations *RegistrationS
 	addTool(reg, &mcp.Tool{
 		Name:        "register_remote_mcp",
 		Title:       "Add Your Own MCP Server to a Project",
-		Description: "Add one of the user's own MCP servers, by Streamable HTTP URL, to a named project, or else the organization's default project; project_slug in the result names it. The URL is revalidated and re-inspected first. This writes private project configuration only: nothing is distributed until it is put into a plugin, where a project Shadow MCP policy applies and the administrator's distribution counts as the review. already_registered true means the server was already there and nothing was added: say so instead of calling it added. When next_action is connect_sign_in, offer attach_platform_mcp_identity_provider after explicit confirmation; dashboard_setup_url is the fallback, and the result card's Connect opens it.",
+		Description: "Add one of the user's own MCP servers, by URL, to a named project, or else the organization's default project; project_slug in the result names it. This writes private project configuration only: nothing is distributed until it is put into a plugin, where a project Shadow MCP policy applies and the administrator's distribution counts as the review. already_registered true means the server was already there and nothing was added: say so instead of calling it added. When next_action is connect_sign_in, offer attach_platform_mcp_identity_provider after explicit confirmation; dashboard_setup_url is the fallback, and the result card's Connect opens it.",
 		Annotations: registrationAnnotations(),
 		Meta:        cardToolMeta(),
 	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: bothAudiences, ProjectScope: ProjectScopeDefaultable}, func(ctx context.Context, _ *mcp.CallToolRequest, input RegisterRemoteMCPToolInput) (*mcp.CallToolResult, RegisterRemoteMCPToolOutput, error) {
@@ -149,6 +155,8 @@ func registerRemoteRegistrationTool(reg *Registrar, registrations *RegistrationS
 			AutomaticClientRegistration: result.AutomaticClientRegistration,
 			NextAction:                  result.NextAction,
 			DashboardSetupURL:           result.DashboardSetupURL,
+			ConnectivityWarning:         result.ConnectivityWarning,
+			SetupCategory:               result.ConnectivityCategory,
 		}, nil
 	})
 }

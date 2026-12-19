@@ -209,6 +209,9 @@ const (
 	// nextActionConnectSignIn says the server's sign-in can be connected in
 	// chat, with the dashboard setup link as the fallback.
 	nextActionConnectSignIn = "connect_sign_in"
+	// nextActionCheckConnection says the server was added although its
+	// connection check failed, so it has to be checked again before use.
+	nextActionCheckConnection = "check_connection"
 )
 
 // serverCard describes an MCP server just added to a project and its next
@@ -236,6 +239,8 @@ func serverCard(serverName string, logo template.URL, project ResolvedProject, n
 	}
 	label := ""
 	switch nextAction {
+	case nextActionCheckConnection:
+		card.Description = "Speakeasy couldn't connect to this MCP server. Check its URL and that it is running, then check the connection again."
 	case nextActionConnectSignIn:
 		label = "Connect"
 	case nextActionContinueDashboardSetup:

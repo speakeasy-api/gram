@@ -6237,7 +6237,7 @@
     },
     {
       "name": "register_remote_mcp",
-      "description": "Add one of the user's own MCP servers, by Streamable HTTP URL, to a named project, or else the organization's default project; project_slug in the result names it. The URL is revalidated and re-inspected first. This writes private project configuration only: nothing is distributed until it is put into a plugin, where a project Shadow MCP policy applies and the administrator's distribution counts as the review. already_registered true means the server was already there and nothing was added: say so instead of calling it added. When next_action is connect_sign_in, offer attach_platform_mcp_identity_provider after explicit confirmation; dashboard_setup_url is the fallback, and the result card's Connect opens it.",
+      "description": "Add one of the user's own MCP servers, by URL, to a named project, or else the organization's default project; project_slug in the result names it. This writes private project configuration only: nothing is distributed until it is put into a plugin, where a project Shadow MCP policy applies and the administrator's distribution counts as the review. already_registered true means the server was already there and nothing was added: say so instead of calling it added. When next_action is connect_sign_in, offer attach_platform_mcp_identity_provider after explicit confirmation; dashboard_setup_url is the fallback, and the result card's Connect opens it.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -6255,7 +6255,11 @@
           },
           "idempotency_key": {
             "type": "string",
-            "description": "caller-generated idempotency key; reuse only to retry the same project and canonical remote URL"
+            "description": "caller-generated; reuse only to retry the same project and URL"
+          },
+          "force": {
+            "type": "boolean",
+            "description": "add an unreachable server; only if the user agrees"
           }
         },
         "required": ["remote_url", "idempotency_key"],

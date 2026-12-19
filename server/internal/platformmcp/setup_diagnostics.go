@@ -83,6 +83,32 @@ func setupCategoryFromError(err error) SetupCategory {
 	return ""
 }
 
+// isConnectivitySetupCategory reports whether a direct remote inspection failed
+// only because the server did not answer as an MCP server. The caller
+// may force these; an invalid URL or an unsafe target always refuses.
+func isConnectivitySetupCategory(category SetupCategory) bool {
+	return connectivityWarning(category) != ""
+}
+
+// connectivityWarning says what is wrong with a server that can be saved
+// although it failed its connection check. It is empty for every category that
+// is not a connectivity failure.
+func connectivityWarning(category SetupCategory) string {
+	const consequence = " It won't work until this is fixed, and whether it needs sign-in is not known yet."
+	switch category {
+	case SetupCategoryUnreachable:
+		return "Speakeasy could not connect to this MCP server." + consequence
+	case SetupCategoryTimeout:
+		return "This MCP server did not answer in time." + consequence
+	case SetupCategoryTemporarilyUnavailable:
+		return "The connection check for this MCP server could not be completed." + consequence
+	case SetupCategoryInvalidMCPResponse:
+		return "That URL answered, but not as a Streamable HTTP MCP server." + consequence
+	default:
+		return ""
+	}
+}
+
 // sanitizedSetupFailure keeps only a category and the established broad
 // sentinel when an HTTP client wraps a redirect or transport failure. This
 // prevents target URLs and provider-specific text from crossing the boundary.
@@ -242,6 +268,12 @@ func inspectionFailureActions(category SetupCategory) []RepairAction {
 	default:
 		return nil
 	}
+}
+
+// connectivityWarningActions offers the two ways on from a failed connection
+// check: fix or retry it, or add the server anyway.
+func connectivityWarningActions(category SetupCategory) []RepairAction {
+	return append(inspectionFailureActions(category), RepairAction{Kind: "continue_registration", Label: "If the user agrees, add this MCP server anyway with register_remote_mcp and force: true"})
 }
 
 func inspectionResultActions(category SetupCategory) []RepairAction {

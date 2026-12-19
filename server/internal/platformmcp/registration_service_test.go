@@ -2,6 +2,7 @@ package platformmcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strings"
@@ -706,6 +707,7 @@ type recordingRegistrationStore struct {
 	readinessFound           bool
 	readinessCalls           int
 	savedServerName          string
+	savedRemoteURL           string
 }
 
 func (s *recordingRegistrationStore) ResolveProject(context.Context, string, string) (ResolvedProject, error) {
@@ -763,6 +765,10 @@ func (s *recordingRegistrationStore) ServerName(_ context.Context, _ string, _ u
 		return s.savedServerName, s.err
 	}
 	return fallback, s.err
+}
+
+func (s *recordingRegistrationStore) ServerRemoteURL(context.Context, string, uuid.UUID, uuid.UUID) (string, error) {
+	return s.savedRemoteURL, s.err
 }
 
 func (s *recordingRegistrationStore) MCPServerForTool(_ context.Context, _ Principal, _, mcpID, _ string) (ResolvedProject, uuid.UUID, error) {
@@ -1066,4 +1072,142 @@ func TestRegistrationServiceReplayOfAReadyServerLeavesNoSetup(t *testing.T) {
 		require.Equal(t, tc.want, result.NextAction, tc.name)
 		require.Equal(t, 1, store.readinessCalls, tc.name)
 	}
+}
+
+func TestRegistrationServiceForceAddsUnreachableDirectRemote(t *testing.T) {
+	t.Parallel()
+
+	for _, category := range []SetupCategory{
+		SetupCategoryUnreachable,
+		SetupCategoryTimeout,
+		SetupCategoryTemporarilyUnavailable,
+		SetupCategoryInvalidMCPResponse,
+	} {
+		t.Run(string(category), func(t *testing.T) {
+			t.Parallel()
+
+			registrationID := uuid.New()
+			store := &recordingRegistrationStore{
+				project:   ResolvedProject{ID: uuid.New(), Slug: "project"},
+				begin:     OperationReceipt{ID: uuid.New()},
+				completed: OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: registrationID, Valid: true}, Status: receiptStatusSucceeded},
+			}
+			inspector := &testDirectRemoteInspector{err: &DirectRemoteConnectivityError{
+				CanonicalURL: "https://remote.example.test/mcp",
+				cause:        setupFailure(category, ErrDirectRemoteUnavailable),
+			}}
+			service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
+			service.WithDashboardURL(&url.URL{Scheme: "https", Host: "dashboard.example.test"})
+
+			result, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), RegisterRemoteMCPInput{ProjectSlug: "project", RemoteURL: "https://REMOTE.example.test/mcp", IdempotencyKey: "request-key", Force: true})
+
+			require.NoError(t, err)
+			require.Equal(t, registrationID.String(), result.MCPID)
+			require.Equal(t, category, result.ConnectivityCategory)
+			require.Equal(t, nextActionCheckConnection, result.NextAction)
+			require.Equal(t, connectivityWarning(category), result.ConnectivityWarning)
+			require.NotEmpty(t, result.DashboardSetupURL)
+			require.Equal(t, "https://remote.example.test/mcp", store.configuration.remoteURL)
+			require.Equal(t, "remote.example.test", store.configuration.displayName)
+			require.Empty(t, result.AutomaticClientRegistration)
+		})
+	}
+}
+
+// An inspector that never validated the URL reports the same category without
+// the connectivity error, and must refuse the server even when forced.
+func TestRegistrationServiceRefusesUnvalidatedDirectRemote(t *testing.T) {
+	t.Parallel()
+
+	store := &recordingRegistrationStore{project: ResolvedProject{ID: uuid.New(), Slug: "project"}}
+	inspector := &testDirectRemoteInspector{err: setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable)}
+	service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
+
+	_, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), RegisterRemoteMCPInput{ProjectSlug: "project", RemoteURL: "https://remote.example.test/mcp", IdempotencyKey: "request-key", Force: true})
+
+	require.ErrorIs(t, err, ErrDirectRemoteUnavailable)
+	require.Zero(t, store.beginCalls)
+}
+
+func TestRegistrationServiceRefusesUnreachableDirectRemoteWithoutForce(t *testing.T) {
+	t.Parallel()
+
+	store := &recordingRegistrationStore{project: ResolvedProject{ID: uuid.New(), Slug: "project"}}
+	inspector := &testDirectRemoteInspector{err: &DirectRemoteConnectivityError{
+		CanonicalURL: "https://remote.example.test/mcp",
+		cause:        setupFailure(SetupCategoryTimeout, ErrDirectRemoteUnavailable),
+	}}
+	service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
+
+	_, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), RegisterRemoteMCPInput{ProjectSlug: "project", RemoteURL: "https://remote.example.test/mcp", IdempotencyKey: "request-key"})
+
+	require.Error(t, err)
+	require.Zero(t, store.beginCalls)
+
+	refusal, ok := operationBudgetToolResult(err)
+	require.True(t, ok)
+	require.True(t, refusal.IsError)
+	raw, err := json.Marshal(refusal)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "connection_check_failed")
+	require.Contains(t, string(raw), "did not answer in time")
+	require.Contains(t, string(raw), "Nothing was added")
+	require.Contains(t, string(raw), "force: true")
+}
+
+// A server saved while unreachable keeps the submitted URL. Retrying once it is
+// up can resolve to a redirect destination, which must still be the same request.
+func TestRegistrationServiceDirectRemoteRetryKeepsSubmittedIdentity(t *testing.T) {
+	t.Parallel()
+
+	const submittedURL = "https://remote.example.test/mcp"
+	const redirectedURL = "https://remote.example.test/v2/mcp"
+	input := RegisterRemoteMCPInput{ProjectSlug: "project", RemoteURL: submittedURL, IdempotencyKey: "request-key", Force: true}
+	store := &recordingRegistrationStore{project: ResolvedProject{ID: uuid.New(), Slug: "project"}, begin: OperationReceipt{ID: uuid.New()}}
+	inspector := &testDirectRemoteInspector{err: &DirectRemoteConnectivityError{CanonicalURL: submittedURL, cause: setupFailure(SetupCategoryUnreachable, ErrDirectRemoteUnavailable)}}
+	service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
+	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "dashboard.example.test"})
+
+	_, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), input)
+	require.NoError(t, err)
+	forced := store.request
+
+	inspector.err = nil
+	inspector.inspection = directRemoteInspection(redirectedURL, nil, "anonymous", "not_advertised", false)
+	inspector.inspection.ServerName = "Reported name"
+	_, err = service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), input)
+	require.NoError(t, err)
+	require.Equal(t, forced, store.request)
+	require.Equal(t, redirectedURL, store.configuration.remoteURL)
+	require.Equal(t, submittedURL, store.configuration.submittedURL)
+
+	store.begin = OperationReceipt{ID: uuid.New(), McpServerID: uuid.NullUUID{UUID: uuid.New(), Valid: true}, Status: receiptStatusSucceeded, Replayed: true}
+	store.savedServerName = "Saved name"
+	store.savedRemoteURL = submittedURL
+	result, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), input)
+	require.NoError(t, err)
+	require.Equal(t, "Saved name", result.ServerName)
+	require.Equal(t, submittedURL, result.RemoteURL)
+	require.Equal(t, nextActionStartSetup, result.NextAction)
+}
+
+func TestRegistrationServiceForceKeepsKnownSignInRequirement(t *testing.T) {
+	t.Parallel()
+
+	store := &recordingRegistrationStore{project: ResolvedProject{ID: uuid.New(), Slug: "project"}, begin: OperationReceipt{ID: uuid.New()}}
+	inspector := &testDirectRemoteInspector{err: &DirectRemoteConnectivityError{
+		CanonicalURL:   "https://remote.example.test/mcp",
+		SignInRequired: true,
+		cause:          setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable),
+	}}
+	service := newRegistrationService(testCatalog{}, &testRegistrationGate{enabled: true}, store).WithDirectRemoteInspector(inspector)
+	service.WithDashboardURL(&url.URL{Scheme: "https", Host: "dashboard.example.test"})
+
+	result, err := service.RegisterRemoteMCP(t.Context(), registrationServicePrincipal(), RegisterRemoteMCPInput{ProjectSlug: "project", RemoteURL: "https://remote.example.test/mcp", IdempotencyKey: "request-key", Force: true})
+
+	require.NoError(t, err)
+	require.Equal(t, nextActionCheckConnection, result.NextAction)
+	require.Contains(t, result.ConnectivityWarning, "requires sign-in")
+	require.NotEmpty(t, result.DashboardSetupURL)
+	require.Empty(t, result.AutomaticClientRegistration)
 }

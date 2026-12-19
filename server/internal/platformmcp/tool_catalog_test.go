@@ -297,3 +297,27 @@ func TestCatalogCandidateOmitsUnknownToolCountAndExplainsSignIn(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, field.Tag.Get("jsonschema"), "search_speakeasy_docs")
 }
+
+func TestCandidateInspectionWarnsWhenDirectRemoteIsUnreachable(t *testing.T) {
+	t.Parallel()
+
+	registrar := newRegistrar(newTestMCPServer())
+	registerCandidateInspectionTool(registrar, nil, &testDirectRemoteInspector{err: &DirectRemoteConnectivityError{
+		CanonicalURL: "https://remote.example.test/mcp",
+		cause:        setupFailure(SetupCategoryUnreachable, ErrDirectRemoteUnavailable),
+	}}, &testRegistrationGate{enabled: true}, allowBudget())
+
+	result, err := catalogInspectionDescriptor(t, registrar).Invoke(ContextWithPrincipal(t.Context(), registrationServicePrincipal()), json.RawMessage(`{"remote_url":"https://remote.example.test/mcp"}`))
+
+	require.NoError(t, err)
+	inspection, ok := result.(CandidateInspection)
+	require.True(t, ok)
+	require.Equal(t, "https://remote.example.test/mcp", inspection.CanonicalURL)
+	require.Equal(t, SetupCategoryUnreachable, inspection.SetupCategory)
+	require.Contains(t, inspection.ConnectivityWarning, "could not connect")
+	require.Nil(t, inspection.ToolCount)
+	require.Empty(t, inspection.Authentication)
+	require.Len(t, inspection.Actions, 2)
+	require.Equal(t, "retry_inspection", inspection.Actions[0].Kind)
+	require.Equal(t, "continue_registration", inspection.Actions[1].Kind)
+}

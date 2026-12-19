@@ -43,10 +43,14 @@ export function VerifyRemoteMcpUrlButton({
 
 export function VerifyRemoteMcpUrlAlert({
   state,
+  saveAnywayHint,
 }: {
   state: VerifyRemoteMcpUrlState;
+  /** Shown, as a warning, when the check failed but saving is still allowed. */
+  saveAnywayHint?: string;
 }): JSX.Element | null {
   if (!state.result) return null;
+  const hint = state.result.canSaveAnyway ? saveAnywayHint : undefined;
   const { verified, message } = state.result;
   // Backend messages arrive in mixed case ("invalid url"); sentence-case them
   // so the field reads consistently without inventing new wording.
@@ -76,7 +80,11 @@ export function VerifyRemoteMcpUrlAlert({
       role="status"
       className={cn(
         "mt-2 flex items-start gap-1.5 text-xs",
-        verified ? "text-default-success" : "text-destructive",
+        verified
+          ? "text-default-success"
+          : hint
+            ? "text-default-warning"
+            : "text-destructive",
       )}
     >
       {verified ? (
@@ -92,6 +100,7 @@ export function VerifyRemoteMcpUrlAlert({
             ends in /mcp.
           </span>
         )}
+        {hint && <span className="text-muted-foreground">{hint}</span>}
       </span>
     </div>
   );

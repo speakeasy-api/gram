@@ -4,6 +4,12 @@ import { useEffect, useRef, useState } from "react";
 type VerifyResult = {
   verified: boolean;
   message: string;
+  /**
+   * Set when the check failed but the server can still be saved. Left unset for
+   * hosts the create API refuses itself (blocked by network policy, or not
+   * found in DNS) and for checks that never ran.
+   */
+  canSaveAnyway?: boolean;
   outcome?: "mcp_available" | "authentication_required";
   /**
    * Set only when the challenge advertised a valid protected resource metadata
@@ -36,6 +42,12 @@ function unreachableMessage(reason: string | undefined): string {
     default:
       return "Could not connect to the remote server";
   }
+}
+
+// Creating a server resolves its host and applies the network policy again, so
+// these two would only fail on save.
+function refusedOnSave(reason: string | undefined): boolean {
+  return reason === "guardian_rejected" || reason === "dns_error";
 }
 
 export type VerifyRemoteMcpUrlState = {
@@ -108,6 +120,7 @@ export function useVerifyRemoteMcpUrl(url: string): VerifyRemoteMcpUrlState {
           setResult({
             verified: false,
             message: `MCP endpoint returned an invalid response${status}`,
+            canSaveAnyway: true,
           });
           break;
         }
@@ -119,6 +132,7 @@ export function useVerifyRemoteMcpUrl(url: string): VerifyRemoteMcpUrlState {
           setResult({
             verified: false,
             message: `${unreachableMessage(response.reason)}${status}`,
+            canSaveAnyway: !refusedOnSave(response.reason),
           });
           break;
         }

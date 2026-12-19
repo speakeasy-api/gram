@@ -64,6 +64,7 @@ describe("useVerifyRemoteMcpUrl", () => {
     expect(hook.result.current.result).toEqual({
       verified: false,
       message: "MCP endpoint returned an invalid response",
+      canSaveAnyway: true,
     });
   });
 
@@ -80,6 +81,7 @@ describe("useVerifyRemoteMcpUrl", () => {
     expect(hook.result.current.result).toEqual({
       verified: false,
       message: "Could not connect to the remote server",
+      canSaveAnyway: true,
     });
   });
 });
@@ -118,3 +120,27 @@ it("passes on the name a reachable server reports for itself", async () => {
   });
   expect(hook.result.current.result?.serverName).toBe("Acme Wiki");
 });
+
+it.each([
+  ["transport_error", true],
+  ["timeout", true],
+  ["tls_error", true],
+  ["server_error", true],
+  ["guardian_rejected", false],
+  ["dns_error", false],
+])(
+  "lets a server that failed with %s be saved anyway: %s",
+  async (reason, canSaveAnyway) => {
+    mocks.probe.mockResolvedValue({ outcome: "unreachable", reason });
+    const hook = renderHook(() =>
+      useVerifyRemoteMcpUrl("https://mcp.example.com/mcp"),
+    );
+    await act(async () => {
+      await hook.result.current.trigger();
+    });
+    expect(hook.result.current.result).toMatchObject({
+      verified: false,
+      canSaveAnyway,
+    });
+  },
+);

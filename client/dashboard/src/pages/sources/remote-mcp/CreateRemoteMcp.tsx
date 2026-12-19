@@ -129,7 +129,11 @@ function CreateRemoteMcpForm() {
   // request path for either to work.
   const proxyRequired = !!flow.gatewayId || !!shadowServerSlug;
   const requiresVerification = mode === "proxied" || proxyRequired;
-  const readyToSave = isVerified || !requiresVerification;
+  // A failed check warns instead of blocking: the server may be down for now, or
+  // still being set up.
+  const savingUnverified =
+    requiresVerification && verify.result?.canSaveAnyway === true;
+  const readyToSave = isVerified || savingUnverified || !requiresVerification;
 
   useEffect(() => {
     if (!verify.result) {
@@ -189,16 +193,16 @@ function CreateRemoteMcpForm() {
     if (creationLocked) return;
     setTouched(true);
     if (!urlUsable) return;
-    // Connectivity is part of saving rather than a side errand: an unverified
-    // URL falls through to a verify instead of creating a server nobody can
-    // reach.
+    // Connectivity is checked as part of saving: an unchecked URL is verified
+    // first, so a server that cannot be reached is only saved after the warning.
     if (!readyToSave) {
       void verify.trigger();
       return;
     }
     if (requiresVerification && identityMode === "user" && !canCreateIdentity)
       return;
-    if (mode === "proxied" && isVerified && !newGuardrail.validation.ok) return;
+    if (mode === "proxied" && readyToSave && !newGuardrail.validation.ok)
+      return;
     if ((mode === "proxied" || proxyRequired) && !newAccess.validation.ok)
       return;
     if (submitting) return;
@@ -327,6 +331,8 @@ function CreateRemoteMcpForm() {
                 value={url}
                 onChange={(value) => {
                   setUrl(value);
+                  // A filled-in name came from the previous URL's check.
+                  if (!nameEdited) setName("");
                   if (!touched) setTouched(true);
                 }}
                 onBlur={() => setTouched(true)}
@@ -345,7 +351,14 @@ function CreateRemoteMcpForm() {
                   <span>{validationError}</span>
                 </div>
               )}
-              <VerifyRemoteMcpUrlAlert state={verify} />
+              <VerifyRemoteMcpUrlAlert
+                state={verify}
+                saveAnywayHint={
+                  requiresVerification
+                    ? "You can still save this server, but it won't work until Speakeasy can connect to it."
+                    : undefined
+                }
+              />
             </Stack>
 
             {isSpeakeasyStaff && (
@@ -404,7 +417,7 @@ function CreateRemoteMcpForm() {
             )}
           </fieldset>
           <GatewayAttachmentStatus flow={flow} />
-          {mode === "proxied" && isVerified ? (
+          {mode === "proxied" && readyToSave ? (
             <CreationIdentityChoice
               value={identityMode}
               onChange={(next) => {
@@ -425,7 +438,7 @@ function CreateRemoteMcpForm() {
             />
           ) : null}
 
-          {mode === "proxied" && isVerified ? (
+          {mode === "proxied" && readyToSave ? (
             <NewServerGuardrailSection
               guardrail={newGuardrail}
               serverName={upstreamName}
@@ -454,9 +467,8 @@ function CreateRemoteMcpForm() {
 
           <Stack direction="horizontal" gap={2}>
             {/* One primary action that advances through the flow: verify, then
-                add. A server that cannot be reached is never worth saving, so
-                the two steps are the same button rather than a check the user
-                can skip. */}
+                add. The check always runs before the first save, and a failed
+                one turns the button into an explicit "Save anyway". */}
             <Button
               type="submit"
               variant="primary"
@@ -466,15 +478,15 @@ function CreateRemoteMcpForm() {
                 verify.isPending ||
                 isPending ||
                 (mode === "proxied" &&
-                  isVerified &&
+                  readyToSave &&
                   identityMode === "agent" &&
                   agentCredential.authorizationValue.trim() === "") ||
                 (mode === "proxied" &&
-                  isVerified &&
+                  readyToSave &&
                   identityMode === "user" &&
                   !canCreateIdentity) ||
                 (mode === "proxied" &&
-                  isVerified &&
+                  readyToSave &&
                   !newGuardrail.validation.ok) ||
                 ((mode === "proxied" || proxyRequired) &&
                   readyToSave &&
@@ -495,12 +507,14 @@ function CreateRemoteMcpForm() {
                   ? "Verifying"
                   : isPending
                     ? "Saving"
-                    : readyToSave
-                      ? "Save"
-                      : "Verify connectivity"}
+                    : savingUnverified
+                      ? "Save anyway"
+                      : readyToSave
+                        ? "Save"
+                        : "Verify connectivity"}
               </Button.Text>
             </Button>
-            {isVerified && requiresVerification && (
+            {readyToSave && requiresVerification && (
               <Button
                 type="button"
                 variant="secondary"

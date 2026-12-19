@@ -61,6 +61,44 @@ var (
 	ErrDirectRemoteUnavailable = errors.New("direct remote MCP inspection unavailable")
 )
 
+// DirectRemoteConnectivityError reports a submitted URL that passed every
+// address and policy check but did not complete an MCP exchange. Registration
+// adds such a server only when the caller forces it, and saves the submitted URL,
+// never a redirect destination. Any other inspection error refuses it.
+type DirectRemoteConnectivityError struct {
+	// CanonicalURL is the validated form of the URL the caller supplied.
+	CanonicalURL string
+
+	// SignInRequired reports that the server answered with an authentication
+	// challenge, but its sign-in details could not be read.
+	SignInRequired bool
+
+	// cause is the sanitized setup failure the inspection ended with.
+	cause error
+}
+
+func (e *DirectRemoteConnectivityError) Error() string { return e.cause.Error() }
+
+func (e *DirectRemoteConnectivityError) Unwrap() error { return e.cause }
+
+// warning says what is wrong with the server, for a user deciding whether to
+// add it anyway.
+func (e *DirectRemoteConnectivityError) warning() string {
+	if e.SignInRequired {
+		return "This MCP server requires sign-in, but its sign-in details could not be read. It won't work until sign-in is set up."
+	}
+	return connectivityWarning(setupCategoryFromError(e.cause))
+}
+
+// unverifiedInspection is what is known about the server: its URL, and whether
+// it asked for sign-in.
+func (e *DirectRemoteConnectivityError) unverifiedInspection() DirectRemoteInspection {
+	if e.SignInRequired {
+		return directRemoteInspection(e.CanonicalURL, nil, "authentication_required", "", true)
+	}
+	return directRemoteInspection(e.CanonicalURL, nil, "", "", false)
+}
+
 // DirectRemoteInspection is the bounded, non-secret projection of a direct
 // user-supplied remote MCP. It deliberately contains no response headers,
 // response body, OAuth metadata, credentials, or schemas. ToolNames is nil when
@@ -128,6 +166,19 @@ func (s *GuardianDirectRemoteInspector) inspect(ctx context.Context, rawURL stri
 		return DirectRemoteInspection{}, directRemoteValidationError(probeCtx, err)
 	}
 
+	inspection, err := s.probe(probeCtx, canonicalURL, client)
+	// A caller that went away learned nothing about the server, so its
+	// cancellation must not read as a connectivity result.
+	if err != nil && ctx.Err() == nil && isConnectivitySetupCategory(setupCategoryFromError(err)) {
+		return DirectRemoteInspection{}, &DirectRemoteConnectivityError{CanonicalURL: canonicalURL, SignInRequired: inspection.Authentication == "authentication_required", cause: err}
+	}
+	return inspection, err
+}
+
+// probe runs the MCP exchange against a URL that inspect has validated.
+// probeCtx carries the inspection deadline. An error returned with
+// Authentication set means the server asked for sign-in before the probe failed.
+func (s *GuardianDirectRemoteInspector) probe(probeCtx context.Context, canonicalURL string, client *guardian.HTTPClient) (DirectRemoteInspection, error) {
 	transport := &directRemoteRoundTripper{
 		base: client.Transport, policy: s.policy, ctx: probeCtx,
 		mu: sync.Mutex{}, budget: directRemoteResponseBudget{remaining: directRemoteProbeMaxBytes, requestsRemaining: directRemoteProbeMaxRequests},
@@ -167,7 +218,7 @@ func (s *GuardianDirectRemoteInspector) inspect(ctx context.Context, rawURL stri
 		// One page only: inspection exposes at most 50 names, not a full catalogue.
 		toolList, err = session.ListTools(probeCtx, &mcp.ListToolsParams{Meta: nil, Cursor: ""})
 	}
-	finalURL, _, authenticationURL, failure := transport.observation()
+	finalURL, status, authenticationURL, failure := transport.observation()
 	if failure != nil {
 		return DirectRemoteInspection{}, sanitizedSetupFailure(failure)
 	}
@@ -175,11 +226,16 @@ func (s *GuardianDirectRemoteInspector) inspect(ctx context.Context, rawURL stri
 		if authenticationURL != "" {
 			oauthDiscovery, attachmentSupported, discoveryErr := directRemoteOAuthDiscovery(probeCtx, s.logger, client, authenticationURL)
 			if discoveryErr != nil {
-				return DirectRemoteInspection{}, sanitizedSetupFailure(discoveryErr)
+				return directRemoteInspection(authenticationURL, nil, "authentication_required", "", true), sanitizedSetupFailure(discoveryErr)
 			}
 			inspection := directRemoteInspection(authenticationURL, nil, "authentication_required", oauthDiscovery, true)
 			inspection.AttachmentSupported = attachmentSupported
 			return inspection, nil
+		}
+		// A rate limit or an outage says nothing about whether the URL is an
+		// MCP endpoint, so it must not send the user to check the address.
+		if transientDirectRemoteStatus(status) && probeCtx.Err() == nil {
+			return DirectRemoteInspection{}, setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable)
 		}
 		return DirectRemoteInspection{}, directRemoteProbeError(probeCtx, err)
 	}
@@ -482,6 +538,10 @@ func directRemoteProbeError(ctx context.Context, err error) error {
 		return setupFailure(SetupCategoryUnreachable, ErrDirectRemoteUnavailable)
 	}
 	return setupFailure(SetupCategoryInvalidMCPResponse, ErrDirectRemoteRejected)
+}
+
+func transientDirectRemoteStatus(status int) bool {
+	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status == http.StatusInternalServerError || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
 }
 
 // directRemoteIssuerDiscoveryCaller names direct remote inspection in issuer

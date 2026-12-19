@@ -66,6 +66,11 @@ type ProbeResult struct {
 	ServerName *string
 }
 
+// errProbeRedirectHostNotFound marks a redirect to a host that DNS does not
+// resolve. ProbeReasonDNSError is kept for the submitted host, which saving a
+// server resolves again and refuses; a redirect destination is not checked then.
+var errProbeRedirectHostNotFound = errors.New("redirect host not found")
+
 type probeObservation struct {
 	result     ProbeResult
 	httpStatus *int
@@ -95,6 +100,9 @@ func probeRemoteMcpURL(ctx context.Context, policy *guardian.Policy, rawURL stri
 			return fmt.Errorf("stopped after %d redirects", probeURLMaxRedirects)
 		}
 		if _, err := proxy.ValidateRemoteMCPURL(req.Context(), policy, req.URL.String()); err != nil {
+			if _, ok := errors.AsType[*net.DNSError](err); ok {
+				return fmt.Errorf("validate redirect url: %w: %w", errProbeRedirectHostNotFound, err)
+			}
 			return fmt.Errorf("validate redirect url: %w", err)
 		}
 
@@ -286,6 +294,9 @@ func classifyTransportError(ctx context.Context, err error) ProbeResult {
 	}
 	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 		return unreachableResult(ProbeReasonTimeout, nil)
+	}
+	if errors.Is(err, errProbeRedirectHostNotFound) {
+		return unreachableResult(ProbeReasonTransportError, nil)
 	}
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return unreachableResult(ProbeReasonDNSError, nil)

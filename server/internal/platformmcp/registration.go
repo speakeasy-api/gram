@@ -215,6 +215,24 @@ func (s *RegistrationStore) ServerName(ctx context.Context, organizationID strin
 	return fallback, nil
 }
 
+// ServerRemoteURL is the URL an MCP server in the project was saved with, or
+// empty when the project has no live remote-backed server with that ID.
+func (s *RegistrationStore) ServerRemoteURL(ctx context.Context, organizationID string, projectID, mcpID uuid.UUID) (string, error) {
+	if s == nil || s.db == nil || projectID == uuid.Nil || mcpID == uuid.Nil {
+		return "", ErrRegistrationInvalid
+	}
+	rows, err := platformrepo.New(s.db).ListPlatformMCPProjectRemoteServerURLs(ctx, platformrepo.ListPlatformMCPProjectRemoteServerURLsParams{OrganizationID: organizationID, ProjectID: projectID})
+	if err != nil {
+		return "", fmt.Errorf("read platform mcp server remote url: %w", err)
+	}
+	for _, row := range rows {
+		if row.McpServerID == mcpID {
+			return row.RemoteUrl, nil
+		}
+	}
+	return "", nil
+}
+
 func (s *RegistrationStore) EligibleCatalogRegistrationTarget(ctx context.Context, organizationID string, project ResolvedProject) (bool, error) {
 	if s == nil || s.db == nil || organizationID == "" || project.ID == uuid.Nil || project.Slug == "" {
 		return false, ErrTargetIneligible
@@ -483,7 +501,11 @@ func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal 
 		return OperationReceipt{}, ErrTargetIneligible
 	}
 
-	existing, err := liveServerForEndpoint(ctx, q, principal.OrganizationID, project.ID, endpointKey)
+	endpointKeys := []string{endpointKey}
+	if submittedKey, ok := catalogEndpointKey(configuration.submittedURL); ok && submittedKey != endpointKey {
+		endpointKeys = append(endpointKeys, submittedKey)
+	}
+	existing, err := liveServerForEndpoint(ctx, q, principal.OrganizationID, project.ID, endpointKeys)
 	if err != nil {
 		return OperationReceipt{}, err
 	}
@@ -537,8 +559,8 @@ func (s *RegistrationStore) CompleteRegistration(ctx context.Context, principal 
 }
 
 // liveServerForEndpoint is the oldest live MCP server in the project whose
-// remote source names the same endpoint, or uuid.Nil when there is none.
-func liveServerForEndpoint(ctx context.Context, q *platformrepo.Queries, organizationID string, projectID uuid.UUID, endpointKey string) (uuid.UUID, error) {
+// remote source names one of the endpoints, or uuid.Nil when there is none.
+func liveServerForEndpoint(ctx context.Context, q *platformrepo.Queries, organizationID string, projectID uuid.UUID, endpointKeys []string) (uuid.UUID, error) {
 	rows, err := q.ListPlatformMCPProjectRemoteServerURLs(ctx, platformrepo.ListPlatformMCPProjectRemoteServerURLsParams{
 		OrganizationID: organizationID,
 		ProjectID:      projectID,
@@ -547,7 +569,7 @@ func liveServerForEndpoint(ctx context.Context, q *platformrepo.Queries, organiz
 		return uuid.Nil, fmt.Errorf("list platform mcp project remote servers: %w", err)
 	}
 	for _, row := range rows {
-		if key, ok := catalogEndpointKey(row.RemoteUrl); ok && key == endpointKey {
+		if key, ok := catalogEndpointKey(row.RemoteUrl); ok && slices.Contains(endpointKeys, key) {
 			return row.McpServerID, nil
 		}
 	}

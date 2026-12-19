@@ -733,7 +733,11 @@ func operationBudgetToolResult(err error) (*mcp.CallToolResult, bool) {
 	}
 	var result operationBudgetResult
 	var target *mcpTargetError
+	var connectivity *DirectRemoteConnectivityError
 	switch {
+	case errors.As(err, &connectivity):
+		category := setupCategoryFromError(err)
+		result = operationBudgetResult{Code: "connection_check_failed", SetupCategory: category, Actions: connectivityWarningActions(category), Message: connectivity.warning() + " Nothing was added. Tell the user. If they want to add it anyway, call register_remote_mcp again with the same input and force: true."}
 	case errors.As(err, &target):
 		result = mcpTargetRefusal(target)
 	case errors.Is(err, serverissuer.ErrMissingOrganizationIssuer):

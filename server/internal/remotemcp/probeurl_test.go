@@ -1027,3 +1027,25 @@ func TestProbeURL_ReportsHowSignInCanBeSetUp(t *testing.T) {
 		})
 	}
 }
+
+// Saving a server resolves only the submitted host, so a redirect destination
+// DNS does not know must not report the reason that stops a save.
+func TestProbeRemoteMcpURL_RedirectToUnknownHostIsTransportError(t *testing.T) {
+	t.Parallel()
+	resolver := dns.NewMockResolver(dns.MockResolverConfig{
+		LookupIPFunc: func(_ context.Context, _, host string) ([]net.IP, error) {
+			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		},
+	})
+	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil, guardian.WithResolver(resolver))
+	require.NoError(t, err)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://unresolvable.test/mcp")
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(upstream.Close)
+
+	result := remotemcp.ProbeRemoteMcpURL(t.Context(), policy, upstream.URL)
+	require.Equal(t, remotemcp.ProbeOutcomeUnreachable, result.Outcome)
+	require.Equal(t, remotemcp.ProbeReasonTransportError, requireValue(t, result.Reason))
+}

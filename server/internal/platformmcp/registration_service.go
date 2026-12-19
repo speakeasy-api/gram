@@ -38,6 +38,7 @@ type RegistrationPersistence interface {
 	ResolveServerPendingSecretFields(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID, declared []CatalogConfigurationField) ([]CatalogConfigurationField, error)
 	ResolveServerDashboardSetup(ctx context.Context, principal Principal, project ResolvedProject, mcpServerID uuid.UUID) (RegistrationDashboardSetup, error)
 	ServerName(ctx context.Context, organizationID string, mcpID uuid.UUID, fallback string) (string, error)
+	ServerRemoteURL(ctx context.Context, organizationID string, projectID, mcpID uuid.UUID) (string, error)
 	MCPServerForTool(ctx context.Context, principal Principal, projectSlug, mcpID, operation string) (ResolvedProject, uuid.UUID, error)
 	GetProviderReadiness(ctx context.Context, principal Principal, projectID, mcpServerID uuid.UUID) (Readiness, bool, error)
 }
@@ -539,6 +540,10 @@ type RegisterRemoteMCPInput struct {
 	RemoteURL      string
 	DisplayName    string
 	IdempotencyKey string
+
+	// Force adds a server whose connection check failed. It never admits an
+	// invalid URL or an unsafe target.
+	Force bool
 }
 
 type RegisterRemoteMCPResult struct {
@@ -557,11 +562,21 @@ type RegisterRemoteMCPResult struct {
 
 	// ServerName is the display name the MCP server was added under.
 	ServerName string
+
+	// ConnectivityCategory is why the connection check failed for a server that
+	// was added anyway; empty when the check succeeded.
+	ConnectivityCategory SetupCategory
+
+	// ConnectivityWarning explains ConnectivityCategory to the user. The two are
+	// set together.
+	ConnectivityWarning string
 }
 
 // RegisterRemoteMCP re-inspects the exact URL before persistence. An inspection
 // result from an earlier MCP call is deliberately not trusted as admission
-// evidence, and no caller can supply credentials or headers.
+// evidence, and no caller can supply credentials or headers. A URL that is safe
+// but does not answer as an MCP server is refused unless the caller sets Force,
+// which adds it with a connectivity warning.
 func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal Principal, input RegisterRemoteMCPInput) (RegisterRemoteMCPResult, error) {
 	if s == nil || s.gate == nil || s.store == nil || s.directRemoteInspector == nil || !s.budgets.Registration.valid() || input.ProjectSlug == "" || input.RemoteURL == "" || input.IdempotencyKey == "" {
 		return RegisterRemoteMCPResult{}, ErrRegistrationUnavailable
@@ -576,12 +591,22 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 	if !enabled {
 		return RegisterRemoteMCPResult{}, ErrRegistrationUnavailable
 	}
+	var connectivityCategory SetupCategory
+	warning := ""
 	inspection, err := s.directRemoteInspector.Inspect(ctx, input.RemoteURL)
-	if err != nil {
+	if connectivity, ok := errors.AsType[*DirectRemoteConnectivityError](err); ok && input.Force {
+		connectivityCategory = setupCategoryFromError(err)
+		warning = connectivity.warning()
+		inspection = connectivity.unverifiedInspection()
+	} else if err != nil {
 		return RegisterRemoteMCPResult{}, err
 	}
 	if inspection.CanonicalURL == "" || inspection.Transport != "streamable-http" || inspection.Trust != "user_supplied_unreviewed" {
 		return RegisterRemoteMCPResult{}, ErrDirectRemoteRejected
+	}
+	submittedURL, err := canonicalDirectRemoteURL(input.RemoteURL)
+	if err != nil {
+		return RegisterRemoteMCPResult{}, setupFailure(SetupCategoryInvalidURL, err)
 	}
 	displayName := strings.TrimSpace(input.DisplayName)
 	if len(displayName) > directRemoteDisplayNameMaxBytes || strings.IndexFunc(displayName, isDirectRemoteDisplayNameBreak) >= 0 {
@@ -594,12 +619,13 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 	if err := s.requireEligibleTarget(ctx, principal.OrganizationID, project); err != nil {
 		return RegisterRemoteMCPResult{}, err
 	}
-	// The idempotency hash covers only what the caller chose: their display
-	// name, or the URL when they gave none. The upstream's own name can change
-	// between a call and its retry, so it must not change the request's hash.
+	// The idempotency hash covers only what the caller chose: the URL they
+	// submitted and their display name, or that URL again when they gave none.
+	// The server's own name and the address it redirects to can change between a
+	// call and its retry, so neither may change the request's hash.
 	requestedName := displayName
 	if requestedName == "" {
-		requestedName = inspection.CanonicalURL
+		requestedName = submittedURL
 	}
 	if displayName == "" {
 		displayName = defaultDirectRemoteDisplayName(inspection)
@@ -609,17 +635,17 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 		ProjectSlug:       project.Slug,
 		SourceKind:        directRemoteSourceKind,
 		CatalogProvider:   directRemoteProviderKey,
-		CatalogReference:  inspection.CanonicalURL,
+		CatalogReference:  submittedURL,
 		ConfigurationHash: configurationHash,
 		IdempotencyKey:    input.IdempotencyKey,
-		InputHash:         catalogRegistrationInputHash(project.Slug, directRemoteSourceKind, directRemoteProviderKey, inspection.CanonicalURL, configurationHash),
+		InputHash:         catalogRegistrationInputHash(project.Slug, directRemoteSourceKind, directRemoteProviderKey, submittedURL, configurationHash),
 	}
 	receipt, err := s.store.BeginReceipt(ctx, principal, project, request, s.now())
 	if err != nil {
 		return RegisterRemoteMCPResult{}, fmt.Errorf("begin direct remote registration receipt: %w", err)
 	}
 	if receipt.Status == receiptStatusPending {
-		receipt, err = s.store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: inspection.CanonicalURL, displayName: displayName})
+		receipt, err = s.store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: inspection.CanonicalURL, submittedURL: submittedURL, displayName: displayName})
 		if err != nil {
 			return RegisterRemoteMCPResult{}, fmt.Errorf("complete direct remote registration: %w", err)
 		}
@@ -629,8 +655,17 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 		return RegisterRemoteMCPResult{}, err
 	}
 	setupURL := ""
-	nextAction := "ready"
-	if inspection.RequiresDashboardSetup {
+	nextAction := nextActionReady
+	switch {
+	case connectivityCategory != "":
+		// The next step is to check the connection again, not to set up
+		// sign-in. The settings page is where the URL or sign-in is fixed.
+		nextAction = nextActionCheckConnection
+		setupURL, err = s.dashboardSettingsURL(ctx, principal, project, mcpID, "")
+		if err != nil {
+			return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote dashboard settings: %w", err)
+		}
+	case inspection.RequiresDashboardSetup:
 		nextAction = nextActionSecureDashboardSetup
 		// Attachment can set up the provider's client automatically, so the
 		// only step left is the user's sign-in, which the agent can connect in
@@ -650,16 +685,35 @@ func (s *RegistrationService) RegisterRemoteMCP(ctx context.Context, principal P
 			return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote dashboard setup: %w", err)
 		}
 	}
-	// Reuse leaves an existing server's name unchanged, so report that name
-	// rather than the one this request asked for.
-	if receipt.AlreadyRegistered {
+	remoteURL := inspection.CanonicalURL
+	// Reuse and replay leave the saved server's name and URL unchanged, so
+	// report those rather than the ones this request would have given it.
+	if receipt.AlreadyRegistered || receipt.Replayed {
 		displayName, err = s.store.ServerName(ctx, principal.OrganizationID, mcpID, displayName)
 		if err != nil {
 			return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote registration server name: %w", err)
 		}
+		savedURL, err := s.store.ServerRemoteURL(ctx, principal.OrganizationID, project.ID, mcpID)
+		if err != nil {
+			return RegisterRemoteMCPResult{}, fmt.Errorf("resolve direct remote registration server url: %w", err)
+		}
+		if savedURL != "" && savedURL != inspection.CanonicalURL {
+			remoteURL = savedURL
+			// The check passed at the redirect's destination. The server is used
+			// through its saved URL, where some redirects are refused, so its
+			// own readiness has to be checked.
+			if nextAction == nextActionReady {
+				nextAction = nextActionStartSetup
+			}
+		}
+	}
+	// Without the server's OAuth metadata, how its client is obtained is unknown.
+	automaticClientRegistration := ""
+	if connectivityCategory == "" {
+		automaticClientRegistration = automaticClientRegistrationFromInspection(inspection)
 	}
 	s.telemetry.Record(ctx, LifecycleEvent{Operation: "direct_remote_registration", Phase: "complete", Outcome: "succeeded", State: ""})
-	return RegisterRemoteMCPResult{Project: project, ServerName: displayName, RemoteURL: inspection.CanonicalURL, Receipt: receipt, MCPID: mcpID.String(), NextAction: nextAction, DashboardSetupURL: setupURL, AutomaticClientRegistration: automaticClientRegistrationFromInspection(inspection)}, nil
+	return RegisterRemoteMCPResult{Project: project, ServerName: displayName, RemoteURL: remoteURL, Receipt: receipt, MCPID: mcpID.String(), NextAction: nextAction, DashboardSetupURL: setupURL, AutomaticClientRegistration: automaticClientRegistration, ConnectivityCategory: connectivityCategory, ConnectivityWarning: warning}, nil
 }
 
 func (s *RegistrationService) RegisterCatalogMCP(ctx context.Context, principal Principal, input RegisterCatalogMCPInput) (RegisterCatalogMCPResult, error) {

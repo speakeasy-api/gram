@@ -17,7 +17,10 @@ var ErrCatalogConfigurationRejected = fmt.Errorf("platform mcp catalog configura
 type CatalogConfigurationValues map[string]string
 
 type resolvedCatalogConfiguration struct {
-	remoteURL           string
+	remoteURL string
+	// submittedURL is the URL the caller gave when a redirect led to remoteURL.
+	// A server already saved under either URL is the same server.
+	submittedURL        string
 	headers             []resolvedCatalogHeader
 	pendingSecretFields []CatalogConfigurationField
 	displayName         string

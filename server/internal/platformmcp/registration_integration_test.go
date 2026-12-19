@@ -1580,3 +1580,40 @@ func TestPlatformMCPInventorySearchIgnoresWithheldURLText(t *testing.T) {
 	rows := search(t, "cohort.example.test/mcp")
 	require.Len(t, rows, 1, "the URL before its query stays searchable")
 }
+
+func TestRegistrationReusesServerSavedUnderSubmittedURL(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_registration_submitted_url")
+	require.NoError(t, err)
+
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	store, err := NewRegistrationStore(conn)
+	require.NoError(t, err)
+	const submittedURL = "https://submitted.example.test/mcp"
+	register := func(key, remoteURL string) OperationReceipt {
+		request := CatalogRegistrationRequest{
+			ProjectSlug:      project.Slug,
+			SourceKind:       directRemoteSourceKind,
+			CatalogProvider:  directRemoteProviderKey,
+			CatalogReference: submittedURL,
+			IdempotencyKey:   key,
+			InputHash:        catalogRegistrationInputHash(project.Slug, directRemoteSourceKind, directRemoteProviderKey, submittedURL),
+		}
+		receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
+		require.NoError(t, err)
+		completed, err := store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: remoteURL, submittedURL: submittedURL, displayName: "Submitted"})
+		require.NoError(t, err)
+		return completed
+	}
+
+	saved := register("while-unreachable", submittedURL)
+	again := register("once-reachable", "https://redirected.example.test/mcp")
+
+	require.False(t, saved.AlreadyRegistered)
+	require.True(t, again.AlreadyRegistered)
+	require.Equal(t, saved.McpServerID, again.McpServerID)
+	savedURL, err := store.ServerRemoteURL(ctx, principal.OrganizationID, project.ID, again.McpServerID.UUID)
+	require.NoError(t, err)
+	require.Equal(t, submittedURL, savedURL)
+}
