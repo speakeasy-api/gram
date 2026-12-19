@@ -30,7 +30,15 @@ type GCSBlobStore struct {
 var _ BlobStore = (*GCSBlobStore)(nil)
 
 func NewGCSBlobStore(ctx context.Context, logger *slog.Logger, bucketURI string) (*GCSBlobStore, error) {
-	client, err := storage.NewGRPCClient(ctx)
+	// By default the gRPC client exports built-in gRPC client metrics (attempt
+	// and call latency, message sizes, and load balancer metrics) straight to
+	// Cloud Monitoring. Since OTel Go metric v1.48, grpc-go's bucket-less
+	// grpc.lb.wrr.endpoint_weights histogram gets a single unbounded bucket,
+	// which Cloud Monitoring rejects. Every rejection is reported through the
+	// global OTel error handler. No Datadog dashboards or monitors use these
+	// metrics, and GCS calls stay visible through APM spans and the
+	// server-side GCS metrics.
+	client, err := storage.NewGRPCClient(ctx, storage.WithDisabledClientMetrics())
 	if err != nil {
 		return nil, fmt.Errorf("create gcs client: %w", err)
 	}
