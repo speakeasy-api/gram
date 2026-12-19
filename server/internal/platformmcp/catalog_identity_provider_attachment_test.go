@@ -12,6 +12,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/oauth/registration"
+	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
@@ -124,10 +125,6 @@ func TestPublicClientOnlyDynamicRegistrationInspectorVersusAttachment(t *testing
 	t.Parallel()
 
 	metadata := map[string]any{"registration_endpoint": "https://issuer.example.com/register", "token_endpoint_auth_methods_supported": []any{"none"}}
-	discovery, attachable := directRemoteAutomaticRegistration(metadata)
-	require.Equal(t, oauthDiscoveryAvailableDCR, discovery)
-	require.False(t, attachable)
-
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		document := map[string]any{
@@ -142,6 +139,12 @@ func TestPublicClientOnlyDynamicRegistrationInspectorVersusAttachment(t *testing
 	defer server.Close()
 	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), nil)
 	require.NoError(t, err)
+	discovered, err := wellknown.IssuerDiscoverer{Caller: directRemoteIssuerDiscoveryCaller, Mode: wellknown.MergedIssuerDiscoveryMode, Client: nil, Policy: policy, Logger: testenv.NewLogger(t)}.Discover(t.Context(), server.URL)
+	require.NoError(t, err)
+	discovery, attachable := directRemoteAutomaticRegistration(discovered.Discovered())
+	require.Equal(t, oauthDiscoveryAvailableDCR, discovery)
+	require.False(t, attachable)
+
 	service := &CatalogIdentityProviderAttachmentService{policy: policy}
 
 	_, err = service.discoverSupportedIssuerMetadata(t.Context(), []string{server.URL})

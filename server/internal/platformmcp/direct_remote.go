@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -43,8 +44,11 @@ const (
 
 // oauth_discovery values for an endpoint that answered with an authentication
 // challenge. available_dcr and available_cimd name the automatic client
-// registration path its provider offers; available means the provider
-// advertises OAuth but neither path; incomplete means no usable metadata.
+// registration path its provider offers; available means the server names an
+// authorization server but neither path is known to work, including when that
+// server's metadata is unusable, cannot be reached or was left unread when the
+// inspection budget ran out; incomplete means no
+// authorization server was found.
 const (
 	oauthDiscoveryAvailableDCR  = "available_dcr"
 	oauthDiscoveryAvailableCIMD = "available_cimd"
@@ -97,11 +101,12 @@ type DirectRemoteInspector interface {
 // JSON and SSE responses to Streamable HTTP POST requests; standalone SSE is
 // intentionally not an admission path.
 type GuardianDirectRemoteInspector struct {
+	logger *slog.Logger
 	policy *guardian.Policy
 }
 
-func NewGuardianDirectRemoteInspector(policy *guardian.Policy) *GuardianDirectRemoteInspector {
-	return &GuardianDirectRemoteInspector{policy: policy}
+func NewGuardianDirectRemoteInspector(logger *slog.Logger, policy *guardian.Policy) *GuardianDirectRemoteInspector {
+	return &GuardianDirectRemoteInspector{logger: logger, policy: policy}
 }
 
 func (s *GuardianDirectRemoteInspector) Inspect(ctx context.Context, rawURL string) (DirectRemoteInspection, error) {
@@ -168,7 +173,7 @@ func (s *GuardianDirectRemoteInspector) inspect(ctx context.Context, rawURL stri
 	}
 	if err != nil {
 		if authenticationURL != "" {
-			oauthDiscovery, attachmentSupported, discoveryErr := directRemoteOAuthDiscovery(probeCtx, s.policy, client, authenticationURL)
+			oauthDiscovery, attachmentSupported, discoveryErr := directRemoteOAuthDiscovery(probeCtx, s.logger, client, authenticationURL)
 			if discoveryErr != nil {
 				return DirectRemoteInspection{}, sanitizedSetupFailure(discoveryErr)
 			}
@@ -479,86 +484,99 @@ func directRemoteProbeError(ctx context.Context, err error) error {
 	return setupFailure(SetupCategoryInvalidMCPResponse, ErrDirectRemoteRejected)
 }
 
-type directRemoteHTTPClient interface {
-	Do(*http.Request) (*http.Response, error)
-}
+// directRemoteIssuerDiscoveryCaller names direct remote inspection in issuer
+// discovery telemetry.
+const directRemoteIssuerDiscoveryCaller wellknown.IssuerDiscoveryCaller = "platform_mcp_direct_remote_inspection"
 
 // directRemoteOAuthDiscovery returns a safe discovery category or a sanitized
-// temporary failure. Metadata URLs are derived from the canonical resource or a
-// discovered issuer, rechecked with Guardian before egress, and charged to the
-// inspection response budget. The boolean reports whether attachment can use
-// the automatic registration path the category names.
-func directRemoteOAuthDiscovery(ctx context.Context, policy *guardian.Policy, client directRemoteHTTPClient, resourceURL string) (string, bool, error) {
-	available := false
+// temporary failure. Metadata is read through the discovery identity provider
+// attachment uses, so the category describes what attachment will find. client
+// must be the inspection's own: its transport checks every request with
+// Guardian and charges it to the inspection budget. The boolean reports whether
+// attachment can use the automatic registration path the category names.
+func directRemoteOAuthDiscovery(ctx context.Context, logger *slog.Logger, client wellknown.HTTPDoer, resourceURL string) (string, bool, error) {
+	resourceProbes := &directRemoteFaultRecorder{client: client, fault: false}
+	resource, _, err := wellknown.DiscoverProtectedResourceMetadataWithClient(ctx, resourceProbes, resourceURL)
+	if err != nil {
+		if setupCategoryFromError(err) == SetupCategoryTemporarilyUnavailable || resourceProbes.fault {
+			return "", false, setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable)
+		}
+		return oauthDiscoveryIncomplete, false, nil
+	}
+
+	issuerProbes := &directRemoteFaultRecorder{client: client, fault: false}
+	discoverer := wellknown.IssuerDiscoverer{
+		Caller: directRemoteIssuerDiscoveryCaller,
+		Mode:   wellknown.MergedIssuerDiscoveryMode,
+		Client: issuerProbes,
+		Policy: nil,
+		Logger: logger,
+	}
 	// A dynamic registration endpoint only the dashboard can use is kept as a
 	// fallback while later servers are checked, because attachment skips such
 	// a server and connects the first one it can use.
 	fallback := ""
-	for _, metadataURL := range directRemoteProtectedResourceMetadataURLs(resourceURL) {
-		metadata, status, err := directRemoteGetJSON(ctx, policy, client, metadataURL)
-		if transientDirectRemoteMetadataStatus(status) {
-			err = setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable)
+	named, available := false, false
+	for index, issuer := range resource.AuthorizationServers {
+		if index == directRemoteOAuthServerLimit {
+			break
 		}
-		if setupCategoryFromError(err) == SetupCategoryTemporarilyUnavailable {
-			if fallback != "" {
-				return fallback, false, nil
-			}
-			if available {
-				return oauthDiscoveryAvailable, false, nil
-			}
-			return "", false, err
-		}
-		if err != nil || status != http.StatusOK {
+		if strings.TrimSpace(issuer) == "" {
 			continue
 		}
-		servers, ok := metadata["authorization_servers"].([]any)
-		if !ok || len(servers) == 0 {
+		named = true
+		discovered, err := discoverer.Discover(ctx, issuer)
+		if err != nil {
 			continue
 		}
-		for index, server := range servers {
-			if index == directRemoteOAuthServerLimit {
-				break
-			}
-			issuer, ok := server.(string)
-			if !ok || issuer == "" {
-				continue
-			}
-			for _, authorizationMetadataURL := range directRemoteAuthorizationServerMetadataURLs(issuer) {
-				authorizationMetadata, status, err := directRemoteGetJSON(ctx, policy, client, authorizationMetadataURL)
-				if transientDirectRemoteMetadataStatus(status) {
-					err = setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable)
-				}
-				if setupCategoryFromError(err) == SetupCategoryTemporarilyUnavailable {
-					if fallback != "" {
-						return fallback, false, nil
-					}
-					if available {
-						return oauthDiscoveryAvailable, false, nil
-					}
-					return "", false, err
-				}
-				if err != nil || status != http.StatusOK {
-					continue
-				}
-				discovery, attachmentSupported := directRemoteAutomaticRegistration(authorizationMetadata)
-				if attachmentSupported {
-					return discovery, true, nil
-				}
-				if discovery != "" {
-					fallback = discovery
-					continue
-				}
-				available = true
-			}
+		metadata := discovered.Discovered()
+		if metadata.AuthorizationEndpoint == "" || metadata.TokenEndpoint == "" {
+			continue
+		}
+		available = true
+		discovery, attachmentSupported := directRemoteAutomaticRegistration(metadata)
+		if attachmentSupported {
+			return discovery, true, nil
+		}
+		if discovery != "" {
+			fallback = discovery
 		}
 	}
-	if fallback != "" {
+	switch {
+	case fallback != "":
 		return fallback, false, nil
-	}
-	if available {
+	case available:
 		return oauthDiscoveryAvailable, false, nil
+	case issuerProbes.fault:
+		return "", false, setupFailure(SetupCategoryTemporarilyUnavailable, ErrDirectRemoteUnavailable)
+	case named:
+		// Naming an authorization server is evidence of OAuth even when its
+		// metadata is unusable, unreachable or left unread. Incomplete would
+		// tell the caller to expect a static credential. Failing would block
+		// registration for good when the inspection budget ran out, because a
+		// retry has the same budget.
+		return oauthDiscoveryAvailable, false, nil
+	default:
+		return oauthDiscoveryIncomplete, false, nil
 	}
-	return oauthDiscoveryIncomplete, false, nil
+}
+
+// directRemoteFaultRecorder notes whether any metadata probe was answered with
+// a transient status. Discovery reports one error for several probes, so an
+// unreachable location can hide a later 503. A host that never answered is not
+// a fault: the MCP server itself is reachable, so an unreachable authorization
+// server must not block registering it.
+type directRemoteFaultRecorder struct {
+	client wellknown.HTTPDoer
+	fault  bool
+}
+
+func (r *directRemoteFaultRecorder) Do(req *http.Request) (*http.Response, error) {
+	resp, err := r.client.Do(req)
+	if err == nil && wellknown.TransientMetadataStatus(resp.StatusCode) {
+		r.fault = true
+	}
+	return resp, err
 }
 
 // directRemoteAutomaticRegistration names the automatic client registration
@@ -569,100 +587,17 @@ func directRemoteOAuthDiscovery(ctx context.Context, policy *guardian.Policy, cl
 // dynamic registration endpoint attachment cannot use still counts, since the
 // dashboard's automatic setup registers public clients through it; the boolean
 // is false only in that case, because attachment cannot connect it.
-func directRemoteAutomaticRegistration(metadata map[string]any) (string, bool) {
-	endpoint, _ := metadata["registration_endpoint"].(string)
-	supported, _ := metadata["client_id_metadata_document_supported"].(bool)
-	var methods []string
-	if advertised, ok := metadata["token_endpoint_auth_methods_supported"].([]any); ok {
-		methods = make([]string, 0, len(advertised))
-		for _, method := range advertised {
-			if name, ok := method.(string); ok {
-				methods = append(methods, name)
-			}
-		}
-	}
+func directRemoteAutomaticRegistration(metadata wellknown.DiscoveredIssuerMetadata) (string, bool) {
 	switch {
-	case attachmentCanUseDynamicRegistration(endpoint, methods):
+	case attachmentCanUseDynamicRegistration(metadata.RegistrationEndpoint, metadata.TokenEndpointAuthMethodsSupported):
 		return oauthDiscoveryAvailableDCR, true
-	case issuers.SupportsClientIDMetadataDocument(supported, methods):
+	case issuers.SupportsClientIDMetadataDocument(metadata.ClientIDMetadataDocumentSupported, metadata.TokenEndpointAuthMethodsSupported):
 		return oauthDiscoveryAvailableCIMD, true
-	case validDynamicClientRegistrationEndpoint(endpoint):
+	case validDynamicClientRegistrationEndpoint(metadata.RegistrationEndpoint):
 		return oauthDiscoveryAvailableDCR, false
 	default:
 		return "", false
 	}
-}
-
-func transientDirectRemoteMetadataStatus(status int) bool {
-	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status == http.StatusInternalServerError || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
-}
-
-func directRemoteProtectedResourceMetadataURLs(resourceURL string) []string {
-	parsed, err := url.Parse(resourceURL)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
-		return nil
-	}
-	origin := "https://" + parsed.Host
-	path := strings.TrimSuffix(parsed.EscapedPath(), "/")
-	if path == "" {
-		return []string{origin + "/.well-known/oauth-protected-resource"}
-	}
-	return []string{origin + "/.well-known/oauth-protected-resource" + path, origin + "/.well-known/oauth-protected-resource"}
-}
-
-// directRemoteAuthorizationServerMetadataURLs reuses the production issuer
-// discovery candidates. Query parameters identify the MCP endpoint and never
-// flow into metadata URLs.
-func directRemoteAuthorizationServerMetadataURLs(issuer string) []string {
-	parsed, err := url.Parse(issuer)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-		return nil
-	}
-	parsed.RawQuery = ""
-	parsed.ForceQuery = false
-	candidates, err := wellknown.IssuerMetadataProbeCandidates(parsed.String(), wellknown.MergedIssuerDiscoveryMode)
-	if err != nil {
-		return nil
-	}
-	return candidates
-}
-
-func directRemoteGetJSON(ctx context.Context, policy *guardian.Policy, client directRemoteHTTPClient, rawURL string) (map[string]any, int, error) {
-	if policy == nil || client == nil {
-		return nil, 0, ErrDirectRemoteUnavailable
-	}
-	canonicalURL, err := canonicalDirectRemoteURL(rawURL)
-	if err != nil {
-		return nil, 0, err
-	}
-	if _, err := policy.ValidateHTTPSURL(ctx, canonicalURL, guardian.WithInternalCatalog()); err != nil {
-		return nil, 0, ErrDirectRemoteRejected
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, canonicalURL, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer o11y.NoLogDefer(func() error { return resp.Body.Close() })
-	if resp.StatusCode != http.StatusOK {
-		return nil, resp.StatusCode, nil
-	}
-	if mediaType := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])); mediaType != "application/json" {
-		return nil, resp.StatusCode, ErrDirectRemoteRejected
-	}
-	payload, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, resp.StatusCode, ErrDirectRemoteRejected
-	}
-	var value map[string]any
-	if err := json.Unmarshal(payload, &value); err != nil {
-		return nil, resp.StatusCode, ErrDirectRemoteRejected
-	}
-	return value, resp.StatusCode, nil
 }
 
 func directRemoteInspection(canonicalURL string, toolNames []string, authentication, oauthDiscovery string, requiresDashboardSetup bool) DirectRemoteInspection {

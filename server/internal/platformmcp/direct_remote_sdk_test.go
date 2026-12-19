@@ -19,6 +19,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
 // directRemoteHTTPInspector exercises the production inspection with a TLS
@@ -44,7 +46,7 @@ func directRemoteHTTPFixture(t *testing.T, handler http.Handler) *directRemoteHT
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}
 	t.Cleanup(transport.CloseIdleConnections)
-	return &directRemoteHTTPInspector{inspector: NewGuardianDirectRemoteInspector(directRemoteTestPolicy(t)), transport: transport}
+	return &directRemoteHTTPInspector{inspector: NewGuardianDirectRemoteInspector(testenv.NewLogger(t), directRemoteTestPolicy(t)), transport: transport}
 }
 
 func directRemoteProtocolFixture(t *testing.T, mode string) (*directRemoteHTTPInspector, func() []string) {
@@ -77,7 +79,7 @@ func directRemoteProtocolFixture(t *testing.T, mode string) (*directRemoteHTTPIn
 				// OAuth advertised with neither automatic registration path.
 				_, _ = io.WriteString(w, `{"issuer":"https://remote.example.test","authorization_endpoint":"https://remote.example.test/authorize","token_endpoint":"https://remote.example.test/token","token_endpoint_auth_methods_supported":["client_secret_basic"]}`)
 			default:
-				_, _ = io.WriteString(w, `{"registration_endpoint":"https://remote.example.test/register"}`)
+				_, _ = io.WriteString(w, directRemoteIssuerDocument("https://remote.example.test", `"registration_endpoint":"https://remote.example.test/register"`))
 			}
 			return
 		}
@@ -278,7 +280,7 @@ func TestDirectRemoteSDKBodyReadDeadline(t *testing.T) {
 		defer cancel()
 		var requests atomic.Int32
 		inspector := &directRemoteHTTPInspector{
-			inspector: NewGuardianDirectRemoteInspector(directRemoteTestPolicy(t)),
+			inspector: NewGuardianDirectRemoteInspector(testenv.NewLogger(t), directRemoteTestPolicy(t)),
 			transport: directRemoteTestRoundTripper(func(r *http.Request) (*http.Response, error) {
 				requests.Add(1)
 				reader, writer := io.Pipe()
@@ -556,14 +558,14 @@ func TestDirectRemoteOAuthDiscoveryRecoversFromMetadataTransportFailure(t *testi
 		case "/.well-known/oauth-protected-resource":
 			return directRemoteTestResponse(r, http.StatusOK, `{"authorization_servers":["https://remote.example.test"]}`), nil
 		default:
-			return directRemoteTestResponse(r, http.StatusOK, `{"registration_endpoint":"https://remote.example.test/register"}`), nil
+			return directRemoteTestResponse(r, http.StatusOK, directRemoteIssuerDocument("https://remote.example.test", `"registration_endpoint":"https://remote.example.test/register"`)), nil
 		}
 	})}
 	client := clientWithDirectRemoteBudget(t, base, directRemoteResponseBudget{remaining: directRemoteProbeMaxBytes, requestsRemaining: directRemoteProbeMaxRequests})
-	discovery, _, err := directRemoteOAuthDiscovery(t.Context(), directRemoteTestPolicy(t), client, "https://remote.example.test/mcp")
+	discovery, _, err := directRemoteOAuthDiscovery(t.Context(), testenv.NewLogger(t), client, "https://remote.example.test/mcp")
 	require.NoError(t, err)
 	require.Equal(t, "available_dcr", discovery)
-	require.Equal(t, []string{"/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"}, requests)
+	require.Equal(t, []string{"/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"}, requests)
 }
 
 func TestDirectRemoteSDKSuccessfulFallbackDiscardsDiscoveryAuthentication(t *testing.T) {

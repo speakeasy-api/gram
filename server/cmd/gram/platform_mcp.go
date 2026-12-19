@@ -904,7 +904,7 @@ func configurePlatformMCP(ctx context.Context, config platformMCPConfig) (Assist
 	}
 	shadowReviewLinks := platformmcp.NewShadowMCPReviewLinkService(config.DashboardURL, platformmcp.NewPostgresOrganizationSlugResolver(config.DB))
 	registrations := platformmcp.NewRegistrationService(catalog, registrationGate, store).
-		WithDirectRemoteInspector(platformmcp.NewGuardianDirectRemoteInspector(config.GuardianPolicy)).
+		WithDirectRemoteInspector(platformmcp.NewGuardianDirectRemoteInspector(config.Logger, config.GuardianPolicy)).
 		WithLifecycleMetadata(lifecycleMetadata).
 		WithLifecycleVisibility(lifecycleVisibility).
 		WithOperationBudgets(budgets).

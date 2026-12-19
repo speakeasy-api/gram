@@ -164,6 +164,20 @@ func (e *ProtectedResourceDiscoveryError) UserMessage() string {
 // Redirects are followed only to https URLs without userinfo whose host the
 // policy accepts, up to [DiscoveryMaxRedirects] hops.
 //
+// The document may come from the origin-style fallback, so callers using its
+// contents must check ValidForResource.
+func DiscoverProtectedResourceMetadata(ctx context.Context, policy *guardian.Policy, resourceURL string) (OAuthProtectedResourceMetadata, []string, error) {
+	return DiscoverProtectedResourceMetadataWithClient(ctx, policy.Client(
+		guardian.WithInternalCatalog(),
+		guardian.WithCheckRedirect(policy.HTTPSRedirectPolicy(DiscoveryMaxRedirects, guardian.WithInternalCatalog())),
+	), resourceURL)
+}
+
+// DiscoverProtectedResourceMetadataWithClient is
+// [DiscoverProtectedResourceMetadata] over a client the caller owns, such as
+// one with its own request and byte budget. The client must enforce the
+// outbound network policy and its own redirect rules on every request.
+//
 // RFC 9728 §3.1 derives the well-known URL from the resource identifier,
 // inserting the well-known path before the resource path. For diagnostics,
 // this helper also tries an origin-style fallback after any path-style failure.
@@ -171,7 +185,7 @@ func (e *ProtectedResourceDiscoveryError) UserMessage() string {
 // callers using its contents must check ValidForResource. The whole sequence
 // shares a single
 // discoverProtectedResourceTimeout budget.
-func DiscoverProtectedResourceMetadata(ctx context.Context, policy *guardian.Policy, resourceURL string) (OAuthProtectedResourceMetadata, []string, error) {
+func DiscoverProtectedResourceMetadataWithClient(ctx context.Context, client HTTPDoer, resourceURL string) (OAuthProtectedResourceMetadata, []string, error) {
 	candidates, err := protectedResourceProbeCandidates(resourceURL)
 	if err != nil {
 		return OAuthProtectedResourceMetadata{}, nil, &ProtectedResourceDiscoveryError{
@@ -184,11 +198,6 @@ func DiscoverProtectedResourceMetadata(ctx context.Context, policy *guardian.Pol
 
 	reqCtx, cancel := context.WithTimeout(ctx, discoverProtectedResourceTimeout)
 	defer cancel()
-
-	client := policy.Client(
-		guardian.WithInternalCatalog(),
-		guardian.WithCheckRedirect(policy.HTTPSRedirectPolicy(DiscoveryMaxRedirects, guardian.WithInternalCatalog())),
-	)
 
 	var lastErr *ProtectedResourceDiscoveryError
 	earlierFault := false
@@ -218,7 +227,7 @@ func DiscoverProtectedResourceMetadata(ctx context.Context, policy *guardian.Pol
 // returns either the decoded metadata or a typed error annotated with the
 // upstream URL and status. The caller is responsible for the timeout context
 // and for any retry/fallback logic; this helper does one HTTP round trip.
-func attemptProtectedResourceProbe(ctx context.Context, client *guardian.HTTPClient, probeURL string) (OAuthProtectedResourceMetadata, *ProtectedResourceDiscoveryError) {
+func attemptProtectedResourceProbe(ctx context.Context, client HTTPDoer, probeURL string) (OAuthProtectedResourceMetadata, *ProtectedResourceDiscoveryError) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
 	if err != nil {
 		return OAuthProtectedResourceMetadata{}, &ProtectedResourceDiscoveryError{

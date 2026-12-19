@@ -595,6 +595,13 @@ func RetainableIssuerDocument(raw []byte) []byte {
 	return raw
 }
 
+// TransientMetadataStatus reports whether an HTTP status answering a metadata
+// probe says the upstream is overloaded or failing, so a retry may succeed: 429
+// and every 5xx.
+func TransientMetadataStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+}
+
 // Transient reports whether the probe failed in a way that says nothing about
 // whether a document exists there, under the failure rule of the mode it ran
 // with. A false result means nothing usable is published at that location.
@@ -608,7 +615,7 @@ func (e *IssuerDiscoveryError) Transient() bool {
 		if e.definitive {
 			return false
 		}
-		return e.Status == 0 || e.Status >= http.StatusInternalServerError || e.Status == http.StatusTooManyRequests
+		return e.Status == 0 || TransientMetadataStatus(e.Status)
 	default:
 		return true
 	}
