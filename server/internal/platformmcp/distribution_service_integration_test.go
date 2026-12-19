@@ -453,6 +453,68 @@ func TestDistributeToolSharesTheNamedServer(t *testing.T) {
 	require.Equal(t, "mcp_not_found", decodeDistributionRefusal(t, err).Code)
 }
 
+// Servers shared from one project into one plugin each keep their own name.
+func TestDistributionServiceNamesMembershipsAfterTheirServers(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_distribution_names")
+	require.NoError(t, err)
+
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	store, err := NewRegistrationStore(conn)
+	require.NoError(t, err)
+	plugin, err := pluginsrepo.New(conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{OrganizationID: principal.OrganizationID, ProjectID: project.ID})
+	require.NoError(t, err)
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
+
+	for reference, name := range map[string]string{"issues-fixture": "Issue Tracker", "wiki-fixture": "Team Wiki"} {
+		request := registrationRequest(project, reference, reference+"-key")
+		receipt, err := store.BeginReceipt(ctx, principal, project, request, time.Now().UTC())
+		require.NoError(t, err)
+		receipt, err = store.CompleteRegistration(ctx, principal, project, request, receipt, resolvedCatalogConfiguration{remoteURL: "https://" + reference + ".invalid/mcp", displayName: name})
+		require.NoError(t, err)
+
+		_, err = service.Distribute(liveServerCallContext(ctx, principal), principal, DistributionInput{ProjectSlug: project.Slug, MCPServerID: receipt.McpServerID.UUID, Plugin: plugin.Slug})
+		require.NoError(t, err)
+		live, err := pluginsrepo.New(conn).GetPluginServerByBackend(ctx, pluginsrepo.GetPluginServerByBackendParams{
+			PluginID: plugin.ID, ProjectID: project.ID, OrganizationID: principal.OrganizationID, McpServerID: receipt.McpServerID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, name, live.DisplayName)
+	}
+}
+
+// A server with neither a name nor a slug is refused, not given a made-up name.
+func TestDistributeToolRefusesAnUnnamedServer(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	conn, err := platformMCPInfra.CloneTestDatabase(t, "platform_mcp_distribution_unnamed")
+	require.NoError(t, err)
+
+	principal, project := seedRegistrationLifecycle(t, ctx, conn)
+	plugin, err := pluginsrepo.New(conn).CreateDefaultPlugin(ctx, pluginsrepo.CreateDefaultPluginParams{OrganizationID: principal.OrganizationID, ProjectID: project.ID})
+	require.NoError(t, err)
+	fixtures := testrepo.New(conn)
+	toolsetID, err := fixtures.CreateToolsetFixture(ctx, testrepo.CreateToolsetFixtureParams{ID: uuid.New(), OrganizationID: principal.OrganizationID, ProjectID: project.ID, Name: "Backing toolset", Slug: "backing-toolset"})
+	require.NoError(t, err)
+	serverID, err := fixtures.CreateRemoteMCPServerFixture(ctx, testrepo.CreateRemoteMCPServerFixtureParams{ID: uuid.New(), ProjectID: project.ID, ToolsetID: conv.ToNullUUID(toolsetID), Visibility: "private"})
+	require.NoError(t, err)
+
+	service := NewDistributionService(conn, nil, testExistingPluginAttacher(), func(context.Context, uuid.UUID, string, string) error { return nil }, testPluginTargets(conn)).WithDistributionAdmission(admission.NewGuard()).WithAdministratorAuthorization(testAuthzEngine(t, conn))
+	reg := newRegistrar(mcp.NewServer(&mcp.Implementation{Name: "platform-mcp-test"}, nil))
+	registerDistributionTools(reg, service)
+
+	_, err = descriptorByName(t, reg, "distribute_mcp_to_plugin").Invoke(liveServerCallContext(ctx, principal), json.RawMessage(`{"project_slug":"`+project.Slug+`","mcp_id":"`+serverID.String()+`","plugin":"`+plugin.ID.String()+`"}`))
+	require.Equal(t, "mcp_unnamed", decodeDistributionRefusal(t, err).Code)
+
+	_, err = pluginsrepo.New(conn).GetPluginServerByBackend(ctx, pluginsrepo.GetPluginServerByBackendParams{
+		PluginID: plugin.ID, ProjectID: project.ID, OrganizationID: principal.OrganizationID, McpServerID: conv.ToNullUUID(serverID),
+	})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+}
+
 // decodeDistributionRefusal reads the refusal JSON that Invoke surfaces as the
 // error of a refused tool call.
 func decodeDistributionRefusal(t *testing.T, err error) distributionErrorResult {

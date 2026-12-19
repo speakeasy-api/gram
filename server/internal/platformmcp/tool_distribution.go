@@ -112,6 +112,8 @@ func distributionToolError(err error, server string) (*mcp.CallToolResult, bool)
 		result = distributionErrorResult{Code: "mcp_not_found", Message: "No MCP server in that project has that ID. Find the server with find_mcp in that project and name it by its ID; nothing is picked by default."}
 	case errors.Is(err, ErrDistributionMCPDisabled):
 		result = distributionErrorResult{Code: "mcp_disabled", Message: mcpServerSubject(server) + " is disabled, so nobody the plugin reaches would get it. Enable it in the dashboard first, then share it."}
+	case errors.Is(err, ErrDistributionMCPUnnamed):
+		result = distributionErrorResult{Code: "mcp_unnamed", Message: "This MCP server has no name or slug, so there is nothing to call it in the plugin. Give it a name in the dashboard first, then share it."}
 	case errors.Is(err, ErrPluginNotFound):
 		result = distributionErrorResult{Code: "not_found", Message: "No plugin in this project has that exact name. List the project's plugins with list_plugins and name one of them; nothing is picked by default."}
 	case errors.Is(err, ErrPluginAmbiguous):

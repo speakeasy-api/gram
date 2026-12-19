@@ -31,6 +31,7 @@ var (
 	ErrDistributionInvalid                = errors.New("invalid platform mcp distribution input")
 	ErrDistributionConflict               = errors.New("platform mcp distribution changed concurrently")
 	ErrDistributionMCPDisabled            = errors.New("platform mcp distribution mcp server is disabled")
+	ErrDistributionMCPUnnamed             = errors.New("platform mcp distribution mcp server has no name or slug")
 	ErrDistributionTargetUnavailable      = errors.New("platform mcp distribution target is unavailable")
 	ErrDistributionBlockedPendingApproval = errors.New("platform mcp distribution blocked by Shadow MCP approval enforcement")
 	ErrDistributionAdmissionUnavailable   = errors.New("platform mcp distribution admission unavailable")
@@ -246,6 +247,11 @@ func (s *DistributionService) Distribute(ctx context.Context, principal Principa
 	if target.McpServerDisabled {
 		return Distribution{}, ErrDistributionMCPDisabled
 	}
+	// The plugin membership takes the server's own name, which generated
+	// packages show in each client. There is nothing to call an unnamed server.
+	if target.McpServerName == "" {
+		return Distribution{}, ErrDistributionMCPUnnamed
+	}
 	plugin, err := s.resolvePlugin(ctx, tx, principal, target.ProjectID, input.Plugin)
 	if err != nil {
 		return Distribution{}, err
@@ -266,7 +272,7 @@ func (s *DistributionService) Distribute(ctx context.Context, principal Principa
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		pluginServerID, attached, err := s.attach(ctx, tx, distributionAuthContext(principal), principal.OrganizationID, target.ProjectID, plugin.ID, target.McpServerID, distributionDisplayName(target))
+		pluginServerID, attached, err := s.attach(ctx, tx, distributionAuthContext(principal), principal.OrganizationID, target.ProjectID, plugin.ID, target.McpServerID, target.McpServerName)
 		if err != nil {
 			return Distribution{}, fmt.Errorf("attach platform mcp to existing plugin: %w", err)
 		}
@@ -376,13 +382,6 @@ func (s *DistributionService) administratorWriteContext(ctx context.Context, pri
 		return ctx, fmt.Errorf("%w: %w", ErrDistributionAdmissionUnavailable, err)
 	}
 	return ctx, nil
-}
-
-func distributionDisplayName(target repo.GetPlatformMCPDistributionTargetByServerRow) string {
-	if target.ProjectName != "" {
-		return target.ProjectName + " MCP"
-	}
-	return "Platform MCP"
 }
 
 // resolvePlugin resolves the exact plugin a distribution names, by the same
