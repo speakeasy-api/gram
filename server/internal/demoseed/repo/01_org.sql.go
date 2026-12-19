@@ -372,16 +372,6 @@ func (q *Queries) OrgDeletePlatformMCPServerReadiness(ctx context.Context, orgID
 	return err
 }
 
-const orgDeletePlatformMCPSetupHandoffs = `-- name: OrgDeletePlatformMCPSetupHandoffs :exec
-DELETE FROM platform_mcp_setup_handoffs
-  WHERE organization_id = $1::text AND project_id IN (SELECT id FROM projects WHERE organization_id = $1::text)
-`
-
-func (q *Queries) OrgDeletePlatformMCPSetupHandoffs(ctx context.Context, orgID string) error {
-	_, err := q.db.Exec(ctx, orgDeletePlatformMCPSetupHandoffs, orgID)
-	return err
-}
-
 const orgDeletePluginServers = `-- name: OrgDeletePluginServers :exec
 DELETE FROM plugin_servers WHERE plugin_id IN
   (SELECT id FROM plugins

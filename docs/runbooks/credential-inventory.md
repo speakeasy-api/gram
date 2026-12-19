@@ -134,17 +134,17 @@ Source: [`upstream-oauth`](../../server/internal/remotesessions/queries.sql)
 
 **EMA credentials:** The resource authorization server issues the vendor access token. The provider discriminator identifies the trust path, not who issued the token. Internal [issuer disable and compromised rotation](../../server/internal/internalsessionissuers/impl.go) trigger a best-effort [local purge](../../server/internal/internalsessionissuers/token_purge.go) for the Speakeasy trust path. It clears both ciphertext columns, including on retired rows, but excludes external-provider slots. Neither that purge nor [individual slot retirement](../../server/internal/remotesessions/queries.sql) revokes the vendor token. During planned shutdown, block tenant use without triggering the purge until any immediate authorized vendor action needing the token is attempted. If emergency containment already purged it, record vendor denial as unknown unless independently confirmed. Count both ciphertext columns separately by provider; issuer operation success is not proof the purge succeeded.
 
-### First-party MCP OAuth and setup handoffs
+### First-party MCP OAuth
 
 Source: [`platform-mcp`](../../server/internal/platformmcp)
 
-**Owner and storage:** O/Pj connections; client secrets, authorization codes, refresh and handoff **H**, PKCE challenge and session JTI capability metadata. Stores: `platform_mcp_oauth_clients`, `platform_mcp_authorization_grants`, `platform_mcp_sessions`, `platform_mcp_setup_handoffs`.
+**Owner and storage:** O/Pj connections; client secrets, authorization codes and refresh **H**, PKCE challenge and session JTI capability metadata. Stores: `platform_mcp_oauth_clients`, `platform_mcp_authorization_grants`, `platform_mcp_sessions`. The retired `platform_mcp_setup_handoffs` table (handoff **H**) has no reader or writer left and is being dropped; older deployments/backups may still contain it.
 
-**Readers and copies:** Platform MCP OAuth/session/setup handlers, browser handoff and client access tokens.
+**Readers and copies:** Platform MCP OAuth/session handlers and client access tokens.
 
-**Revocation and erasure:** Revocation, rotation, expiry, redemption and invalidation flags retain hashes/capability records (**T**). Invalidate connection generation and outstanding codes/sessions/handoffs; erase owned hashes across generations. The [client registry](../../server/internal/platformmcp/queries.sql) is global, outside tenant erasure. Client-wide revocation affects connections across organizations. Seeing only one tenant in a connection inventory does not establish ownership. Preserve the registration and verify another organization’s connections using it are unaffected.
+**Revocation and erasure:** Revocation, rotation, expiry, redemption and invalidation flags retain hashes/capability records (**T**). Invalidate connection generation and outstanding codes/sessions; erase owned hashes across generations. The [client registry](../../server/internal/platformmcp/queries.sql) is global, outside tenant erasure. Client-wide revocation affects connections across organizations. Seeing only one tenant in a connection inventory does not establish ownership. Preserve the registration and verify another organization’s connections using it are unaffected.
 
-**Verify:** Deny code redemption, token refresh, old bearer and setup handoff; count old/replaced/consumed records, not just open flows.
+**Verify:** Deny code redemption, token refresh and old bearer; count old/replaced/consumed records, not just open flows.
 
 ### Staff OAuth and connections
 

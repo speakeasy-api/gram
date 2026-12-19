@@ -84,7 +84,7 @@ var (
 	OrganizationWebhooksV1                 = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.organization_webhooks_event_v1", "Emitted when changes to organization webhooks are made")
 	OtelDestinationV1                      = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.otel_destination_event_v1", "Emitted when changes to OTEL destinations are made")
 	OtelForwardingV1                       = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.otel_forwarding_event_v1", "Emitted when changes to OTEL forwarding configs are made")
-	PlatformMcpRegistrationV1              = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.platform_mcp_registration_event_v1", "Emitted when Platform MCP catalog registrations converge private components")
+	PlatformMcpRegistrationV1              = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.platform_mcp_registration_event_v1", "Emitted when Platform MCP catalog registrations converge private components") // Deprecated: the Platform MCP setup record is gone and nothing emits this; it stays registered so the catalog keeps the event type.
 	PlatformMcpDiagnosticsV1               = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.platform_mcp_diagnostics_event_v1", "Emitted when a Platform MCP diagnostic reads an individual subject's status")
 	UnproxiedMcpServerV1                   = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.unproxied_mcp_server_event_v1", "Emitted when changes to unproxied MCP servers are made")
 	PluginV1                               = outbox.NewEventDef[AuditLogCreatedPayloadV1]("audit_log.plugin_event_v1", "Emitted when changes to plugins are made")

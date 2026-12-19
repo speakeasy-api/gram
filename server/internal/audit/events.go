@@ -67,7 +67,6 @@ const (
 	subjectTypeOrganizationEncryptionConfig     subjectType = "organization_encryption_config"
 	subjectTypeOrganizationEncryptionTransition subjectType = "organization_encryption_transition"
 	subjectTypeOrganizationInvite               subjectType = "organization_invitation"
-	subjectTypePlatformMcpRegistration          subjectType = "platform_mcp_registration"
 	subjectTypeTeamMemory                       subjectType = "team_memory"
 	subjectTypeUnproxiedMcpServer               subjectType = "unproxied_mcp_server"
 	subjectTypePlugin                           subjectType = "plugin"

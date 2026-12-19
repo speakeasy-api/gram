@@ -254,7 +254,6 @@ export const AUDIT_ACTIONS = [
   "otel_destination:update",
   "platform-mcp-diagnostics:attribution_read",
   "platform-mcp-diagnostics:user_status_read",
-  "platform-mcp-registration:create",
   "plugin-repository:bind",
   "plugin-repository:replace",
   "plugin-repository:reprovision",
@@ -923,9 +922,6 @@ export function staticActionPhrase(action: AuditAction): string {
       return "read usage attribution for";
     case "platform-mcp-diagnostics:user_status_read":
       return "read a user's status on";
-
-    case "platform-mcp-registration:create":
-      return "registered platform MCP server";
 
     case "plugin-repository:bind":
       return "bound plugin repository";

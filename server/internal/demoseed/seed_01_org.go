@@ -153,9 +153,6 @@ func (s *seeder) orgPurge(ctx context.Context) error {
 		{"delete platform mcp operation receipts", func() error {
 			return s.q.OrgDeletePlatformMCPOperationReceipts(ctx, org)
 		}},
-		{"delete platform mcp setup handoffs", func() error {
-			return s.q.OrgDeletePlatformMCPSetupHandoffs(ctx, org)
-		}},
 		{"delete platform mcp server readiness", func() error {
 			return s.q.OrgDeletePlatformMCPServerReadiness(ctx, org)
 		}},

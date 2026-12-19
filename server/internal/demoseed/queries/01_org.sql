@@ -110,10 +110,6 @@ DELETE FROM platform_mcp_feedback
 DELETE FROM platform_mcp_operation_receipts
   WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
 
--- name: OrgDeletePlatformMCPSetupHandoffs :exec
-DELETE FROM platform_mcp_setup_handoffs
-  WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
-
 -- name: OrgDeletePlatformMCPServerReadiness :exec
 DELETE FROM platform_mcp_server_readiness
   WHERE organization_id = @org_id::text AND project_id IN (SELECT id FROM projects WHERE organization_id = @org_id::text);
