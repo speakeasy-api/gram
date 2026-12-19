@@ -29,10 +29,11 @@ type BackfillPage struct {
 	After uuid.UUID
 
 	// Passed is how many messages the page covered. Those neither Sealed nor
-	// Unsealable keep their body only in their transcript.
+	// Unsealable already had a transcript that matches their row, or keep
+	// their body only in their transcript.
 	Passed int
 
-	// Sealed is how many messages the page sealed from their row.
+	// Sealed is how many transcripts the page wrote from their row.
 	Sealed int
 
 	// Unsealable is how many messages the page left alone because their chat
@@ -154,10 +155,13 @@ func (s *Store) requireOwned(ctx context.Context, organizationID string, project
 }
 
 // Backfill is for shadow-mode projects. It commits a whole bounded page or
-// returns no progress. It passes messages in ID order and reseals each one from
-// its plaintext row, even one with a current transcript: that clears a legacy
-// source_hash and repairs a transcript left stale by a write that bypassed the
-// application, or that ran while the project was out of shadow mode. Messages
+// returns no progress. It passes messages in ID order and reseals from its
+// plaintext row each one without a transcript that matches the row: that
+// clears a legacy source_hash and repairs a transcript left stale by a write
+// that bypassed the application, or that ran while the project was out of
+// shadow mode. A message whose transcript already matches keeps it, and its row
+// is written only to repair wrong metadata, so running it again over sealed
+// messages writes nothing. Messages
 // written meanwhile are sealed by their own write, so one sweep from the zero
 // cursor covers the project. Sweeps over separate ID ranges can run at once:
 // each page locks only its own messages.
@@ -203,7 +207,7 @@ func (s *Store) Backfill(ctx context.Context, organizationID string, projectID, 
 	defer o11y.NoLogDefer(func() error { return tx.Rollback(ctx) })
 
 	// A message deleted since it was listed needs no transcript.
-	page.Sealed, err = s.reseal(ctx, tx, organizationID, projectID, ids, skipMissing)
+	page.Sealed, err = s.reseal(ctx, tx, organizationID, projectID, ids, skipMissing, keepMatching)
 	if err != nil {
 		return BackfillPage{}, err
 	}

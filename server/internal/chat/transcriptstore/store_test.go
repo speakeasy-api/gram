@@ -267,7 +267,7 @@ func TestBoundedResumableBackfillAndProgress(t *testing.T) {
 	require.Equal(t, BackfillPage{After: second.After}, empty)
 	sweep, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 500)
 	require.NoError(t, err)
-	require.Equal(t, BackfillPage{After: ids[2], Passed: 4, Sealed: 4}, sweep)
+	require.Equal(t, BackfillPage{After: ids[2], Passed: 4, Sealed: 1}, sweep, "only the message without a transcript is sealed")
 	for _, limit := range []int32{0, -1, MaxBackfillPage + 1} {
 		_, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, limit)
 		require.ErrorIs(t, err, ErrInvalid)
@@ -409,6 +409,124 @@ func TestLegacySourceHashTranscripts(t *testing.T) {
 	hashed, err := fixtures.CopySourceHashIsSet(ctx, id)
 	require.NoError(t, err)
 	require.False(t, hashed, "resealing clears the legacy hash")
+}
+
+func TestBackfillSkipsCurrentTranscripts(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	first, second := uuid.New(), uuid.New()
+	f.add(t, first)
+	f.add(t, second)
+
+	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.Equal(t, 2, page.Sealed)
+	before := map[uuid.UUID]string{}
+	for _, id := range []uuid.UUID{first, second} {
+		before[id], err = fixturerepo.New(f.db).Ciphertext(t.Context(), id, f.project, f.org)
+		require.NoError(t, err)
+	}
+
+	page, err = f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.Equal(t, 2, page.Passed)
+	require.Zero(t, page.Sealed, "a second run over sealed messages writes nothing")
+	for id, ciphertext := range before {
+		after, err := fixturerepo.New(f.db).Ciphertext(t.Context(), id, f.project, f.org)
+		require.NoError(t, err)
+		require.Equal(t, ciphertext, after, "the transcript is left as it was")
+	}
+}
+
+func TestBackfillResealsStaleAndUnreadableTranscripts(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	stale, unreadable, current := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{stale, unreadable, current} {
+		f.add(t, id)
+	}
+	f.capture(t, stale, unreadable, current)
+	_, err := fixturerepo.New(f.db).ChangeContent(t.Context(), stale, project(f.project))
+	require.NoError(t, err)
+	_, err = fixturerepo.New(f.db).ReplaceCiphertext(t.Context(), "not a ciphertext", unreadable, f.project, f.org)
+	require.NoError(t, err)
+
+	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.Equal(t, 3, page.Passed)
+	require.Equal(t, 2, page.Sealed, "the stale and the unreadable transcripts are resealed, the current one is not")
+	opened, err := f.store.Load(t.Context(), f.org, f.project, stale)
+	require.NoError(t, err)
+	require.Equal(t, "changed", opened.Content)
+	_, err = f.store.Load(t.Context(), f.org, f.project, unreadable)
+	require.NoError(t, err)
+}
+
+// A backfill decides whether a transcript matches only once it holds the
+// message lock, so a write that bypasses the application and is still in
+// flight is resealed after it commits, not skipped from the old row.
+func TestBackfillWaitsForAnInFlightWriteBeforeKeepingATranscript(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	id := uuid.New()
+	f.add(t, id)
+	f.capture(t, id)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	write, err := f.db.Begin(ctx) //nolint:glint // notestingrawsql: caller-owned transaction holds the message lock while the backfill runs; fixture data uses generated queries.
+	require.NoError(t, err)
+	defer func() { _ = write.Rollback(ctx) }()
+	_, err = fixturerepo.New(write).ChangeContent(ctx, id, project(f.project))
+	require.NoError(t, err)
+
+	type result struct {
+		page BackfillPage
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		page, err := f.store.Backfill(ctx, f.org, f.project, uuid.Nil, uuid.Nil, 500)
+		done <- result{page: page, err: err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := f.db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting) //nolint:glint // notestingrawsql: observes the lock wait to order the two transactions deterministically.
+		return err == nil && waiting > 0
+	}, 5*time.Second, 10*time.Millisecond, "the backfill waits for the message lock")
+	require.NoError(t, write.Commit(ctx))
+
+	got := <-done
+	require.NoError(t, got.err)
+	require.Equal(t, 1, got.page.Sealed, "the transcript is resealed from the committed row")
+	opened, err := f.store.Load(ctx, f.org, f.project, id)
+	require.NoError(t, err)
+	require.Equal(t, "changed", opened.Content)
+}
+
+func TestBackfillRepairsMetadataOfAMatchingTranscript(t *testing.T) {
+	t.Parallel()
+	f := setup(t, true)
+	id := uuid.New()
+	f.add(t, id)
+	f.capture(t, id)
+	want, err := fixturerepo.New(f.db).MessageMetadata(t.Context(), id)
+	require.NoError(t, err)
+	require.Positive(t, want.ContentBytes.Int32)
+	_, err = fixturerepo.New(f.db).SetContentBytes(t.Context(), pgtype.Int4{Int32: 0, Valid: true}, id, project(f.project))
+	require.NoError(t, err)
+	ciphertext, err := fixturerepo.New(f.db).Ciphertext(t.Context(), id, f.project, f.org)
+	require.NoError(t, err)
+
+	page, err := f.store.Backfill(t.Context(), f.org, f.project, uuid.Nil, uuid.Nil, 500)
+	require.NoError(t, err)
+	require.Zero(t, page.Sealed, "the matching transcript is kept")
+	got, err := fixturerepo.New(f.db).MessageMetadata(t.Context(), id)
+	require.NoError(t, err)
+	require.Equal(t, want, got, "the metadata is repaired")
+	after, err := fixturerepo.New(f.db).Ciphertext(t.Context(), id, f.project, f.org)
+	require.NoError(t, err)
+	require.Equal(t, ciphertext, after)
 }
 
 func TestBackfillRollsBackEarlierSuccessfulCopies(t *testing.T) {

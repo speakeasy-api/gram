@@ -35,6 +35,19 @@ ORDER BY m.id
 FOR NO KEY UPDATE OF m
 FOR KEY SHARE OF c, p;
 
+-- name: CurrentCiphertexts :many
+-- The ciphertexts of the current-format transcripts of a batch of messages,
+-- which a backfill compares with what it would seal. Take it only after
+-- LockChatMessages has locked the messages: every writer locks a message
+-- before its transcript, so the transcripts cannot change meanwhile. The
+-- tenant columns are compared with IS NOT DISTINCT FROM for the reason
+-- LockChatMessages gives: the lookup must go through the primary key.
+SELECT message_id, ciphertext FROM chat_message_transcripts
+WHERE message_id = ANY(@message_ids::uuid[])
+  AND project_id IS NOT DISTINCT FROM @project_id::uuid
+  AND organization_id IS NOT DISTINCT FROM @organization_id::text
+  AND source_hash IS NULL;
+
 -- name: CurrentCiphertext :one
 -- The transcript an update decrypts and changes, locked until the transaction
 -- ends. Take it only after LockChatMessage has locked the message. A legacy transcript

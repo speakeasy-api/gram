@@ -131,7 +131,7 @@ func (s *Store) ResealChatMessages(ctx context.Context, db repo.DBTX, organizati
 	ids := slices.Clone(messageIDs)
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	ids = slices.Compact(ids)
-	_, err := s.reseal(ctx, db, organizationID, projectID, ids, failOnMissing)
+	_, err := s.reseal(ctx, db, organizationID, projectID, ids, failOnMissing, rewriteMatching)
 	return err
 }
 
@@ -144,10 +144,20 @@ const (
 	skipMissing   missingMessages = true
 )
 
+// matchingTranscripts is what a reseal does about a message whose transcript
+// already holds what the reseal would write.
+type matchingTranscripts bool
+
+const (
+	rewriteMatching matchingTranscripts = false
+	keepMatching    matchingTranscripts = true
+)
+
 // reseal is ResealChatMessages for messageIDs without duplicates. It reports
-// how many messages it resealed; the others keep their body only in their
-// transcript, or are missing.
-func (s *Store) reseal(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, messageIDs []uuid.UUID, missing missingMessages) (resealed int, err error) {
+// how many transcripts it wrote; the other messages keep their body only in
+// their transcript, are missing, or with keepMatching, already have a
+// transcript that matches their row.
+func (s *Store) reseal(ctx context.Context, db repo.DBTX, organizationID string, projectID uuid.UUID, messageIDs []uuid.UUID, missing missingMessages, matching matchingTranscripts) (resealed int, err error) {
 	if len(messageIDs) == 0 {
 		return 0, nil
 	}
@@ -182,16 +192,58 @@ func (s *Store) reseal(ctx context.Context, db repo.DBTX, organizationID string,
 	if err != nil {
 		return 0, err
 	}
-	if err := p.resealLocked(ctx, rows, writes); err != nil {
+	keep := map[uuid.UUID]bool{}
+	if matching == keepMatching {
+		keep, err = p.matching(ctx, rows, writes)
+		if err != nil {
+			return 0, err
+		}
+	}
+	resealed, err = p.resealLocked(ctx, rows, writes, keep)
+	if err != nil {
 		return 0, err
 	}
-	span.wrote(len(rows))
-	return len(rows), nil
+	span.wrote(resealed)
+	return resealed, nil
 }
 
-// resealLocked writes the metadata and transcripts of locked rows whose
-// protected fields are already in place.
-func (p *protector) resealLocked(ctx context.Context, rows []repo.ChatMessage, writes []write) error {
+// matching reports which locked rows already have a current-format transcript
+// that decrypts to what writes would seal. One that cannot be decrypted does
+// not match, so the reseal replaces it.
+func (p *protector) matching(ctx context.Context, rows []repo.ChatMessage, writes []write) (map[uuid.UUID]bool, error) {
+	ids := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	current, err := p.q.CurrentCiphertexts(ctx, repo.CurrentCiphertextsParams{MessageIds: ids, ProjectID: p.projectID, OrganizationID: p.organizationID})
+	if err != nil {
+		return nil, safe(err)
+	}
+	ciphertexts := make(map[uuid.UUID]string, len(current))
+	for _, c := range current {
+		ciphertexts[c.MessageID] = c.Ciphertext
+	}
+
+	keep := make(map[uuid.UUID]bool, len(current))
+	for i, row := range rows {
+		ciphertext, ok := ciphertexts[row.ID]
+		if !ok {
+			continue
+		}
+		opened, err := p.codec.Decrypt(ctx, transcriptcrypto.Identity{ProjectID: p.projectID, ChatID: row.ChatID, MessageID: row.ID}, ciphertext)
+		if err != nil {
+			continue
+		}
+		keep[row.ID] = sameProtectedFields(opened, writes[i].sealed)
+	}
+	return keep, nil
+}
+
+// resealLocked writes the metadata of locked rows whose protected fields are
+// already in place, and the transcripts of those not in keep. It reports how
+// many transcripts it wrote. The metadata write leaves alone a row that already
+// holds it.
+func (p *protector) resealLocked(ctx context.Context, rows []repo.ChatMessage, writes []write, keep map[uuid.UUID]bool) (int, error) {
 	meta := repo.UpdateMessagesMetadataParams{
 		MessageIds:      make([]uuid.UUID, len(rows)),
 		ToolCallCounts:  make([]int32, len(rows)),
@@ -201,35 +253,43 @@ func (p *protector) resealLocked(ctx context.Context, rows []repo.ChatMessage, w
 		ProjectID:       p.projectID,
 		OrganizationID:  p.organizationID,
 	}
-	ciphertexts := make([]string, len(rows))
+	sealIDs := make([]uuid.UUID, 0, len(rows))
+	ciphertexts := make([]string, 0, len(rows))
 	for i, row := range rows {
-		ciphertext, err := p.codec.Encrypt(ctx, transcriptcrypto.Identity{ProjectID: p.projectID, ChatID: row.ChatID, MessageID: row.ID}, writes[i].sealed)
-		if err != nil {
-			return safe(err)
-		}
-		ciphertexts[i] = ciphertext
 		meta.MessageIds[i] = row.ID
 		meta.ToolCallCounts[i] = writes[i].meta.toolCallCount
 		meta.ContentBytes[i] = writes[i].meta.contentBytes
 		meta.ContentRawBytes[i] = writes[i].meta.contentRawBytes
 		meta.ToolCallsBytes[i] = writes[i].meta.toolCallsBytes
+		if keep[row.ID] {
+			continue
+		}
+		ciphertext, err := p.codec.Encrypt(ctx, transcriptcrypto.Identity{ProjectID: p.projectID, ChatID: row.ChatID, MessageID: row.ID}, writes[i].sealed)
+		if err != nil {
+			return 0, safe(err)
+		}
+		sealIDs = append(sealIDs, row.ID)
+		ciphertexts = append(ciphertexts, ciphertext)
 	}
 	if err := p.q.UpdateMessagesMetadata(ctx, meta); err != nil {
-		return safe(err)
+		return 0, safe(err)
+	}
+	if len(sealIDs) == 0 {
+		return 0, nil
 	}
 	sealed, err := p.q.SealTranscripts(ctx, repo.SealTranscriptsParams{
 		ProjectID:      p.projectID,
 		OrganizationID: p.organizationID,
-		MessageIds:     meta.MessageIds,
+		MessageIds:     sealIDs,
 		Ciphertexts:    ciphertexts,
 	})
 	if err != nil {
-		return safe(err)
+		return 0, safe(err)
 	}
-	if sealed != int64(len(rows)) {
-		return ErrNotFound
+	if sealed != int64(len(sealIDs)) {
+		return 0, ErrNotFound
 	}
-	return nil
+	return len(sealIDs), nil
 }
 
 // transcriptOnly reports whether a locked row keeps its body only in its

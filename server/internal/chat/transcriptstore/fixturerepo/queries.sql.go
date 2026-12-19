@@ -325,6 +325,18 @@ func (q *Queries) SetContent(ctx context.Context, content string, iD uuid.UUID, 
 	return result.RowsAffected(), nil
 }
 
+const setContentBytes = `-- name: SetContentBytes :execrows
+UPDATE chat_messages SET content_bytes=$1 WHERE id=$2 AND project_id=$3
+`
+
+func (q *Queries) SetContentBytes(ctx context.Context, contentBytes pgtype.Int4, iD uuid.UUID, projectID uuid.NullUUID) (int64, error) {
+	result, err := q.db.Exec(ctx, setContentBytes, contentBytes, iD, projectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setJSONField = `-- name: SetJSONField :execrows
 UPDATE chat_messages SET
 content_raw=CASE WHEN $1::text='content_raw' THEN $2::jsonb ELSE content_raw END,

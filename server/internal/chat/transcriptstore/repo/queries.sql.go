@@ -82,6 +82,51 @@ func (q *Queries) CurrentCiphertext(ctx context.Context, arg CurrentCiphertextPa
 	return ciphertext, err
 }
 
+const currentCiphertexts = `-- name: CurrentCiphertexts :many
+SELECT message_id, ciphertext FROM chat_message_transcripts
+WHERE message_id = ANY($1::uuid[])
+  AND project_id IS NOT DISTINCT FROM $2::uuid
+  AND organization_id IS NOT DISTINCT FROM $3::text
+  AND source_hash IS NULL
+`
+
+type CurrentCiphertextsParams struct {
+	MessageIds     []uuid.UUID
+	ProjectID      uuid.UUID
+	OrganizationID string
+}
+
+type CurrentCiphertextsRow struct {
+	MessageID  uuid.UUID
+	Ciphertext string
+}
+
+// The ciphertexts of the current-format transcripts of a batch of messages,
+// which a backfill compares with what it would seal. Take it only after
+// LockChatMessages has locked the messages: every writer locks a message
+// before its transcript, so the transcripts cannot change meanwhile. The
+// tenant columns are compared with IS NOT DISTINCT FROM for the reason
+// LockChatMessages gives: the lookup must go through the primary key.
+func (q *Queries) CurrentCiphertexts(ctx context.Context, arg CurrentCiphertextsParams) ([]CurrentCiphertextsRow, error) {
+	rows, err := q.db.Query(ctx, currentCiphertexts, arg.MessageIds, arg.ProjectID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CurrentCiphertextsRow
+	for rows.Next() {
+		var i CurrentCiphertextsRow
+		if err := rows.Scan(&i.MessageID, &i.Ciphertext); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const hasUnsealedMessages = `-- name: HasUnsealedMessages :one
 SELECT ((
   SELECT count(*) FROM chat_messages m WHERE m.project_id = $1::uuid

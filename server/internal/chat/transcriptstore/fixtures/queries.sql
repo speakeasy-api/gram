@@ -103,3 +103,6 @@ UPDATE chats SET project_id=$1 WHERE id=$2;
 INSERT INTO project_chat_transcript_modes(project_id,organization_id,mode)
 SELECT id,organization_id,sqlc.arg(mode)::text FROM projects WHERE id=sqlc.arg(project_id)
 ON CONFLICT (project_id) DO UPDATE SET mode=excluded.mode, mode_changed_at=clock_timestamp();
+
+-- name: SetContentBytes :execrows
+UPDATE chat_messages SET content_bytes=$1 WHERE id=$2 AND project_id=$3;
