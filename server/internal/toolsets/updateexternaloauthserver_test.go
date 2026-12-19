@@ -195,6 +195,31 @@ func TestToolsetsService_AddExternalOAuthServer_FailedDiscoveryDoesNotPersist(t 
 	require.Nil(t, unchanged.ExternalOauthServer)
 }
 
+func TestToolsetsService_AddExternalOAuthServer_RequiresAuthorizationAndTokenEndpoints(t *testing.T) {
+	t.Parallel()
+
+	var issuer string
+	issuer, policy, closeServer := externalOAuthDiscoveryPolicy(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer": issuer, "authorization_endpoint": issuer + "/authorize",
+		})
+	})
+	defer closeServer()
+
+	ctx, ti := newTestToolsetsService(t, policy)
+	ctx = withAccountType(t, ctx, "pro")
+	toolset := createMinimalPublicToolset(t, ctx, ti, "Endpointless Issuer Toolset")
+
+	_, err := ti.service.AddExternalOAuthServer(ctx, &gen.AddExternalOAuthServerPayload{
+		Slug: toolset.Slug, ExternalOauthServer: &types.ExternalOAuthServerForm{AuthorizationServerIssuer: &issuer},
+	})
+	require.ErrorContains(t, err, "invalid authorization server issuer")
+
+	unchanged, err := ti.service.GetToolset(ctx, &gen.GetToolsetPayload{Slug: string(toolset.Slug)})
+	require.NoError(t, err)
+	require.Nil(t, unchanged.ExternalOauthServer)
+}
+
 func TestToolsetsService_UpdateExternalOAuthServer_DiscoversBeforeTakingToolsetLock(t *testing.T) {
 	t.Parallel()
 

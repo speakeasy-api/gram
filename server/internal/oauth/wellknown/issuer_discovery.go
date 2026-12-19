@@ -663,7 +663,7 @@ func fetchIssuerDocument(ctx context.Context, client HTTPDoer, mode IssuerDiscov
 		return resp.Body.Close()
 	})
 
-	if resp.StatusCode != http.StatusOK {
+	if !mode.SuccessStatus.accepts(resp.StatusCode) {
 		return IssuerDocument{}, &IssuerDiscoveryError{
 			WellKnownURL:   wellKnown,
 			Status:         resp.StatusCode,
@@ -692,6 +692,9 @@ func fetchIssuerDocument(ctx context.Context, client HTTPDoer, mode IssuerDiscov
 	}
 
 	doc, err := DecodeIssuerDocument(body, requestURL)
+	if err == nil {
+		err = mode.checkEndpoints(doc)
+	}
 	if err != nil {
 		return IssuerDocument{}, &IssuerDiscoveryError{
 			WellKnownURL:   wellKnown,
@@ -800,9 +803,14 @@ func issuerProbeCandidates(issuerURL string, mode IssuerDiscoveryMode) ([]issuer
 		}
 		return nil, fmt.Errorf("issuer url must use HTTPS")
 	}
+	if err := mode.checkIssuerURL(issuerURL, u); err != nil {
+		return nil, err
+	}
 
 	origin := (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
-	path := strings.TrimSuffix(u.Path, "/")
+	// The escaped path keeps percent-encoded characters, such as %2F, as the
+	// issuer wrote them.
+	path := strings.TrimSuffix(u.EscapedPath(), "/")
 
 	seen := make(map[string]struct{})
 	candidates := make([]issuerProbeCandidate, 0, 5)

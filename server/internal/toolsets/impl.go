@@ -1166,15 +1166,29 @@ func createGeneratedExternalOAuthServerMetadata(
 	return oauthRepo.ExternalOauthServerMetadatum{}, fmt.Errorf("generated external OAuth server slug retries exhausted: %w", pgx.ErrNoRows)
 }
 
-func prepareExternalOAuthSource(ctx context.Context, policy *guardian.Policy, metadata any, issuer *string) ([]byte, pgtype.Text, error) {
+// externalOAuthIssuerDiscovery names toolset external OAuth issuer validation
+// in issuer discovery telemetry.
+const externalOAuthIssuerDiscovery wellknown.IssuerDiscoveryCaller = "toolset_external_oauth"
+
+func prepareExternalOAuthSource(ctx context.Context, logger *slog.Logger, policy *guardian.Policy, metadata any, issuer *string) ([]byte, pgtype.Text, error) {
 	nullIssuer := pgtype.Text{String: "", Valid: false}
 	if (metadata == nil) == (issuer == nil) {
 		return nil, nullIssuer, oops.E(oops.CodeBadRequest, nil, "exactly one of metadata and authorization_server_issuer is required")
 	}
 
 	if issuer != nil {
-		if _, err := wellknown.DiscoverAuthorizationServerMetadata(ctx, policy, *issuer); err != nil {
+		discovered, err := wellknown.IssuerDiscoverer{
+			Caller: externalOAuthIssuerDiscovery,
+			Mode:   wellknown.StrictRFC8414DiscoveryMode,
+			Client: nil,
+			Policy: policy,
+			Logger: logger,
+		}.Discover(ctx, *issuer)
+		if err != nil {
 			return nil, nullIssuer, oops.E(oops.CodeBadRequest, err, "invalid authorization server issuer")
+		}
+		if discovered.Document.AuthorizationEndpoint == "" || discovered.Document.TokenEndpoint == "" {
+			return nil, nullIssuer, oops.E(oops.CodeBadRequest, errors.New("authorization server metadata must include authorization_endpoint and token_endpoint"), "invalid authorization server issuer")
 		}
 		return nil, conv.ToPGText(*issuer), nil
 	}
@@ -1221,7 +1235,7 @@ func (s *Service) AddExternalOAuthServer(ctx context.Context, payload *gen.AddEx
 		return nil, oops.E(oops.CodeBadRequest, nil, "multiple OAuth2 security schemes detected").LogError(ctx, s.logger)
 	}
 
-	metadataBytes, authorizationServerIssuer, err := prepareExternalOAuthSource(ctx, s.policy, payload.ExternalOauthServer.Metadata, payload.ExternalOauthServer.AuthorizationServerIssuer)
+	metadataBytes, authorizationServerIssuer, err := prepareExternalOAuthSource(ctx, s.logger, s.policy, payload.ExternalOauthServer.Metadata, payload.ExternalOauthServer.AuthorizationServerIssuer)
 	if err != nil {
 		return nil, err
 	}
@@ -1343,7 +1357,7 @@ func (s *Service) UpdateExternalOAuthServer(ctx context.Context, payload *gen.Up
 		return nil, err
 	}
 
-	metadataBytes, authorizationServerIssuer, err := prepareExternalOAuthSource(ctx, s.policy, payload.Metadata, payload.AuthorizationServerIssuer)
+	metadataBytes, authorizationServerIssuer, err := prepareExternalOAuthSource(ctx, s.logger, s.policy, payload.Metadata, payload.AuthorizationServerIssuer)
 	if err != nil {
 		return nil, err
 	}
