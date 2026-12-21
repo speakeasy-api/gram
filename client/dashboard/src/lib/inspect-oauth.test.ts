@@ -9,6 +9,7 @@ import {
 
 const serverUrl = "https://platform.example/mcp/test-server";
 const tokenUrl = `${serverUrl}/token`;
+const revokeUrl = `${serverUrl}/revoke`;
 const grantKey = "test-grant";
 const jwtFor = (sub: string) =>
   `header.${btoa(JSON.stringify({ sub }))}.signature`;
@@ -18,6 +19,7 @@ async function start() {
     await prepareInspectAuthorization({
       serverUrl,
       tokenUrl,
+      revokeUrl,
       grantKey,
       userId: "viewer",
     }),
@@ -51,6 +53,7 @@ describe("Inspect OAuth", () => {
       prepareInspectAuthorization({
         serverUrl,
         tokenUrl: "http://platform.example/mcp/test-server/token",
+        revokeUrl,
         grantKey,
         userId: "viewer",
       }),
@@ -123,6 +126,39 @@ describe("Inspect OAuth", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("ends the session being replaced and still signs in when that fails", async () => {
+    const fetch = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.reject(new Error("offline")),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await start();
+    expect(fetch).not.toHaveBeenCalled();
+
+    sessionStorage.setItem(
+      grantKey,
+      JSON.stringify({
+        accessToken: "old-token",
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+    expect((await start()).pathname).toBe("/mcp/test-server/authorize");
+    expect(readInspectGrant(grantKey)).toBeUndefined();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      revokeUrl,
+      expect.objectContaining({
+        method: "POST",
+        credentials: "omit",
+        keepalive: true,
+      }),
+    );
+    const form = fetch.mock.calls[0]![1].body as URLSearchParams;
+    expect(Object.fromEntries(form)).toEqual({
+      client_id: "speakeasy-dashboard-inspect",
+      token: "old-token",
+      token_type_hint: "access_token",
+    });
   });
 
   it("does not exchange a denial or accept a token for another viewer", async () => {

@@ -4,11 +4,12 @@ import {
   readInspectGrant,
 } from "@/lib/inspect-oauth";
 import { mcpConnectionUrl } from "@/lib/utils";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type InspectOAuthConnection = {
   accessToken: string | undefined;
   serverUrl: string | undefined;
+  /** Starts sign-in, ending the current Inspect session if there is one. */
   connect: (() => void) | undefined;
   isConnecting: boolean;
   error: boolean;
@@ -44,20 +45,39 @@ export function useInspectOAuth({
     return () => window.clearTimeout(timer);
   }, [expiresAt]);
 
+  // Each attempt overwrites the pending sign-in, so only one may run at a time.
+  const connecting = useRef(false);
+  // Going back from sign-in can restore this page as it was left, mid-connect.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      connecting.current = false;
+      setConnecting(false);
+      expire((n) => n + 1);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   const tokenUrl = serverUrl && mcpConnectionUrl(`${serverUrl}/token`);
+  const revokeUrl = serverUrl && mcpConnectionUrl(`${serverUrl}/revoke`);
   const connect =
-    serverUrl && tokenUrl && grantKey
+    serverUrl && tokenUrl && revokeUrl && grantKey
       ? () => {
+          if (connecting.current) return;
+          connecting.current = true;
           setConnecting(true);
           setError(false);
           void prepareInspectAuthorization({
             serverUrl,
             tokenUrl,
+            revokeUrl,
             grantKey,
             userId,
           })
             .then((authorize) => location.assign(authorize))
             .catch(() => {
+              connecting.current = false;
               setConnecting(false);
               setError(true);
             });

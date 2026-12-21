@@ -68,9 +68,32 @@ export function readInspectGrant(
   return undefined;
 }
 
+/**
+ * Ends the Inspect session being replaced. Only Inspect's own MCP session ends:
+ * the upstream sign-ins behind it are shared with the viewer's other MCP
+ * clients and stay connected. Best effort, since the tab forgets the token
+ * either way and it expires on its own.
+ */
+function revokeInspectSession(revokeUrl: URL, accessToken: string) {
+  void fetch(revokeUrl.href, {
+    method: "POST",
+    credentials: "omit",
+    redirect: "error",
+    // The page navigates to sign-in before this request finishes.
+    keepalive: true,
+    body: new URLSearchParams({
+      client_id: clientId,
+      token: accessToken,
+      token_type_hint: "access_token",
+    }),
+  }).catch(() => undefined);
+}
+
+/** Starts sign-in, replacing the tab's current Inspect session if it has one. */
 export async function prepareInspectAuthorization(input: {
   serverUrl: string;
   tokenUrl: string;
+  revokeUrl: string;
   grantKey: string;
   userId: string;
 }): Promise<string> {
@@ -82,6 +105,8 @@ export async function prepareInspectAuthorization(input: {
   );
   const authorize = oauthEndpoint(`${input.serverUrl}/authorize`);
   const tokenUrl = oauthEndpoint(input.tokenUrl);
+  const revokeUrl = oauthEndpoint(input.revokeUrl);
+  const previous = readInspectGrant(input.grantKey);
   authorize.search = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
@@ -104,6 +129,7 @@ export async function prepareInspectAuthorization(input: {
       expiresAt: Date.now() + pendingLifetime,
     }),
   );
+  if (previous) revokeInspectSession(revokeUrl, previous.accessToken);
   return authorize.href;
 }
 

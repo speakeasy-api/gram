@@ -1,4 +1,4 @@
-import { PlugZap, TriangleAlert } from "lucide-react";
+import { PlugZap, RefreshCw, TriangleAlert } from "lucide-react";
 import { InspectState } from "../../inspect/InspectState";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
@@ -176,6 +176,7 @@ function RemoteMcpToolsSectionInner({
     isIssuerGated,
     refetch,
     connect,
+    isConnecting,
     sync,
     isSyncing,
     canWrite,
@@ -218,16 +219,35 @@ function RemoteMcpToolsSectionInner({
   );
 
   const usable = tools.filter((tool) => !tool.unavailable).length;
+  // Only a signed-in session can be replaced. When the server refuses it, the
+  // connect prompt below already starts a new one.
+  const reconnect =
+    isIssuerGated && headers && !needsAuth ? connect : undefined;
   const lens = (
-    <Text className="text-base">
-      What <span className="font-medium">you</span> get from this server
-      {!loading && listed ? (
-        <span className="text-muted-foreground">
-          {" "}
-          · {usable} of {tools.length} {tools.length === 1 ? "tool" : "tools"}
-        </span>
+    <div className="flex items-center justify-between gap-4">
+      <Text className="text-base">
+        What <span className="font-medium">you</span> get from this server
+        {!loading && listed ? (
+          <span className="text-muted-foreground">
+            {" "}
+            · {usable} of {tools.length} {tools.length === 1 ? "tool" : "tools"}
+          </span>
+        ) : null}
+      </Text>
+      {reconnect ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={reconnect}
+          disabled={isConnecting}
+        >
+          <Button.LeftIcon>
+            <RefreshCw className="size-3.5" aria-hidden />
+          </Button.LeftIcon>
+          <Button.Text>Reconnect</Button.Text>
+        </Button>
       ) : null}
-    </Text>
+    </div>
   );
 
   let state: ReactNode;

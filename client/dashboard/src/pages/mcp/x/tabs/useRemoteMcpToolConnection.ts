@@ -65,6 +65,8 @@ export interface RemoteMcpToolConnection {
   refetch: () => void;
   /** Starts sign-in when this server supports it. */
   connect: (() => void) | undefined;
+  /** Inspect sign-in is starting; the page is about to navigate away. */
+  isConnecting: boolean;
   /** Reconcile stored tool metadata with the session. */
   sync: (options?: SyncToolMetadataOptions) => void;
   isSyncing: boolean;
@@ -235,6 +237,7 @@ export function useRemoteMcpToolConnection({
       : authUrl
         ? () => window.open(authUrl, "_blank", "noopener,noreferrer")
         : undefined,
+    isConnecting: oauth.isConnecting,
     sync,
     isSyncing,
     canWrite,

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   accessToken: undefined as string | undefined,
   oauthError: false,
+  listError: false,
   oauthConnecting: false,
   tools: undefined as
     | undefined
@@ -32,7 +33,7 @@ vi.mock("@/hooks/useProxiedMcpTools", () => ({
       tools: mocks.tools,
       isLoading: false,
       needsAuth: mocks.needsAuth,
-      isError: false,
+      isError: mocks.listError,
       refetch: vi.fn(),
       error: null,
     };
@@ -141,6 +142,7 @@ afterEach(() => {
   mocks.list.mockReset();
   mocks.accessToken = undefined;
   mocks.oauthError = false;
+  mocks.listError = false;
   mocks.oauthConnecting = false;
   mocks.tools = undefined;
   mocks.stored = {};
@@ -370,6 +372,41 @@ describe("RemoteMcpToolsSection connect prompt", () => {
         headers: { Authorization: "Bearer oauth-token" },
       }),
     );
+  });
+
+  it("offers Reconnect only while signed in, even when the tools fail to load", () => {
+    mocks.needsAuth = false;
+    const reconnect = { name: "Reconnect" };
+    const { unmount } = renderSection({ userSessionIssuerId: "issuer-1" });
+    expect(screen.queryByRole("button", reconnect)).toBeNull();
+    unmount();
+
+    mocks.accessToken = "oauth-token";
+    mocks.listError = true;
+    renderSection({ userSessionIssuerId: "issuer-1" });
+    fireEvent.click(screen.getByRole("button", reconnect));
+    expect(mocks.startOAuth).toHaveBeenCalledWith(
+      "https://gram.example/mcp/server",
+    );
+  });
+
+  it("disables Reconnect while sign-in starts", () => {
+    mocks.needsAuth = false;
+    mocks.accessToken = "oauth-token";
+    mocks.oauthConnecting = true;
+    renderSection({ userSessionIssuerId: "issuer-1" });
+    expect(
+      screen
+        .getByRole("button", { name: "Reconnect" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  it("offers one way to sign in again when the server refuses the session", () => {
+    mocks.accessToken = "oauth-token";
+    renderSection({ userSessionIssuerId: "issuer-1" });
+    expect(screen.getByRole("button", connectButton)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
   });
 
   it("lets a viewer retry when OAuth sign-in cannot start", () => {

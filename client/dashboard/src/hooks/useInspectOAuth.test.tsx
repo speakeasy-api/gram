@@ -81,6 +81,34 @@ describe("useInspectOAuth", () => {
     expect(result.current.connect).toBeTypeOf("function");
   });
 
+  it("ignores a second click while sign-in is starting", () => {
+    prepare.mockReturnValue(new Promise(() => undefined));
+    const { result } = renderHook(() => useInspectOAuth(options));
+    act(() => {
+      result.current.connect?.();
+      result.current.connect?.();
+    });
+    act(() => result.current.connect?.());
+    expect(prepare).toHaveBeenCalledOnce();
+  });
+
+  it("offers sign-in again when Back restores the page mid-connect", () => {
+    seedGrant(60_000);
+    prepare.mockReturnValue(new Promise(() => undefined));
+    const { result } = renderHook(() => useInspectOAuth(options));
+    act(() => result.current.connect?.());
+    sessionStorage.clear();
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event("pageshow"), { persisted: true }),
+      );
+    });
+    expect(result.current.isConnecting).toBe(false);
+    expect(result.current.accessToken).toBeUndefined();
+    act(() => result.current.connect?.());
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
   it("reports sign-in in progress and recovers when preparation fails", async () => {
     const pending = Promise.withResolvers<string>();
     prepare.mockReturnValueOnce(pending.promise);
@@ -91,6 +119,7 @@ describe("useInspectOAuth", () => {
     expect(prepare).toHaveBeenCalledWith({
       serverUrl: options.serverUrl,
       tokenUrl: `${options.serverUrl}/token`,
+      revokeUrl: `${options.serverUrl}/revoke`,
       grantKey: key,
       userId: auth.userId,
     });
