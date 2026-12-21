@@ -63,7 +63,8 @@ export function InfoField({
           <Badge
             key={badge}
             background={false}
-            className="tracking-normal normal-case"
+            // Badges turn selection off; these are values people copy.
+            className="tracking-normal normal-case select-text"
           >
             {badge}
           </Badge>

@@ -243,14 +243,16 @@ function ScopeChip({
     <Badge
       background={false}
       tabIndex={reveals ? 0 : undefined}
-      // Scopes are case-sensitive, so the badge must not uppercase them.
-      className={`focus-visible:ring-ring max-w-full focus-visible:ring-1 focus-visible:outline-none ${CHIP_TEXT}`}
+      // Scopes are case-sensitive, so the badge must not uppercase them, and
+      // people copy them, so it must not turn selection off.
+      className={`focus-visible:ring-ring max-w-full select-text focus-visible:ring-1 focus-visible:outline-none ${CHIP_TEXT}`}
     >
       <Badge.Text data-scope={scope} className="truncate">
         {shortened ? (
           <>
             <span aria-hidden>{label}</span>
-            <span className="sr-only">{scope}</span>
+            {/* Left out of a selection, or a copy would hold both names. */}
+            <span className="sr-only select-none">{scope}</span>
           </>
         ) : (
           label

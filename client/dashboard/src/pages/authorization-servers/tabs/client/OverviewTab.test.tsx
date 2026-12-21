@@ -324,6 +324,19 @@ describe("client overview authorization server card", () => {
     ).toEqual(["openid", "profile"]);
   });
 
+  it("lets people select the auth method and scope values", () => {
+    renderTab();
+
+    for (const [label, value] of [
+      ["Token endpoint", "client_secret_basic"],
+      ["Scopes supported", "openid"],
+    ] as const) {
+      const badge = within(field(label)).getByText(value).parentElement!;
+      expect(badge.classList.contains("select-text")).toBe(true);
+      expect(badge.classList.contains("select-none")).toBe(false);
+    }
+  });
+
   it("reads none advertised when the issuer offers no registration", () => {
     renderTab({
       issuer: issuer({
