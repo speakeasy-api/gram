@@ -193,9 +193,11 @@ func (s *Service) CreateStripeCheckout(ctx context.Context, payload *gen.CreateS
 	now := s.checkoutNow()
 	var productTrialEnd *time.Time
 	var expectedTrial *stripeCheckoutTrialFingerprint
+	unconvertedEnterpriseTrial := false
 	trial, err := trialsrepo.New(s.db).GetTrial(ctx, authCtx.ActiveOrganizationID)
 	switch {
 	case err == nil:
+		unconvertedEnterpriseTrial = trial.Tier == "enterprise" && !trial.ConvertedAt.Valid
 		expectedTrial = newStripeCheckoutTrialFingerprint(trial)
 		if promotionCodeID == "" && trial.Tier == "enterprise" && !trial.ConvertedAt.Valid && !trial.DemotedAt.Valid && trial.EndsAt.Valid && trial.EndsAt.Time.After(now) {
 			end := trial.EndsAt.Time.UTC()
@@ -247,6 +249,14 @@ func (s *Service) CreateStripeCheckout(ctx context.Context, payload *gen.CreateS
 	identity, identityErr := s.stripeOrganizationIdentity(ctx, authCtx.ActiveOrganizationID, billingMetadata)
 	if identityErr != nil {
 		return nil, identityErr
+	}
+	// An enterprise contract is invoiced, and the webhook ignores a Checkout
+	// success for a contracted organization, so one that paid here would be
+	// billed by Stripe with nothing linked. Refuse before any Stripe call. A
+	// running enterprise trial is also on the enterprise tier, and Checkout is
+	// how it converts.
+	if identity.accountType == "enterprise" && !unconvertedEnterpriseTrial {
+		return nil, oops.E(oops.CodeConflict, nil, "organizations on an enterprise contract are invoiced and cannot start self-serve Checkout").LogWarn(ctx, s.logger)
 	}
 
 	customerID, err := s.resolveStripeCustomer(ctx, authCtx.ActiveOrganizationID, authCtx.OrganizationSlug, billingMetadata, identity)

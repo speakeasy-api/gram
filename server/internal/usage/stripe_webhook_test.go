@@ -1843,6 +1843,50 @@ func TestStripeCheckoutDomainReplayIsNoop(t *testing.T) {
 	require.Equal(t, keyAfterFirst, openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat))
 }
 
+// Staff move a PAYG customer to an enterprise contract, then a second success
+// event for the same paid Checkout arrives. It must not put the organization
+// back on PAYG or touch its chat key.
+func TestStripeCheckoutSuccessForContractedEnterpriseOrganizationIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
+	featureCache := configurePaygCheckout(t, service, "event_before_contract", "subscription_contract", "active")
+	createOpenRouterKeyFixture(t, db, openrouter.KeyTypeChat, 17)
+	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "first").Code)
+
+	require.NoError(t, orgrepo.New(db).SetAccountType(t.Context(), orgrepo.SetAccountTypeParams{
+		ID:              stripeWebhookOrganizationID,
+		GramAccountType: "enterprise",
+	}))
+	setOpenRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat, false, []string{}, 4242)
+	cacheBefore := featureCache.snapshot()
+	keyBefore := openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat)
+
+	client, ok := service.stripeClient.(*fakeStripeWebhookClient)
+	require.True(t, ok)
+	client.verify = func(_ []byte, _ string) (*stripeclient.WebhookEvent, error) {
+		return &stripeclient.WebhookEvent{
+			ID:             "event_after_contract",
+			Type:           "checkout.session.async_payment_succeeded",
+			Created:        time.Now().UTC(),
+			ObjectID:       "checkout_placeholder",
+			CustomerID:     "customer_placeholder",
+			SubscriptionID: "subscription_contract",
+		}, nil
+	}
+	require.Equal(t, http.StatusOK, serveStripeWebhook(service, "second").Code)
+
+	organization, err := orgrepo.New(db).GetOrganizationMetadata(t.Context(), stripeWebhookOrganizationID)
+	require.NoError(t, err)
+	require.Equal(t, "enterprise", organization.GramAccountType)
+	require.Equal(t, keyBefore, openRouterKeyLifecycleFixture(t, db, openrouter.KeyTypeChat), "the contract's chat credit limit must survive")
+	require.Equal(t, cacheBefore, featureCache.snapshot())
+	count, err := audittest.AuditLogCountByAction(t.Context(), db, audit.ActionOrganizationPaygActivated)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+	require.Equal(t, 2, stripeWebhookReceiptCount(t, db), "the ignored event is still recorded")
+}
+
 func TestStripeCheckoutFinalBillingCauseRecoveryEnablesTheRow(t *testing.T) {
 	t.Parallel()
 
@@ -2432,7 +2476,9 @@ func TestStripeSubscriptionDeletionForNonCurrentSubscriptionIsDurableNoop(t *tes
 	require.Equal(t, 0, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygDeactivated))
 }
 
-func TestStripeSubscriptionDeletionForEnterpriseOrganizationIsDurableNoop(t *testing.T) {
+// Staff cancel a former PAYG customer's subscription after moving it to an
+// enterprise contract: the dead link clears, the tier and chat key stay.
+func TestStripeSubscriptionDeletionForEnterpriseOrganizationClearsOnlyTheLink(t *testing.T) {
 	t.Parallel()
 
 	service, db := newStripeWebhookService(t, "customer_placeholder", nil)
@@ -2446,10 +2492,19 @@ func TestStripeSubscriptionDeletionForEnterpriseOrganizationIsDurableNoop(t *tes
 
 	metadata, err := repo.New(db).GetBillingMetadata(t.Context(), stripeWebhookOrganizationID)
 	require.NoError(t, err)
-	require.Equal(t, "subscription_enterprise", metadata.StripeSubscriptionID.String)
+	require.False(t, metadata.StripeSubscriptionID.Valid)
+	require.Equal(t, "customer_placeholder", metadata.StripeCustomerID.String)
 	organization, err := orgrepo.New(db).GetOrganizationMetadata(t.Context(), stripeWebhookOrganizationID)
 	require.NoError(t, err)
 	require.Equal(t, "enterprise", organization.GramAccountType)
+	require.True(t, organization.Whitelisted)
+	chatKey, err := openrouterrepo.New(db).GetOpenRouterAPIKey(t.Context(), openrouterrepo.GetOpenRouterAPIKeyParams{
+		OrganizationID: stripeWebhookOrganizationID,
+		KeyType:        string(openrouter.KeyTypeChat),
+	})
+	require.NoError(t, err)
+	require.False(t, chatKey.Disabled)
+	require.Empty(t, chatKey.DisableCauses)
 	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
 	require.Equal(t, 0, organizationBillingActionIntentCount(t, db, audit.ActionOrganizationPaygDeactivated))
 }

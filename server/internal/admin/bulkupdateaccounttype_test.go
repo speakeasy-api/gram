@@ -38,17 +38,18 @@ func TestBulkUpdateAccountType_RejectsAnyEnterpriseTrialBatchAtomically(t *testi
 	convertedAt := time.Now().UTC().Add(-time.Hour)
 	for _, tc := range []struct {
 		name        string
+		accountType string
 		convertedAt *time.Time
 	}{
-		{name: "unconverted enterprise trial"},
-		{name: "converted enterprise trial", convertedAt: &convertedAt},
+		{name: "unconverted enterprise trial", accountType: "free"},
+		{name: "converted enterprise trial retry", accountType: "enterprise", convertedAt: &convertedAt},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx, svc, conn := newTestAdminService(t)
 			suffix := strings.ReplaceAll(tc.name, " ", "_")
 			trialID, ordinaryID, bystanderID := "org_bulk_trial_"+suffix, "org_bulk_ordinary_"+suffix, "org_bulk_bystander_"+suffix
-			seedOrg(t, ctx, conn, orgFixture{id: trialID, name: trialID, slug: trialID, accountType: "free"})
+			seedOrg(t, ctx, conn, orgFixture{id: trialID, name: trialID, slug: trialID, accountType: tc.accountType})
 			seedTrial(t, ctx, conn, trialFixture{orgID: trialID, tier: "enterprise", endsAt: time.Now().UTC().Add(time.Hour), convertedAt: tc.convertedAt})
 			seedOrg(t, ctx, conn, orgFixture{id: ordinaryID, name: ordinaryID, slug: ordinaryID, accountType: "free"})
 			seedOrg(t, ctx, conn, orgFixture{id: bystanderID, name: bystanderID, slug: bystanderID, accountType: "pro"})

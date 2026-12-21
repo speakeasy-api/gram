@@ -1398,6 +1398,52 @@ func TestCreateStripeCheckoutRejectsExistingSubscription(t *testing.T) {
 	require.Empty(t, checkouts)
 }
 
+// An enterprise contract is invoiced, and the webhook ignores a Checkout
+// success for a contracted organization, so Checkout must not start: Stripe
+// would bill a subscription nothing links. A running enterprise trial still
+// starts one (TestCreateStripeCheckoutAbandonedRetryPreservesEnterpriseTrialLifecycle).
+func TestCreateStripeCheckoutRejectsContractedEnterpriseOrganization(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name           string
+		convertedTrial bool
+	}{
+		{name: "no trial"},
+		{name: "converted enterprise trial", convertedTrial: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ti := newStripeCheckoutTestInstance(t)
+			require.NoError(t, orgrepo.New(ti.db).SetAccountType(t.Context(), orgrepo.SetAccountTypeParams{
+				ID:              ti.orgID,
+				GramAccountType: "enterprise",
+			}))
+			if tc.convertedTrial {
+				now := time.Now().UTC()
+				require.NoError(t, trialsrepo.New(ti.db).InsertTrialFixture(t.Context(), trialsrepo.InsertTrialFixtureParams{
+					OrganizationID: ti.orgID,
+					Tier:           "enterprise",
+					CreatedAt:      pgtype.Timestamptz{Time: now.Add(-48 * time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+					EndsAt:         pgtype.Timestamptz{Time: now.Add(-24 * time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+					ConvertedAt:    pgtype.Timestamptz{Time: now.Add(-time.Hour), InfinityModifier: pgtype.Finite, Valid: true},
+					DemotedAt:      pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false},
+				}))
+			}
+
+			_, err := ti.service.CreateStripeCheckout(ti.adminContext(t), &gen.CreateStripeCheckoutPayload{})
+			require.Error(t, err)
+			requireOopsCode(t, err, oops.CodeConflict)
+			require.ErrorContains(t, err, "enterprise contract")
+			uniqueCustomers, customers, checkouts := ti.stripe.snapshot()
+			require.Zero(t, uniqueCustomers)
+			require.Empty(t, customers)
+			require.Empty(t, checkouts)
+		})
+	}
+}
+
 func TestCreateStripeCheckoutSequentialRequestsCreateCustomerOnce(t *testing.T) {
 	t.Parallel()
 

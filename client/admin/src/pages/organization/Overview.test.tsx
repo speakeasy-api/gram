@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   getOrganizationStats: vi.fn(),
   updateOrganization: vi.fn(),
   markEnterpriseTrialConverted: vi.fn(),
+  cancelStripeSubscription: vi.fn(),
   toastSuccess: vi.fn(),
 }));
 
@@ -64,6 +65,7 @@ vi.mock("@/lib/gramAdminApi", async (importOriginal) => {
     getOrganizationStats: mocks.getOrganizationStats,
     updateOrganization: mocks.updateOrganization,
     markEnterpriseTrialConverted: mocks.markEnterpriseTrialConverted,
+    cancelStripeSubscription: mocks.cancelStripeSubscription,
   };
 });
 
@@ -165,6 +167,7 @@ beforeEach(() => {
   mocks.getOrganizationStats.mockReset();
   mocks.updateOrganization.mockReset();
   mocks.markEnterpriseTrialConverted.mockReset();
+  mocks.cancelStripeSubscription.mockReset();
   mocks.toastSuccess.mockReset();
   mocks.markEnterpriseTrialConverted.mockResolvedValue({
     organization_id: ORG.id,
@@ -588,6 +591,133 @@ describe("Overview", () => {
     expect(dialog.textContent).not.toContain(
       `Account type: enterprise → ${ORG.account_type}`,
     );
+  });
+
+  describe("moving a subscribed organization to enterprise", () => {
+    const SUBSCRIBED = {
+      ...ORG,
+      account_type: "payg",
+      stripe_customer_id: "cus_placeholder",
+      stripe_subscription_id: "sub_placeholder",
+    };
+
+    function stepStates(dialog: HTMLElement): (string | null)[] {
+      return within(dialog)
+        .getAllByRole("listitem")
+        .map((step) => step.getAttribute("data-state"));
+    }
+
+    async function openMove(): Promise<HTMLElement> {
+      mocks.getOrganization.mockResolvedValue(SUBSCRIBED);
+      await renderRouteTree(routeTree, {
+        initialPath: `/organizations/${ORG.slug}`,
+      });
+      await pickAccountType("enterprise");
+      return screen.findByRole("dialog");
+    }
+
+    it("says what happens to billing and writes nothing until confirmed", async () => {
+      const dialog = await openMove();
+
+      expect(within(dialog).getByRole("heading").textContent).toBe(
+        `Move ${ORG.name} to enterprise?`,
+      );
+      expect(dialog.textContent).toContain(
+        "cancel at the end of its current billing period",
+      );
+      expect(dialog.textContent).toContain(
+        "bill them under their contract, by invoice or a new contract subscription in Stripe",
+      );
+      expect(dialog.textContent).toContain(
+        "Stay on this page until both steps finish.",
+      );
+      expect(stepStates(dialog)).toEqual(["idle", "idle"]);
+      expect(mocks.updateOrganization).not.toHaveBeenCalled();
+      expect(mocks.cancelStripeSubscription).not.toHaveBeenCalled();
+    });
+
+    it("changes the account type, then cancels the subscription", async () => {
+      const order: string[] = [];
+      mocks.updateOrganization.mockImplementation(async () => {
+        order.push("account type");
+        return { ...SUBSCRIBED, account_type: "enterprise" };
+      });
+      mocks.cancelStripeSubscription.mockImplementation(async () => {
+        order.push("stripe");
+        return { status: "active", cancel_at_period_end: true };
+      });
+      const dialog = await openMove();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Move to enterprise" }),
+      );
+
+      await within(dialog).findByRole("button", { name: "Done" });
+      expect(order).toEqual(["account type", "stripe"]);
+      expect(payloadOf(mocks.updateOrganization)).toEqual({
+        id: ORG.id,
+        account_type: "enterprise",
+      });
+      expect(mocks.cancelStripeSubscription).toHaveBeenCalledWith(ORG.id);
+      expect(stepStates(dialog)).toEqual(["done", "done"]);
+    });
+
+    it("retries only the cancellation when it fails after the account type changed", async () => {
+      mocks.updateOrganization.mockResolvedValue({
+        ...SUBSCRIBED,
+        account_type: "enterprise",
+      });
+      mocks.cancelStripeSubscription.mockRejectedValueOnce(
+        new GramAdminError(503, null, "Stripe is unavailable"),
+      );
+      mocks.cancelStripeSubscription.mockResolvedValue({
+        status: "active",
+        cancel_at_period_end: true,
+      });
+      const dialog = await openMove();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Move to enterprise" }),
+      );
+
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert.textContent).toContain("is still billing");
+      expect(stepStates(dialog)).toEqual(["done", "failed"]);
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+
+      await within(dialog).findByRole("button", { name: "Done" });
+      expect(mocks.updateOrganization).toHaveBeenCalledTimes(1);
+      expect(mocks.cancelStripeSubscription).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves the subscription alone when the account type change is refused", async () => {
+      mocks.updateOrganization.mockRejectedValue(
+        new GramAdminError(409, null, "not allowed"),
+      );
+      const dialog = await openMove();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Move to enterprise" }),
+      );
+
+      await within(dialog).findByRole("alert");
+      expect(stepStates(dialog)).toEqual(["failed", "idle"]);
+      expect(mocks.cancelStripeSubscription).not.toHaveBeenCalled();
+    });
+
+    it("asks the ordinary question for a move to another tier", async () => {
+      mocks.getOrganization.mockResolvedValue(SUBSCRIBED);
+      await renderRouteTree(routeTree, {
+        initialPath: `/organizations/${ORG.slug}`,
+      });
+
+      await pickAccountType("free");
+      const dialog = await screen.findByRole("dialog");
+
+      expect(dialog.textContent).toContain("Account type: payg → free.");
+      expect(dialog.textContent).not.toContain("Stripe subscription");
+    });
   });
 
   it("names the whitelisted change as yes and no, in that order", async () => {

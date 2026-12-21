@@ -76,8 +76,9 @@ func (s *Service) changeAccountTypeTx(ctx context.Context, tx pgx.Tx, id, target
 		return fmt.Errorf("lock trial lifecycle: %w", err)
 	}
 	hasTrial := err == nil
-	if hasTrial && trial.Tier == "enterprise" && target == string(billing.TierEnterprise) {
-		return oops.E(oops.CodeConflict, nil, "enterprise trial conversion and retries require MarkEnterpriseTrialConverted")
+	enterpriseTrialTarget := hasTrial && trial.Tier == "enterprise" && target == string(billing.TierEnterprise)
+	if enterpriseTrialTarget && !trial.ConvertedAt.Valid {
+		return oops.E(oops.CodeConflict, nil, "enterprise trial conversion requires MarkEnterpriseTrialConverted")
 	}
 	for _, kt := range openrouter.AllKeyTypes {
 		if err := openrouter.AcquireAPIKeyBillingTransactionLock(ctx, tx, id, kt); err != nil {
@@ -107,6 +108,13 @@ func (s *Service) changeAccountTypeTx(ctx context.Context, tx pgx.Tx, id, target
 	if err != nil {
 		return fmt.Errorf("get organization: %w", err)
 	}
+	// A converted trial is closed. One that converted to another tier, as Stripe
+	// Checkout does to PAYG, has no dedicated route to enterprise, so it takes
+	// this one. One already on enterprise has nothing left to change here: only
+	// the dedicated conversion can replay its own retry.
+	if enterpriseTrialTarget && org.AccountType == string(billing.TierEnterprise) {
+		return oops.E(oops.CodeConflict, nil, "organization is already on enterprise; retrying an enterprise trial conversion requires MarkEnterpriseTrialConverted")
+	}
 	if target == string(billing.TierPayg) {
 		if err := s.requireExistingBillingEligibility(ctx, org); err != nil {
 			return err
@@ -127,7 +135,10 @@ func (s *Service) changeAccountTypeTx(ctx context.Context, tx pgx.Tx, id, target
 		if target == string(billing.TierPayg) || target == string(billing.TierEnterprise) {
 			policy.RemoveCauses = []string{string(openrouter.DisableCauseTrialDemotion)}
 		}
-		if target == string(billing.TierPayg) && kt == openrouter.KeyTypeChat {
+		// PAYG has verified billing. A converted enterprise trial reaching
+		// enterprise here stands in for the dedicated conversion, which clears the
+		// same cause: its PAYG subscription may already be cancelled.
+		if (target == string(billing.TierPayg) || enterpriseTrialTarget) && kt == openrouter.KeyTypeChat {
 			policy.RemoveCauses = append(policy.RemoveCauses, string(openrouter.DisableCauseBillingInactive))
 		}
 		if _, err := local.PrepareAdminKeyPolicyWithDB(ctx, tx, id, kt, policy); err != nil {

@@ -42,7 +42,6 @@ func TestUpdateOrganization_RejectsEnterpriseTrialConversionAndRetryWithoutSideE
 		{name: "unconverted eligible trial", accountType: "free", whitelisted: false},
 		{name: "unconverted incompatible staged trial", accountType: "free", whitelisted: true},
 		{name: "compatible converted trial retry", accountType: "enterprise", whitelisted: true, convertedAt: &convertedAt},
-		{name: "incompatible converted trial", accountType: "free", whitelisted: false, convertedAt: &convertedAt},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,6 +69,61 @@ func TestUpdateOrganization_RejectsEnterpriseTrialConversionAndRetryWithoutSideE
 			afterOutbox, err := testrepo.New(conn).CountPublishOutboxRows(ctx)
 			require.NoError(t, err)
 			require.Equal(t, beforeOutbox, afterOutbox)
+		})
+	}
+}
+
+// A trial that converted to another tier, as Stripe Checkout does to PAYG, is
+// closed: the dedicated conversion refuses it, so the account type change is
+// its only route to enterprise.
+func TestUpdateOrganization_MovesConvertedEnterpriseTrialOnAnotherTierToEnterprise(t *testing.T) {
+	t.Parallel()
+	convertedAt := time.Now().UTC().Add(-time.Hour)
+	demotedAt := convertedAt.Add(-24 * time.Hour)
+	tests := []struct {
+		name        string
+		accountType string
+		whitelisted bool
+	}{
+		{name: "checkout conversion on payg", accountType: "payg", whitelisted: true},
+		{name: "converted then downgraded to free", accountType: "free", whitelisted: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, svc, conn, _ := newRearmService(t)
+			orgID := "org_update_converted_other_tier_" + strings.ReplaceAll(tc.name, " ", "_")
+			seedOrg(t, ctx, conn, orgFixture{id: orgID, name: orgID, slug: orgID, accountType: tc.accountType, whitelisted: tc.whitelisted})
+			seedTrial(t, ctx, conn, trialFixture{orgID: orgID, tier: "enterprise", endsAt: demotedAt.Add(-time.Hour), convertedAt: &convertedAt, demotedAt: &demotedAt})
+			// A cancelled PAYG subscription leaves the chat key disabled for
+			// inactive billing, which an enterprise contract must clear.
+			seedOpenRouterKey(t, ctx, conn, orgID, keyFixture{keyType: openrouter.KeyTypeChat, monthlyCredits: 7})
+			_, err := new(openrouter.OpenRouter).AddAPIKeyDisableCauseWithDB(ctx, conn, orgID, openrouter.KeyTypeChat, openrouter.DisableCauseBillingInactive)
+			require.NoError(t, err)
+			require.Contains(t, readOpenRouterKey(t, ctx, conn, orgID, openrouter.KeyTypeChat).DisableCauses, string(openrouter.DisableCauseBillingInactive))
+			beforeTrial := readTrial(t, ctx, conn, orgID)
+
+			enterprise := "enterprise"
+			result, err := svc.UpdateOrganization(ctx, &gen.UpdateOrganizationPayload{ID: orgID, AccountType: &enterprise})
+			require.NoError(t, err)
+			require.Equal(t, "enterprise", result.AccountType)
+			require.NotContains(t, readOpenRouterKey(t, ctx, conn, orgID, openrouter.KeyTypeChat).DisableCauses, string(openrouter.DisableCauseBillingInactive))
+			state := readOrgState(t, ctx, conn, orgID)
+			require.Equal(t, "enterprise", state.GramAccountType)
+			require.Equal(t, tc.whitelisted, state.Whitelisted)
+			require.Equal(t, beforeTrial, readTrial(t, ctx, conn, orgID))
+			conversions, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationEnterpriseTrialConverted)
+			require.NoError(t, err)
+			require.Zero(t, conversions)
+			changes, err := audittest.AuditLogCountByAction(ctx, conn, audit.ActionOrganizationAccountTypeChanged)
+			require.NoError(t, err)
+			require.Equal(t, int64(1), changes)
+
+			// Now on enterprise, it is a conversion retry again.
+			retry, err := svc.UpdateOrganization(ctx, &gen.UpdateOrganizationPayload{ID: orgID, AccountType: &enterprise})
+			require.Nil(t, retry)
+			requireOopsCode(t, err, oops.CodeConflict)
+			require.ErrorContains(t, err, "MarkEnterpriseTrialConverted")
 		})
 	}
 }

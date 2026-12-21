@@ -474,7 +474,7 @@ func (s *Service) currentCheckoutSession(ctx context.Context, event *stripeclien
 func (s *Service) serviceStripeWebhookHandler(ctx context.Context, logger *slog.Logger, tx pgx.Tx, organizationID string, event *stripeclient.WebhookEvent, checkout *stripeclient.CheckoutSessionState, invoice *stripeclient.InvoiceState) (stripeWebhookResult, error) {
 	switch {
 	case isStripeCheckoutSuccess(event.Type):
-		return s.activatePaygCheckout(ctx, tx, organizationID, event, checkout)
+		return s.activatePaygCheckout(ctx, logger, tx, organizationID, event, checkout)
 	case event.Type == "invoice.created":
 		recorded, err := s.recordStripeInvoice(ctx, tx, organizationID, event, invoice)
 		if err != nil {
@@ -584,10 +584,31 @@ func (s *Service) deactivatePaygSubscription(ctx context.Context, tx pgx.Tx, org
 		return stripeWebhookResult{}, fmt.Errorf("lock PAYG deactivation state: %w", err)
 	}
 
+	noop := stripeWebhookResult{newlyEnabledFeatures: nil, reconcileKeyTypes: nil, invoicePaymentFailed: false, subscriptionLost: false}
 	if !state.StripeCustomerID.Valid || state.StripeCustomerID.String != event.CustomerID ||
-		state.GramAccountType != "payg" ||
 		!state.StripeSubscriptionID.Valid || state.StripeSubscriptionID.String != event.ObjectID {
-		return stripeWebhookResult{newlyEnabledFeatures: nil, reconcileKeyTypes: nil, invoicePaymentFailed: false, subscriptionLost: false}, nil
+		return noop, nil
+	}
+
+	// Staff move a PAYG customer to an enterprise contract and then cancel the
+	// subscription. The contract owns the tier and the chat key, so only the
+	// dead link goes: left in place it blocks a later return to Checkout.
+	if state.GramAccountType == "enterprise" {
+		rows, err := q.DeactivatePaygBillingMetadata(ctx, repo.DeactivatePaygBillingMetadataParams{
+			OrganizationID:       organizationID,
+			StripeCustomerID:     pgtype.Text{String: event.CustomerID, Valid: true},
+			StripeSubscriptionID: pgtype.Text{String: event.ObjectID, Valid: true},
+		})
+		if err != nil {
+			return stripeWebhookResult{}, fmt.Errorf("clear cancelled Stripe subscription for enterprise organization: %w", err)
+		}
+		if rows != 1 {
+			return stripeWebhookResult{}, fmt.Errorf("clear cancelled Stripe subscription for enterprise organization: expected one row, updated %d", rows)
+		}
+		return noop, nil
+	}
+	if state.GramAccountType != "payg" {
+		return noop, nil
 	}
 
 	billingRows, err := q.DeactivatePaygBillingMetadata(ctx, repo.DeactivatePaygBillingMetadataParams{
@@ -712,7 +733,7 @@ func (s *Service) recordStripeInvoice(ctx context.Context, tx pgx.Tx, organizati
 	return true, nil
 }
 
-func (s *Service) activatePaygCheckout(ctx context.Context, tx pgx.Tx, organizationID string, event *stripeclient.WebhookEvent, checkout *stripeclient.CheckoutSessionState) (stripeWebhookResult, error) {
+func (s *Service) activatePaygCheckout(ctx context.Context, logger *slog.Logger, tx pgx.Tx, organizationID string, event *stripeclient.WebhookEvent, checkout *stripeclient.CheckoutSessionState) (stripeWebhookResult, error) {
 	if checkout == nil {
 		return stripeWebhookResult{}, errors.New("missing current Stripe Checkout state")
 	}
@@ -724,6 +745,24 @@ func (s *Service) activatePaygCheckout(ctx context.Context, tx pgx.Tx, organizat
 	}
 	if !state.StripeCustomerID.Valid || state.StripeCustomerID.String != event.CustomerID {
 		return stripeWebhookResult{}, errors.New("stripe customer does not own the organization's billing metadata")
+	}
+
+	// An enterprise contract is billed outside Checkout, so a Checkout success
+	// never moves a contracted organization to PAYG. It reaches here when staff
+	// move a PAYG customer to enterprise and a second success event for the same
+	// Checkout arrives late, or when a contracted customer pays through Checkout
+	// anyway. Either way someone has to look: Stripe may now be charging a
+	// customer who is invoiced. A running enterprise trial is also on the
+	// enterprise tier, and its Checkout is the ordinary conversion below.
+	if state.GramAccountType == "enterprise" {
+		trial, trialErr := trialsrepo.New(tx).GetTrial(ctx, organizationID)
+		if trialErr != nil && !errors.Is(trialErr, pgx.ErrNoRows) {
+			return stripeWebhookResult{}, fmt.Errorf("read trial state for enterprise Checkout: %w", trialErr)
+		}
+		if errors.Is(trialErr, pgx.ErrNoRows) || trial.Tier != "enterprise" || trial.ConvertedAt.Valid {
+			logger.WarnContext(ctx, "ignored Stripe Checkout success for a contracted enterprise organization: it stays on enterprise and its Stripe subscription needs staff review", attr.SlogOrganizationID(organizationID))
+			return stripeWebhookResult{newlyEnabledFeatures: nil, reconcileKeyTypes: nil, invoicePaymentFailed: false, subscriptionLost: false}, nil
+		}
 	}
 	if state.StripeSubscriptionID.Valid && state.StripeSubscriptionID.String != event.SubscriptionID {
 		return stripeWebhookResult{}, errors.New("organization already belongs to another Stripe subscription")

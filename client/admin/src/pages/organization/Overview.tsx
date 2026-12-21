@@ -2,7 +2,7 @@ import { EmailSuppression } from "@/pages/organization/EmailSuppression";
 import { useRef, useState, type JSX, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
+import { Circle, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { useConfirmDialog } from "@/components/ConfirmDialog";
@@ -38,6 +38,7 @@ import { creationSourceFact } from "@/lib/creationSource";
 import {
   cancelOrganizationFetches,
   invalidateOrganizationActivity,
+  invalidateOrganizationBilling,
   invalidateOrganizationDetails,
   invalidateOrganizations,
   invalidateOrganizationStats,
@@ -45,6 +46,7 @@ import {
   writeOrganizationToCache,
 } from "@/lib/adminQueries";
 import {
+  cancelStripeSubscription,
   errorMessage,
   GramAdminError,
   markEnterpriseTrialConverted,
@@ -114,6 +116,61 @@ function canMarkEnterpriseTrialConverted(org: AdminOrganization): boolean {
       org.trial_state === "expired" ||
       org.trial_state === "demoted") &&
     !org.trial_converted_at
+  );
+}
+
+// Enterprise is billed by contract, not through the Stripe subscription PAYG
+// uses. Moving an organization that still has one is two writes, the account
+// type and then the cancellation, so it gets its own dialog that runs both and
+// shows where each stands.
+type MoveStep = "idle" | "running" | "done" | "failed";
+
+type EnterpriseMove = {
+  open: boolean;
+  // The tier the organization left, for the announcement: the record reads
+  // enterprise as soon as the first step lands.
+  from: string;
+  tier: MoveStep;
+  stripe: MoveStep;
+  error: string | null;
+};
+
+const NO_ENTERPRISE_MOVE: EnterpriseMove = {
+  open: false,
+  from: "",
+  tier: "idle",
+  stripe: "idle",
+  error: null,
+};
+
+const MOVE_STEP_STATUS: Record<MoveStep, string> = {
+  idle: "not started",
+  running: "in progress",
+  done: "done",
+  failed: "failed",
+};
+
+function MoveStepRow({
+  state,
+  children,
+}: {
+  state: MoveStep;
+  children: React.ReactNode;
+}): JSX.Element {
+  return (
+    <li data-state={state} className="flex items-center gap-2">
+      {state === "running" ? (
+        <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+      ) : state === "done" ? (
+        <CircleCheck aria-hidden="true" className="text-success size-4" />
+      ) : state === "failed" ? (
+        <CircleAlert aria-hidden="true" className="text-destructive size-4" />
+      ) : (
+        <Circle aria-hidden="true" className="text-muted-foreground size-4" />
+      )}
+      <span>{children}</span>
+      <span className="sr-only">({MOVE_STEP_STATUS[state]})</span>
+    </li>
   );
 }
 
@@ -302,6 +359,56 @@ export function Overview({
     onError: () => invalidateOrganizationStats(qc),
   });
 
+  const [move, setMove] = useState<EnterpriseMove>(NO_ENTERPRISE_MOVE);
+  const moveRunning = move.tier === "running" || move.stripe === "running";
+  const moveFinished = move.tier === "done" && move.stripe === "done";
+
+  const cancelSubscriptionMut = useMutation({
+    mutationFn: () => cancelStripeSubscription(org.id),
+    onSuccess: () => invalidateOrganizationBilling(qc, org.id),
+  });
+
+  const closeMove = (): void => {
+    setMove(NO_ENTERPRISE_MOVE);
+    setTimeout(() => accountTypeControl.current?.focus());
+  };
+
+  // Runs whichever steps are not done yet, so Retry after a failed
+  // cancellation does not write the account type a second time.
+  const runEnterpriseMove = async (): Promise<void> => {
+    if (moveRunning) return;
+    showFailure(null);
+    if (move.tier !== "done") {
+      setMove((m) => ({ ...m, tier: "running", error: null }));
+      try {
+        await mut.mutateAsync({ account_type: "enterprise" });
+      } catch (error) {
+        if (!mounted.current) return;
+        const text = `Could not update ${org.name}: ${errorMessage(error)}`;
+        announce(text);
+        setMove((m) => ({ ...m, tier: "failed", error: text }));
+        return;
+      }
+      if (!mounted.current) return;
+      announce(`${org.name} updated. Account type: ${move.from} → enterprise.`);
+    }
+    setMove((m) => ({ ...m, tier: "done", stripe: "running", error: null }));
+    try {
+      await cancelSubscriptionMut.mutateAsync();
+    } catch (error) {
+      if (!mounted.current) return;
+      const text = `${org.name} is on enterprise, but its Stripe subscription was not cancelled and is still billing: ${errorMessage(error)}`;
+      announce(text);
+      setMove((m) => ({ ...m, stripe: "failed", error: text }));
+      return;
+    }
+    if (!mounted.current) return;
+    announce(
+      `${org.name} Stripe subscription will end after the current billing period.`,
+    );
+    setMove((m) => ({ ...m, stripe: "done" }));
+  };
+
   const commit = async (
     change: FactChange,
     // Old → new, in the operator's words. The dialog asks it and the
@@ -437,8 +544,16 @@ export function Overview({
           <Row label="Account type">
             <Select
               value={org.account_type}
-              disabled={mut.isPending || conversionPending}
+              disabled={mut.isPending || conversionPending || moveRunning}
               onValueChange={(v) => {
+                if (v === "enterprise" && org.stripe_subscription_id) {
+                  setMove({
+                    ...NO_ENTERPRISE_MOVE,
+                    open: true,
+                    from: org.account_type,
+                  });
+                  return;
+                }
                 void commit(
                   { account_type: v },
                   `Account type: ${org.account_type} → ${v}`,
@@ -670,6 +785,75 @@ export function Overview({
                 "Mark as converted"
               )}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={move.open}
+        onOpenChange={(open) => {
+          if (!open && !moveRunning) closeMove();
+        }}
+      >
+        <DialogContent showCloseButton={!moveRunning}>
+          <DialogHeader>
+            <DialogTitle>Move {org.name} to enterprise?</DialogTitle>
+            <DialogDescription>
+              This changes the account type to enterprise, then sets the pay as
+              you go Stripe subscription to cancel at the end of its current
+              billing period. Stripe bills the customer for that period and
+              nothing after it. From then on nothing charges them automatically:
+              bill them under their contract, by invoice or a new contract
+              subscription in Stripe.
+            </DialogDescription>
+          </DialogHeader>
+          <ol data-slot="enterprise-move-steps" className="space-y-2 text-sm">
+            <MoveStepRow state={move.tier}>
+              Change the account type to enterprise
+            </MoveStepRow>
+            <MoveStepRow state={move.stripe}>
+              Cancel the Stripe subscription
+            </MoveStepRow>
+          </ol>
+          {!moveFinished && (
+            <p className="text-muted-foreground text-sm">
+              Stay on this page until both steps finish.
+            </p>
+          )}
+          {move.error && (
+            <p role="alert" className="text-destructive text-sm">
+              {move.error}
+            </p>
+          )}
+          <DialogFooter>
+            {moveFinished ? (
+              <Button size="sm" onClick={closeMove}>
+                Done
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={moveRunning}
+                  onClick={closeMove}
+                >
+                  {move.tier === "done" ? "Close" : "Cancel"}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={moveRunning}
+                  aria-busy={moveRunning}
+                  onClick={() => void runEnterpriseMove()}
+                >
+                  {moveRunning
+                    ? "Working…"
+                    : move.error
+                      ? "Retry"
+                      : "Move to enterprise"}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
