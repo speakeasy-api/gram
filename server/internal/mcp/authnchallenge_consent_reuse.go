@@ -321,7 +321,11 @@ func (s *Service) consentReuseInventory(ctx context.Context, endpoint *ResolvedM
 		return nil, nil
 	}
 	if endpoint.ToolsetID.Valid {
-		tools, _, err := s.authorizedToolsetConsentInventory(ctx, endpoint, state)
+		toolset, err := s.loadConsentToolset(ctx, endpoint)
+		if err != nil {
+			return nil, err
+		}
+		tools, _, err := s.authorizedToolsetConsentInventory(ctx, endpoint, state, toolset)
 		if err != nil {
 			return nil, err
 		}

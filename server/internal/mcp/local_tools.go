@@ -309,7 +309,7 @@ func answerHostedLocalToolCall(
 			StructuredContent: structured,
 			IsError:           called.IsError,
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: payload.serverIdentity,
 		cacheHints:     nil,
 	})
 	if err != nil {

@@ -101,7 +101,7 @@ func handlePromptsGet(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool
 			Description: description,
 			Messages:    []promptMessage{{Role: "user", Content: content}},
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: payload.serverIdentity,
 		cacheHints:     nil,
 	})
 	if err != nil {

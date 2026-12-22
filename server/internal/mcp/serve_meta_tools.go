@@ -700,6 +700,7 @@ func (s *Service) buildMemberDispatch(
 		wrapperIsPublic:          new(hosting.Public),
 		metaMcpServerID:          gate.metaServerID.String(),
 		clientInfoScope:          metaClientInfoScope(gate.metaServerID),
+		serverIdentity:           hostedIdentity(serverID, member.name, toolset.ID, toolset.Name),
 		toolsetID:                uuid.NullUUID{UUID: toolset.ID, Valid: true},
 		toolsetIsPublic:          new(hosting.Public),
 		tags:                     nil,

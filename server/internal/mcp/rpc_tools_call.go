@@ -162,7 +162,7 @@ func handleToolsCall(
 				ToolAnnotations: nil,
 			}, mcpriskscan.BorrowPayload(params.Arguments)))
 			if decision.HeldForApproval() {
-				identity := serverInfoHostedToolset
+				identity := payload.serverIdentity
 				if payload.metaMcpServerID != "" {
 					identity = serverInfoMetaServer
 				}
@@ -209,11 +209,11 @@ func handleToolsCall(
 	if dynamicFacade {
 		switch params.Name {
 		case searchToolsToolName:
-			found, searchErr := handleSearchToolsCall(ctx, logger, req.ID, params.Arguments, toolset, vectorToolStore)
+			found, searchErr := handleSearchToolsCall(ctx, logger, req.ID, params.Arguments, payload.serverIdentity, toolset, vectorToolStore)
 			payload.resultSucceeded = searchErr == nil
 			return found, searchErr
 		case describeToolsToolName:
-			described, describeErr := handleDescribeToolsCall(ctx, logger, req.ID, params.Arguments, toolset)
+			described, describeErr := handleDescribeToolsCall(ctx, logger, req.ID, params.Arguments, payload.serverIdentity, toolset)
 			payload.resultSucceeded = describeErr == nil
 			return described, describeErr
 		case executeToolToolName:
@@ -586,7 +586,7 @@ func handleToolsCall(
 		// A held call is an instruction, not a refusal: the agent reads the
 		// tool result, requests approval and retries.
 		rw.resultIsError = true
-		identity := serverInfoHostedToolset
+		identity := payload.serverIdentity
 		if payload.metaMcpServerID != "" {
 			identity = serverInfoMetaServer
 		}
@@ -631,7 +631,7 @@ func handleToolsCall(
 		if errors.Is(err, functions.ErrFunctionsDisabled) {
 			logger.WarnContext(ctx, "function tool call refused: functions are disabled", attr.SlogToolName(params.Name), attr.SlogError(err))
 			rw.resultIsError = true
-			identity := serverInfoHostedToolset
+			identity := payload.serverIdentity
 			if payload.metaMcpServerID != "" {
 				identity = serverInfoMetaServer
 			}
@@ -711,7 +711,7 @@ func handleToolsCall(
 		bs, err := json.Marshal(result[json.RawMessage]{
 			ID:             req.ID,
 			Result:         json.RawMessage(rw.body.Bytes()),
-			serverIdentity: serverInfoHostedToolset,
+			serverIdentity: payload.serverIdentity,
 			cacheHints:     nil,
 		})
 		if err != nil {
@@ -750,7 +750,7 @@ func handleToolsCall(
 			StructuredContent: structured,
 			IsError:           rw.statusCode < 200 || rw.statusCode >= 300,
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: payload.serverIdentity,
 		cacheHints:     nil,
 	})
 	if err != nil {

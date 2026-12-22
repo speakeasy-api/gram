@@ -164,7 +164,7 @@ func TestHandleDescribeToolsCall(t *testing.T) {
 		argsRaw := json.RawMessage(`{"tool_names": []}`)
 		reqID := mcpjsonrpc.NumberID(1)
 
-		_, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, toolset)
+		_, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, serverInfoHostedToolset, toolset)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "tool_names are required")
 	})
@@ -183,7 +183,7 @@ func TestHandleDescribeToolsCall(t *testing.T) {
 		argsRaw := json.RawMessage(`{}`)
 		reqID := mcpjsonrpc.NumberID(1)
 
-		_, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, toolset)
+		_, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, serverInfoHostedToolset, toolset)
 		require.Error(t, err)
 	})
 
@@ -196,7 +196,7 @@ func TestHandleDescribeToolsCall(t *testing.T) {
 		argsRaw := json.RawMessage(`{invalid}`)
 		reqID := mcpjsonrpc.NumberID(1)
 
-		_, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, toolset)
+		_, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, serverInfoHostedToolset, toolset)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to parse")
 	})
@@ -227,7 +227,7 @@ func TestHandleDescribeToolsCall(t *testing.T) {
 		argsRaw := json.RawMessage(`{"tool_names": ["get-user"]}`)
 		reqID := mcpjsonrpc.NumberID(1)
 
-		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, toolset)
+		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, serverInfoHostedToolset, toolset)
 		require.NoError(t, err)
 		require.NotNil(t, response)
 
@@ -250,7 +250,7 @@ func TestHandleDescribeToolsCall(t *testing.T) {
 		argsRaw := json.RawMessage(`{"tool_names": ["nonexistent-tool"]}`)
 		reqID := mcpjsonrpc.NumberID(1)
 
-		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, toolset)
+		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, serverInfoHostedToolset, toolset)
 		require.NoError(t, err)
 		require.NotNil(t, response)
 		// Should return empty tools list (JSON escaped in response)
@@ -273,7 +273,7 @@ func TestHandleDescribeToolsCall(t *testing.T) {
 		argsRaw := json.RawMessage(`{"tool_names": ["tool-a", "tool-c"]}`)
 		reqID := mcpjsonrpc.NumberID(1)
 
-		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, toolset)
+		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, serverInfoHostedToolset, toolset)
 		require.NoError(t, err)
 		require.NotNil(t, response)
 		require.Contains(t, string(response), "tool-a")
@@ -294,7 +294,7 @@ func TestHandleDescribeToolsCall(t *testing.T) {
 		argsRaw := json.RawMessage(`{"tool_names": ["  my-tool  "]}`)
 		reqID := mcpjsonrpc.NumberID(1)
 
-		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, toolset)
+		response, err := handleDescribeToolsCall(ctx, logger, reqID, argsRaw, serverInfoHostedToolset, toolset)
 		require.NoError(t, err)
 		require.NotNil(t, response)
 		require.Contains(t, string(response), "my-tool")

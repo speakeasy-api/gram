@@ -24,7 +24,7 @@ func handleSkillsGet(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool,
 	}
 
 	scope, ok := hostedSkillScope(ctx, logger, db, payload)
-	return getServedSkill(ctx, logger, resolver, scope, ok, req, params.URI, serverInfoHostedToolset)
+	return getServedSkill(ctx, logger, resolver, scope, ok, req, params.URI, payload.serverIdentity)
 }
 
 // getServedSkill answers an already parsed skills/get for uri from the skills

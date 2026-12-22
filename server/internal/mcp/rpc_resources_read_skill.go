@@ -44,7 +44,7 @@ func handleSkillResourceRead(
 	now time.Time,
 ) (json.RawMessage, error) {
 	scope, ok := hostedSkillScope(ctx, logger, db, payload)
-	return readServedSkill(ctx, logger, resolver, metrics, telemLogger, clientInfoStore, payload, scope, ok, req, uri, now, mcpmetrics.SurfaceHosting, serverInfoHostedToolset)
+	return readServedSkill(ctx, logger, resolver, metrics, telemLogger, clientInfoStore, payload, scope, ok, req, uri, now, mcpmetrics.SurfaceHosting, payload.serverIdentity)
 }
 
 // readServedSkill answers resources/read for uri from the skills the scope

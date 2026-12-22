@@ -23,13 +23,13 @@ type resourceTemplateListEntry struct {
 // handleResourcesTemplatesList answers resources/templates/list with an empty
 // list. Hosted servers advertise the resources capability and serve concrete
 // resources via resources/list, but they do not expose URI templates.
-func handleResourcesTemplatesList(ctx context.Context, logger *slog.Logger, req *rawRequest) (json.RawMessage, error) {
+func handleResourcesTemplatesList(ctx context.Context, logger *slog.Logger, req *rawRequest, identity serverInfo) (json.RawMessage, error) {
 	result := &result[resourcesTemplatesListResult]{
 		ID: req.ID,
 		Result: resourcesTemplatesListResult{
 			ResourceTemplates: make([]*resourceTemplateListEntry, 0),
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: identity,
 		// The empty list is a constant, so every caller receives it
 		// identically regardless of server visibility or authentication.
 		cacheHints: cacheHintsCallerUniform,

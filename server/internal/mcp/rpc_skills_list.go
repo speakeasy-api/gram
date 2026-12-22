@@ -19,7 +19,7 @@ func handleSkillsList(ctx context.Context, logger *slog.Logger, db *pgxpool.Pool
 	}
 
 	scope, ok := hostedSkillScope(ctx, logger, db, payload)
-	return listServedSkills(ctx, logger, resolver, scope, ok, req, serverInfoHostedToolset)
+	return listServedSkills(ctx, logger, resolver, scope, ok, req, payload.serverIdentity)
 }
 
 // listServedSkills answers an already parsed skills/list with every skill the

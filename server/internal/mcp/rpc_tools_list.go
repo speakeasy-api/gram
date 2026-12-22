@@ -188,7 +188,7 @@ func handleToolsList(
 		Result: toolsListResultTools{
 			Tools: tools,
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: payload.serverIdentity,
 		// Caller-varying unconditionally, on four independent axes: the
 		// per-tool authorization filter above, the Gram-Mode header selecting
 		// static or dynamic tools, the session's consent-screen tool

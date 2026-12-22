@@ -526,7 +526,8 @@ type mcpInputs struct {
 	// toolsetID is the described toolset's id when the builder loaded its
 	// row, so describing the server needs no second lookup by slug. Invalid
 	// for internal callers, which carry only the slug and never handshake.
-	toolsetID uuid.NullUUID
+	toolsetID      uuid.NullUUID
+	serverIdentity serverInfo
 	// toolsetIsPublic is the hosting publicness the described toolset is
 	// served under. Nil reads as private.
 	toolsetIsPublic *bool
@@ -1397,6 +1398,8 @@ type hostedServing struct {
 	// column, then the project default.
 	toolVariationsGroupID *uuid.UUID
 
+	wrapperName string
+
 	// mcpServerID for telemetry and the hosted kill switch.
 	mcpServerID *uuid.UUID
 
@@ -1633,6 +1636,7 @@ func (s *Service) serveToolsetResolved(w http.ResponseWriter, r *http.Request, t
 		wrapperIsPublic:          wrapperIsPublic,
 		metaMcpServerID:          "",
 		clientInfoScope:          "",
+		serverIdentity:           hostedIdentity(conv.PtrValOr(cfg.mcpServerID, uuid.Nil), cfg.wrapperName, toolset.ID, toolset.Name),
 		toolsetID:                uuid.NullUUID{UUID: toolset.ID, Valid: true},
 		toolsetIsPublic:          new(cfg.isPublic),
 		tags:                     tags,
@@ -2109,7 +2113,7 @@ func (s *Service) handleRequest(ctx context.Context, payload *mcpInputs, req *ra
 
 	switch req.Method {
 	case mcpversions.MethodPing:
-		return handlePing(ctx, s.logger, req.ID, serverInfoHostedToolset)
+		return handlePing(ctx, s.logger, req.ID, payload.serverIdentity)
 	case mcpversions.MethodServerDiscover:
 		description := describeHostedServer(ctx, s.logger, s.mcpMetadataRepo, payload, s.skillsOverMCPEnabled(ctx, payload))
 		return handleServerDiscover(ctx, s.logger, req.ID, description, mcpversions.SupportedHostedToolset())
@@ -2131,7 +2135,7 @@ func (s *Service) handleRequest(ctx context.Context, payload *mcpInputs, req *ra
 	case mcpversions.MethodResourcesList:
 		return handleResourcesList(ctx, s.logger, s.db, payload, req, &s.toolsetCache, s.platformExtras)
 	case mcpversions.MethodResourcesTemplatesList:
-		return handleResourcesTemplatesList(ctx, s.logger, req)
+		return handleResourcesTemplatesList(ctx, s.logger, req, payload.serverIdentity)
 	case mcpversions.MethodResourcesRead:
 		// A served skill's SKILL.md is read before the toolset's own
 		// resources are consulted: the read is answered from the skill

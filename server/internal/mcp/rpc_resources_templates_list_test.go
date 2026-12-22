@@ -21,7 +21,7 @@ func TestHandleResourcesTemplatesList_ReturnsEmptyList(t *testing.T) {
 		ID:      mcpjsonrpc.NumberID(7),
 		Method:  "resources/templates/list",
 		Params:  nil,
-	})
+	}, serverInfoHostedToolset)
 	require.NoError(t, err)
 
 	var decoded map[string]json.RawMessage

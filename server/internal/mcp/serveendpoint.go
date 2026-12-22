@@ -338,6 +338,7 @@ func hostedServingFromWrapper(endpointID uuid.UUID, mcpServer *mcpserversrepo.Mc
 	}
 	serverID := mcpServer.ID
 	return &hostedServing{
+		wrapperName:           mcpServer.Name.String,
 		isPublic:              mcpServer.Visibility == mcpservers.VisibilityPublic,
 		callerGated:           callerGated,
 		rbacResourceID:        mcpServer.ID,

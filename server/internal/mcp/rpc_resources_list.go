@@ -54,7 +54,7 @@ func handleResourcesList(ctx context.Context, logger *slog.Logger, db *pgxpool.P
 		Result: resourcesListResult{
 			Resources: resources,
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: payload.serverIdentity,
 		cacheHints:     hostedListCacheHints(!payload.effectiveMCPPrivate(toolset.McpIsPublic), payload.authenticated),
 	}
 

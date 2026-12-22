@@ -280,16 +280,6 @@ func (s *Service) recordConsentPreviewDenied(w *consentBrowserStateWriter, r *ht
 // handshake and the whole inventory is one page, snapshotted before the
 // response is written.
 func (s *Service) serveConsentToolsetMCP(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, draft consentToolInventory) error {
-	return s.serveConsentLocalMCP(w, r, endpoint, draft, func(ctx context.Context) ([]consentInventoryTool, []string, error) {
-		return s.authorizedToolsetConsentInventory(ctx, endpoint, challengeState)
-	})
-}
-
-// serveConsentLocalMCP answers the consent method surface for an endpoint
-// Speakeasy serves itself. listTools returns the whole inventory as one page,
-// with the names of tools the subject's roles hide; its errors are returned
-// as they are.
-func (s *Service) serveConsentLocalMCP(w http.ResponseWriter, r *http.Request, endpoint *ResolvedMcpEndpoint, draft consentToolInventory, listTools func(ctx context.Context) ([]consentInventoryTool, []string, error)) error {
 	ctx := r.Context()
 	logger := endpoint.LogWith(s.logger)
 
@@ -306,6 +296,15 @@ func (s *Service) serveConsentLocalMCP(w http.ResponseWriter, r *http.Request, e
 		return writeConsentJSONRPCError(w, req.ID, proxy.RejectCodeMethodNotFound, "method is not available on the consent transport")
 	}
 
+	if req.Method == mcpversions.MethodNotificationsInitialized {
+		w.WriteHeader(http.StatusAccepted)
+		return nil
+	}
+	toolset, err := s.loadConsentToolset(ctx, endpoint)
+	if err != nil {
+		return err
+	}
+	identity := hostedIdentity(endpoint.McpServerID.UUID, endpoint.serverDisplayName, toolset.ID, toolset.Name)
 	switch req.Method {
 	case mcpversions.MethodInitialize:
 		protocolVersion, ok := consentProtocolVersion(req.Params)
@@ -318,18 +317,15 @@ func (s *Service) serveConsentLocalMCP(w http.ResponseWriter, r *http.Request, e
 			return oops.E(oops.CodeUnavailable, err, "service temporarily unavailable").LogError(ctx, logger)
 		}
 		w.Header().Set(proxy.McpSessionIDHeader, sessionID)
-		return writeConsentJSONRPCResult(w, req.ID, map[string]any{
+		return writeConsentJSONRPCResult(w, req.ID, identity, map[string]any{
 			"protocolVersion": protocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      serverInfoHostedToolset,
+			"serverInfo":      identity,
 		}, nil)
-	case mcpversions.MethodNotificationsInitialized:
-		w.WriteHeader(http.StatusAccepted)
-		return nil
 	case mcpversions.MethodPing:
-		return writeConsentJSONRPCResult(w, req.ID, map[string]any{}, nil)
+		return writeConsentJSONRPCResult(w, req.ID, identity, map[string]any{}, nil)
 	case mcpversions.MethodToolsList:
-		tools, roleHidden, err := listTools(ctx)
+		tools, roleHidden, err := s.authorizedToolsetConsentInventory(ctx, endpoint, challengeState, toolset)
 		if err != nil {
 			return err
 		}
@@ -345,23 +341,27 @@ func (s *Service) serveConsentLocalMCP(w http.ResponseWriter, r *http.Request, e
 		if len(roleHidden) > 0 {
 			result["_meta"] = map[string]any{"gram.dev/roleHiddenTools": consentRoleHiddenMeta(roleHidden)}
 		}
-		return writeConsentJSONRPCResult(w, req.ID, result, cacheHintsCallerVarying)
+		return writeConsentJSONRPCResult(w, req.ID, identity, result, cacheHintsCallerVarying)
 	default:
 		return writeConsentJSONRPCError(w, req.ID, proxy.RejectCodeMethodNotFound, "method is not available on the consent transport")
 	}
 }
 
-// authorizedToolsetConsentInventory applies the same subject and RBAC gates
-// during discovery and the final saved-approval check.
-func (s *Service) authorizedToolsetConsentInventory(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState) ([]consentInventoryTool, []string, error) {
-	logger := endpoint.LogWith(s.logger)
+func (s *Service) loadConsentToolset(ctx context.Context, endpoint *ResolvedMcpEndpoint) (*toolsets_repo.Toolset, error) {
 	toolset, terr := toolsets_repo.New(s.db).GetToolsetByIDAndProject(ctx, toolsets_repo.GetToolsetByIDAndProjectParams{
 		ID:        endpoint.ToolsetID.UUID,
 		ProjectID: endpoint.ProjectID,
 	})
 	if terr != nil {
-		return nil, nil, oops.E(oops.CodeUnexpected, terr, "load toolset for consent authorization").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, terr, "load toolset for consent authorization").LogError(ctx, endpoint.LogWith(s.logger))
 	}
+	return &toolset, nil
+}
+
+// authorizedToolsetConsentInventory applies the same subject and RBAC gates
+// during discovery and the final saved-approval check.
+func (s *Service) authorizedToolsetConsentInventory(ctx context.Context, endpoint *ResolvedMcpEndpoint, challengeState AuthnChallengeState, toolset *toolsets_repo.Toolset) ([]consentInventoryTool, []string, error) {
+	logger := endpoint.LogWith(s.logger)
 	// Publicness comes from the resolved endpoint: wrapper visibility, re-read on every resume.
 	private := !endpoint.IsPublic
 	if private && challengeState.Subject.Kind == urn.SessionSubjectKindAnonymous {
@@ -1001,12 +1001,12 @@ func consentAnnotationsFromSDK(annotations *mcp.ToolAnnotations) []string {
 	return values
 }
 
-func writeConsentJSONRPCResult(w http.ResponseWriter, id json.RawMessage, value any, hints *cacheHints) error {
+func writeConsentJSONRPCResult(w http.ResponseWriter, id json.RawMessage, identity serverInfo, value any, hints *cacheHints) error {
 	resultBytes, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("marshal consent jsonrpc result: %w", err)
 	}
-	result, err := spliceResultProtocolFields(resultBytes, serverInfoHostedToolset, hints)
+	result, err := spliceResultProtocolFields(resultBytes, identity, hints)
 	if err != nil {
 		return fmt.Errorf("add consent jsonrpc result fields: %w", err)
 	}

@@ -148,6 +148,7 @@ func handleSearchToolsCall(
 	logger *slog.Logger,
 	reqID mcpjsonrpc.ID,
 	argsRaw json.RawMessage,
+	identity serverInfo,
 	toolset *types.Toolset,
 	vectorToolStore *rag.ToolsetVectorStore,
 ) (json.RawMessage, error) {
@@ -210,7 +211,7 @@ func handleSearchToolsCall(
 			StructuredContent: json.RawMessage(payload),
 			IsError:           false,
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: identity,
 		cacheHints:     nil,
 	})
 	if err != nil {
@@ -291,6 +292,7 @@ func handleDescribeToolsCall(
 	logger *slog.Logger,
 	reqID mcpjsonrpc.ID,
 	argsRaw json.RawMessage,
+	identity serverInfo,
 	toolset *types.Toolset,
 ) (json.RawMessage, error) {
 	var args describeToolsArguments
@@ -355,7 +357,7 @@ func handleDescribeToolsCall(
 			StructuredContent: json.RawMessage(payload),
 			IsError:           false,
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: identity,
 		cacheHints:     nil,
 	})
 	if err != nil {

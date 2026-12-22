@@ -121,7 +121,7 @@ func handleInitialize(ctx context.Context, logger *slog.Logger, telemetry *mcpme
 
 	result := &result[initializeResult]{
 		ID:             req.ID,
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: description.identity,
 		cacheHints:     nil,
 		Result:         description.initializeResult(negotiated),
 	}

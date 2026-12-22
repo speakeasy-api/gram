@@ -148,6 +148,7 @@ func TestHandleInitialize_WritesNegotiatedVersionBackIntoPayload(t *testing.T) {
 
 	store, payload := newClientIdentityFixture(t)
 	payload.toolsetID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
+	payload.serverIdentity = hostedIdentity(payload.toolsetID.UUID, "Old name", payload.toolsetID.UUID, "Example API")
 	require.Equal(t, mcpversions.DefaultInEffect, payload.protocolVersion.InEffect)
 
 	rawParams, err := json.Marshal(map[string]any{
@@ -171,9 +172,22 @@ func TestHandleInitialize_WritesNegotiatedVersionBackIntoPayload(t *testing.T) {
 
 	var response struct {
 		Result struct {
-			ProtocolVersion string `json:"protocolVersion"`
+			ServerInfo      serverInfo            `json:"serverInfo"`
+			Meta            map[string]serverInfo `json:"_meta"`
+			ProtocolVersion string                `json:"protocolVersion"`
 		} `json:"result"`
 	}
 	require.NoError(t, json.Unmarshal(body, &response), "response body: %s", body)
 	require.Equal(t, mcpversions.Version20251125, response.Result.ProtocolVersion)
+	require.Equal(t, "Example API", response.Result.ServerInfo.Name)
+	require.Equal(t, response.Result.ServerInfo, response.Result.Meta[metaKeyServerInfo])
+}
+
+func TestHostedIdentitySharedToolset(t *testing.T) {
+	t.Parallel()
+	toolsetID, wrapperID := uuid.New(), uuid.New()
+	require.Equal(t, "Support API", hostedIdentity(wrapperID, "Support API", toolsetID, "Shared API").Name)
+	require.Equal(t, "Shared API", hostedIdentity(wrapperID, "  ", toolsetID, "Shared API").Name)
+	require.Equal(t, "Support API", hostedIdentity(toolsetID, "Support API", toolsetID, "  ").Name)
+	require.Equal(t, serverInfoHostedToolset, hostedIdentity(wrapperID, "  ", toolsetID, "\t"))
 }

@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -95,6 +97,20 @@ const capabilityExtensions = "extensions"
 // declaration and dispatch cannot disagree on it.
 var skillsExtensionCapability = json.RawMessage(`{"` + mcpversions.ExtensionSkills + `":{}}`)
 
+// Canonical servers are renamed through their toolset. Other wrappers have
+// their own name, even when they share the same toolset.
+func hostedIdentity(serverID uuid.UUID, wrapperName string, toolsetID uuid.UUID, toolsetName string) serverInfo {
+	wrapperName = strings.TrimSpace(wrapperName)
+	toolsetName = strings.TrimSpace(toolsetName)
+	identity := serverInfoHostedToolset
+	if serverID != uuid.Nil && serverID != toolsetID {
+		identity.Name = cmp.Or(wrapperName, toolsetName, identity.Name)
+	} else {
+		identity.Name = cmp.Or(toolsetName, wrapperName, identity.Name)
+	}
+	return identity
+}
+
 // describeHostedServer tolerates missing metadata exactly as the
 // initialize handshake does. It reads the toolset the request builder already loaded; a
 // payload without one describes no instructions and keeps hints private.
@@ -109,7 +125,7 @@ func describeHostedServer(ctx context.Context, logger *slog.Logger, metadataRepo
 			"prompts":   json.RawMessage("{}"),
 			"resources": json.RawMessage("{}"),
 		},
-		identity:     serverInfoHostedToolset,
+		identity:     payload.serverIdentity,
 		instructions: "",
 		cacheHints:   cacheHintsCallerVarying,
 	}

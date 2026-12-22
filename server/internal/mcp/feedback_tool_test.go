@@ -406,6 +406,7 @@ func TestGatewayOffersFirstPartyMembersFeedbackTools(t *testing.T) {
 	require.Contains(t, names, hosted.slug+"--"+mcpfeedback.DefaultToolName)
 
 	local := decodeMetaToolResult(t, callMetaTool(t, t.Context(), ti, slug, hosted.slug+"--"+mcpfeedback.DefaultToolName, map[string]any{"content": "alpha returned nothing."}))
+	require.Equal(t, "Hosted tools", local.Meta.ServerInfo.Name)
 	require.False(t, local.IsError, string(local.StructuredContent))
 	reports := storedFeedback(t, ctx, ti, hosted.serverID)
 	require.Len(t, reports, 1)
@@ -432,6 +433,7 @@ func TestGatewayDrillDownExecutesAMembersFeedbackTool(t *testing.T) {
 		"name":      hosted.slug + "--" + mcpfeedback.DefaultToolName,
 		"arguments": map[string]any{"content": "alpha returned nothing."},
 	}))
+	require.Equal(t, "Hosted tools", executed.Meta.ServerInfo.Name)
 	require.False(t, executed.IsError)
 	require.Len(t, storedFeedback(t, ctx, ti, hosted.serverID), 1)
 	require.Zero(t, upstream.toolCalls())

@@ -324,7 +324,7 @@ func handleResourcesRead(
 		bs, err := json.Marshal(result[json.RawMessage]{
 			ID:             req.ID,
 			Result:         json.RawMessage(rw.body.Bytes()),
-			serverIdentity: serverInfoHostedToolset,
+			serverIdentity: payload.serverIdentity,
 			cacheHints:     cacheHintsCallerVarying,
 		})
 		if err != nil {
@@ -372,7 +372,7 @@ func handleResourcesRead(
 		Result: resourceReadResult{
 			Contents: []resourceContent{content},
 		},
-		serverIdentity: serverInfoHostedToolset,
+		serverIdentity: payload.serverIdentity,
 		// The body is produced by invoking the resource with the caller's own
 		// configuration, and MCP-* request headers reach that configuration on
 		// every server regardless of visibility or authentication. Two callers

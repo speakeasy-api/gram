@@ -112,6 +112,11 @@ func callMetaTool(t *testing.T, ctx context.Context, ti *testInstance, endpointS
 }
 
 type metaStructuredToolResult struct {
+	Meta struct {
+		ServerInfo struct {
+			Name string `json:"name"`
+		} `json:"io.modelcontextprotocol/serverInfo"`
+	} `json:"_meta"`
 	StructuredContent json.RawMessage `json:"structuredContent"`
 	IsError           bool            `json:"isError"`
 }
