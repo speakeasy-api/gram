@@ -181,7 +181,7 @@ function ExistingConfigReview({
       setError(
         err instanceof Error
           ? err.message
-          : "Could not verify provider metadata",
+          : "Could not verify authorization server metadata",
       );
     } finally {
       if (requestRef.current.generation === generation) setPending(false);

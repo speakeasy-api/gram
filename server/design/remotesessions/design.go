@@ -372,7 +372,7 @@ var ServerIdentityClientConfiguration = Type("ServerIdentityClientConfiguration"
 	Attribute("client_id", String, "The out-of-band OAuth client identifier. Manual mode only.")
 	Attribute("client_secret", String, "The out-of-band OAuth client secret. Manual mode only; encrypted before persistence.")
 	remotesessionclients.TemplateClientAttribute()
-	Attribute("token_endpoint_auth_method", String, "How the client authenticates at the provider token endpoint, or the preferred method for DCR.", func() {
+	Attribute("token_endpoint_auth_method", String, "How the client authenticates at the Authorization Server's token endpoint, or the preferred method for DCR.", func() {
 		Enum("client_secret_basic", "client_secret_post", "none")
 	})
 	Attribute("scope", ArrayOf(String), "Explicit OAuth scopes for this client.", func() {

@@ -31,7 +31,7 @@ import { type AuthTarget, useMcpServerAuthTarget } from "./authTarget";
 import { DeleteAuthorizationServerDialog } from "./DeleteAuthorizationServerDialog";
 import { ModifyAuthorizationServerSheet } from "./ModifyAuthorizationServerSheet";
 import { AuthorizationServersField } from "./AuthorizationServersField";
-import { SharedAuthorizationServerField } from "./SharedAuthorizationServerField";
+import { SharedMcpSignInField } from "./SharedMcpSignInField";
 import { McpSignInField } from "./McpSignInField";
 import { useSelectableUserSessionIssuers } from "./useSelectableUserSessionIssuers";
 import { UserIdentitySessionControls } from "./UserIdentitySessionControls";
@@ -233,7 +233,7 @@ export function AuthenticationSectionBody({
   } else if (!issuerConfigured) {
     authenticationFields = (
       <>
-        <IdentityProviderSetupField
+        <AuthorizationServerSetupField
           onStartManual={
             isSupportSession ? undefined : () => setSheetOpen(true)
           }
@@ -252,7 +252,7 @@ export function AuthenticationSectionBody({
   } else {
     authenticationFields = (
       <>
-        <SharedAuthorizationServerField
+        <SharedMcpSignInField
           userSessionIssuer={userSessionIssuer}
           mcpUrl={target.mcpUrl}
         />
@@ -337,7 +337,7 @@ export function AuthenticationSectionBody({
   );
 }
 
-function IdentityProviderSetupField({
+function AuthorizationServerSetupField({
   onStartManual,
   additionalAction,
 }: {
@@ -346,13 +346,13 @@ function IdentityProviderSetupField({
 }) {
   return (
     <AuthRow
-      label="Identity provider"
-      hint="Nobody can be identified here until a provider vouches for them."
+      label="Authorization Server"
+      hint="Where Speakeasy gets tokens for the resource behind this server."
     >
       <InlineEmptyState
         icon="key-round"
         heading="Set up authentication"
-        description="Require MCP clients to authenticate through an identity provider before reaching this server."
+        description="Add the Authorization Server that signs people in to the resource behind this server. This also turns on MCP sign-in, so MCP clients must sign in before they reach this server."
         className="py-8"
         action={
           onStartManual && (
@@ -416,7 +416,7 @@ function HostedNoUpstreamAction({
       hint={
         noUpstream
           ? "No Authorization Server required. The server’s MCP sign-in settings are unchanged."
-          : "Use the authorization server setup action to assign a registration, or confirm that this server does not need an Authorization Server. This does not turn off MCP sign-in."
+          : "Use the Authorization Server setup action to assign a registration, or confirm that this server does not need an Authorization Server. This does not turn off MCP sign-in."
       }
     >
       {!noUpstream && (

@@ -554,7 +554,7 @@ func seedAuthClientEMA(ctx context.Context, q *repo.Queries, org string, project
 }
 
 // seedAuthClients records the Example OAuth server's OAuth client as the
-// upstream OAuth migration derives it, under the MCP Fixture OAuth provider.
+// upstream OAuth migration derives it, under the MCP Fixture OAuth Authorization Server.
 // It also records a token an administrator created, which that server also
 // offers, with who may use it, and the token chosen for an app that signs in
 // to the Example OAuth server without a browser.
@@ -564,7 +564,7 @@ func (s *seeder) seedAuthClients(ctx context.Context) error {
 
 	clients := []repo.ServersInsertAuthClientParams{
 		{ID: s.sharedSourceAuthClient(), OrgID: org, ProjectID: proj, ClientType: "static_credential", Source: "backfill", Name: "Static credential", RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}},
-		{ID: s.det("auth-client-linear"), OrgID: org, ProjectID: proj, ClientType: "remote_session", Source: "backfill", Name: "Fixture OAuth sign-in", RemoteSessionClientID: uuid.NullUUID{UUID: s.det("remote-identity-client-linear"), Valid: true}},
+		{ID: s.det("auth-client-linear"), OrgID: org, ProjectID: proj, ClientType: "remote_session", Source: "backfill", Name: "Fixture OAuth client", RemoteSessionClientID: uuid.NullUUID{UUID: s.det("remote-identity-client-linear"), Valid: true}},
 		{ID: s.det("auth-client-ema-wiki"), OrgID: org, ProjectID: proj, ClientType: "ema", Source: "backfill", Name: "Acme Wiki", RemoteSessionClientID: uuid.NullUUID{UUID: s.det("ema-client-wiki"), Valid: true}},
 		{ID: s.det("auth-client-github-token"), OrgID: org, ProjectID: proj, ClientType: "static_credential", Source: "admin", Name: "Shared service token", RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}},
 	}

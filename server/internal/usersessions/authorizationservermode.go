@@ -141,7 +141,7 @@ func (s *Service) SetAuthorizationServerMode(ctx context.Context, payload *orgge
 	// servers, so the switch would change nothing a client sees.
 	if mode == authserver.ModeShared {
 		if _, err := s.sharedHosts.SharedAuthorizationServer(switched); err != nil {
-			return nil, oops.E(oops.CodeBadRequest, err, "shared authorization server is unavailable").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeBadRequest, err, "shared MCP sign-in is unavailable").LogWarn(ctx, logger)
 		}
 	}
 

@@ -85,7 +85,7 @@ type onceShape struct {
 	// remoteSessionClientID keeps two service connections' repeats apart.
 	remoteSessionClientID string
 
-	// remoteSessionIssuerID keeps two sign-in providers on one host apart.
+	// remoteSessionIssuerID keeps two outbound authorization servers on one host apart.
 	remoteSessionIssuerID string
 
 	appKey    string

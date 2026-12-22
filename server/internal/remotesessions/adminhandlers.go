@@ -93,7 +93,7 @@ func (s *Service) createGlobalIssuer(ctx context.Context, payload *adminrsgen.Cr
 		return nil, oops.E(oops.CodeBadRequest, nil, "issuer is required").LogError(ctx, logger)
 	}
 	if conv.PtrValOr(payload.TunneledMcpServerID, "") != "" {
-		return nil, oops.E(oops.CodeBadRequest, nil, "a global identity provider cannot be bound to a project tunnel").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "a global Authorization Server cannot be bound to a project tunnel").LogError(ctx, logger)
 	}
 	trimmedIssuer := strings.TrimSpace(payload.Issuer)
 	if err := validateRemoteSessionProviderURLs(trimmedIssuer, remoteSessionProviderEndpoints{
@@ -352,7 +352,7 @@ func (s *Service) updateGlobalIssuer(ctx context.Context, payload *adminrsgen.Up
 		return nil, oops.E(oops.CodeBadRequest, nil, "issuer cannot be set to empty").LogError(ctx, logger)
 	}
 	if conv.PtrValOr(payload.TunneledMcpServerID, "") != "" {
-		return nil, oops.E(oops.CodeBadRequest, nil, "a global identity provider cannot be bound to a project tunnel").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "a global Authorization Server cannot be bound to a project tunnel").LogError(ctx, logger)
 	}
 
 	// Operator-supplied and later rendered as a link, so it is validated here.

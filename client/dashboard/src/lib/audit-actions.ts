@@ -1185,9 +1185,9 @@ export function staticActionPhrase(action: AuditAction): string {
     case "toolset:delete":
       return "deleted MCP server";
     case "toolset:attach_external_oauth":
-      return "connected an external OAuth server to";
+      return "connected an external authorization server to";
     case "toolset:detach_external_oauth":
-      return "disconnected an external OAuth server from";
+      return "disconnected an external authorization server from";
     case "toolset:update_external_oauth_issuer":
       return "updated the external OAuth issuer for";
     case "toolset:attach_oauth_proxy":

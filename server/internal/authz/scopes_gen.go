@@ -62,7 +62,7 @@ const (
 	ScopeMCPConnect Scope = "mcp:connect"
 	// ScopeMCPBlockedConnect stores exceptions for MCP connect access. Internal: granted, never checked directly.
 	ScopeMCPBlockedConnect Scope = "mcp:blocked_connect"
-	// ScopeMCPAuth is "Use shared auth clients": Use an upstream auth client to reach MCP servers. Applies on every server that shares the client.
+	// ScopeMCPAuth is "Use credentials": Use a credential to reach MCP servers. The grant's selector decides whether it covers shared credentials or the holder's own personal connections.
 	ScopeMCPAuth Scope = "mcp:auth"
 	// ScopeMCPBlockedAuth stores exceptions for auth client use. Internal: granted, never checked directly.
 	ScopeMCPBlockedAuth Scope = "mcp:blocked_auth"

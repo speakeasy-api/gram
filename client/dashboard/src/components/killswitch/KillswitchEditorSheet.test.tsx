@@ -679,7 +679,7 @@ describe("KillswitchEditorSheet", () => {
     renderEditor({
       onSubmit,
       mcpSessionsHref: (userId) =>
-        `/example/mcp-sessions?subjectUrn=${encodeURIComponent(`user:${userId}`)}`,
+        `/example/mcp-sign-in?subjectUrn=${encodeURIComponent(`user:${userId}`)}`,
     });
     await userEvent.selectOptions(
       screen.getByLabelText("Team member"),
@@ -708,7 +708,7 @@ describe("KillswitchEditorSheet", () => {
       screen
         .getByRole("link", { name: "View their connections in MCP Sign-in" })
         .getAttribute("href"),
-    ).toBe("/example/mcp-sessions?subjectUrn=user%3Auser-1");
+    ).toBe("/example/mcp-sign-in?subjectUrn=user%3Auser-1");
   });
 
   it("ignores a deferred overlap preview after the draft changes", async () => {

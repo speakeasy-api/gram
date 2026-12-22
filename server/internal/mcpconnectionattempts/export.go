@@ -353,7 +353,7 @@ func newExportRecord(eventName string, at time.Time, severity log.Severity, seve
 	return record
 }
 
-// addressNamesTheFailure reports whether the row's host is where it failed: the sign-in provider
+// addressNamesTheFailure reports whether the row's host is where it failed: the outbound authorization server
 // on sign-in and refresh steps, the upstream MCP server on MCP requests, and for an address code
 // the configured host Speakeasy did not dial. A failure on Speakeasy's side, or one a call site
 // marked as elsewhere, such as a server's request stopped by its sign-in's address, is not that host's.

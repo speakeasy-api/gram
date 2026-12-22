@@ -77,7 +77,7 @@ type FailingNowFilter struct {
 	// ProjectID keeps one project's failures, or every one when nil. A project leaves out organization gateways.
 	ProjectID uuid.UUID
 
-	// IssuerID keeps one MCP authentication provider's failures, as Connection Logs attributes them, or every one when nil.
+	// IssuerID keeps one MCP sign-in's (inbound session issuer's) failures, as Connection Logs attributes them, or every one when nil.
 	IssuerID uuid.UUID
 
 	// IssuerServerIDs are the servers and gateways attached to IssuerID now.

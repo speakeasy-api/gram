@@ -260,8 +260,8 @@ export function usePersonalSignInDraft({
   } else if (!issuer && !pendingIssuer) {
     problem =
       !issuerId && detection.isFetching
-        ? "Checking which authorization server this server uses."
-        : "Choose the authorization server people sign in with.";
+        ? "Checking which Authorization Server this server uses."
+        : "Choose the Authorization Server people sign in with.";
   } else if (clientType === "manual" && !clientId.trim()) {
     problem = "Enter the client ID.";
   }
@@ -349,7 +349,7 @@ export function usePersonalSignInDraft({
       });
     }
     if (!target) {
-      throw new Error("Choose the authorization server people sign in with.");
+      throw new Error("Choose the Authorization Server people sign in with.");
     }
     if (clientType === "cimd") {
       return sdk.remoteSessionClients.createCimd({

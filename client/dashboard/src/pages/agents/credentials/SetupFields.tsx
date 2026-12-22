@@ -126,7 +126,7 @@ export function TextField({
 }
 
 /**
- * The shared authorization server picker, with the recommended one marked.
+ * The shared MCP sign-in picker, with the recommended one marked.
  * Tokens are issued for the organization or project that owns the one chosen.
  */
 function SharedServerSelect({
@@ -142,7 +142,7 @@ function SharedServerSelect({
       onValueChange={setupValues.onEndpointChange}
     >
       <SelectTrigger id={id} className="w-full">
-        <SelectValue placeholder="Select a shared authorization server" />
+        <SelectValue placeholder="Select a shared MCP sign-in" />
       </SelectTrigger>
       <SelectContent>
         {setupValues.endpointGroups.map((group) => (
@@ -162,7 +162,7 @@ function SharedServerSelect({
   );
 }
 
-/** The shared authorization server behind the values a step shows. */
+/** The shared MCP sign-in behind the values a step shows. */
 export function ComputedStatus({
   setupValues,
 }: {
@@ -180,7 +180,7 @@ export function ComputedStatus({
   }
   return (
     <Stack gap={2}>
-      <Label htmlFor="setup-token-endpoint">Shared authorization server</Label>
+      <Label htmlFor="setup-token-endpoint">Shared MCP Sign-in</Label>
       <SharedServerSelect setupValues={setupValues} id="setup-token-endpoint" />
       <Text muted small>
         Tokens are issued for the organization or project that owns it.
@@ -190,8 +190,8 @@ export function ComputedStatus({
 }
 
 /**
- * Says that an agent on an OIDC platform signs in through one shared
- * authorization server, lets the reader choose it, and names the servers that
+ * Says that an agent on an OIDC platform signs in through one shared MCP
+ * sign-in, lets the reader choose it, and names the servers that
  * aren't on it with a way to move them.
  */
 export function SharedServerChoice({
@@ -209,22 +209,22 @@ export function SharedServerChoice({
   return (
     <Stack gap={3}>
       <Stack gap={1}>
-        <Label htmlFor="agent-shared-server">Shared authorization server</Label>
+        <Label htmlFor="agent-shared-server">Shared MCP Sign-in</Label>
         <Text muted small>
           An agent on GKE, Claude Tag or another platform signs in through a
-          shared authorization server, and every MCP server it uses must be on
-          the one you choose.{reason && ` ${reason}`}
+          shared MCP sign-in, and every MCP server it uses must be on the one
+          you choose.{reason && ` ${reason}`}
         </Text>
       </Stack>
       {setupValues.checking ? (
         <Text muted small>
-          Loading shared authorization servers…
+          Loading shared MCP sign-ins…
         </Text>
       ) : count === 0 ? (
         <Alert variant="info">
           <div className="text-sm">
             {setupValues.unavailableReason ??
-              "No shared authorization server is available yet."}
+              "No shared MCP sign-in is available yet."}
           </div>
         </Alert>
       ) : (
@@ -247,7 +247,7 @@ export function SharedServerChoice({
 }
 
 /**
- * Why one shared authorization server is recommended. Only claims that the
+ * Why one shared MCP sign-in is recommended. Only claims that the
  * servers already use it when at least one does. Empty while the list loads
  * or when there is none to choose: the notice below the label says why.
  */
@@ -260,11 +260,7 @@ function recommendationReason(setupValues: SetupValues, count: number): string {
   return "None of this agent's servers use one yet, so pick one and move them onto it.";
 }
 
-/**
- * Where the chosen shared authorization server is managed. The dashboard
- * lists it on the MCP Sign-in page, not on the Authorization Servers page,
- * so the step names the page and links to it.
- */
+/** Where the chosen shared MCP sign-in is managed: a link to it in MCP Sign-in. */
 function SharedServerLocation({
   setupValues,
 }: {
@@ -287,8 +283,6 @@ function SharedServerLocation({
 
   return (
     <Text muted small>
-      It is listed on the MCP Sign-in page, not on the Authorization Servers
-      page.{" "}
       <Link
         to={routes.mcpSessions.provider.mcpServers.href(selected.id)}
         target="_blank"
@@ -325,8 +319,8 @@ export function SetupWarning({
 }
 
 /**
- * The agent's servers that won't accept tokens from the chosen shared
- * authorization server, each with a way to move it there.
+ * The agent's servers that won't accept tokens from the chosen shared MCP
+ * sign-in, each with a way to move it there.
  */
 function ProviderMismatchNotice({
   mismatch,
@@ -346,14 +340,14 @@ function ProviderMismatchNotice({
       title={
         target
           ? `These servers aren't on ${target.slug}`
-          : "These servers need a shared authorization server"
+          : "These servers need a shared MCP sign-in"
       }
     >
       <Stack gap={3}>
         <Text small>
           {target
-            ? `They won't accept the token this agent gets from ${target.slug}. Move them there, choose another shared authorization server, or remove them from this agent.`
-            : "Set up a shared authorization server for them, or remove them from this agent."}
+            ? `They won't accept the token this agent gets from ${target.slug}. Move them there, choose another shared MCP sign-in, or remove them from this agent.`
+            : "Set up a shared MCP sign-in for them, or remove them from this agent."}
         </Text>
         <ul className="divide-border w-full divide-y">
           {mismatch.servers.map(({ server, current }) => (
@@ -363,7 +357,7 @@ function ProviderMismatchNotice({
               reason={
                 current
                   ? `Uses ${current}.`
-                  : "Uses its own sign-in, not a shared authorization server."
+                  : "Uses its own sign-in, not a shared MCP sign-in."
               }
               action={
                 target && onMoved ? (

@@ -387,7 +387,7 @@ describe("McpSignInField", () => {
     expect(screen.getByRole("combobox", { name })).toBeTruthy();
   });
 
-  it("confirms before replacing an issuer and names the new authorization server", async () => {
+  it("confirms before replacing an issuer and names the new sign-in address", async () => {
     testState.impact.data = {
       authorizationServerChanges: true,
       candidateIssuer: { issuerUrl: "https://app.example.com/oauth/usi/x" },
@@ -404,7 +404,7 @@ describe("McpSignInField", () => {
     });
     expect(
       screen.getByText(
-        /different authorization server, https:\/\/app\.example\.com\/oauth\/usi\/x/,
+        /different address, https:\/\/app\.example\.com\/oauth\/usi\/x/,
       ),
     ).toBeDefined();
 
@@ -416,14 +416,14 @@ describe("McpSignInField", () => {
     await waitFor(() => expect(link).toHaveBeenCalledWith("candidate"));
   });
 
-  it("says when clients keep the same authorization server", () => {
+  it("says when clients keep the same sign-in address", () => {
     testState.impact.data = { authorizationServerChanges: false };
     renderField("current");
 
     chooseCandidateAndSave();
 
     expect(
-      screen.getByText("Clients keep using the same authorization server."),
+      screen.getByText("Clients keep signing in at the same address."),
     ).toBeDefined();
   });
 
@@ -454,7 +454,7 @@ describe("McpSignInField", () => {
     expect(screen.getByText("Require sign-in for this server?")).toBeDefined();
     expect(
       screen.getByText(
-        "Clients will sign in through the shared authorization server, https://app.example.com/oauth/usi/x.",
+        "Clients will sign in through the shared MCP sign-in, https://app.example.com/oauth/usi/x.",
       ),
     ).toBeDefined();
     expect(link).not.toHaveBeenCalled();

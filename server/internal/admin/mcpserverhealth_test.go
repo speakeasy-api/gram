@@ -872,7 +872,7 @@ func TestDescribeMcpServerHealth_IssuerOutsideProjectIsIgnored(t *testing.T) {
 }
 
 // A stale client link cannot attribute another issuer's sessions to this one.
-// Downstream health shows only sessions with the issuer's own provenance.
+// Outbound session health shows only sessions with the issuer's own provenance.
 func TestDescribeMcpServerHealth_SharedClientCountsOnlyIssuerProvenance(t *testing.T) {
 	t.Parallel()
 

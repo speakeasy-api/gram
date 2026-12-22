@@ -59,7 +59,7 @@ The configuration document supports these keys:
   the organization; it says nothing about the caller. A missing URL can also
   mean the lookup failed while the rest of the poll succeeded, so on its own
   it does not mean an admin turned the gateway off or changed the saved mode.
-  Using the gateway needs a user session: it
+  Using the gateway needs a person's MCP session: it
   refuses agent identity credentials, and agents never offer it to agent
   identities.
 

@@ -723,7 +723,7 @@ func (s *Service) Confirm(ctx context.Context, payload *srv.ConfirmPayload) (*sr
 			return nil, oops.E(oops.CodeNotFound, nil, "server not found")
 		}
 		if !AdvertisesIDJAG(server.GrantTypesSupported, server.AuthorizationGrantProfilesSupported) {
-			return nil, oops.E(oops.CodeFailedPrecondition, nil, "the server's authorization server does not support Cross App Access")
+			return nil, oops.E(oops.CodeFailedPrecondition, nil, "the server's Authorization Server does not support Cross App Access")
 		}
 		resource := resourceIndicator(server)
 		if resource == "" {
@@ -736,7 +736,7 @@ func (s *Service) Confirm(ctx context.Context, payload *srv.ConfirmPayload) (*sr
 			reloadedIssuers[server.IssuerID] = true
 		}
 		if _, _, binding := resolveClient(server, resource, snap.documentResource(server), snap.clients[server.IssuerID], snap.bindings[server.IssuerID], snap.resourceScopes(server)); binding == ClientBindingMissing || binding == ClientBindingAmbiguous {
-			return nil, oops.E(oops.CodeFailedPrecondition, nil, "the server has no single client registered at its authorization server")
+			return nil, oops.E(oops.CodeFailedPrecondition, nil, "the server has no single Client registered at its Authorization Server")
 		}
 		key := upstreamKey{issuerID: server.IssuerID, resource: resource}
 		if previous, ok := byUpstream[key]; ok && (previous.audience != item.audience || previous.appID != item.appID) {

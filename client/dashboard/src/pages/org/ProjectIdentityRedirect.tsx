@@ -1,4 +1,5 @@
 import { useOrganization, useProject } from "@/contexts/Auth";
+import { renameProjectSegment } from "@/lib/renamedPaths";
 import { Navigate, useLocation, useParams } from "react-router";
 
 /** Preserve bookmarks and external consent links to the former org pages. */
@@ -14,7 +15,10 @@ export default function ProjectIdentityRedirect(): JSX.Element {
     project.slug;
   search.delete("project");
   search.delete("projectSlug");
-  const suffix = location.pathname.split("/").slice(2).join("/");
+  const suffix = renameProjectSegment(location.pathname)
+    .split("/")
+    .slice(2)
+    .join("/");
   const query = search.toString();
   return (
     <Navigate

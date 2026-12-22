@@ -76,7 +76,7 @@ func buildIssuerDraft(doc wellknown.IssuerDocument, issuerURL string, warnings [
 //
 // A document that was read fine and is merely not one Speakeasy will persist is
 // always a 422: nothing about retrying changes the answer, and the upstream is
-// the caller's own identity provider.
+// the caller's own authorization server.
 //
 // Whether an unreachable or unparseable upstream is the caller's fault depends
 // on which method asked, so callers pass the code. On fetchMetadata the caller
@@ -282,7 +282,7 @@ func vetDiscoveredDocument(doc wellknown.IssuerDocument, issuerURL string) error
 		}
 	case doc.Issuer != issuerURL:
 		return &wellknown.UntrustedIssuerDocumentError{
-			Reason: fmt.Sprintf("metadata document advertises issuer %q, but this identity provider is configured as %q; refusing to adopt another authorization server's metadata", truncateForMessage(doc.Issuer), issuerURL),
+			Reason: fmt.Sprintf("metadata document advertises issuer %q, but this Authorization Server is configured as %q; refusing to adopt another authorization server's metadata", truncateForMessage(doc.Issuer), issuerURL),
 		}
 	case doc.AuthorizationEndpoint == "":
 		return &wellknown.UntrustedIssuerDocumentError{
@@ -370,7 +370,7 @@ func discoveredMetadataParams(doc wellknown.IssuerDocument, unreadable string, u
 // matches no rows: the load succeeded, so the row existed and the caller was
 // allowed to write it, and only a concurrent move, rename, or delete explains
 // the miss.
-const refreshConflictMessage = "identity provider changed while its metadata was being fetched; retry the refresh"
+const refreshConflictMessage = "the Authorization Server changed while its metadata was being fetched; retry the refresh"
 
 func sameMetadataRefreshSnapshot(a, b repo.RemoteSessionIssuer) bool {
 	return sameTimestamp(a.MetadataFetchedAt, b.MetadataFetchedAt) && sameTimestamp(a.UpdatedAt, b.UpdatedAt)

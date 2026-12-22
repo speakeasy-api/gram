@@ -9,7 +9,7 @@ import { Result as SafeParseResult } from "../../types/fp.js";
 import { SDKValidationError } from "../errors/sdkvalidationerror.js";
 
 /**
- * The shared authorization server of an MCP sign-in, which an external platform exchanges its workload token at.
+ * A shared MCP sign-in, which an external platform exchanges its workload token at.
  */
 export type WorkloadTokenEndpoint = {
   /**

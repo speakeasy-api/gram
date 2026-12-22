@@ -114,7 +114,7 @@ func inTx(ctx context.Context, dbtx repo.DBTX, fn func(tx pgx.Tx) error) error {
 	return nil
 }
 
-// CredentialKindUserSession identifies a user session credential: the
+// CredentialKindUserSession identifies a inbound session credential: the
 // lineage of user_sessions rows that refresh rotation continues, named by
 // COALESCE(credential_id, id).
 const CredentialKindUserSession = "user_session"

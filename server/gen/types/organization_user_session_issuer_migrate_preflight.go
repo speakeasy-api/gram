@@ -47,11 +47,10 @@ type OrganizationUserSessionIssuerMigratePreflight struct {
 	// values become authoritative for future authorization; existing sessions and
 	// refresh tokens are unaffected. Besides the issuer settings, this reports
 	// authorization_server_mode, use_authentication_host, and issuer_url (the
-	// shared authorization server's issuer identifier, empty when not served)
-	// whenever they differ: repointed MCP servers then direct clients to a
-	// different authorization server, so anything configured with the source's
-	// values, such as an identity provider or a federated platform, must be
-	// updated.
+	// shared MCP sign-in's issuer identifier, empty when not served) whenever they
+	// differ: repointed MCP servers then direct clients to a different
+	// authorization server, so anything configured with the source's values, such
+	// as an identity provider or a federated platform, must be updated.
 	Warnings []*UserSessionIssuerFieldMismatch
 	// Stable fingerprint of the current warnings, server impacts, and dropped
 	// client links. Empty when there are none; otherwise pass this exact value to

@@ -1468,10 +1468,10 @@ func (s *RefreshService) refreshSessionTokens(
 	var noToken tokenResponse
 
 	if !client.TokenEndpoint.Valid || client.TokenEndpoint.String == "" {
-		return zero, noToken, newTokenRefreshError("the identity provider has no token endpoint configured", nil, refreshRemedyAdministrator)
+		return zero, noToken, newTokenRefreshError("the Authorization Server has no token endpoint configured", nil, refreshRemedyAdministrator)
 	}
 	if !urls.IsAbsoluteHTTPSOrLoopback(client.TokenEndpoint.String) {
-		return zero, noToken, newTokenRefreshError("the identity provider's token endpoint is not an https URL; check the issuer's configuration", nil, refreshRemedyAdministrator)
+		return zero, noToken, newTokenRefreshError("the Authorization Server's token endpoint is not an https URL; check the Authorization Server's configuration", nil, refreshRemedyAdministrator)
 	}
 
 	refreshToken, err := s.readRefreshToken(ctx, sess)
@@ -1802,7 +1802,7 @@ func (s *RefreshService) postRefreshGrant(
 
 	doer, err := upstreamHTTPDoer(noRedirectClient(s.policy.PooledClient()), s.tunnels, client.TunneledMcpServerID)
 	if err != nil {
-		return zero, newTokenRefreshError("the tunnel transport for this identity provider is unavailable", fmt.Errorf("%w: %w", errRefreshTunnelTransport, err), refreshRemedyRetry)
+		return zero, newTokenRefreshError("the tunnel transport for this Authorization Server is unavailable", fmt.Errorf("%w: %w", errRefreshTunnelTransport, err), refreshRemedyRetry)
 	}
 
 	resp, err := doer.Do(req)
@@ -1835,7 +1835,7 @@ func (s *RefreshService) postRefreshGrant(
 		if refreshErr, ok := newTokenRefreshErrorFromSuccessBody(client.IssuerUrl, resp.StatusCode, resp.Status, body); ok {
 			return zero, refreshErr
 		}
-		return zero, newTokenRefreshError("the identity provider returned no access token", errRefreshUnusableAnswer, refreshRemedyAdministrator)
+		return zero, newTokenRefreshError("the Authorization Server returned no access token", errRefreshUnusableAnswer, refreshRemedyAdministrator)
 	}
 	return tok, nil
 }

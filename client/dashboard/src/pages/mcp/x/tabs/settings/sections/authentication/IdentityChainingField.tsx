@@ -694,7 +694,7 @@ export function IdentityChainingField({
     clientIssuers.isError && !!authorizationServers?.length ? (
       <Text key="issuer-lookup" muted small className="block">
         Some clients aren’t shown, because Speakeasy couldn’t check their
-        authorization server. Reload the page to try again.
+        Authorization Server. Reload the page to try again.
       </Text>
     ) : null;
   const staleNotices = [lookupNotice].concat(
@@ -760,7 +760,7 @@ export function IdentityChainingField({
         <Text muted small>
           {providers.external
             ? "Link a client for this server’s identity provider in Identity above first."
-            : "Link a client registered with this server’s authorization server in Identity above first."}
+            : "Link a client registered with this server’s Authorization Server in Identity above first."}
         </Text>
       </SettingsSection.Body>,
     );
@@ -1163,7 +1163,7 @@ export function IdentityChainingField({
             <Text muted small className="block">
               Client {selected.clientId} is a public client. Enterprise Managed
               Authorization needs a confidential client, one with its own secret
-              or key for the authorization server.
+              or key for the Authorization Server.
             </Text>
           )}
           {!publicClient && grantsBlocked && (
@@ -1195,7 +1195,7 @@ export function IdentityChainingField({
                   <Text small>
                     {cimd
                       ? "Publish these grants in the client's metadata document: "
-                      : `Declare that client ${selected.clientId} is registered with the authorization server for these grants, and record them on it: `}
+                      : `Declare that client ${selected.clientId} is registered with the Authorization Server for these grants, and record them on it: `}
                     {grantDeclaration.grants.join(", ")}
                   </Text>
                 </label>
@@ -1404,8 +1404,8 @@ function StaleBinding({
                 Enterprise Managed Authorization is still on for client{" "}
                 {clientLabel ?? "an earlier client"}.{" "}
                 {unchecked
-                  ? "Speakeasy couldn’t check that client’s authorization server. You can still turn it off."
-                  : "This server no longer uses that client’s authorization server. Turn it off before you replace or remove the client."}
+                  ? "Speakeasy couldn’t check that client’s Authorization Server. You can still turn it off."
+                  : "This server no longer uses that client’s Authorization Server. Turn it off before you replace or remove the client."}
               </>
             ) : (
               <>

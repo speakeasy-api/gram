@@ -206,7 +206,7 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 				ProjectID:          proj,
 				LinearRemoteIssuer: linearRemoteIssuer,
 			})
-		}, 1, "demo seed postflight: expected 1 MCP server stamped with the Remote MCP identity provider, found %d"},
+		}, 1, "demo seed postflight: expected 1 MCP server stamped with the Remote MCP Authorization Server, found %d"},
 		{func(ctx context.Context) (int64, error) {
 			return s.q.PostflightIDLinearProtectedResource(ctx, repo.PostflightIDLinearProtectedResourceParams{
 				ProjectID: proj, Resource: fixtureauth.OAuthResource(fixtureauth.BaseURL(s.serverURL)),

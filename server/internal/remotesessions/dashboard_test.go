@@ -68,7 +68,7 @@ func TestCommitServerIdentityConfigurationManualCreatesConfigurationAtomically(t
 	require.Equal(t, "project-specific", *result.ProviderTier)
 	require.Equal(t, "project-specific", *result.ClientTier)
 	require.Empty(t, result.Client.UserSessionIssuerIds)
-	require.Equal(t, "/remote-identity-providers/"+result.Provider.ID, *result.ProviderPath)
+	require.Equal(t, "/authorization-servers/"+result.Provider.ID, *result.ProviderPath)
 	require.Equal(t, *result.ProviderPath+"/clients/"+result.Client.ID, *result.ClientPath)
 
 	clientUUID, err := uuid.Parse(result.Client.ID)

@@ -80,7 +80,7 @@ const (
 
 	// bulkRevokeConcurrency caps in-flight POSTs within one batch. A batch can
 	// span several clients' upstream hosts, but an unbounded fan-out would
-	// still read as a burst from Speakeasy against a customer's identity provider.
+	// still read as a burst from Speakeasy against a customer's authorization server.
 	bulkRevokeConcurrency = 8
 
 	// RevokeRetryBatchSize bounds the removed grants one retry pass claims.
@@ -248,27 +248,27 @@ func revokedCredentials(rows []repo.SoftDeleteRemoteSessionsByClientIDRow) []Rev
 // SoftDeleteSubjectSessions retires grants proven by issuer provenance or the
 // exact inbound session's stored typed choice. It returns credentials for
 // best-effort outbound revocation only after the caller's transaction commits.
-func (r *UpstreamRevoker) SoftDeleteSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionID uuid.UUID) ([]RevokedCredentials, error) {
-	return r.SoftDeleteSubjectSessionsForCredentials(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, []uuid.UUID{downstreamSessionID})
+func (r *UpstreamRevoker) SoftDeleteSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, inboundSessionID uuid.UUID) ([]RevokedCredentials, error) {
+	return r.SoftDeleteSubjectSessionsForCredentials(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, []uuid.UUID{inboundSessionID})
 }
 
 // SoftDeleteSubjectSessionsForCredentials batches the recorded choices of
 // cascaded inbound sessions sharing one subject and issuer.
-func (r *UpstreamRevoker) SoftDeleteSubjectSessionsForCredentials(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionIDs []uuid.UUID) ([]RevokedCredentials, error) {
-	return r.softDeleteSubjectSessions(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, downstreamSessionIDs, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, false)
+func (r *UpstreamRevoker) SoftDeleteSubjectSessionsForCredentials(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, inboundSessionIDs []uuid.UUID) ([]RevokedCredentials, error) {
+	return r.softDeleteSubjectSessions(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, inboundSessionIDs, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, false)
 }
 
 // SoftDeleteAgentSubjectSessions uses the persisted inbound session deletion time
 // to retry only the original grants after a failed post-commit cache push.
 // Ordinary session revocation must use SoftDeleteSubjectSessions instead.
-func (r *UpstreamRevoker) SoftDeleteAgentSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionID uuid.UUID, revokedAt pgtype.Timestamptz, alreadyRevoked bool) ([]RevokedCredentials, error) {
+func (r *UpstreamRevoker) SoftDeleteAgentSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, inboundSessionID uuid.UUID, revokedAt pgtype.Timestamptz, alreadyRevoked bool) ([]RevokedCredentials, error) {
 	if !revokedAt.Valid {
 		return nil, errors.New("agent session revocation boundary is required")
 	}
-	return r.softDeleteSubjectSessions(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, []uuid.UUID{downstreamSessionID}, revokedAt, alreadyRevoked)
+	return r.softDeleteSubjectSessions(ctx, tx, subject, userSessionIssuerID, projectID, organizationID, []uuid.UUID{inboundSessionID}, revokedAt, alreadyRevoked)
 }
 
-func (r *UpstreamRevoker) softDeleteSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, downstreamSessionIDs []uuid.UUID, revokedAt pgtype.Timestamptz, alreadyRevoked bool) ([]RevokedCredentials, error) {
+func (r *UpstreamRevoker) softDeleteSubjectSessions(ctx context.Context, tx repo.DBTX, subject urn.SessionSubject, userSessionIssuerID uuid.UUID, projectID uuid.UUID, organizationID string, inboundSessionIDs []uuid.UUID, revokedAt pgtype.Timestamptz, alreadyRevoked bool) ([]RevokedCredentials, error) {
 	rows, err := repo.New(tx).SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuer(ctx, repo.SoftDeleteRemoteSessionsBySubjectAndUserSessionIssuerParams{
 		EndedReason:          EndedReasonSignInEnded.stored(),
 		SubjectUrn:           subject,
@@ -277,7 +277,7 @@ func (r *UpstreamRevoker) softDeleteSubjectSessions(ctx context.Context, tx repo
 		OrganizationID:       organizationID,
 		RevokedAt:            revokedAt,
 		AlreadyRevoked:       alreadyRevoked,
-		DownstreamSessionIds: downstreamSessionIDs,
+		DownstreamSessionIds: inboundSessionIDs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("soft delete outbound sessions for subject: %w", err)

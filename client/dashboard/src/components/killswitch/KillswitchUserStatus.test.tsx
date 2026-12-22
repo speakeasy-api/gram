@@ -88,8 +88,8 @@ describe("Killswitch user status", () => {
     expect(canonicalUserId("anonymous:user-1")).toBeUndefined();
     expect(canonicalUserId("user:user-1:other")).toBeUndefined();
 
-    expect(mcpSessionsUserHref("/org/mcp-sessions", "user-1")).toBe(
-      "/org/mcp-sessions?subjectUrn=user%3Auser-1",
+    expect(mcpSessionsUserHref("/org/mcp-sign-in", "user-1")).toBe(
+      "/org/mcp-sign-in?subjectUrn=user%3Auser-1",
     );
     expect(
       killswitchCreateHref("/org/projects/p/identities/user%3Auser-1/access", {

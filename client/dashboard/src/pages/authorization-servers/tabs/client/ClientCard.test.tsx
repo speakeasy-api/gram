@@ -62,7 +62,7 @@ vi.mock("./KeySetField", () => ({
 afterEach(cleanup);
 
 describe("sending the MCP client's name to the authorization server", () => {
-  const label = "Send the MCP client's name to the authorization server";
+  const label = "Send the MCP client's name to the Authorization Server";
 
   it("is off by default and saved only when changed", () => {
     testState.admin = true;

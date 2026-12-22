@@ -40,12 +40,12 @@ type Service interface {
 	// after, and how many MCP servers that affects. Requires org:read.
 	GetAuthenticationHostImpact(context.Context, *GetAuthenticationHostImpactPayload) (res *UserSessionIssuerAuthenticationHostImpact, err error)
 	// Move a user_session_issuer in the caller's organization onto or off the
-	// deployment's authentication host. A shared authorization server with a
-	// pinned issuer URL is re-pinned to the matching host, so its issuer URL and
-	// token endpoint change; other issuers announce their authorization servers on
-	// the new host. Clients and anything configured with the previous URLs must be
-	// updated. Refused when the deployment has no authentication host, and for
-	// issuers managed by Speakeasy. Requires org:admin.
+	// deployment's authentication host. A shared MCP sign-in with a pinned issuer
+	// URL is re-pinned to the matching host, so its issuer URL and token endpoint
+	// change; other issuers announce their authorization servers on the new host.
+	// Clients and anything configured with the previous URLs must be updated.
+	// Refused when the deployment has no authentication host, and for issuers
+	// managed by Speakeasy. Requires org:admin.
 	SetAuthenticationHost(context.Context, *SetAuthenticationHostPayload) (res *types.UserSessionIssuer, err error)
 	// Preview switching a user_session_issuer in the caller's organization between
 	// per-endpoint and shared authorization servers: where clients sign in before
@@ -55,13 +55,12 @@ type Service interface {
 	// per-endpoint ('endpoint') and shared ('shared') authorization servers. Every
 	// attached MCP server then directs clients to the new authorization server, so
 	// anything configured with the previous one, such as an identity provider,
-	// must be updated. Leaving shared mode stops the shared authorization server:
-	// sessions it minted can no longer be refreshed, and workload sessions and
-	// token exchanges that need it are refused. Per-endpoint authorization servers
-	// keep serving in either mode, so entering shared mode keeps existing
-	// sessions. A pinned issuer URL is kept, so returning to shared mode restores
-	// it. Refused when the shared authorization server could not be served.
-	// Requires org:admin.
+	// must be updated. Leaving shared mode stops the shared MCP sign-in: sessions
+	// it minted can no longer be refreshed, and workload sessions and token
+	// exchanges that need it are refused. Per-endpoint authorization servers keep
+	// serving in either mode, so entering shared mode keeps existing sessions. A
+	// pinned issuer URL is kept, so returning to shared mode restores it. Refused
+	// when the shared MCP sign-in could not be served. Requires org:admin.
 	SetAuthorizationServerMode(context.Context, *SetAuthorizationServerModePayload) (res *types.UserSessionIssuer, err error)
 	// Report the clients, live sessions, MCP servers, and toolsets affected by
 	// deleting an organization-owned user_session_issuer. Requires org:read.
@@ -153,7 +152,7 @@ type CreateIssuerPayload struct {
 	// Maximum issued MCP session lifetime, in hours. Creating an organization
 	// issuer requires org:admin.
 	SessionDurationHours int
-	// End an issued user session after this many seconds without a token refresh.
+	// End an issued MCP session after this many seconds without a token refresh.
 	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating
 	// an organization issuer requires org:admin.
 	SessionInactivityTimeoutSeconds *int
@@ -420,7 +419,7 @@ type UpdateIssuerPayload struct {
 	// Maximum issued MCP session lifetime, in hours. Changing it requires
 	// org:admin. Omit to leave unchanged.
 	SessionDurationHours *int
-	// End an issued user session after this many seconds without a token refresh.
+	// End an issued MCP session after this many seconds without a token refresh.
 	// At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it
 	// requires org:admin. Omit to leave unchanged. New sign-ins take the new
 	// value. A session already signed in keeps the timeout it started with,
@@ -451,9 +450,9 @@ type UpdateIssuerPayload struct {
 type UserSessionIssuerAuthenticationHostImpact struct {
 	// The issuer as it is now.
 	Issuer *types.UserSessionIssuer
-	// Where clients sign in now: the shared authorization server's issuer URL, or
-	// the origin that announces each MCP server's own authorization server. Empty
-	// for a shared issuer this deployment does not serve.
+	// Where clients sign in now: the shared MCP sign-in's issuer URL, or the
+	// origin that announces each MCP server's own authorization server. Empty for
+	// a shared issuer this deployment does not serve.
 	AuthorizationServerBefore string
 	// Where clients sign in after the move, in the same terms.
 	AuthorizationServerAfter string
@@ -472,28 +471,27 @@ type UserSessionIssuerAuthenticationHostImpact struct {
 type UserSessionIssuerAuthorizationServerModeImpact struct {
 	// The issuer as it is now.
 	Issuer *types.UserSessionIssuer
-	// Where clients sign in now: the shared authorization server's issuer URL, or
-	// the origin that announces each MCP server's own authorization server. Empty
-	// for a shared issuer this deployment does not serve.
+	// Where clients sign in now: the shared MCP sign-in's issuer URL, or the
+	// origin that announces each MCP server's own authorization server. Empty for
+	// a shared issuer this deployment does not serve.
 	AuthorizationServerBefore string
 	// Where clients sign in after the switch, in the same terms. Empty when the
-	// shared authorization server could not be served, in which case the switch is
-	// refused.
+	// shared MCP sign-in could not be served, in which case the switch is refused.
 	AuthorizationServerAfter string
 	// Whether the switch changes the issuer's mode. False when it is already in
 	// that mode.
 	Changes bool
 	// Why the switch would be refused, when it would be: shared_unavailable when
-	// this deployment cannot serve its shared authorization server. Absent when
-	// the switch can go ahead.
+	// this deployment cannot serve its shared MCP sign-in. Absent when the switch
+	// can go ahead.
 	UnavailableReason *string
 	// Live MCP servers, toolsets, and meta MCP servers attached to the issuer.
 	// Those reached over a private network ingress keep their per-endpoint
 	// authorization servers in either mode.
 	McpServerCount int
-	// Live refreshable sessions minted by the shared authorization server, other
-	// than workload sessions. Leaving shared mode stops that server, so these must
-	// sign in again once their access expires. Zero when entering shared mode:
+	// Live refreshable sessions minted by the shared MCP sign-in, other than
+	// workload sessions. Leaving shared mode stops that server, so these must sign
+	// in again once their access expires. Zero when entering shared mode:
 	// per-endpoint sessions keep refreshing.
 	ReauthorizationSessionCount int
 	// Whether the issuer trusts an identity provider for Enterprise Managed Auth.

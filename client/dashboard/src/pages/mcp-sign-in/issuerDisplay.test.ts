@@ -154,7 +154,7 @@ describe("display helpers", () => {
     ).toBe("One per MCP server");
   });
 
-  it("words why a shared authorization server is unavailable", () => {
+  it("words why a shared MCP sign-in is unavailable", () => {
     expect(
       unavailableReason({
         authorizationServerUnavailableReason: "host_not_served",

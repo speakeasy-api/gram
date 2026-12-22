@@ -121,7 +121,7 @@ function DeleteAuthorizationServerDialogBody({
         <Dialog.Description>
           This unlinks the registration <strong>{clientId}</strong> (
           {registrationId}) from this MCP server only. The registration,
-          authorization server, and any other associations stay in place.
+          Authorization Server, and any other associations stay in place.
         </Dialog.Description>
       </Dialog.Header>
 
@@ -130,7 +130,7 @@ function DeleteAuthorizationServerDialogBody({
           <ServerUsageImpactById mcpServerId={mcpServerId} />
           <Text small muted>
             Counts cover every sign-in to this server, including through its
-            other authorization servers.
+            other Authorization Servers.
           </Text>
         </div>
       )}

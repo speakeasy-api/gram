@@ -168,7 +168,7 @@ type Row struct {
 	// FailedElsewhere is where the ending step failed when not at its provider host, empty when not marked.
 	FailedElsewhere string `ch:"r_elsewhere"`
 
-	// SignInProviderID is the sign-in provider (remote_session_issuers) on the ending step, empty for none. Get only.
+	// SignInProviderID is the outbound authorization server (remote_session_issuers) on the ending step, empty for none. Get only.
 	SignInProviderID string `ch:"r_sign_in_provider"`
 }
 

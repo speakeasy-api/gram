@@ -171,9 +171,9 @@ it("preserves tenant actions and read-only platform browsing without platform ma
   ]) {
     expect(
       screen
-        .getByRole("link", { name: `View authorization server ${name}` })
+        .getByRole("link", { name: `View Authorization Server ${name}` })
         .getAttribute("href"),
-    ).toBe(`/example/projects/${slug}/remote-identity-providers/${id}`);
+    ).toBe(`/example/projects/${slug}/authorization-servers/${id}`);
   }
   for (const name of ["Organization Example", "Project Example"]) {
     const row = screen.getByText(name).closest("tr");

@@ -332,7 +332,7 @@ var _ = Service("organizationUserSessionIssuers", func() {
 	})
 
 	Method("setAuthenticationHost", func() {
-		Description("Move a user_session_issuer in the caller's organization onto or off the deployment's authentication host. A shared authorization server with a pinned issuer URL is re-pinned to the matching host, so its issuer URL and token endpoint change; other issuers announce their authorization servers on the new host. Clients and anything configured with the previous URLs must be updated. Refused when the deployment has no authentication host, and for issuers managed by Speakeasy. Requires org:admin.")
+		Description("Move a user_session_issuer in the caller's organization onto or off the deployment's authentication host. A shared MCP sign-in with a pinned issuer URL is re-pinned to the matching host, so its issuer URL and token endpoint change; other issuers announce their authorization servers on the new host. Clients and anything configured with the previous URLs must be updated. Refused when the deployment has no authentication host, and for issuers managed by Speakeasy. Requires org:admin.")
 		Payload(func() {
 			Attribute("id", String, "The user_session_issuer id.", func() { Format(FormatUUID) })
 			Attribute("use_authentication_host", Boolean, "True to move onto the authentication host, false to move off it.")
@@ -374,7 +374,7 @@ var _ = Service("organizationUserSessionIssuers", func() {
 	})
 
 	Method("setAuthorizationServerMode", func() {
-		Description("Switch a user_session_issuer in the caller's organization between per-endpoint ('endpoint') and shared ('shared') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared authorization server: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared authorization server could not be served. Requires org:admin.")
+		Description("Switch a user_session_issuer in the caller's organization between per-endpoint ('endpoint') and shared ('shared') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared MCP sign-in: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared MCP sign-in could not be served. Requires org:admin.")
 		Payload(func() {
 			Attribute("id", String, "The user_session_issuer id.", func() { Format(FormatUUID) })
 			Attribute("authorization_server_mode", String, "The mode to switch to.", func() {
@@ -598,7 +598,7 @@ func userSessionIssuerCreationAttributes(sessionLimitsNote string) {
 		Minimum(1)
 		Maximum(2562047)
 	})
-	Attribute("session_inactivity_timeout_seconds", Int, "End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout."+sessionLimitsNote, func() {
+	Attribute("session_inactivity_timeout_seconds", Int, "End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout."+sessionLimitsNote, func() {
 		Minimum(0)
 		Maximum(2147483647)
 		Example(604800)
@@ -623,7 +623,7 @@ var UpdateUserSessionIssuerForm = Type("UpdateUserSessionIssuerForm", func() {
 		Minimum(1)
 		Maximum(2562047)
 	})
-	Attribute("session_inactivity_timeout_seconds", Int, "End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.", func() {
+	Attribute("session_inactivity_timeout_seconds", Int, "End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.", func() {
 		Minimum(0)
 		Maximum(2147483647)
 		Example(604800)
@@ -697,10 +697,10 @@ var UserSessionIssuer = Type("UserSessionIssuer", func() {
 		Enum("endpoint", "shared")
 	})
 	Attribute("use_authentication_host", Boolean, "Whether the issuer opts in to announcing its authorization servers on the deployment's authentication host rather than the MCP host. This is the stored setting: on a deployment without an authentication host it has no effect, and issuer_url shows the host actually used.")
-	Attribute("issuer_url_pinned", Boolean, "Whether the shared authorization server's issuer URL was fixed when the issuer was set up, so it stays the same if the deployment's hosts change. An unpinned shared issuer derives its issuer URL from the deployment's current hosts, so a host change also changes the values configured on other platforms. Always false outside shared mode.")
-	Attribute("issuer_url", String, "The RFC 8414 issuer identifier of the issuer's shared authorization server. Present only for a shared issuer whose authorization server this deployment serves.")
-	Attribute("token_endpoint", String, "The token endpoint of the issuer's shared authorization server. Present exactly when issuer_url is.")
-	Attribute("authorization_server_unavailable_reason", String, "Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL is not this issuer's shared authorization server (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.", func() {
+	Attribute("issuer_url_pinned", Boolean, "Whether the shared MCP sign-in's issuer URL was fixed when the issuer was set up, so it stays the same if the deployment's hosts change. An unpinned shared issuer derives its issuer URL from the deployment's current hosts, so a host change also changes the values configured on other platforms. Always false outside shared mode.")
+	Attribute("issuer_url", String, "The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for a shared issuer whose authorization server this deployment serves.")
+	Attribute("token_endpoint", String, "The token endpoint of this shared MCP sign-in. Present exactly when issuer_url is.")
+	Attribute("authorization_server_unavailable_reason", String, "Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL does not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.", func() {
 		Enum("pinned_issuer_url_invalid", "host_not_served")
 	})
 	Attribute("project_name", String, "The owning project's name. Present on organization-level reads of project-specific issuers.")
@@ -737,7 +737,7 @@ var UserSessionIssuerRegisteredRedirectClientSource = Type("UserSessionIssuerReg
 var UserSessionIssuerAuthenticationHostImpact = Type("UserSessionIssuerAuthenticationHostImpact", func() {
 	Description("What moving a user_session_issuer onto or off the authentication host changes for its clients.")
 	Attribute("issuer", UserSessionIssuer, "The issuer as it is now.")
-	Attribute("authorization_server_before", String, "Where clients sign in now: the shared authorization server's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.")
+	Attribute("authorization_server_before", String, "Where clients sign in now: the shared MCP sign-in's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.")
 	Attribute("authorization_server_after", String, "Where clients sign in after the move, in the same terms.")
 	Attribute("changes", Boolean, "Whether the move changes where clients sign in. False when the issuer is already where it would move.")
 	Attribute("mcp_server_count", Int, "Live MCP servers, toolsets, and meta MCP servers attached to the issuer. Those on a custom domain keep announcing their own authorization servers there.")
@@ -747,14 +747,14 @@ var UserSessionIssuerAuthenticationHostImpact = Type("UserSessionIssuerAuthentic
 var UserSessionIssuerAuthorizationServerModeImpact = Type("UserSessionIssuerAuthorizationServerModeImpact", func() {
 	Description("What switching a user_session_issuer between per-endpoint and shared authorization servers changes for its clients.")
 	Attribute("issuer", UserSessionIssuer, "The issuer as it is now.")
-	Attribute("authorization_server_before", String, "Where clients sign in now: the shared authorization server's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.")
-	Attribute("authorization_server_after", String, "Where clients sign in after the switch, in the same terms. Empty when the shared authorization server could not be served, in which case the switch is refused.")
+	Attribute("authorization_server_before", String, "Where clients sign in now: the shared MCP sign-in's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.")
+	Attribute("authorization_server_after", String, "Where clients sign in after the switch, in the same terms. Empty when the shared MCP sign-in could not be served, in which case the switch is refused.")
 	Attribute("changes", Boolean, "Whether the switch changes the issuer's mode. False when it is already in that mode.")
-	Attribute("unavailable_reason", String, "Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared authorization server. Absent when the switch can go ahead.", func() {
+	Attribute("unavailable_reason", String, "Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared MCP sign-in. Absent when the switch can go ahead.", func() {
 		Enum("shared_unavailable")
 	})
 	Attribute("mcp_server_count", Int, "Live MCP servers, toolsets, and meta MCP servers attached to the issuer. Those reached over a private network ingress keep their per-endpoint authorization servers in either mode.")
-	Attribute("reauthorization_session_count", Int, "Live refreshable sessions minted by the shared authorization server, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.")
+	Attribute("reauthorization_session_count", Int, "Live refreshable sessions minted by the shared MCP sign-in, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.")
 	Attribute("enterprise_managed_auth_configured", Boolean, "Whether the issuer trusts an identity provider for Enterprise Managed Auth. That identity provider must be updated with the new authorization server.")
 	Attribute("serves_organization_gateway", Boolean, "Whether the issuer is the one the organization's Project Gateway signs clients in with. The gateway's sign-in address changes with it, and Kit runtime assistants need it in shared mode.")
 	Required("issuer", "authorization_server_before", "authorization_server_after", "changes", "mcp_server_count", "reauthorization_session_count", "enterprise_managed_auth_configured", "serves_organization_gateway")
@@ -765,7 +765,7 @@ var UserSessionIssuerAttachImpact = Type("UserSessionIssuerAttachImpact", func()
 	Attribute("current_issuer", UserSessionIssuer, "The issuer the server uses now. Absent when it has none.")
 	Attribute("candidate_issuer", UserSessionIssuer, "The issuer that would be attached. Absent when previewing a detach.")
 	Attribute("reauthorization_required", Boolean, "True when the server has an issuer and the change replaces or removes it. Its clients' registrations and sessions belong to the current issuer, so every client must register and authorize again.")
-	Attribute("authorization_server_changes", Boolean, "True when the authorization server the server advertises to clients changes: its own per-server authorization server, a shared authorization server's issuer URL, or none. Anything configured with the current authorization server, such as an identity provider or a federated platform, must be updated.")
+	Attribute("authorization_server_changes", Boolean, "True when the authorization server the server advertises to clients changes: its own per-server authorization server, a shared MCP sign-in's issuer URL, or none. Anything configured with the current authorization server, such as an identity provider or a federated platform, must be updated.")
 	Required("reauthorization_required", "authorization_server_changes")
 })
 
@@ -849,7 +849,7 @@ var OrganizationUserSessionIssuerMigratePreflight = Type("OrganizationUserSessio
 	Attribute("merged_client_ids", ArrayOf(String), "Active OAuth client ids present on both issuers whose source client would merge onto the target's client for the same id. A client resolved from the same Client ID Metadata Document on both issuers merges, keeping its sessions and consents. A client registered through dynamic client registration on both issuers merges only when nothing uses the source copy (it has no session that has not been revoked, even an expired one, and no consent) and neither copy has an assistant binding. The dashboard's built-in Inspect client merges whenever both issuers have it, keeping its sessions and consents, even while it is in use. The target copy survives, so its own sessions and consents do not block. No client merges, the Inspect client included, when an issuance selection profile pins the source client to the source issuer; it is listed in conflicting_client_ids instead.")
 	Attribute("principal_binding_conflict_count", Int, "Active principal bindings that would violate target uniqueness. Non-zero blocks migration.")
 	Attribute("ema_binding_conflict_count", Int, "Enterprise-managed authorization bindings already present on the target. Non-zero blocks migration.")
-	Attribute("warnings", ArrayOf(UserSessionIssuerFieldMismatch), "Configuration differences that do not block the migration. The target's values become authoritative for future authorization; existing sessions and refresh tokens are unaffected. Besides the issuer settings, this reports authorization_server_mode, use_authentication_host, and issuer_url (the shared authorization server's issuer identifier, empty when not served) whenever they differ: repointed MCP servers then direct clients to a different authorization server, so anything configured with the source's values, such as an identity provider or a federated platform, must be updated.")
+	Attribute("warnings", ArrayOf(UserSessionIssuerFieldMismatch), "Configuration differences that do not block the migration. The target's values become authoritative for future authorization; existing sessions and refresh tokens are unaffected. Besides the issuer settings, this reports authorization_server_mode, use_authentication_host, and issuer_url (the shared MCP sign-in's issuer identifier, empty when not served) whenever they differ: repointed MCP servers then direct clients to a different authorization server, so anything configured with the source's values, such as an identity provider or a federated platform, must be updated.")
 	Attribute("warnings_fingerprint", String, "Stable fingerprint of the current warnings, server impacts, and dropped client links. Empty when there are none; otherwise pass this exact value to migrateIssuer to confirm them. Counts that change on their own, such as unscoped_session_count, are not part of it.")
 	Attribute("can_migrate", Boolean, "True when no hard blocker is present, including no server impact with blocker impact_severity.")
 	Required("client_count", "session_count", "consent_count", "cimd_client_count", "remote_session_count", "conflicting_client_ids", "merged_client_ids", "principal_binding_conflict_count", "ema_binding_conflict_count", "warnings", "warnings_fingerprint", "can_migrate")

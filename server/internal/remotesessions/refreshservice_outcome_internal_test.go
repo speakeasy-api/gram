@@ -78,7 +78,7 @@ func TestRefreshOutcomeForError(t *testing.T) {
 		},
 		{
 			name: "configuration error before the POST",
-			err:  newTokenRefreshError("the identity provider has no token endpoint configured", nil, refreshRemedyAdministrator),
+			err:  newTokenRefreshError("the Authorization Server has no token endpoint configured", nil, refreshRemedyAdministrator),
 			want: remotesessionmetrics.RefreshOutcomeInternalError,
 		},
 		{
@@ -168,7 +168,7 @@ func TestRefreshOutcomeForError(t *testing.T) {
 		},
 		{
 			name: "2xx fallback with no status code",
-			err:  newTokenRefreshError("the identity provider returned no access token", nil, refreshRemedyAdministrator),
+			err:  newTokenRefreshError("the Authorization Server returned no access token", nil, refreshRemedyAdministrator),
 			want: remotesessionmetrics.RefreshOutcomeInternalError,
 		},
 		{

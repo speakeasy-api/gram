@@ -192,7 +192,7 @@ func (s *Service) ListClientSessions(ctx context.Context, payload *orgsessionsge
 		items = append(items, mv.BuildRemoteSessionView(row.RemoteSession, conv.FromPGText[string](row.SubjectDisplayName), conv.FromPGText[string](row.SubjectEmail)))
 	}
 	if err := s.redactDemoRemoteSessions(ctx, items); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "redact demo organization remote sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo organization connections").LogError(ctx, logger)
 	}
 	if search != "" && authz.IsDemoOrganization(ctx) {
 		// The search matched identity fields the response hides, so a hidden

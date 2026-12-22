@@ -149,7 +149,7 @@ function RegistrationStatus({
     return (
       <Text small muted>
         {client.clientIdMetadataUri
-          ? "This client uses a client ID metadata document hosted by Speakeasy. It is never registered with the authorization server, so it cannot expire and has nothing to rotate."
+          ? "This client uses a client ID metadata document hosted by Speakeasy. It is never registered with the Authorization Server, so it cannot expire and has nothing to rotate."
           : "This client authenticates with a signed assertion bound to a key set, which dynamic registration cannot reproduce. Manage its key set instead of rotating it."}
       </Text>
     );
@@ -157,11 +157,11 @@ function RegistrationStatus({
   if (client.upstreamRejectedAt) {
     return (
       <Text small className="text-destructive">
-        The authorization server stopped recognizing this client on{" "}
+        The Authorization Server stopped recognizing this client on{" "}
         {client.upstreamRejectedAt.toLocaleString()}.{" "}
         {issuerRegistrationEndpoint
           ? "Rotate it to register a replacement; users reconnect once afterwards."
-          : "The authorization server publishes no registration endpoint, so replace the client ID and secret by hand."}
+          : "The Authorization Server publishes no registration endpoint, so replace the client ID and secret by hand."}
       </Text>
     );
   }
@@ -172,16 +172,16 @@ function RegistrationStatus({
     return (
       <Text small muted>
         Speakeasy re-registers this client at {issuerRegistrationEndpoint} if
-        the authorization server stops recognizing it or its secret expires;
+        the Authorization Server stops recognizing it or its secret expires;
         rotate now to replace it ahead of time.{expiryNote}
       </Text>
     );
   }
   return (
     <Text small muted>
-      The authorization server publishes no registration endpoint, so Speakeasy
+      The Authorization Server publishes no registration endpoint, so Speakeasy
       cannot re-register this client; replace its credentials by hand if the
-      authorization server stops recognizing them.{expiryNote}
+      Authorization Server stops recognizing them.{expiryNote}
     </Text>
   );
 }

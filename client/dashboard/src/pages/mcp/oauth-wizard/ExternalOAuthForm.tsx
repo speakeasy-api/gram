@@ -99,7 +99,8 @@ export function ExternalOAuthForm({
                 autoFocus
               />
               <Text id="external-oauth-issuer-help" muted small>
-                Enter the exact HTTPS issuer advertised by your provider.
+                Enter the exact HTTPS issuer advertised by your authorization
+                server.
               </Text>
             </Stack>
             {error && (
@@ -108,7 +109,7 @@ export function ExternalOAuthForm({
               </Alert>
             )}
             {state.matches({ external: "verifying" }) && (
-              <Text muted>Verifying provider metadata...</Text>
+              <Text muted>Verifying authorization server metadata...</Text>
             )}
           </Stack>
         )}
@@ -116,7 +117,7 @@ export function ExternalOAuthForm({
         {state.matches({ external: "review" }) && external.verifiedMetadata && (
           <Stack gap={4}>
             <Text muted small>
-              Review the metadata discovered from your provider.
+              Review the metadata discovered from your authorization server.
             </Text>
             <VerifiedOAuthMetadata metadata={external.verifiedMetadata} />
             {error && (

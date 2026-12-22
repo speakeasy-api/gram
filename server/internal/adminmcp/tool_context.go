@@ -81,7 +81,7 @@ func registerContextTool(server *mcp.Server, organizationReadsAvailable, project
 			workflows = append(workflows, "inspect one MCP server's authentication configuration, session counts and tool call outcomes")
 		}
 		if providerHealthAvailable {
-			workflows = append(workflows, "inspect sign-in provider health across organizations, as counts only")
+			workflows = append(workflows, "inspect Authorization Server health across organizations, as counts only")
 		}
 		if connectionProblemsAvailable {
 			workflows = append(workflows, "list the suspected MCP connection problems open now in enterprise organizations")

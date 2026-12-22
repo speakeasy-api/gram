@@ -133,7 +133,7 @@ func registerCandidateInspectionTool(reg *Registrar, catalog Catalog, directRemo
 	addTool(reg, &mcp.Tool{
 		Name:        "inspect_mcp_candidate",
 		Title:       "Preview an MCP Server Before Adding It",
-		Description: "Look at one MCP server before adding it: a reviewed catalogue entry or an HTTPS Streamable HTTP URL the user supplied. This changes nothing: the server is not added to a project and nobody receives it. For a catalogue entry, supports_dcr, supports_cimd and auth_setup report advertised capabilities, not a verified connection; unknown setup is not manual setup. For a URL that requires sign-in, automatic_client_registration says whether its OAuth provider connects automatically (dynamic client registration or a client ID metadata document) or needs a client configured by hand.",
+		Description: "Look at one MCP server before adding it: a reviewed catalogue entry or an HTTPS Streamable HTTP URL the user supplied. This changes nothing: the server is not added to a project and nobody receives it. For a catalogue entry, supports_dcr, supports_cimd and auth_setup report advertised capabilities, not a verified connection; unknown setup is not manual setup. For a URL that requires sign-in, automatic_client_registration says whether its Authorization Server connects automatically (dynamic client registration or a client ID metadata document) or needs a Client set up by hand.",
 		Annotations: readOnlyOpenWorldAnnotations(),
 	}, ToolMeta{Authorization: ExternalAuthorizationOrgAdmin, Audiences: bothAudiences, ProjectScope: ProjectScopeNone}, func(ctx context.Context, _ *mcp.CallToolRequest, input InspectCatalogCandidateInput) (*mcp.CallToolResult, CandidateInspection, error) {
 		principal, err := principalFromToolContext(ctx)

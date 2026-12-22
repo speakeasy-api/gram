@@ -360,7 +360,7 @@ it("requires an eligible exchange issuer before creating an inference identity",
   );
   expect(
     screen.getByText(
-      "No shared Speakeasy authorization server is available for this project or organization.",
+      "No shared MCP sign-in is available for this project or organization.",
     ),
   ).toBeTruthy();
   expect(
@@ -402,7 +402,7 @@ it.each([
   ).toBe(true);
   expect(mocks.create).not.toHaveBeenCalled();
 });
-it("does not require project:write to use an existing exchange authorization server", async () => {
+it("does not require project:write to use an existing shared MCP sign-in", async () => {
   mocks.projectWrite = false;
   setup();
   fill();

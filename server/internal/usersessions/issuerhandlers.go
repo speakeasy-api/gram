@@ -142,7 +142,7 @@ func (s *Service) CreateUserSessionIssuer(ctx context.Context, payload *gen.Crea
 
 	if mode == authserver.ModeShared {
 		if _, err := s.sharedHosts.SharedAuthorizationServer(row); err != nil {
-			return nil, oops.E(oops.CodeBadRequest, err, "shared authorization server is unavailable").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeBadRequest, err, "shared MCP sign-in is unavailable").LogError(ctx, logger)
 		}
 	}
 

@@ -55,7 +55,7 @@ func OutageExternal(err error) bool {
 	return false
 }
 
-// OutageAddress is the configured sign-in provider address an outage never reached, AddressFine for any other outage.
+// OutageAddress is the configured outbound authorization server address an outage never reached, AddressFine for any other outage.
 func OutageAddress(err error) guardian.AddressFailure {
 	if endpoint, ok := errors.AsType[*TokenEndpointError](err); ok && !endpoint.Signing {
 		return endpoint.address
@@ -70,7 +70,7 @@ func OutageAddress(err error) guardian.AddressFailure {
 	return guardian.AddressFailureOf(refreshErr.err, false)
 }
 
-// OutageAddressOption names the configured sign-in provider whose address an outage never reached.
+// OutageAddressOption names the configured outbound authorization server whose address an outage never reached.
 // Without one, the row's own host is marked as not where it failed.
 func OutageAddressOption(err error) mcpconnectionattempts.Option {
 	if endpoint, ok := errors.AsType[*TokenEndpointError](err); ok && endpoint.issuer != "" {
@@ -82,9 +82,9 @@ func OutageAddressOption(err error) mcpconnectionattempts.Option {
 	return mcpconnectionattempts.FailedElsewhere()
 }
 
-// SignInAddressDetail says which sign-in provider address problem it is, for an administrator only.
+// SignInAddressDetail says which outbound authorization server address problem it is, for an administrator only.
 func SignInAddressDetail(address guardian.AddressFailure) string {
-	return address.Problem("The sign-in provider") + "."
+	return address.Problem("The Authorization Server") + "."
 }
 
 // SignInAddressReason is the sign-in error page's reason for an address problem.

@@ -140,7 +140,7 @@ function RemoteMcpToolsErrorFallback({
 }
 
 const unconfiguredAuthMessage =
-  "This server has no authentication configured yet. Set up an authorization server so its tools can be listed.";
+  "This server has no authentication configured yet. Set up an Authorization Server so its tools can be listed.";
 
 const unavailableConnectMessage =
   "Connect isn't available for this server. Review its authentication settings.";

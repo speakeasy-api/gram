@@ -55,7 +55,7 @@ import {
   UpstreamUrlSection,
 } from "./sections/UpstreamUrlSection";
 import {
-  UPSTREAM_CREDENTIALS_SECTION_ID,
+  MCP_CREDENTIALS_SECTION_ID,
   CredentialsSection,
 } from "./sections/authentication/CredentialsSection";
 import { DangerZoneSection } from "./sections/DangerZoneSection";
@@ -102,10 +102,15 @@ const SCROLLABLE_SECTION_IDS: readonly string[] = [
   IDENTITY_CHAINING_SECTION_ID,
   MCP_SESSIONS_SECTION_ID,
   MCP_UPSTREAM_URL_SECTION_ID,
-  UPSTREAM_CREDENTIALS_SECTION_ID,
+  MCP_CREDENTIALS_SECTION_ID,
   MCP_VISIBILITY_SECTION_ID,
   ...SETTINGS_GROUP_IDS,
 ];
+
+// Hashes from before a section was renamed, so saved links still land on it.
+const SECTION_HASH_ALIASES: Readonly<Record<string, string>> = {
+  "upstream-credentials": MCP_CREDENTIALS_SECTION_ID,
+};
 
 export function SettingsTab({
   mcpServer,
@@ -172,7 +177,11 @@ export function SettingsTab({
   // `ready` flips once the source-backed sections can be on the page: they
   // mount after the source row loads, so a cold-load deep link would otherwise
   // look for an element that isn't there yet.
-  useScrollToSettingsHash(SCROLLABLE_SECTION_IDS, sourceSettled);
+  useScrollToSettingsHash(
+    SCROLLABLE_SECTION_IDS,
+    sourceSettled,
+    SECTION_HASH_ALIASES,
+  );
 
   let deleteTarget: SourceBackedDeleteTarget | undefined;
   if (remoteMcpServer) {

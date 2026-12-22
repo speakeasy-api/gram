@@ -157,7 +157,7 @@ export function IdentityExplainerCallout({
       <div className="space-y-3">
         <Text small>
           Users of this server must authenticate as themselves against the
-          service&apos;s authorization server, or every caller can share one
+          service&apos;s Authorization Server, or every caller can share one
           credential whose permissions you manage in the control plane.
         </Text>
         <IdentityExplainerContent />

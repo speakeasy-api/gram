@@ -39,7 +39,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusBadRequest,
 			contentType: "application/json",
 			body:        `{"error":"invalid_grant","error_description":"Grant not found or authorization code expired"}`,
-			want:        "token exchange with the identity provider failed: invalid_grant",
+			want:        "token exchange with the Authorization Server failed: invalid_grant",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -47,7 +47,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusUnauthorized,
 			contentType: "application/json",
 			body:        `{"error":"invalid_client"}`,
-			want:        "token exchange with the identity provider failed: invalid_client",
+			want:        "token exchange with the Authorization Server failed: invalid_client",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -55,7 +55,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusBadRequest,
 			contentType: "application/json",
 			body:        `{"error":"app_not_enabled","error_description":"Click here to fix: https://evil.example"}`,
-			want:        "token exchange with the identity provider failed: HTTP 400",
+			want:        "token exchange with the Authorization Server failed: HTTP 400",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -63,7 +63,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusBadRequest,
 			contentType: "text/html",
 			body:        `<html>Bad Request</html>`,
-			want:        "token exchange with the identity provider failed: HTTP 400",
+			want:        "token exchange with the Authorization Server failed: HTTP 400",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -71,7 +71,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusServiceUnavailable,
 			contentType: "text/plain",
 			body:        ``,
-			want:        "token exchange with the identity provider failed: HTTP 503",
+			want:        "token exchange with the Authorization Server failed: HTTP 503",
 			wantCode:    oops.CodeUnavailable,
 		},
 		{
@@ -79,7 +79,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        `{"error":"bad_verification_code","error_description":"The code passed is incorrect or expired."}`,
-			want:        "token exchange with the identity provider failed: invalid_grant",
+			want:        "token exchange with the Authorization Server failed: invalid_grant",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -87,7 +87,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        `{"error":"invalid_grant","expires_in":""}`,
-			want:        "token exchange with the identity provider failed: invalid_grant",
+			want:        "token exchange with the Authorization Server failed: invalid_grant",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -95,7 +95,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        `{"error":"server_error"}`,
-			want:        "token exchange with the identity provider failed: server_error",
+			want:        "token exchange with the Authorization Server failed: server_error",
 			wantCode:    oops.CodeGatewayError,
 		},
 		{
@@ -103,7 +103,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        `{"error":"app_not_enabled"}`,
-			want:        "token exchange with the identity provider failed",
+			want:        "token exchange with the Authorization Server failed",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -111,7 +111,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "text/html",
 			body:        `<html>OK</html>`,
-			want:        "token exchange with the identity provider failed",
+			want:        "token exchange with the Authorization Server failed",
 			wantCode:    oops.CodeUnauthorized,
 		},
 		{
@@ -119,7 +119,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json",
 			body:        `{"token_type":"Bearer"}`,
-			want:        "token exchange with the identity provider failed",
+			want:        "token exchange with the Authorization Server failed",
 			wantCode:    oops.CodeUnauthorized,
 		},
 	}
@@ -143,7 +143,7 @@ func TestRemoteLoginCallback_ExchangeFailureNamesProviderReason(t *testing.T) {
 	}
 }
 
-// What the person reads when the sign-in provider fails during sign-in.
+// What the person reads when the Authorization Server fails during sign-in.
 func TestRemoteLoginCallback_ProviderOutagePage(t *testing.T) {
 	t.Parallel()
 

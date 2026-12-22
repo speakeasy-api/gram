@@ -81,7 +81,7 @@ type CreateUserSessionIssuerPayload struct {
 	// with a maximum of at most 1080 hours (45 days), or no inactivity timeout
 	// with a maximum of at most 336 hours (14 days).
 	SessionDurationHours int
-	// End an issued user session after this many seconds without a token refresh.
+	// End an issued MCP session after this many seconds without a token refresh.
 	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Without
 	// org:admin, a project issuer may have an inactivity timeout of at most 604800
 	// seconds (1 week) with a maximum of at most 1080 hours (45 days), or no
@@ -170,7 +170,7 @@ type UpdateUserSessionIssuerPayload struct {
 	// Maximum issued MCP session lifetime, in hours. Changing it requires
 	// org:admin. Omit to leave unchanged.
 	SessionDurationHours *int
-	// End an issued user session after this many seconds without a token refresh.
+	// End an issued MCP session after this many seconds without a token refresh.
 	// At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it
 	// requires org:admin. Omit to leave unchanged. New sign-ins take the new
 	// value. A session already signed in keeps the timeout it started with,
@@ -208,10 +208,9 @@ type UserSessionIssuerAttachImpact struct {
 	// every client must register and authorize again.
 	ReauthorizationRequired bool
 	// True when the authorization server the server advertises to clients changes:
-	// its own per-server authorization server, a shared authorization server's
-	// issuer URL, or none. Anything configured with the current authorization
-	// server, such as an identity provider or a federated platform, must be
-	// updated.
+	// its own per-server authorization server, a shared MCP sign-in's issuer URL,
+	// or none. Anything configured with the current authorization server, such as
+	// an identity provider or a federated platform, must be updated.
 	AuthorizationServerChanges bool
 }
 

@@ -25,7 +25,7 @@ export function GatewayAuthorizationServersField({
   return (
     <AuthRow
       id={AUTHORIZATION_SERVERS_FIELD_ID}
-      label="Authorization servers"
+      label="Authorization Servers"
       hint="The gateway uses each member’s own credentials."
     >
       <GatewayMemberSignInField
@@ -85,7 +85,7 @@ function MemberSignInRow({ server }: { server: McpServer }): JSX.Element {
     undefined,
     { throwOnError: false },
   );
-  const href = `${routes.mcp.details.settings.href(mcpServerRouteParam(server))}#upstream-credentials`;
+  const href = `${routes.mcp.details.settings.href(mcpServerRouteParam(server))}#credentials`;
   const forbidden = isForbiddenError(query.error);
   const status = query.isError ? undefined : query.data?.status;
   const description = forbidden

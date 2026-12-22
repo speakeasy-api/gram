@@ -147,19 +147,19 @@ func (op *bindingOperation) lockAttachmentIssuer(ctx context.Context) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return oops.C(oops.CodeNotFound)
 		}
-		return oops.E(oops.CodeUnexpected, err, "check attachment sign-in issuer")
+		return oops.E(oops.CodeUnexpected, err, "check attachment MCP sign-in")
 	}
 	// Legacy writers take the same stable issuer advisory lock. Validate
 	// before the lock and recheck under a row lock afterwards.
 	if err := usersessionsrepo.New(op.tx).LockUserSessionIssuerForOwnerBinding(ctx, op.issuerID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "serialize attachment sign-in issuer")
+		return oops.E(oops.CodeUnexpected, err, "serialize attachment MCP sign-in")
 	}
 	_, err := op.queries.LockPrincipalAttachmentIssuer(ctx, repo.LockPrincipalAttachmentIssuerParams{ProjectID: op.projectID, OrganizationID: op.organizationID, UserSessionIssuerID: op.issuerID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return oops.C(oops.CodeNotFound)
 	}
 	if err != nil {
-		return oops.E(oops.CodeUnexpected, err, "lock attachment sign-in issuer")
+		return oops.E(oops.CodeUnexpected, err, "lock attachment MCP sign-in")
 	}
 	return nil
 }

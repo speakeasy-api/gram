@@ -49,7 +49,7 @@ it("leaves auth client scopes out because overrides never grant them", () => {
     {
       slug: "mcp:auth",
       resourceType: "mcp_auth_client",
-      description: "Use an upstream auth client to reach MCP servers.",
+      description: "Use a credential to reach MCP servers.",
       visibility: "user_visible",
     },
   ]);

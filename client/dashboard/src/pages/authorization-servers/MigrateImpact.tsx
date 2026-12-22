@@ -200,7 +200,7 @@ export function MigrateImpact({
     <Stack gap={2}>
       <Text small muted>
         {count} {count === 1 ? "client moves" : "clients move"} to the target
-        authorization server.
+        Authorization Server.
         {mcpServerNames && mcpServerNames.length > 0
           ? ` Affected MCP servers: ${mcpServerNames.join(", ")}.`
           : ""}
@@ -214,7 +214,7 @@ export function MigrateImpact({
           {emaBindingCount === 1 ? "this binding" : "these bindings"} before
           consolidating, then prepare{" "}
           {emaBindingCount === 1 ? "a new binding" : "new bindings"} for the
-          target authorization server.
+          target Authorization Server.
         </Alert>
       )}
 
@@ -222,7 +222,7 @@ export function MigrateImpact({
         <Alert variant="error" dismissible={false}>
           <Stack gap={2}>
             <p className="text-sm">
-              {`These point at different authorization servers (${mismatchFieldNames(endpointMismatches).join(", ")} differ). Consolidating them would break existing sessions.`}
+              {`These point at different Authorization Servers (${mismatchFieldNames(endpointMismatches).join(", ")} differ). Consolidating them would break existing sessions.`}
             </p>
             <Stack gap={1}>
               {endpointMismatches.map((mismatch) => (
@@ -235,7 +235,7 @@ export function MigrateImpact({
 
       {conflictingMcpServerNames && conflictingMcpServerNames.length > 0 && (
         <Alert variant="error" dismissible={false}>
-          {`Both authorization servers already have a client on these MCP servers: ${conflictingMcpServerNames.join(", ")}. Remove one client per server, then try again.`}
+          {`Both Authorization Servers already have a client on these MCP servers: ${conflictingMcpServerNames.join(", ")}. Remove one client per server, then try again.`}
         </Alert>
       )}
 

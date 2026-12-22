@@ -482,7 +482,7 @@ func TestInboundEMATrustPreviewWarnsWhenIssuerIsNotShared(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, output.Applied)
 	require.Len(t, output.Warnings, 1)
-	require.Contains(t, output.Warnings[0], "shared authorization server")
+	require.Contains(t, output.Warnings[0], "shared MCP sign-in")
 }
 
 func TestInboundEMATrustConfirmedResultWarnsWhenIssuerIsNotShared(t *testing.T) {
@@ -493,7 +493,7 @@ func TestInboundEMATrustConfirmedResultWarnsWhenIssuerIsNotShared(t *testing.T) 
 	require.NoError(t, err)
 	require.True(t, output.Applied)
 	require.Len(t, output.Warnings, 1)
-	require.Contains(t, output.Warnings[0], "shared authorization server")
+	require.Contains(t, output.Warnings[0], "shared MCP sign-in")
 }
 
 func TestInboundEMATrustSaysCreatedProviderWasKeptWhenTrustIsRefused(t *testing.T) {
@@ -585,7 +585,7 @@ func TestInboundEMATrustGetNextStepExplainsEndpointModeHasNoAudience(t *testing.
 	require.NoError(t, err)
 	require.NotContains(t, output.NextStep, "reported audience")
 	require.Contains(t, output.NextStep, "no single audience")
-	require.Contains(t, output.NextStep, "shared authorization server")
+	require.Contains(t, output.NextStep, "shared MCP sign-in")
 }
 
 func TestInboundEMATrustGetNextStepExplainsDisabledAdmissionBlocksIDJAG(t *testing.T) {

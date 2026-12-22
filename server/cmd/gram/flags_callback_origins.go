@@ -17,12 +17,12 @@ const (
 )
 
 // callbackOriginFlags configure the origins of the redirect_uri and client
-// identity URLs Speakeasy registers with outbound OAuth providers.
+// identity URLs Speakeasy registers with outbound authorization servers.
 func callbackOriginFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{
 			Name:    outboundCallbackURLFlag,
-			Usage:   "Origin of the OAuth redirect_uri, client metadata document, and JWKS URLs for outbound session clients with no recorded callback origin. Providers store these URLs, so keep it fixed when the server URL moves. Defaults to the server URL.",
+			Usage:   "Origin of the OAuth redirect_uri, client metadata document, and JWKS URLs for outbound session clients with no recorded callback origin. Authorization servers store these URLs, so keep it fixed when the server URL moves. Defaults to the server URL.",
 			EnvVars: []string{"GRAM_OUTBOUND_CALLBACK_URL"},
 		},
 		&cli.StringFlag{

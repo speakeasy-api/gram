@@ -481,6 +481,35 @@ describe("AuthProvider cross-organization links", () => {
     expect(screen.queryByTestId("app")).toBeNull();
   });
 
+  it.each([
+    "/other-org/mcp-sign-in?projectSlug=prod",
+    "/other-org/mcp-sessions/issuer-1?projectSlug=prod",
+    "/other-org/authorization-servers/issuer-1/clients/client-1",
+    "/other-org/remote-identity-providers?projectSlug=prod",
+  ])(
+    "switches scope for the organization-level sign-in link %s",
+    async (destination) => {
+      mocks.sessionData.mockReturnValue(
+        gatedSession({
+          organizations: [ORG, OTHER_ORG],
+          whitelisted: true,
+        }),
+      );
+      replaceSpy = vi
+        .spyOn(window.location, "replace")
+        .mockImplementation(() => {});
+
+      renderGate(destination);
+
+      await waitFor(() => {
+        expect(mocks.switchScopes).toHaveBeenCalledWith({
+          organizationId: OTHER_ORG.id,
+        });
+        expect(replaceSpy).toHaveBeenCalledWith(destination);
+      });
+    },
+  );
+
   it("does not switch scope for a stale legacy foreign project", () => {
     mocks.sessionData.mockReturnValue(
       gatedSession({

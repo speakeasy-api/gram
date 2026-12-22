@@ -70,8 +70,8 @@ export function AuthorizationServerSelect({
     [data, excludedIssuerIds],
   );
 
-  let emptyMessage = "No authorization servers match.";
-  if (isError) emptyMessage = "Failed to load authorization servers.";
+  let emptyMessage = "No Authorization Servers match.";
+  if (isError) emptyMessage = "Failed to load Authorization Servers.";
   else if (isFetching) emptyMessage = "Searching…";
 
   const loadMore = hasNextPage ? (
@@ -97,23 +97,23 @@ export function AuthorizationServerSelect({
         onSearchChange={setSearch}
         emptyMessage={emptyMessage}
         listFooter={loadMore}
-        searchPlaceholder="Search authorization servers…"
+        searchPlaceholder="Search Authorization Servers…"
         className="w-full justify-between"
         contentClassName="w-[min(500px,calc(100vw-2rem))]"
       >
         {selectedIssuer
           ? issuerOptionLabel(selectedIssuer)
-          : (pendingLabel ?? "Choose an authorization server…")}
+          : (pendingLabel ?? "Choose an Authorization Server…")}
       </Combobox>
       {pickFailed && !pendingLabel ? (
         <FieldError>
-          Failed to load this authorization server. Pick it again, or refresh
+          Failed to load this Authorization Server. Pick it again, or refresh
           the page.
         </FieldError>
       ) : (
         (hint ?? (
           <Text muted small>
-            Pick an authorization server this project already has: its own, its
+            Pick an Authorization Server this project already has: its own, its
             organization&apos;s, or one from the platform catalog.
           </Text>
         ))

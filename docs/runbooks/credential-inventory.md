@@ -108,7 +108,7 @@ Source: [`assistant-runtime`](../../server/internal/assistants/queries.sql)
 
 The [runner](../../agents/runner/src/runtime.rs) queues the bearer in the thread inbox. HTTP clients read it from a shared per-thread [token registry](../../agents/runner/src/http_layer.rs), which is not cleared when the turn goes idle. The [MCP actor](../../agents/runner/src/mcp_actor.rs) instead pins a bearer in each session transport, including for protocol cleanup. Registry rotation does not release that copy: verify the old actor, transports and outstanding protocol work ended, or confirm the old runner process exited. For each affected assistant, thread and runtime generation, verify that its inbox drained or was discarded and its old thread task and clients stopped. Neither bearer expiry nor Redis binding removal proves those in-memory copies were released.
 
-### User session clients, sessions and sign-in revocation deliveries
+### Inbound session clients, sessions and sign-in revocation deliveries
 
 Source: [`downstream-oauth`](../../server/internal/usersessions/queries.sql)
 
@@ -327,7 +327,7 @@ Apply these to **every family**, not just `cache-runtime` or `evidence`:
 
 ### Copies that survive a primary-session or key sweep
 
-#### Upstream client-credentials tokens
+#### Outbound client_credentials tokens
 
 **Where it lives:** The [gateway](../../server/internal/gateway/security.go) reuses plaintext access tokens cached in Redis by project, client, secret hash, token URL and scopes. The [remote-session minter](../../server/internal/remotesessions/clientcredentials/cache.go) separately caches encrypted tokens under a digest of organization, registration, credential configuration and resource.
 
@@ -449,7 +449,7 @@ The [proxy resolver](../../server/internal/marketplace/db_resolver.go) checks or
 
 **Cleanup and verification:** After session revocation, fence publication of that credential, settle retries and in-flight moves to [`publish_outbox_dead_letters.message`](../../server/internal/background/activities/queries.sql). Permanent failures retain the message and organization ID without an organization foreign key. Count live outbox, dead letters and ClickHouse separately by organization; neither organization deletion nor age-based GC proves erasure. A zero sink count before redelivery is not final; report unverified broker retention separately. Where deployment tracing was enabled, account for pending export and verify scoped disposal at each configured sink independently of challenge-store counts. Report unknown sink retention without emitting span attributes or identifiers.
 
-#### Downstream OAuth
+#### Inbound OAuth (MCP sign-in)
 
 **Where it lives:** Before consent, a ten-minute [`AuthnChallengeState`](../../server/internal/mcp/authnchallenge.go) cache record holds endpoint and browser state, sometimes without a subject; federation adds organization binding, nonce and upstream PKCE verifier. Consent then caches a separate short-lived authorization grant in Redis before a SQL session exists. The [token endpoint](../../server/internal/mcp/authnchallenge_token.go) consumes it. After SQL refresh rotation commits, Redis can hold encrypted successor access and refresh tokens until access-token expiry or the replay grace period, whichever is later.
 
@@ -499,7 +499,7 @@ The [proxy resolver](../../server/internal/marketplace/db_resolver.go) checks or
 
 **Cleanup and verification:** Fence and drain issuance, popup authorization and attachment completion. Verify scoped cache removal separately from SQL cleanup; an unused attempt must not start and an in-progress attempt must not attach a grant after disable.
 
-#### Upstream OAuth
+#### Outbound OAuth (Authorization Servers)
 
 **Where it lives:** Before any SQL session exists, [remote login](../../server/internal/remotesessions/challenge.go) caches project-bound state in Redis for ten minutes. The callback uses its PKCE verifier for token exchange.
 

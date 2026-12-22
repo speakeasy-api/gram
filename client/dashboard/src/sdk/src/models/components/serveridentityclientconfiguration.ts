@@ -7,7 +7,7 @@ import { remap as remap$ } from "../../lib/primitives.js";
 import { ClosedEnum } from "../../types/enums.js";
 
 /**
- * How the client authenticates at the provider token endpoint, or the preferred method for DCR.
+ * How the client authenticates at the Authorization Server's token endpoint, or the preferred method for DCR.
  */
 export const ServerIdentityClientConfigurationTokenEndpointAuthMethod = {
   ClientSecretBasic: "client_secret_basic",
@@ -15,7 +15,7 @@ export const ServerIdentityClientConfigurationTokenEndpointAuthMethod = {
   None: "none",
 } as const;
 /**
- * How the client authenticates at the provider token endpoint, or the preferred method for DCR.
+ * How the client authenticates at the Authorization Server's token endpoint, or the preferred method for DCR.
  */
 export type ServerIdentityClientConfigurationTokenEndpointAuthMethod =
   ClosedEnum<typeof ServerIdentityClientConfigurationTokenEndpointAuthMethod>;
@@ -45,7 +45,7 @@ export type ServerIdentityClientConfiguration = {
    */
   templateClientId?: string | undefined;
   /**
-   * How the client authenticates at the provider token endpoint, or the preferred method for DCR.
+   * How the client authenticates at the Authorization Server's token endpoint, or the preferred method for DCR.
    */
   tokenEndpointAuthMethod?:
     | ServerIdentityClientConfigurationTokenEndpointAuthMethod

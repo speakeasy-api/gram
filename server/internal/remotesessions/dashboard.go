@@ -659,7 +659,7 @@ func serverIdentityManualSetupResult(provider repo.RemoteSessionIssuer) *gen.Com
 }
 
 func serverIdentityProviderPath(providerID uuid.UUID) string {
-	return "/remote-identity-providers/" + providerID.String()
+	return "/authorization-servers/" + providerID.String()
 }
 
 func serverIdentityClientPath(providerID, clientID uuid.UUID) string {

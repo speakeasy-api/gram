@@ -397,7 +397,7 @@ open their effective assignments; the dropdown always offers compact member sear
     inbound session issuer (`remote-identity-client-linear`, the main CIMD
     client) sits under that same provider, so the stamp matches what
     `ResyncMCPServerRemoteSessionIssuers` would derive. Example OAuth offers one
-    OAuth client, "Fixture OAuth sign-in", plus the "Shared service token"
+    OAuth client, "Fixture OAuth client", plus the "Shared service token"
     typed client. The legacy callback client
     (`attachment-client`) has neither a typed offer nor a server association;
     it shows only on the provider's pages. Every org points the fixture

@@ -222,7 +222,7 @@ describe("CreateClientSheet", () => {
     expect(toast.success).toHaveBeenCalledExactlyOnceWith("Client created");
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(
-        "/org/projects/project/remote-identity-providers/issuer-1/clients/client-1",
+        "/org/projects/project/authorization-servers/issuer-1/clients/client-1",
       ),
     );
     expect(screen.queryByRole("alert")).toBeNull();

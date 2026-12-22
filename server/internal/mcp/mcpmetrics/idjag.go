@@ -10,7 +10,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/usersessions/assertion/idjag"
 )
 
-// IDJAGExchangeOutcome is the closed set of ID-JAG token exchange outcomes.
+// IDJAGExchangeOutcome is the closed set of ID-JAG redemption (jwt-bearer grant) outcomes.
 type IDJAGExchangeOutcome string
 
 const (
@@ -112,7 +112,7 @@ func (m *Metrics) RecordIDJAGReleaseFailed(ctx context.Context, issuerID string)
 	m.oauthIDJAGReleaseFailedCounter.Add(ctx, 1, metric.WithAttributes(attr.UserSessionIssuerID(issuerID)))
 }
 
-// RecordIDJAGExchange records one ID-JAG token exchange. reason is set for a
+// RecordIDJAGExchange records one ID-JAG jwt-bearer redemption. reason is set for a
 // rejection, and for a failure whose cause is bounded, including a validator
 // refusal recorded as an error. The client ID is deliberately not a
 // dimension: it may be a client metadata document URL chosen by the caller.

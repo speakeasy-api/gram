@@ -211,8 +211,8 @@ export function onboardReadiness(
     if (probe.signInSetup === "manual" || probe.signInSetup === "unknown") {
       const detail =
         probe.signInSetup === "manual"
-          ? "Its sign-in provider needs a client registered by hand."
-          : "Its sign-in provider's details could not be read.";
+          ? "Its Authorization Server needs a client registered by hand."
+          : "Its Authorization Server's details could not be read.";
       return {
         ready: false,
         blocker: detail,
@@ -226,10 +226,10 @@ export function onboardReadiness(
     }
     const detail =
       probe.signInSetup === "dcr"
-        ? "Its sign-in provider lets Speakeasy register itself (dynamic client registration)."
+        ? "Its Authorization Server lets Speakeasy register itself (dynamic client registration)."
         : probe.signInSetup === "cimd"
-          ? "Its sign-in provider accepts Speakeasy's client ID metadata document."
-          : "It names its sign-in provider, so each person signs in once.";
+          ? "Its Authorization Server accepts Speakeasy's client ID metadata document."
+          : "It names its Authorization Server, so each person signs in once.";
     return {
       ready: true,
       checks: [
@@ -242,7 +242,7 @@ export function onboardReadiness(
 
   if (probe.outcome === "authentication_required") {
     const detail =
-      "It asks for a key or password and does not name a sign-in provider.";
+      "It asks for a key or password and does not name an Authorization Server.";
     return {
       ready: false,
       blocker: detail,
@@ -330,7 +330,7 @@ export function shadowMCPCatalogRemote<R extends { url: string }>(
  * The ways a Shadow MCP server can get an official version, quickest first:
  * link the project server that already serves its URL, add its catalog
  * entry, make a new server when Speakeasy can register itself with the
- * sign-in provider, or set a new one up by hand.
+ * Authorization Server, or set a new one up by hand.
  */
 export type OnboardOption = "link" | "catalog" | "quick" | "manual";
 

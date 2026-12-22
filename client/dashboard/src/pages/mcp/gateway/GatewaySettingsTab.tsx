@@ -458,7 +458,7 @@ function GatewayAuthenticationSection({
         <SettingsSection.Title>Sign-in method</SettingsSection.Title>
         <SettingsSection.Description>
           Who may connect to this gateway and how they sign in. Changes take
-          effect on new connections. Without an identity provider it serves
+          effect on new connections. Without an MCP sign-in it serves
           anonymously.
         </SettingsSection.Description>
       </SettingsSection.Header>

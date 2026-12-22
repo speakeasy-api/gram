@@ -17,7 +17,7 @@ func principalBindingMethods() {
 	bindingRefreshMethods()
 	for _, name := range []string{"listBindings", "attachBinding", "detachBinding"} {
 		Method(name, func() {
-			Description("Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.")
+			Description("Manage exact connection attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.")
 			Security(security.Session, security.ProjectSlug)
 			Payload(func() {
 				Attribute("principal_id", String, func() { Format(FormatUUID) })

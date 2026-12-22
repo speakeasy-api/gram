@@ -131,11 +131,11 @@ export type RemoteSessionClient = {
    */
   scope?: Array<string> | undefined;
   /**
-   * Seconds without use after which a remote session obtained through this client ends. Absent when there is no inactivity limit.
+   * Seconds without use after which a connection made through this client ends. Absent when there is no inactivity limit.
    */
   sessionInactivityTimeoutSeconds?: number | undefined;
   /**
-   * Seconds after authorization at which a remote session obtained through this client ends. Absent when there is no maximum.
+   * Seconds after authorization at which a connection made through this client ends. Absent when there is no maximum.
    */
   sessionMaximumDurationSeconds?: number | undefined;
   /**

@@ -165,6 +165,7 @@ import { RoleEditorPage } from "./pages/access/RoleEditorPage";
 import RequestAccess from "./pages/access/RequestAccess";
 import Settings from "./pages/settings/Settings";
 import TriggersIndex, { TriggersRoot } from "./pages/triggers/Triggers";
+import RenamedProjectPageRedirect from "./pages/legacy/RenamedProjectPageRedirect";
 import RiskOverviewRedirect from "./pages/security/RiskOverviewRedirect";
 import Watchdog, { WatchdogRoot } from "./pages/security/watchdog/Watchdog";
 import SignalDetail from "./pages/security/watchdog/SignalDetail";
@@ -486,6 +487,12 @@ const ROUTE_PAGES: PageTree<RouteStructure> = {
         },
       },
     },
+  },
+  legacyMcpSignIn: {
+    component: RenamedProjectPageRedirect,
+  },
+  legacyAuthorizationServers: {
+    component: RenamedProjectPageRedirect,
   },
   agents: {
     component: AgentManagementRedirect,
@@ -847,6 +854,12 @@ const ORG_ROUTE_PAGES: PageTree<OrgRouteStructure> = {
     component: ProjectIdentityRedirect,
   },
   legacyRemoteIdentityProviders: {
+    component: ProjectIdentityRedirect,
+  },
+  orgMcpSignIn: {
+    component: ProjectIdentityRedirect,
+  },
+  orgAuthorizationServers: {
     component: ProjectIdentityRedirect,
   },
   identity: {

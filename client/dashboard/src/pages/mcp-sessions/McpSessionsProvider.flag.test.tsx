@@ -100,11 +100,11 @@ function renderProvider(url: string) {
         <MemoryRouter initialEntries={[url]}>
           <Routes>
             <Route
-              path="/mcp-sessions/:issuerId/*"
+              path="/mcp-sign-in/:issuerId/*"
               element={<McpSessionsProvider />}
             />
             <Route
-              path="/org/projects/project/mcp-sessions/:issuerId/*"
+              path="/org/projects/project/mcp-sign-in/:issuerId/*"
               element={<McpSessionsProvider />}
             />
           </Routes>
@@ -131,18 +131,18 @@ describe("McpSessionsProvider with a changing flag", () => {
   afterEach(() => cleanup());
 
   it("keeps Overview open when the flag turns off after it loaded", () => {
-    const page = renderProvider("/mcp-sessions/provider_1/overview");
+    const page = renderProvider("/mcp-sign-in/provider_1/overview");
     page.answer(true);
     expect(screen.getByTestId("overview")).toBeTruthy();
     page.answer(false);
     page.answer(undefined);
-    expect(page.location()).toBe("/mcp-sessions/provider_1/overview");
+    expect(page.location()).toBe("/mcp-sign-in/provider_1/overview");
     expect(screen.getByTestId("overview")).toBeTruthy();
     expect(mounts.overview).toBe(1);
   });
 
   it("keeps Connection Logs and its filters through a failed refresh", () => {
-    const url = "/mcp-sessions/provider_1/connection-logs?status=failed";
+    const url = "/mcp-sign-in/provider_1/connection-logs?status=failed";
     const page = renderProvider(url);
     page.answer(true);
     page.fail();
@@ -154,49 +154,49 @@ describe("McpSessionsProvider with a changing flag", () => {
 
   it("follows the flag when the page's health reads are refused", () => {
     mounts.readsServed = false;
-    const page = renderProvider("/mcp-sessions/provider_1/overview");
+    const page = renderProvider("/mcp-sign-in/provider_1/overview");
     page.answer(true);
     expect(screen.getByTestId("overview")).toBeTruthy();
     page.answer(false);
     expect(page.location()).toBe(
-      "/org/projects/project/mcp-sessions/provider_1/connections",
+      "/org/projects/project/mcp-sign-in/provider_1/connections",
     );
   });
 
   it("never shows health to a viewer who reads none, even once latched", () => {
     markConnectionHealthServed("user_1", "org_1");
     mounts.access = "none";
-    const page = renderProvider("/mcp-sessions/provider_1/overview");
+    const page = renderProvider("/mcp-sign-in/provider_1/overview");
     page.answer(true);
     expect(page.location()).toBe(
-      "/org/projects/project/mcp-sessions/provider_1/connections",
+      "/org/projects/project/mcp-sign-in/provider_1/connections",
     );
     expect(mounts.overview).toBe(0);
   });
 
   it("sends a health URL to Connections, query kept, when the first answer is off", () => {
     const page = renderProvider(
-      "/mcp-sessions/provider_1/connection-logs?status=failed",
+      "/mcp-sign-in/provider_1/connection-logs?status=failed",
     );
     page.answer(false);
     expect(page.location()).toBe(
-      "/org/projects/project/mcp-sessions/provider_1/connections?status=failed",
+      "/org/projects/project/mcp-sign-in/provider_1/connections?status=failed",
     );
     expect(screen.getByTestId("old-connections")).toBeTruthy();
   });
 
   it("sends a health URL to Connections when the first answer is an error", () => {
-    const page = renderProvider("/mcp-sessions/provider_1/overview");
+    const page = renderProvider("/mcp-sign-in/provider_1/overview");
     page.fail();
     expect(page.location()).toBe(
-      "/org/projects/project/mcp-sessions/provider_1/connections",
+      "/org/projects/project/mcp-sign-in/provider_1/connections",
     );
     expect(screen.getByTestId("old-connections")).toBeTruthy();
   });
 
   it("renders nothing on a health URL until PostHog answers", () => {
-    const page = renderProvider("/mcp-sessions/provider_1/overview");
-    expect(page.location()).toBe("/mcp-sessions/provider_1/overview");
+    const page = renderProvider("/mcp-sign-in/provider_1/overview");
+    expect(page.location()).toBe("/mcp-sign-in/provider_1/overview");
     expect(screen.queryByTestId("overview")).toBeNull();
   });
 });

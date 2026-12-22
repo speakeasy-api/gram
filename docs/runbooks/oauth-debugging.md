@@ -1,7 +1,9 @@
 # Debug MCP OAuth Flows
 
 Use this runbook to test an MCP OAuth flow with a local Speakeasy server. Use a
-fixed HTTPS tunnel so that the OAuth provider can send redirects to the server.
+fixed HTTPS tunnel so that the server has a stable public HTTPS URL. Authorization
+servers redirect the user's browser back to a registered HTTPS redirect URI on
+that URL, and MCP clients fetch the server's metadata from it.
 
 ## Prepare the local server
 
@@ -39,7 +41,7 @@ Set the test URLs:
 ```bash
 export MCP_RESOURCE=https://mcp.example.com/mcp/example
 export RESOURCE_METADATA=https://mcp.example.com/.well-known/oauth-protected-resource/mcp/example
-export UPSTREAM_ISSUER=https://auth.example.com/tenant/example
+export AUTH_SERVER_ISSUER=https://auth.example.com/tenant/example
 ```
 
 ### 1. Check the challenge
@@ -57,13 +59,14 @@ The response must be `401`. The `WWW-Authenticate` header must contain the
 curl -fsS "$RESOURCE_METADATA" | jq '{resource, authorization_servers}'
 ```
 
-| Mode             | `resource`       | `authorization_servers`    |
-| ---------------- | ---------------- | -------------------------- |
-| Speakeasy-hosted | MCP resource URL | MCP resource URL           |
-| Outbound issuer  | MCP resource URL | Configured outbound issuer |
+| Mode                          | `resource`       | `authorization_servers`                  |
+| ----------------------------- | ---------------- | ---------------------------------------- |
+| Speakeasy-hosted              | MCP resource URL | MCP resource URL                         |
+| External authorization server | MCP resource URL | Configured external authorization server |
 
-Speakeasy owns the MCP resource and its RFC 9728 metadata in both modes. In upstream
-mode, only authorization-server discovery moves to the outbound issuer.
+Speakeasy owns the MCP resource and its RFC 9728 metadata in both modes. With an
+external authorization server, only authorization-server discovery moves to that
+server.
 
 ### 3. Check the authorization server metadata
 
@@ -75,7 +78,7 @@ curl -fsS https://auth.example.com/.well-known/oauth-authorization-server/tenant
   | jq '{issuer, authorization_endpoint, token_endpoint, registration_endpoint, authorization_response_iss_parameter_supported}'
 ```
 
-- `issuer` must exactly equal `$UPSTREAM_ISSUER`; case and trailing slashes are
+- `issuer` must exactly equal `$AUTH_SERVER_ISSUER`; case and trailing slashes are
   significant. Do not continue on mismatch.
 - Each endpoint must be an absolute HTTPS URL.
 - An endpoint must not contain user information or a fragment.
@@ -83,7 +86,7 @@ curl -fsS https://auth.example.com/.well-known/oauth-authorization-server/tenant
 
 ### 4. Check the authorization response
 
-Check `authorization_response_iss_parameter_supported` in the provider metadata:
+Check `authorization_response_iss_parameter_supported` in the authorization server metadata:
 
 - If the value is `true`, the response must contain `iss`. The value must be
   exactly equal to the issuer that the client used.

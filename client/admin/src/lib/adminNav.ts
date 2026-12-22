@@ -132,7 +132,7 @@ export const ADMIN_NAV_GROUPS = [
       {
         to: "/remote-session-issuers",
         label: "Authorization Servers",
-        keywords: "oauth identity providers issuers",
+        keywords: "oauth issuers clients connections",
         icon: KeyRoundIcon,
       },
       {

@@ -275,8 +275,8 @@
     },
     {
       "slug": "mcp:auth",
-      "label": "Use shared auth clients",
-      "description": "Use an upstream auth client to reach MCP servers. Applies on every server that shares the client.",
+      "label": "Use credentials",
+      "description": "Use a credential to reach MCP servers. The grant's selector decides whether it covers shared credentials or the holder's own personal connections.",
       "resource_type": "mcp_auth_client",
       "category": "mcp_auth_client",
       "sensitive": false,
@@ -288,7 +288,7 @@
     },
     {
       "slug": "mcp:blocked_auth",
-      "label": "Exception: use shared auth clients",
+      "label": "Exception: use credentials",
       "description": "Store exceptions for auth client use.",
       "resource_type": "mcp_auth_client",
       "category": "mcp_auth_client",

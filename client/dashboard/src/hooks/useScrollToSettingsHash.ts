@@ -6,11 +6,14 @@ import { scrollWithinPage } from "@/lib/scroll-within-page";
 const SETTLE_MS = 2000;
 /** The longest a deep link waits for its target or holds it in place. */
 const MAX_HOLD_MS = 10_000;
+const NO_ALIASES: Readonly<Record<string, string>> = {};
 
 /**
  * Scrolls a settings page to the section its URL hash names, when the hash is
  * one of `ids`. Pass a module-level array: a new one each render would
- * re-run the scroll. `ready` holds the scroll until late-mounting sections
+ * re-run the scroll. `aliases` maps a section's former hash to its current
+ * id, so links saved before a rename still land on it; pass it at module
+ * level too. `ready` holds the scroll until late-mounting sections
  * are on the page, so a cold-load deep link finds its target.
  *
  * Sections above the target can still grow as their own data loads, so for a
@@ -20,11 +23,13 @@ const MAX_HOLD_MS = 10_000;
 export function useScrollToSettingsHash(
   ids: readonly string[],
   ready = true,
+  aliases: Readonly<Record<string, string>> = NO_ALIASES,
 ): void {
   const location = useLocation();
 
   useEffect(() => {
-    const targetId = location.hash.replace("#", "");
+    const hashId = location.hash.replace("#", "");
+    const targetId = Object.hasOwn(aliases, hashId) ? aliases[hashId]! : hashId;
     if (!ready || !ids.includes(targetId)) {
       return;
     }
@@ -61,7 +66,7 @@ export function useScrollToSettingsHash(
       clearTimeout(giveUp);
       release();
     };
-  }, [ids, location.hash, ready]);
+  }, [aliases, ids, location.hash, ready]);
 }
 
 /** Re-scrolls to `target` when content resizes, until the reader takes over. */

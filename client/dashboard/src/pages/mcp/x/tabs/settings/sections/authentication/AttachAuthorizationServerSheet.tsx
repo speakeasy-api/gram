@@ -574,7 +574,7 @@ export function AttachAuthorizationServerSheet({
       ]);
 
       setPrepared(null);
-      toast.success("Authorization server attached");
+      toast.success("Authorization Server attached");
       if (unsupportedDcrAuthMethod) {
         toast.warning(
           `The Authorization Server reported token endpoint auth method "${unsupportedDcrAuthMethod}", which the platform doesn't model. The client falls back to ${tokenEndpointAuthMethod || "client_secret_basic"} — adjust on the Authorization Server's Modify sheet if needed.`,
@@ -857,7 +857,7 @@ export function AttachAuthorizationServerSheet({
         >
           <SheetHeader className="px-6 pt-6 pb-0">
             <SheetTitle className="text-lg font-semibold">
-              Attach authorization server
+              Attach Authorization Server
             </SheetTitle>
           </SheetHeader>
 
@@ -867,8 +867,8 @@ export function AttachAuthorizationServerSheet({
           >
             <Stack gap={4}>
               <SectionHeading
-                title="Authorization server"
-                description="The OAuth authorization server Speakeasy signs in to."
+                title="Authorization Server"
+                description="The Authorization Server Speakeasy signs in to."
               />
               {hasSelectable && <ModeSwitch mode={mode} onChange={setMode} />}
 
@@ -952,7 +952,7 @@ export function AttachAuthorizationServerSheet({
                       placeholder="my-authorization-server"
                     />
                     <Text muted small>
-                      Project-unique identifier for this authorization server.
+                      Project-unique identifier for this Authorization Server.
                       Auto-derived from the Issuer URL until you edit it.
                     </Text>
                   </Stack>
@@ -981,7 +981,7 @@ export function AttachAuthorizationServerSheet({
                     value={logoAssetId}
                     onChange={setLogoAssetId}
                     onUploadingChange={setLogoUploading}
-                    description="Shown beside this authorization server in the dashboard and on the connect consent page."
+                    description="Shown beside this Authorization Server in the dashboard and on the connect consent page."
                   />
 
                   <EndpointsFields
@@ -1012,7 +1012,7 @@ export function AttachAuthorizationServerSheet({
               <Stack gap={4} className="border-t pt-6">
                 <SectionHeading
                   title="Session client"
-                  description="The OAuth client Speakeasy registers and uses with this authorization server."
+                  description="The OAuth client Speakeasy registers and uses with this Authorization Server."
                 />
                 {clientSectionBody}
               </Stack>
@@ -1070,7 +1070,7 @@ export function AttachAuthorizationServerSheet({
                   ? "Attaching…"
                   : prepared
                     ? "Retry setup"
-                    : "Attach authorization server"}
+                    : "Attach Authorization Server"}
               </Button.Text>
             </Button>
           </SheetFooter>

@@ -267,7 +267,7 @@ describe("McpServerHealth", () => {
       "7 days inactivity, 45 days maximum · 1 Client",
     );
     expect(
-      screen.getByText("Shared by the issuer · issuer URL not pinned"),
+      screen.getByText("Shared MCP sign-in · issuer URL not pinned"),
     ).toBeTruthy();
     const issuerRegion = screen.getByRole("region", {
       name: "MCP Sign-in",

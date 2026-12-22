@@ -293,7 +293,7 @@ describe("identity chaining client for this service", () => {
     expect(
       screen.getByRole("link", { name: "tracker-client" }).getAttribute("href"),
     ).toBe(
-      "/org/projects/project/remote-identity-providers/tracker/clients/tracker-client/overview",
+      "/org/projects/project/authorization-servers/tracker/clients/tracker-client/overview",
     );
     expect(screen.queryByText("wiki-client")).toBeNull();
   });
@@ -309,7 +309,7 @@ describe("identity chaining client for this service", () => {
     expect(screen.queryByText("tracker-client")).toBeNull();
     expect(
       screen.getByText(
-        /Link a client registered with this server’s authorization server/,
+        /Link a client registered with this server’s Authorization Server/,
       ),
     ).toBeTruthy();
   });
@@ -379,7 +379,7 @@ describe("identity chaining client for this service", () => {
     expect(screen.getByText(/still on for client wiki-client/)).toBeTruthy();
     expect(
       screen.getByText(
-        /Link a client registered with this server’s authorization server/,
+        /Link a client registered with this server’s Authorization Server/,
       ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
@@ -451,12 +451,12 @@ describe("identity chaining client for this service", () => {
     );
     expect(screen.getByText(/still on for client wiki-client/)).toBeTruthy();
     expect(
-      screen.getByText(/couldn’t check that client’s authorization server/),
+      screen.getByText(/couldn’t check that client’s Authorization Server/),
     ).toBeTruthy();
     expect(screen.queryByText(/no longer uses/)).toBeNull();
     expect(screen.getByRole("button", { name: "Turn off" })).toBeTruthy();
     expect(
-      screen.getByText(/couldn’t check their authorization server/),
+      screen.getByText(/couldn’t check their Authorization Server/),
     ).toBeTruthy();
   });
 
@@ -465,7 +465,7 @@ describe("identity chaining client for this service", () => {
     issuerNames.isError = true;
     render(field(), { wrapper: MemoryRouter });
     expect(
-      screen.queryByText(/couldn’t check their authorization server/),
+      screen.queryByText(/couldn’t check their Authorization Server/),
     ).toBeNull();
   });
 });
@@ -839,7 +839,7 @@ describe("identity chaining vouched for by Speakeasy", () => {
     expect(
       screen.getByRole("link", { name: "Manage client" }).getAttribute("href"),
     ).toBe(
-      "/org/projects/project/remote-identity-providers/issuer/clients/first/overview",
+      "/org/projects/project/authorization-servers/issuer/clients/first/overview",
     );
   });
 
@@ -858,7 +858,7 @@ describe("identity chaining vouched for by Speakeasy", () => {
   it("asks for an authorization server client, not an identity provider one", () => {
     render(speakeasyField({ linkedClients: [] }), { wrapper: MemoryRouter });
     expect(
-      screen.getByText(/registered with this server’s authorization server/),
+      screen.getByText(/registered with this server’s Authorization Server/),
     ).toBeTruthy();
   });
 
@@ -955,7 +955,7 @@ describe("identity chaining vouched for by Speakeasy", () => {
     expect(
       within(chain()).getByRole("link", { name: "first" }).getAttribute("href"),
     ).toBe(
-      "/org/projects/project/remote-identity-providers/issuer/clients/first/overview",
+      "/org/projects/project/authorization-servers/issuer/clients/first/overview",
     );
     expect(
       within(chain()).getByText("Okta", { selector: "[title='okta-sign-in']" }),

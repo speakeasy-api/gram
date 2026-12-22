@@ -27,14 +27,14 @@ export const AuthorizationServerMode = {
 export type AuthorizationServerMode = OpenEnum<typeof AuthorizationServerMode>;
 
 /**
- * Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL is not this issuer's shared authorization server (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.
+ * Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL does not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.
  */
 export const AuthorizationServerUnavailableReason = {
   PinnedIssuerUrlInvalid: "pinned_issuer_url_invalid",
   HostNotServed: "host_not_served",
 } as const;
 /**
- * Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL is not this issuer's shared authorization server (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.
+ * Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL does not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.
  */
 export type AuthorizationServerUnavailableReason = OpenEnum<
   typeof AuthorizationServerUnavailableReason
@@ -91,7 +91,7 @@ export type UserSessionIssuer = {
    */
   authorizationServerMode: AuthorizationServerMode;
   /**
-   * Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL is not this issuer's shared authorization server (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.
+   * Why a shared issuer's authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL does not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.
    */
   authorizationServerUnavailableReason?:
     | AuthorizationServerUnavailableReason
@@ -111,11 +111,11 @@ export type UserSessionIssuer = {
    */
   id: string;
   /**
-   * The RFC 8414 issuer identifier of the issuer's shared authorization server. Present only for a shared issuer whose authorization server this deployment serves.
+   * The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for a shared issuer whose authorization server this deployment serves.
    */
   issuerUrl?: string | undefined;
   /**
-   * Whether the shared authorization server's issuer URL was fixed when the issuer was set up, so it stays the same if the deployment's hosts change. An unpinned shared issuer derives its issuer URL from the deployment's current hosts, so a host change also changes the values configured on other platforms. Always false outside shared mode.
+   * Whether the shared MCP sign-in's issuer URL was fixed when the issuer was set up, so it stays the same if the deployment's hosts change. An unpinned shared issuer derives its issuer URL from the deployment's current hosts, so a host change also changes the values configured on other platforms. Always false outside shared mode.
    */
   issuerUrlPinned: boolean;
   /**
@@ -149,7 +149,7 @@ export type UserSessionIssuer = {
    */
   slug: string;
   /**
-   * The token endpoint of the issuer's shared authorization server. Present exactly when issuer_url is.
+   * The token endpoint of this shared MCP sign-in. Present exactly when issuer_url is.
    */
   tokenEndpoint?: string | undefined;
   /**

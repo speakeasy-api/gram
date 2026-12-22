@@ -80,6 +80,16 @@ function isPath(pathname: string, path: string): boolean {
 function matchesOrgRoutePath(routePath: string, actual: string): boolean {
   const route = routePath.split("/");
   const parts = actual.split("/");
+  // A trailing splat matches its prefix and anything below it.
+  if (route.at(-1) === "*") {
+    const prefix = route.slice(0, -1);
+    return (
+      parts.length >= prefix.length &&
+      prefix.every(
+        (segment, index) => segment.startsWith(":") || segment === parts[index],
+      )
+    );
+  }
   return (
     route.length === parts.length &&
     route.every(

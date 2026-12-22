@@ -120,20 +120,20 @@ func isEndpointSlug(seg string) bool {
 //
 // Getting this wrong is not merely a telemetry gap, because MCPSecurity shares
 // this predicate. A misclassified OAuth callback gets origin-checked, and the
-// browser navigation returning from an upstream IdP carries
-// Sec-Fetch-Site: cross-site by construction — it is a redirect arriving from
-// the IdP's own origin, with no Origin header, which is exactly the shape
+// browser navigation returning from the inbound sign-in IdP or an outbound
+// authorization server carries Sec-Fetch-Site: cross-site by construction — it is a redirect arriving from
+// that server's own origin, with no Origin header, which is exactly the shape
 // CrossOriginProtection refuses. That is a 403 in the middle of every
-// remote-login and IdP-backed authorization flow, which is what shipping the
+// outbound sign-in and IdP-backed authorization flow, which is what shipping the
 // original predicate did to production.
 func isSlugSiblingRoute(seg string) bool {
 	switch seg {
-	// GET /mcp/idp_callback: the upstream IdP
+	// GET /mcp/idp_callback: the inbound sign-in IdP
 	// redirects the browser here to complete an authorization code exchange.
 	case "idp_callback":
 		return true
 	// GET /mcp/remote_login_callback: the
-	// same, for the remote-session login flow that writes remote_sessions.
+	// same, for the outbound sign-in flow that writes remote_sessions.
 	case "remote_login_callback":
 		return true
 	}

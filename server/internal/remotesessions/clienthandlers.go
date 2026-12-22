@@ -819,7 +819,7 @@ func clientLimitChangeError(ctx context.Context, logger *slog.Logger, err error)
 	if errors.Is(err, sessiondeadlines.ErrGrantsBusy) {
 		return oops.E(oops.CodeConflict, err, "Some connections are busy. Try again in a moment.").LogWarn(ctx, logger)
 	}
-	return oops.E(oops.CodeUnexpected, err, "apply the new session limits to remote sessions").LogError(ctx, logger)
+	return oops.E(oops.CodeUnexpected, err, "apply the new session limits to connections").LogError(ctx, logger)
 }
 
 // inFlightUseMargin is how long after a use its stamp can still be on its

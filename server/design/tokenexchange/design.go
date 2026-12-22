@@ -24,7 +24,7 @@ import (
 // and a fresh exchange rotates (revokes + re-mints) the user's prior
 // device-agent key.
 var _ = Service("tokenExchange", func() {
-	Description("Device-agent token exchange: trade an org-scoped install credential (an API key with the 'agent' scope) plus a vouched user email for a long-lived, per-user API key scoped for the device agent.")
+	Description("Device-agent credential exchange (not OAuth token exchange): trade an org-scoped install credential (an API key with the 'agent' scope) plus a vouched user email for a long-lived, per-user API key scoped for the device agent.")
 
 	shared.DeclareErrorResponses()
 
@@ -68,7 +68,7 @@ var _ = Service("tokenExchange", func() {
 var TokenResult = Type("TokenResult", func() {
 	Description("A minted per-user API key for the device agent.")
 	Required("access_token", "refresh_token", "expires_in", "user_email")
-	Attribute("access_token", String, "The raw per-user API key (carries the `agent_user` scope). Returned exactly once; store it securely. Presented as the Gram-Key on user-scoped endpoints.")
+	Attribute("access_token", String, "The raw per-user Speakeasy API key (carries the `agent_user` scope), not an OAuth access token. Returned exactly once; store it securely. Presented as the Gram-Key on user-scoped endpoints.")
 	Attribute("refresh_token", String, "Always empty. The minted key is long-lived and does not refresh; its lifecycle lever is revocation.")
 	Attribute("expires_in", Int, "Always zero. The minted key has no expiry (api_keys has no TTL).")
 	Attribute("user_email", String, "Email the key was minted for.")

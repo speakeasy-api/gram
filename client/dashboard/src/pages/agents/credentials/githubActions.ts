@@ -435,7 +435,7 @@ function serverNames(
 }
 
 /**
- * Whether a plugin server has no Speakeasy authorization server, which is a
+ * Whether a plugin server has no shared MCP sign-in, which is a
  * server with no inbound session issuer. It is read from the organization's row
  * for the server the plugin names, or for the one wrapping the toolset it
  * names; a server missing from that list is not guessed at.
@@ -465,7 +465,7 @@ function serverRow(
 }
 
 /**
- * The servers in these plugins with no Speakeasy authorization server.
+ * The servers in these plugins with no shared MCP sign-in.
  * Speakeasy gives a job's device agent no token endpoint for one, so the job
  * skips it, as it does a gateway.
  */
@@ -481,8 +481,8 @@ export function pluginServersWithoutAuthorization(
 /**
  * The servers in these plugins the agent was not given. The job is told
  * about them and cannot get a token for them, so its tools show them as
- * needing authentication. One the job skips anyway, for having no Speakeasy
- * authorization server, is not among them: giving it to the agent would not
+ * needing authentication. One the job skips anyway, for having no shared MCP
+ * sign-in, is not among them: giving it to the agent would not
  * help.
  */
 export function unreachablePluginServers(

@@ -22,7 +22,7 @@ const MCP_SESSIONS_TITLE = "MCP Sign-in";
 const LEGACY_PROVIDER_PARAM = "issuerId";
 
 /**
- * `/mcp-sessions`: opens a provider's Connections, or its Overview for a bare
+ * `/mcp-sign-in`: opens a provider's Connections, or its Overview for a bare
  * visit while connection health is on (`?view=sessions` still opens
  * Connections). Links from People and killswitches
  * carry their filters in the query, which the Connections tab reads, so the
@@ -78,13 +78,13 @@ export default function McpSessionsIndex(): JSX.Element {
   );
 }
 
-/** `/mcp-sessions/configuration`, the old provider list. */
+/** `/mcp-sign-in/configuration`, the old provider list. */
 export function LegacyMcpSessionsConfiguration(): JSX.Element {
   const routes = useRoutes();
   return <Navigate to={routes.mcpSessions.href()} replace />;
 }
 
-/** `/mcp-sessions/configuration/:issuerId`, the old provider page. */
+/** `/mcp-sign-in/configuration/:issuerId`, the old provider page. */
 export function LegacyMcpSessionsProviderDetail(): JSX.Element {
   const routes = useRoutes();
   const { issuerId = "" } = useParams<{ issuerId: string }>();

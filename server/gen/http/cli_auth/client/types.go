@@ -61,8 +61,8 @@ type AuthorizeResponseBody struct {
 // RedeemResponseBody is the type of the "cliAuth" service "redeem" endpoint
 // HTTP response body.
 type RedeemResponseBody struct {
-	// The raw gram_ API key, carrying the scope requested at authorize. Returned
-	// exactly once.
+	// The raw Speakeasy API key (gram_ prefix), not an OAuth access token,
+	// carrying the scope requested at authorize. Returned exactly once.
 	AccessToken *string `form:"access_token,omitempty" json:"access_token,omitempty" xml:"access_token,omitempty"`
 	// Email of the user the key was minted for.
 	UserEmail *string `form:"user_email,omitempty" json:"user_email,omitempty" xml:"user_email,omitempty"`

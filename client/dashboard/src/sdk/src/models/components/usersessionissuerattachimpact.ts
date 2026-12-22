@@ -17,7 +17,7 @@ import {
  */
 export type UserSessionIssuerAttachImpact = {
   /**
-   * True when the authorization server the server advertises to clients changes: its own per-server authorization server, a shared authorization server's issuer URL, or none. Anything configured with the current authorization server, such as an identity provider or a federated platform, must be updated.
+   * True when the authorization server the server advertises to clients changes: its own per-server authorization server, a shared MCP sign-in's issuer URL, or none. Anything configured with the current authorization server, such as an identity provider or a federated platform, must be updated.
    */
   authorizationServerChanges: boolean;
   /**

@@ -14,7 +14,7 @@ const meterUpstreamRefresh = "gram.remote_session.upstream_refresh"
 const meterStoredTokenUnreadable = "gram.remote_session.stored_token_unreadable" //nolint:gosec // G101: a metric name, not a credential
 
 // Refresh holds the outbound refresh instrument: an unsampled census of
-// refresh_token grant attempts against outbound identity providers, one count
+// refresh_token grant attempts against outbound authorization servers, one count
 // per attempt by its outcome and by which caller triggered it.
 //
 // This is the steady-state session health signal the flow-level oauth.flow.*

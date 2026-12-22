@@ -140,13 +140,13 @@ describe("PageHeader.Breadcrumbs", () => {
         <PageHeader.Breadcrumbs substitutions={{ "issuer-1": "Okta" }} />
       </PageHeader>,
       {
-        at: "/placeholder-organization/projects/placeholder-project/remote-identity-providers/issuer-1/clients/client-1/overview",
+        at: "/placeholder-organization/projects/placeholder-project/authorization-servers/issuer-1/clients/client-1/overview",
       },
     );
 
     const back = screen.getByRole("link", { name: "Okta" });
     expect(back.getAttribute("href")).toBe(
-      "/placeholder-organization/projects/placeholder-project/remote-identity-providers/issuer-1",
+      "/placeholder-organization/projects/placeholder-project/authorization-servers/issuer-1",
     );
   });
 

@@ -45,8 +45,9 @@ import (
 // while still absorbing bursts.
 const metadataCacheMaxAgeSeconds = 60
 
-// supportedBearerMethods advertises what the MCP resource-server surface
-// accepts in the WWW-Authenticate challenge (RFC 9728). The AS-level
+// supportedBearerMethods advertises how a client may send its access token to
+// the MCP resource-server surface (RFC 6750 §2 methods: only the
+// Authorization request header). The AS-level
 // supported sets (grant types, response types, auth methods, code-challenge
 // methods) live in the usersessions package — referenced from the AS
 // metadata document below.
@@ -63,8 +64,9 @@ type oauthProtectedResourceMetadata struct {
 	BearerMethodsSupported []string `json:"bearer_methods_supported,omitempty"`
 }
 
-// oauthAuthorizationServerMetadata mirrors RFC 8414 §2 fields. Distinct from
-// the legacy package's wellknown.OAuthServerMetadata for the same reason as
+// oauthAuthorizationServerMetadata carries RFC 8414 §2 fields plus later
+// extensions (RFC 9207 `iss`, CIMD, authorization grant profiles). Distinct
+// from the legacy package's wellknown.OAuthServerMetadata for the same reason as
 // above.
 type oauthAuthorizationServerMetadata struct {
 	Issuer                              string   `json:"issuer"`

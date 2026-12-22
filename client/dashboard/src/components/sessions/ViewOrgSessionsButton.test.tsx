@@ -60,7 +60,7 @@ describe("ViewOrgSessionsButton", () => {
     render(<ViewOrgSessionsButton />, { wrapper: MemoryRouter });
 
     expect(link()?.getAttribute("href")).toBe(
-      "/org-slug/projects/project-slug/mcp-sessions",
+      "/org-slug/projects/project-slug/mcp-sign-in",
     );
     expect(hasScope).toHaveBeenCalledWith("project:read", "project_example");
   });
@@ -71,7 +71,7 @@ describe("ViewOrgSessionsButton", () => {
     render(<ViewOrgSessionsButton />, { wrapper: MemoryRouter });
 
     expect(link()?.getAttribute("href")).toBe(
-      "/org-slug/projects/project-slug/mcp-sessions?view=sessions",
+      "/org-slug/projects/project-slug/mcp-sign-in?view=sessions",
     );
   });
 
@@ -81,7 +81,7 @@ describe("ViewOrgSessionsButton", () => {
     render(<ViewOrgSessionsButton />, { wrapper: MemoryRouter });
 
     expect(link()?.getAttribute("href")).toBe(
-      "/org-slug/projects/project-slug/mcp-sessions?view=sessions",
+      "/org-slug/projects/project-slug/mcp-sign-in?view=sessions",
     );
   });
 
@@ -100,7 +100,7 @@ describe("ViewOrgSessionsButton", () => {
     render(<ViewOrgSessionsButton />, { wrapper: MemoryRouter });
 
     expect(link()?.getAttribute("href")).toBe(
-      "/org-slug/projects/project-slug/mcp-sessions",
+      "/org-slug/projects/project-slug/mcp-sign-in",
     );
   });
 });

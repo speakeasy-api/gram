@@ -69,24 +69,22 @@ type UserSessionIssuer struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.

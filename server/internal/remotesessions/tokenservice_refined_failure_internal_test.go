@@ -75,12 +75,12 @@ func TestRefreshErrorIs(t *testing.T) {
 		},
 		{
 			name: "no token endpoint configured",
-			err:  newTokenRefreshError("the identity provider has no token endpoint configured", nil, refreshRemedyAdministrator),
+			err:  newTokenRefreshError("the Authorization Server has no token endpoint configured", nil, refreshRemedyAdministrator),
 			want: ErrRemoteSessionMisconfigured,
 		},
 		{
 			name: "no access token returned",
-			err:  newTokenRefreshError("the identity provider returned no access token", nil, refreshRemedyAdministrator),
+			err:  newTokenRefreshError("the Authorization Server returned no access token", nil, refreshRemedyAdministrator),
 			want: ErrRemoteSessionMisconfigured,
 		},
 		{
@@ -120,7 +120,7 @@ func TestRefreshErrorIs(t *testing.T) {
 		},
 		{
 			name: "tunnel transport unavailable",
-			err:  newTokenRefreshError("the tunnel transport for this identity provider is unavailable", errors.New("no route"), refreshRemedyRetry),
+			err:  newTokenRefreshError("the tunnel transport for this Authorization Server is unavailable", errors.New("no route"), refreshRemedyRetry),
 			want: ErrRemoteSessionUnavailable,
 		},
 		{

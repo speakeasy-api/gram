@@ -256,7 +256,7 @@ func AuthClient(id uuid.UUID) Option {
 	return Option{apply: func(row *Row) { row.AuthClientID = idString(id) }}
 }
 
-// RemoteSessionIssuer is the upstream provider's remote_session_issuers row.
+// RemoteSessionIssuer is the outbound authorization server's remote_session_issuers row.
 func RemoteSessionIssuer(id uuid.UUID) Option {
 	return Option{apply: func(row *Row) { row.RemoteSessionIssuerID = idString(id) }}
 }

@@ -507,7 +507,7 @@ function ModifyAuthorizationServerSheetBody({
         invalidateAllGetMcpServer(queryClient, { refetchType: "all" }),
         invalidateAllMcpServers(queryClient, { refetchType: "all" }),
       ]);
-      toast.success("Authorization server updated");
+      toast.success("Authorization Server updated");
       onClose();
     },
     onError: (error) => {
@@ -586,7 +586,7 @@ function ModifyAuthorizationServerSheetBody({
             {sharedServerCount > 0 && (
               <Text className="font-medium">
                 This{" "}
-                {clientOnly ? "client registration" : "authorization server"} is
+                {clientOnly ? "client registration" : "Authorization Server"} is
                 shared with at least{" "}
                 {sharedServerCount === 1
                   ? "1 other MCP server"
@@ -609,7 +609,7 @@ function ModifyAuthorizationServerSheetBody({
             <Text small>
               {clientOnly
                 ? "Only servers using this client registration get these changes."
-                : "Changing URLs affects sign-in and token refresh on every server using this authorization server. Credentials, scopes and audience apply only to servers using this client registration."}{" "}
+                : "Changing URLs affects sign-in and token refresh on every server using this Authorization Server. Credentials, scopes and audience apply only to servers using this client registration."}{" "}
               Saving doesn’t sign people out. If a connection can’t refresh,
               they may need to sign in again.
             </Text>
@@ -619,7 +619,7 @@ function ModifyAuthorizationServerSheetBody({
             </Text>
             {issuerSaved && submitError && (
               <Text small>
-                The authorization server changes were saved. Closing won’t undo
+                The Authorization Server changes were saved. Closing won’t undo
                 them. Check the error below before retrying.
               </Text>
             )}
@@ -682,7 +682,7 @@ function ModifyAuthorizationServerSheetBody({
             {issuer.slug}
           </Text>
           <Text muted small>
-            Slug is the stable identifier for this authorization server and
+            Slug is the stable identifier for this Authorization Server and
             can't be renamed here.
           </Text>
         </Stack>
@@ -707,7 +707,7 @@ function ModifyAuthorizationServerSheetBody({
           value={logoAssetId}
           onChange={setLogoAssetId}
           onUploadingChange={setLogoUploading}
-          description="Shown beside this authorization server in the dashboard and on the connect consent page. Saved with your other changes."
+          description="Shown beside this Authorization Server in the dashboard and on the connect consent page. Saved with your other changes."
         />
 
         <EndpointsFields

@@ -1,6 +1,6 @@
 // Per-server outbound OAuth client selection for issuer-gated serving.
 //
-// A user session credential records, when it is issued, which outbound OAuth
+// A inbound session credential records, when it is issued, which outbound OAuth
 // client it uses for each MCP server it can reach, or that a server needs
 // none. Proxied (remote and tunneled) servers resolve the caller's outbound
 // credential through that choice alone: the token comes from the chosen client and routes by that

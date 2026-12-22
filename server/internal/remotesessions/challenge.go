@@ -2068,7 +2068,7 @@ func (m *ChallengeManager) mintAuthorization(
 	q.Set("state", stateParam)
 	q.Set("code_challenge", codeChallenge)
 	q.Set("code_challenge_method", "S256")
-	// Harmless to a plain OAuth server and required for an OpenID one to
+	// Harmless to a plain OAuth authorization server and required for an OpenID provider to
 	// bind the ID token to this request.
 	q.Set("nonce", nonce)
 	switch {
@@ -2285,7 +2285,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 		m.recordCIMDAuthorizationFailure(ctx, state, errCode, q.Get("error_description"))
 		// RFC 6749 §4.1.2.1: the provider's own codes for an outage at authorize.
 		if errCode == oautherr.CodeTemporarilyUnavailable || errCode == oautherr.CodeServerError {
-			return none, providerOutageError(oops.E(oops.CodeUnavailable, nil, "The sign-in provider returned an error: %s", errCode).LogWarn(ctx, logger, attr.SlogOAuthError(errCode)), m.providerLabel(ctx, state))
+			return none, providerOutageError(oops.E(oops.CodeUnavailable, nil, "The Authorization Server returned an error: %s", errCode).LogWarn(ctx, logger, attr.SlogOAuthError(errCode)), m.providerLabel(ctx, state))
 		}
 		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(denied(ctx, logger, q), refusalReason(happened, errCode, 0)))
 	}
@@ -2382,7 +2382,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, clientRow.TunneledMcpServerID)
 	if err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the identity provider's tunnel transport is unavailable").LogError(ctx, logger), oauthui.ReasonInternal))
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the Authorization Server's tunnel transport is unavailable").LogError(ctx, logger), oauthui.ReasonInternal))
 	}
 	audience := conv.FromPGTextOrEmpty[string](client.Audience)
 	assertionIssuer := state.AssertionIssuer
@@ -2476,7 +2476,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	// above returns the pair to the provider.
 	if tok.RefreshToken == "" && accessExpires != nil && !accessExpires.After(now.Add(AccessTokenExpirySkew)) {
 		t.Refuse(ctx, mcpconnectionattempts.CodeUnrenewableToken)
-		return none, oops.E(oops.CodeUnauthorized, nil, "the identity provider issued an access token that is expired or about to expire, and no refresh token to renew it").LogWarn(ctx, logger,
+		return none, oops.E(oops.CodeUnauthorized, nil, "the Authorization Server issued an access token that is expired or about to expire, and no refresh token to renew it").LogWarn(ctx, logger,
 			attr.SlogRemoteSessionAccessExpiresAt(*accessExpires),
 		)
 	}
@@ -2561,7 +2561,7 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	}); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			t.Refuse(ctx, mcpconnectionattempts.CodeConnectionChanged, mcpconnectionattempts.Cause("sign_in_issuer_gone"))
-			return none, oops.E(oops.CodeUnauthorized, nil, "the identity provider this login was started from no longer exists").LogWarn(ctx, logger)
+			return none, oops.E(oops.CodeUnauthorized, nil, "the Authorization Server this login was started from no longer exists").LogWarn(ctx, logger)
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
 		return none, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in for Authorization Server session write").LogError(ctx, logger)
@@ -2966,7 +2966,7 @@ func (m *ChallengeManager) retryWithoutResource(r *http.Request, t *mcpconnectio
 			attrs = append(attrs, attr.SlogHTTPResponseStatusCode(endpointErr.statusCode))
 		}
 		t.Refuse(ctx, mcpconnectionattempts.CodeProviderOAuthInvalidScope, mcpconnectionattempts.Detail(oautherr.CodeInvalidTarget))
-		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, cause, "the identity provider rejected the requested resource").LogWarn(ctx, logger, attrs...), refusalReason(mcpconnectionattempts.CodeProviderOAuthInvalidScope, oautherr.CodeInvalidTarget, status)))
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, cause, "the Authorization Server rejected the requested resource").LogWarn(ctx, logger, attrs...), refusalReason(mcpconnectionattempts.CodeProviderOAuthInvalidScope, oautherr.CodeInvalidTarget, status)))
 	}
 
 	if err := m.validateRemoteLoginAuthorization(ctx, state); err != nil {
@@ -3120,7 +3120,7 @@ func newTokenEndpointError(statusCode int, status string, body []byte) *tokenEnd
 // description and vendor codes reach logs only. invalid_grant stays at error
 // level: a PKCE verifier or redirect_uri regression on our side answers it too.
 func exchangeFailure(ctx context.Context, logger *slog.Logger, err error, tunneled bool) *oops.ShareableError {
-	const message = "token exchange with the identity provider failed"
+	const message = "token exchange with the Authorization Server failed"
 	if _, ok := errors.AsType[*tokenEndpointSigningError](err); ok {
 		code := oops.CodeUnexpected
 		if errors.Is(err, errTokenEndpointSigningUnavailable) {
@@ -3130,9 +3130,9 @@ func exchangeFailure(ctx context.Context, logger *slog.Logger, err error, tunnel
 	}
 	if _, ok := errors.AsType[*tokenExchangeUnavailableError](err); ok {
 		if address := guardian.AddressFailureOf(err, tunneled); address != guardian.AddressFine {
-			return oops.E(oops.CodeGatewayError, err, "token exchange failed: %s. Ask your administrator to check the sign-in provider's address", address.Problem("the sign-in provider")).LogWarn(ctx, logger)
+			return oops.E(oops.CodeGatewayError, err, "token exchange failed: %s. Ask your administrator to check the Authorization Server's address", address.Problem("the Authorization Server")).LogWarn(ctx, logger)
 		}
-		reason := "the identity provider could not be reached"
+		reason := "the Authorization Server could not be reached"
 		if errors.Is(err, tunnelrouting.ErrNoTunnelRoute) {
 			reason = "the MCP tunnel is not connected"
 		}
@@ -3149,7 +3149,7 @@ func exchangeFailure(ctx context.Context, logger *slog.Logger, err error, tunnel
 	attrs := []slog.Attr{attr.SlogHTTPResponseStatusCode(endpointErr.statusCode)}
 	// A gateway that refused the forward token answered 403, which callers keep seeing as an exchange failure.
 	if tunneled && endpointErr.tunnelError != "" && endpointErr.statusCode == http.StatusBadGateway {
-		return oops.E(oops.CodeGatewayError, err, "%s: the MCP tunnel could not reach the identity provider", message).LogError(ctx, logger, attrs...)
+		return oops.E(oops.CodeGatewayError, err, "%s: the MCP tunnel could not reach the Authorization Server", message).LogError(ctx, logger, attrs...)
 	}
 	code := ""
 	if oauthErr, ok := errors.AsType[oautherr.RFC6749Error](err); ok {
@@ -3167,7 +3167,7 @@ func exchangeFailure(ctx context.Context, logger *slog.Logger, err error, tunnel
 		return oops.E(status, err, message).LogError(ctx, logger, attrs...)
 	case tunneled && endpointErr.statusCode == http.StatusBadGateway:
 		// The tunnel agent answers a bare 502 when it cannot reach the provider, indistinguishable from the provider's own.
-		return oops.E(status, err, "%s: HTTP 502 from the identity provider or the MCP tunnel agent", message).LogError(ctx, logger, attrs...)
+		return oops.E(status, err, "%s: HTTP 502 from the Authorization Server or the MCP tunnel agent", message).LogError(ctx, logger, attrs...)
 	default:
 		return oops.E(status, err, "%s: HTTP %d", message, endpointErr.statusCode).LogError(ctx, logger, attrs...)
 	}

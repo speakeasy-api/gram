@@ -51,7 +51,7 @@ export type AuthTarget = {
     toolsetId?: string;
     metaMcpServerId?: string;
   };
-  /** The URL clients connect to, which a shared authorization server takes as
+  /** The URL clients connect to, which a shared MCP sign-in takes as
    * the server's resource. Undefined while it is unknown. */
   mcpUrl?: string;
   /** True when the target's issuer may bind several upstream providers

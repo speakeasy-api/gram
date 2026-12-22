@@ -151,7 +151,7 @@ describe("project routes", () => {
 
     expect(
       screen.getByText(
-        "/org/projects/project/remote-identity-providers/issuer-1/clients/client-1/settings",
+        "/org/projects/project/authorization-servers/issuer-1/clients/client-1/settings",
       ),
     ).toBeTruthy();
   });
@@ -311,6 +311,9 @@ it("lists nested organization pages at every depth, under their parents", () => 
 it("removes platform issuer management while preserving tenant and other admin routes", () => {
   expect(orgRoutePaths).not.toContain("platform-remote-identity-providers");
   expect(orgRoutePaths).toContain("remote-identity-providers/*");
+  expect(orgRoutePaths).toContain("authorization-servers/*");
+  expect(orgRoutePaths).toContain("mcp-sessions/*");
+  expect(orgRoutePaths).toContain("mcp-sign-in/*");
   expect(orgRoutePaths).toContain("platform-admin");
   expect(orgRoutePaths).toContain("platform-admin/openrouter-keys");
 });

@@ -167,10 +167,10 @@ function ConnectionLimitsCard({
     form.sessionMaximumDurationSeconds !== undefined;
   const edited = inactivityDraft.edited || maximumDraft.edited;
 
-  const provider = issuer?.name || "the authorization server";
+  const provider = issuer?.name || "the Authorization Server";
   const providerRules = issuer?.name
     ? `${issuer.name}'s own session rules`
-    : "The authorization server's own session rules";
+    : "The Authorization Server's own session rules";
   let readOnlyNote: string | undefined;
   if (managed) readOnlyNote = MANAGED_NOTE;
   else if (chained) readOnlyNote = IDENTITY_CHAINING_NOTE;

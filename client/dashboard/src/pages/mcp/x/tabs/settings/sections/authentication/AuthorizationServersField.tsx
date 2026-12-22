@@ -60,21 +60,21 @@ export function AuthorizationServersField({
         <Button.LeftIcon>
           <Plus className="size-4" />
         </Button.LeftIcon>
-        <Button.Text>Add authorization server</Button.Text>
+        <Button.Text>Add Authorization Server</Button.Text>
       </Button>
     </RequireScope>
   );
 
   const loadError = (
     <FieldError>
-      Failed to load the authorization servers. Refresh the page to try again.
+      Failed to load the Authorization Servers. Refresh the page to try again.
     </FieldError>
   );
 
   let providerControls: ReactNode;
   if (isLoading) {
     providerControls = (
-      <Skeleton label="Loading authorization servers" className="h-9 w-48" />
+      <Skeleton label="Loading Authorization Servers" className="h-9 w-48" />
     );
   } else if (associatedIssuers.length === 0 && isError) {
     providerControls = loadError;
@@ -84,7 +84,7 @@ export function AuthorizationServersField({
     providerControls =
       readOnly || !onAdd ? (
         <Text muted small>
-          No authorization servers.
+          No Authorization Servers.
         </Text>
       ) : (
         addButton
@@ -221,7 +221,7 @@ function AuthorizationServerRow({
       {repair && (
         <div className="mt-3 space-y-2">
           <FieldError>
-            This authorization server has multiple registrations on this MCP
+            This Authorization Server has multiple registrations on this MCP
             server. Unlink the extra registrations before editing it.
           </FieldError>
           {repair.map((association) => (

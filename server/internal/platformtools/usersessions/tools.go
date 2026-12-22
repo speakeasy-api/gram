@@ -32,7 +32,7 @@ type listInput struct {
 }
 
 type getInput struct {
-	ID string `json:"id" jsonschema:"The user session id (UUID)."`
+	ID string `json:"id" jsonschema:"The MCP session id (UUID)."`
 }
 
 type listResult struct {
@@ -142,7 +142,7 @@ func parseNullUUID(s string, field string) (uuid.NullUUID, error) {
 	return uuid.NullUUID{UUID: id, Valid: true}, nil
 }
 
-// ListTool returns a page of user sessions for the authenticated project.
+// ListTool returns a page of MCP sessions for the authenticated project.
 type ListTool struct{ db *pgxpool.Pool }
 
 func NewListUserSessionsTool(db *pgxpool.Pool) core.PlatformToolExecutor { return &ListTool{db: db} }
@@ -152,7 +152,7 @@ func (t *ListTool) Descriptor() core.ToolDescriptor {
 		SourceSlug:  "user-sessions",
 		HandlerName: "list",
 		Name:        "platform_list_user_sessions",
-		Description: "List user sessions (clients connected into this project's MCP toolsets) with optional filters. Read-only.",
+		Description: "List MCP sessions (clients connected into this project's MCP toolsets) with optional filters. Read-only.",
 		InputSchema: core.BuildInputSchema[listInput](
 			core.WithPropertyEnum("status", "active", "expired", "revoked", "all"),
 			core.WithPropertyNumberRange("limit", 1, maxLimit),
@@ -232,7 +232,7 @@ func (t *ListTool) Call(ctx context.Context, _ toolconfig.ToolCallEnv, payload i
 	return core.EncodeResult(wr, listResult{Items: items, NextCursor: next})
 }
 
-// GetTool fetches a single user session by ID for the authenticated project.
+// GetTool fetches a single MCP session by ID for the authenticated project.
 type GetTool struct{ db *pgxpool.Pool }
 
 func NewGetUserSessionTool(db *pgxpool.Pool) core.PlatformToolExecutor { return &GetTool{db: db} }
@@ -242,7 +242,7 @@ func (t *GetTool) Descriptor() core.ToolDescriptor {
 		SourceSlug:  "user-sessions",
 		HandlerName: "get",
 		Name:        "platform_get_user_session",
-		Description: "Get a single user session by id (read-only).",
+		Description: "Get a single MCP session by id (read-only).",
 		InputSchema: core.BuildInputSchema[getInput](),
 		Variables:   nil,
 		Annotations: core.ReadOnlyAnnotations(),
@@ -287,7 +287,7 @@ func (t *GetTool) Call(ctx context.Context, _ toolconfig.ToolCallEnv, payload io
 		return fmt.Errorf("get user session: %w", err)
 	}
 	if len(rows) == 0 {
-		return oops.E(oops.CodeNotFound, nil, "user session not found")
+		return oops.E(oops.CodeNotFound, nil, "MCP session not found")
 	}
 
 	return core.EncodeResult(wr, buildView(rows[0]))

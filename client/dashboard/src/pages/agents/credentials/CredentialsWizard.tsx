@@ -2749,15 +2749,14 @@ export function CredentialsWizard({
           if (mismatched && !refused) {
             note =
               workload.exchange.mismatch?.target === null
-                ? "Set up a shared authorization server for this agent's servers, or remove the ones that sign people in, to continue."
-                : "Move this agent's servers onto the shared authorization server you chose, or remove the ones that aren't, to continue.";
+                ? "Set up a shared MCP sign-in for this agent's servers, or remove the ones that sign people in, to continue."
+                : "Move this agent's servers onto the shared MCP sign-in you chose, or remove the ones that aren't, to continue.";
           }
           // Until the providers load, a mismatch can't be ruled out.
           const checkingProviders =
             !editing && platformKey !== null && workload.exchange.checking;
           if (checkingProviders && !refused && !mismatched) {
-            note =
-              "Checking which shared authorization server the servers use…";
+            note = "Checking which shared MCP sign-in the servers use…";
           }
           return (
             <WizardFooter

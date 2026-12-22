@@ -70,7 +70,7 @@ type PersonConnection struct {
 	// who may read every connection log in the project may be shown it.
 	ProviderHost string
 
-	// SignInProviderID is the sign-in provider (remote_session_issuers) on the latest
+	// SignInProviderID is the outbound authorization server (remote_session_issuers) on the latest
 	// ending's row, empty for none. The same callers as ProviderHost may be shown it.
 	SignInProviderID string
 
@@ -106,7 +106,7 @@ type PersonFailure struct {
 type personAttempt struct {
 	attemptFacts
 
-	// EndingSignInProvider is the sign-in provider on the ending row, empty for none.
+	// EndingSignInProvider is the outbound authorization server on the ending row, empty for none.
 	EndingSignInProvider string `ch:"ending_sign_in_provider"`
 }
 
@@ -124,7 +124,7 @@ type memberConnection struct {
 	Reason       string    `ch:"m_reason"`
 	SubReason    string    `ch:"m_sub_reason"`
 	ProviderHost string    `ch:"m_host"`
-	// SignInProviderID is the sign-in provider on the latest listing row, empty for none.
+	// SignInProviderID is the outbound authorization server on the latest listing row, empty for none.
 	SignInProviderID string    `ch:"m_sign_in_provider"`
 	LastOK           time.Time `ch:"m_last_ok"`
 	Earlier          string    `ch:"m_earlier"`

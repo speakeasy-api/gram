@@ -15,7 +15,7 @@ export function authorizationServerModeLabel(
   return issuer.issuerUrl ? "Shared" : "Shared, unavailable";
 }
 
-/** Why a shared authorization server is not served, in plain words. */
+/** Why a shared MCP sign-in is not served, in plain words. */
 export function unavailableReason(
   issuer: Pick<UserSessionIssuer, "authorizationServerUnavailableReason">,
 ): string {

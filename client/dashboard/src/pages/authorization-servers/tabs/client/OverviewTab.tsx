@@ -3,7 +3,7 @@ import type { RemoteSessionIssuer } from "@gram/client/models/components/remotes
 import { ClientCard } from "./ClientCard";
 import { ClientLifecycleSections } from "./ClientLifecycleSections";
 import { ClientSessionLimits } from "./ClientSessionLimits";
-import { IdentityProviderCard } from "./IdentityProviderCard";
+import { AuthorizationServerCard } from "./AuthorizationServerCard";
 
 export function OverviewTab({
   client,
@@ -19,7 +19,7 @@ export function OverviewTab({
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       {(issuer || isIssuerLoading) && (
-        <IdentityProviderCard issuerId={issuerId} issuer={issuer} />
+        <AuthorizationServerCard issuerId={issuerId} issuer={issuer} />
       )}
       <ClientCard client={client} issuer={issuer} issuerId={issuerId} />
       {/* A service account's credential is used without a person's

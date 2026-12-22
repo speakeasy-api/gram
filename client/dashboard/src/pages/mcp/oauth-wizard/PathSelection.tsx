@@ -32,9 +32,9 @@ export function PathSelection(): JSX.Element {
           icon={ServerIcon}
         >
           <Text muted small>
-            Allow MCP clients to interact directly with an external OAuth
-            provider. The external provider must support dynamic client
-            registration (DCR).
+            Allow MCP clients to interact directly with an external
+            authorization server. It must support dynamic client registration
+            (DCR).
           </Text>
         </PathOptionCard>
       </div>

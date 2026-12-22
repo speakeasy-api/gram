@@ -269,9 +269,15 @@ const RouteProvider = () => {
     // While Channels is hidden from navigation, a visit must not resurface it
     // in Command K either.
     if (shouldSkipChannelsRecent) return;
+    // A renamed page's old address only forwards, so record where it lands.
+    const recordable = (r: {
+      active: boolean;
+      external?: boolean;
+      legacyRedirect?: boolean;
+    }) => r.active && !r.external && !r.legacyRedirect;
     const active =
-      Object.values(routes).find((r) => r.active && !r.external) ??
-      Object.values(orgRoutes).find((r) => r.active && !r.external);
+      Object.values(routes).find(recordable) ??
+      Object.values(orgRoutes).find(recordable);
     if (!active) return;
     const iconName = (active as unknown as { icon?: string }).icon;
     // Strip view-state queries, except validated detection target identity.

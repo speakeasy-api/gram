@@ -1075,7 +1075,7 @@ describe("AddCredentialSheet", () => {
       );
       expect(
         screen.getByText(
-          "Reuse an OAuth app another MCP already uses. Copies its authorization server, client ID and secret. You can change the scopes.",
+          "Reuse an OAuth app another MCP already uses. Copies its Authorization Server, client ID and secret. You can change the scopes.",
         ).className,
       ).not.toContain("truncate");
       fireEvent.click(
@@ -1516,7 +1516,7 @@ describe("AddCredentialSheet", () => {
           .hasAttribute("disabled"),
       ).toBe(true);
 
-      fireEvent.click(screen.getByText("Choose an authorization server…"));
+      fireEvent.click(screen.getByText("Choose an Authorization Server…"));
       fireEvent.click(screen.getByRole("option", { name: /GitHub/ }));
       fireEvent.change(screen.getByPlaceholderText("client_abc123"), {
         target: { value: "gh-app" },

@@ -69,12 +69,12 @@ type Service interface {
 	DetachClientKeySet(context.Context, *DetachClientKeySetPayload) (res *types.RemoteSessionClient, err error)
 	// Re-register a dynamically registered remote_session_client with its issuer
 	// in place, replacing the client_id and secret while keeping the row's id,
-	// issuer bindings, MCP server attachments, and key set links. Every remote
-	// session minted against the old client_id is revoked, so users reconnect
-	// once. Use when the issuer reports the registration expired
-	// (upstream_rejected_at is set) or to rotate proactively. The replacement is
-	// registered at the registration_endpoint the client's issuer publishes, so
-	// the issuer must publish one. Requires org:admin.
+	// issuer bindings, MCP server attachments, and key set links. Every connection
+	// made through the old client_id is revoked, so users reconnect once. Use when
+	// the issuer reports the registration expired (upstream_rejected_at is set) or
+	// to rotate proactively. The replacement is registered at the
+	// registration_endpoint the client's issuer publishes, so the issuer must
+	// publish one. Requires org:admin.
 	RotateClient(context.Context, *RotateClientPayload) (res *types.RemoteSessionClient, err error)
 	// Create a new standalone remote_session_client with a copy of an existing
 	// client's configuration in the caller's organization. The copy keeps the
@@ -425,8 +425,8 @@ type UpdateClientPayload struct {
 	ID string
 	// Correct the client_id registered with the issuer. Refused for Client ID
 	// Metadata Document (CIMD) clients and clients managed by an identity provider
-	// connection. A changed value revokes every remote session obtained through
-	// the client, so each user must reconnect. Omit to leave unchanged.
+	// connection. A changed value revokes every connection made through the
+	// client, so each user must reconnect. Omit to leave unchanged.
 	ClientID *string
 	// Replace the client's display name. Pass an empty string to clear it so the
 	// client shows its client_id. Omit to leave unchanged.
@@ -447,21 +447,21 @@ type UpdateClientPayload struct {
 	// speakeasy_client_name on /authorize. Only sent for anonymous sessions. Omit
 	// to leave unchanged.
 	ForwardClientName *bool
-	// End a remote session obtained through this client after this many seconds
-	// without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it
+	// End a connection made through this client after this many seconds without
+	// use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it
 	// requires org:admin. Omit to leave unchanged. Raising or removing a limit
 	// does not revive a session it has already ended: that session is revoked and
 	// its user reconnects.
 	SessionInactivityTimeoutSeconds *int
-	// End a remote session obtained through this client this many seconds after it
-	// was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing
-	// it requires org:admin. Omit to leave unchanged. Raising or removing a limit
+	// End a connection made through this client this many seconds after it was
+	// authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it
+	// requires org:admin. Omit to leave unchanged. Raising or removing a limit
 	// does not revive a session it has already ended: that session is revoked and
 	// its user reconnects.
 	SessionMaximumDurationSeconds *int
 	// Platform admins only. Set true to run the client in compatibility mode with
 	// the legacy callback URL, or false to migrate it to the current callback URL
-	// once that URL is registered with the identity provider. Omit to leave
+	// once that URL is registered with the Authorization Server. Omit to leave
 	// unchanged.
 	LegacyCallbackURL *bool
 }

@@ -32,7 +32,7 @@ type MCPOrganizationGatewayListing struct {
 	ServerEligible bool `json:"server_eligible"`
 
 	// ServerReason is the first serving rule that leaves the server off.
-	ServerReason string `json:"server_reason,omitempty" jsonschema:"set only when server_eligible is false: not_servable (disabled, deleted, or without a server slug), private_network_only (the gateway is served on the public network only), invalid_network_mode (the stored network mode is not recognized, so no network serves it), platform_tools (its toolset has Platform tools, never listed), unsupported_backend, unrecognized_visibility, upstream_setup_incomplete (upstream credentials no auth client records yet), unsupported_auth_clients (no offered auth client works through the gateway), caller_headers_required (no auth client and a required header only a caller could send), hosted_setup_incomplete, hosted_unavailable (backing toolset gone or its hosting off), or hosted_auth_unsatisfied (backing toolset security cannot be met for a signed-in person)"`
+	ServerReason string `json:"server_reason,omitempty" jsonschema:"set only when server_eligible is false: not_servable (disabled, deleted, or without a server slug), private_network_only (the gateway is served on the public network only), invalid_network_mode (the stored network mode is not recognized, so no network serves it), platform_tools (its toolset has Platform tools, never listed), unsupported_backend, unrecognized_visibility, upstream_setup_incomplete (credentials no auth client records yet), unsupported_auth_clients (no offered auth client works through the gateway), caller_headers_required (no auth client and a required header only a caller could send), hosted_setup_incomplete, hosted_unavailable (backing toolset gone or its hosting off), or hosted_auth_unsatisfied (backing toolset security cannot be met for a signed-in person)"`
 
 	// Listed is true only when the organization serves a gateway and its
 	// rules list the server.
@@ -67,17 +67,17 @@ func serverListingNextAction(reason string, visibility string) string {
 	case "unrecognized_visibility":
 		return "The server's stored visibility is neither public nor private, so nobody can reach it. The dashboard cannot change a visibility it does not recognize, so contact Speakeasy support to repair it."
 	case "upstream_setup_incomplete":
-		return "The server has upstream credentials that no auth client records yet. Offer a credential: offer_mcp_upstream_credential reuses one that another server offers, and a new one is created in the dashboard on the server's authentication settings."
+		return "The server needs credentials that no auth client records yet. Offer a credential: offer_mcp_upstream_credential reuses one that another server offers, and a new one is created in the dashboard on the server's authentication settings."
 	case "unsupported_auth_clients":
 		return "None of the auth clients the server offers works through the gateway, for example because it needs a header only a caller could send. Review its auth clients in the dashboard on the server's authentication settings."
 	case "caller_headers_required":
 		return "The server offers no auth client and requires a header that only a caller could send. Store a value for the header, or offer an auth client, in the dashboard on the server's authentication settings."
 	case "hosted_setup_incomplete":
-		return "The hosted server has no single upstream sign-in configuration. Finish its sign-in setup in the dashboard on the server's authentication settings."
+		return "The hosted server has no single Authorization Server configured for sign-in. Finish its sign-in setup in the dashboard on the server's authentication settings."
 	case "hosted_unavailable":
 		return "The hosted server's backing toolset is gone or its hosting is off. Turn hosting on in the backing toolset's settings in the dashboard, or restore or replace the toolset if it was deleted."
 	case "hosted_auth_unsatisfied":
-		return "The hosted server's backing toolset needs credentials that a signed-in person's request does not satisfy. Supply them in the environment the server uses, which is its own environment when one is set and still exists, and otherwise the backing toolset's default environment (set one if the toolset has no default), or, when the toolset requires external OAuth, finish the server's upstream sign-in setup in the dashboard."
+		return "The hosted server's backing toolset needs credentials that a signed-in person's request does not satisfy. Supply them in the environment the server uses, which is its own environment when one is set and still exists, and otherwise the backing toolset's default environment (set one if the toolset has no default), or, when the toolset requires external OAuth, finish the server's Authorization Server sign-in setup in the dashboard."
 	default:
 		return "The Organization Gateway does not list this server."
 	}

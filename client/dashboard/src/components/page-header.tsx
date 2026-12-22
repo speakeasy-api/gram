@@ -221,7 +221,7 @@ const BREADCRUMB_PAGE_SLUGS = new Set([
   "mcp",
   "identities",
   "shadow-ai",
-  "remote-identity-providers",
+  "authorization-servers",
   "watchdog",
 ]);
 

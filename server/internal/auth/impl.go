@@ -1984,7 +1984,7 @@ func (s *Service) persistProvisionedOrganization(
 		return orgRepo.OrganizationMetadatum{}, errors.New("new organization issuer provisioner is not configured")
 	}
 	if err := s.newOrgIssuer(ctx, tx, org.ID, urn.NewPrincipal(urn.PrincipalTypeUser, userID), conv.PtrEmpty(opts.ActorEmail)); err != nil {
-		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("provision organization user session issuer: %w", err)
+		return orgRepo.OrganizationMetadatum{}, fmt.Errorf("provision organization inbound session issuer: %w", err)
 	}
 
 	if opts.StripePromotionCodeID != "" {

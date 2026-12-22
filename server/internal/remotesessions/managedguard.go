@@ -24,7 +24,7 @@ func requireIssuerWithoutManagedClients(ctx context.Context, logger *slog.Logger
 		return oops.E(oops.CodeUnexpected, err, "check for managed Clients").LogError(ctx, logger)
 	}
 	if managed {
-		return idpmanagedresources.Error("this identity provider")
+		return idpmanagedresources.Error("this Authorization Server")
 	}
 	pinned, err := txRepo.OktaIdentityProviderConnectionReferencesIssuer(ctx, repo.OktaIdentityProviderConnectionReferencesIssuerParams{
 		RemoteSessionIssuerID: issuerID,
@@ -34,7 +34,7 @@ func requireIssuerWithoutManagedClients(ctx context.Context, logger *slog.Logger
 		return oops.E(oops.CodeUnexpected, err, "check for identity provider connections").LogError(ctx, logger)
 	}
 	if pinned {
-		return idpmanagedresources.Error("this identity provider")
+		return idpmanagedresources.Error("this Authorization Server")
 	}
 
 	return nil

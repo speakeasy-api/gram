@@ -58,16 +58,14 @@ export function resolveEntityLink(
 
     // --- Org-scoped ---
     case "remote_idp":
-      return newTab(`${org}/remote-identity-providers/${enc(rest)}`);
+      return newTab(`${org}/authorization-servers/${enc(rest)}`);
     case "remote_session_client":
       return id2
-        ? newTab(
-            `${org}/remote-identity-providers/${enc(id1)}/clients/${enc(id2)}`,
-          )
+        ? newTab(`${org}/authorization-servers/${enc(id1)}/clients/${enc(id2)}`)
         : UNRESOLVABLE;
     case "user_session":
       // No per-session detail route — link to the connections list.
-      return newTab(`${org}/mcp-sessions`);
+      return newTab(`${org}/mcp-sign-in`);
   }
 
   // --- Project-scoped ---

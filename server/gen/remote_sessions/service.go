@@ -32,17 +32,17 @@ type Service interface {
 	// attached connection. The one-time attempt is bound to the caller, agent,
 	// issuer and original attachment; completion never selects a different sign-in.
 	CompleteBindingRefresh(context.Context, *CompleteBindingRefreshPayload) (res *BindingRefreshResult, err error)
-	// Manage exact remote session attachments for an agent. Reads require agent
+	// Manage exact connection attachments for an agent. Reads require agent
 	// authorization or write permission. Changes require an ordinary human session
 	// and agent write permission. Attachment requires ownership of the connection;
 	// editors can remove any assignment. Never returns credentials.
 	ListBindings(context.Context, *ListBindingsPayload) (res *ListBindingsResult, err error)
-	// Manage exact remote session attachments for an agent. Reads require agent
+	// Manage exact connection attachments for an agent. Reads require agent
 	// authorization or write permission. Changes require an ordinary human session
 	// and agent write permission. Attachment requires ownership of the connection;
 	// editors can remove any assignment. Never returns credentials.
 	AttachBinding(context.Context, *AttachBindingPayload) (res *PrincipalRemoteSessionBinding, err error)
-	// Manage exact remote session attachments for an agent. Reads require agent
+	// Manage exact connection attachments for an agent. Reads require agent
 	// authorization or write permission. Changes require an ordinary human session
 	// and agent write permission. Attachment requires ownership of the connection;
 	// editors can remove any assignment. Never returns credentials.
@@ -592,8 +592,8 @@ type ServerIdentityClientConfiguration struct {
 	// connection, a client the issuer has rejected, and a template whose stored
 	// secret has expired unless client_secret is supplied.
 	TemplateClientID *string
-	// How the client authenticates at the provider token endpoint, or the
-	// preferred method for DCR.
+	// How the client authenticates at the Authorization Server's token endpoint,
+	// or the preferred method for DCR.
 	TokenEndpointAuthMethod *string
 	// Each value must be an RFC 6749 scope token.
 	Scope []string

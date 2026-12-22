@@ -246,7 +246,7 @@ func TestProxyRegistrationErrorPreservesOrdinaryProviderRefusals(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusConflict, http.StatusUnprocessableEntity} {
 		mapped := proxyRegistrationError(&registration.HTTPError{StatusCode: status, ProviderMessage: "invalid client metadata"})
 		require.Equal(t, oops.CodeBadRequest, mapped.Code, status)
-		require.Contains(t, mapped.Error(), "identity provider rejected", status)
+		require.Contains(t, mapped.Error(), "Authorization Server rejected", status)
 		require.Contains(t, mapped.Error(), "invalid client metadata", status)
 	}
 }

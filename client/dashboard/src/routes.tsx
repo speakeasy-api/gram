@@ -470,7 +470,7 @@ const ROUTE_STRUCTURE = {
   },
   mcpSessions: {
     title: "MCP Sign-in",
-    url: "mcp-sessions",
+    url: "mcp-sign-in",
     icon: "users",
     keywords: ["sessions", "mcp sessions", "authentication provider"],
     subPages: {
@@ -510,8 +510,9 @@ const ROUTE_STRUCTURE = {
   },
   remoteIdentityProviders: {
     title: "Authorization Servers",
-    url: "remote-identity-providers",
+    url: "authorization-servers",
     icon: "key-round",
+    keywords: ["oauth", "clients", "connections"],
     subPages: {
       issuerDetail: {
         title: "Authorization Server",
@@ -538,6 +539,18 @@ const ROUTE_STRUCTURE = {
         },
       },
     },
+  },
+  // The addresses MCP Sign-in and Authorization Servers had before they were
+  // renamed. Old links and bookmarks land on the same sub-page.
+  legacyMcpSignIn: {
+    title: "MCP Sign-in",
+    url: "mcp-sessions/*",
+    legacyRedirect: true,
+  },
+  legacyAuthorizationServers: {
+    title: "Authorization Servers",
+    url: "remote-identity-providers/*",
+    legacyRedirect: true,
   },
 
   // Kept as a redirect only: agents live under Identities now. Links minted
@@ -1354,14 +1367,26 @@ const ORG_ROUTE_STRUCTURE = {
     url: "agent-management",
     legacyRedirect: true,
   },
+  // MCP Sign-in and Authorization Servers are project pages. These send the
+  // org-level addresses, old and current, on to the project's page.
   legacyMcpSessions: {
     title: "MCP Sign-in",
-    url: "mcp-sessions",
+    url: "mcp-sessions/*",
     legacyRedirect: true,
   },
   legacyRemoteIdentityProviders: {
     title: "Authorization Servers",
     url: "remote-identity-providers/*",
+    legacyRedirect: true,
+  },
+  orgMcpSignIn: {
+    title: "MCP Sign-in",
+    url: "mcp-sign-in/*",
+    legacyRedirect: true,
+  },
+  orgAuthorizationServers: {
+    title: "Authorization Servers",
+    url: "authorization-servers/*",
     legacyRedirect: true,
   },
   identity: {

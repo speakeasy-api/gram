@@ -85,11 +85,11 @@ func (s *Service) MintUserSession(ctx context.Context, payload *gen.MintUserSess
 	// minted token would carry that user's identity with no impersonation
 	// marker. A support session mints for the staff member's own user.
 	if contextvalues.IsLegacyImpersonatedSession(ctx) {
-		return nil, oops.E(oops.CodeForbidden, nil, "user session minting is not available while impersonating a user").LogWarn(ctx, s.logger)
+		return nil, oops.E(oops.CodeForbidden, nil, "MCP session minting is not available while impersonating a user").LogWarn(ctx, s.logger)
 	}
 
 	if s.signer == nil || s.serverURL == "" {
-		return nil, oops.E(oops.CodeUnexpected, nil, "user-session signer not configured").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeUnexpected, nil, "MCP session signer not configured").LogError(ctx, s.logger)
 	}
 
 	hasToolset := payload.ToolsetID != nil && *payload.ToolsetID != ""
@@ -293,14 +293,14 @@ func (s *Service) resolveToolsetMintTarget(ctx context.Context, toolsetIDStr str
 	case err != nil:
 		return nil, oops.E(oops.CodeUnexpected, err, "load mcp server for toolset").LogError(ctx, s.logger)
 	case !wrapper.UserSessionIssuerID.Valid:
-		return nil, oops.E(oops.CodeBadRequest, nil, "toolset is not issuer-gated; minting a user-session JWT is only meaningful for issuer-gated toolsets").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "toolset is not issuer-gated; minting an MCP session JWT is only meaningful for issuer-gated toolsets").LogError(ctx, s.logger)
 	}
 	target, err := s.wrapperMintTarget(ctx, &wrapper, projectID)
 	if err != nil {
 		return nil, err
 	}
 	if target == nil {
-		return nil, oops.E(oops.CodeBadRequest, nil, "the hosted MCP server has no address; add one before minting a user-session token").LogWarn(ctx, s.logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "the hosted MCP server has no address; add one before minting an MCP session token").LogWarn(ctx, s.logger)
 	}
 	return target, nil
 }
@@ -334,7 +334,7 @@ func (s *Service) resolveServerMintTarget(ctx context.Context, serverIDStr strin
 // toolset_id resolving to its wrapper).
 func (s *Service) serverMintTarget(ctx context.Context, server *mcpserversrepo.McpServer, projectID uuid.UUID) (*mintTarget, error) {
 	if !server.UserSessionIssuerID.Valid {
-		return nil, oops.E(oops.CodeBadRequest, nil, "mcp server is not issuer-gated; minting a user-session JWT is only meaningful for issuer-gated servers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "mcp server is not issuer-gated; minting an MCP session JWT is only meaningful for issuer-gated servers").LogError(ctx, s.logger)
 	}
 
 	issuerURL, err := s.serverMintIssuerURL(ctx, server, projectID)
@@ -444,7 +444,7 @@ func (s *Service) resolveMetaServerMintTarget(ctx context.Context, metaServerIDS
 	}
 
 	if !metaServer.UserSessionIssuerID.Valid {
-		return nil, oops.E(oops.CodeBadRequest, nil, "meta mcp server is not issuer-gated; minting a user-session JWT is only meaningful for issuer-gated servers").LogError(ctx, s.logger)
+		return nil, oops.E(oops.CodeBadRequest, nil, "meta mcp server is not issuer-gated; minting an MCP session JWT is only meaningful for issuer-gated servers").LogError(ctx, s.logger)
 	}
 
 	endpoints, err := mcpendpointsrepo.New(s.db).ListMCPEndpointsByMetaMCPServerID(ctx, mcpendpointsrepo.ListMCPEndpointsByMetaMCPServerIDParams{

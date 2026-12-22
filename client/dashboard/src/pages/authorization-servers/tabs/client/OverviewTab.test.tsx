@@ -293,10 +293,10 @@ describe("client overview authorization server card", () => {
     renderTab();
 
     const link = screen.getByRole("link", {
-      name: "View authorization server",
+      name: "View Authorization Server",
     });
     expect(link.getAttribute("href")).toBe(
-      "/org/projects/project/remote-identity-providers/issuer-1/overview",
+      "/org/projects/project/authorization-servers/issuer-1/overview",
     );
     expect(screen.getByText("Example IdP")).toBeTruthy();
     expect(
@@ -354,7 +354,7 @@ describe("client overview authorization server card", () => {
   it("omits the card when the issuer failed to load", () => {
     const { container } = renderTab({ issuer: undefined });
 
-    expect(screen.queryByText("View authorization server")).toBeNull();
+    expect(screen.queryByText("View Authorization Server")).toBeNull();
     expect(container.querySelector(".skeleton")).toBeNull();
     expect(screen.getByTitle("Rename client")).toBeTruthy();
   });
@@ -366,7 +366,7 @@ describe("client overview authorization server card", () => {
     });
 
     // The card holds its place with a skeleton until the issuer arrives.
-    expect(screen.queryByText("View authorization server")).toBeNull();
+    expect(screen.queryByText("View Authorization Server")).toBeNull();
     expect(container.querySelector(".skeleton")).not.toBeNull();
     expect(screen.getByTitle("Rename client")).toBeTruthy();
   });

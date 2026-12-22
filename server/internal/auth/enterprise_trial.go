@@ -33,7 +33,7 @@ const enterpriseTrialDays int32 = 14
 // defaults apply only at creation.
 type OrganizationFeatureSeeder func(ctx context.Context, tx pgx.Tx, organizationID string) error
 
-// OrganizationIssuerProvisioner creates the organization-level user session
+// OrganizationIssuerProvisioner creates the organization-level inbound session
 // issuer an organization the service creates starts with, attributed to actor.
 // It travels as a function because the usersessions package that implements
 // it imports auth.

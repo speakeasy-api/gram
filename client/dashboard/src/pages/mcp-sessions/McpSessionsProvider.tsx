@@ -87,7 +87,7 @@ const SCROLLABLE_SETTINGS_IDS = [
 ];
 
 /**
- * `/mcp-sessions/:issuerId/*`: one MCP sign-in, picked in
+ * `/mcp-sign-in/:issuerId/*`: one MCP sign-in, picked in
  * the header, with its connections, the MCP servers that use it, and how
  * sign-in through it works.
  */

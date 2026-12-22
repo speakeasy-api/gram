@@ -159,7 +159,7 @@ type ListLiveUserSessionCredentialsRow struct {
 	ConsentScoped       bool
 }
 
-// One row per live user session credential after the cursor: the lineage of
+// One row per live inbound session credential after the cursor: the lineage of
 // rows refresh rotation continues, named by COALESCE(credential_id, id). A
 // credential is live while a row of it is not deleted and can still refresh.
 // Its organization is its issuer's, which a project issuer takes from its

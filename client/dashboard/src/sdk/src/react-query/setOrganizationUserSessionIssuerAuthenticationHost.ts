@@ -58,7 +58,7 @@ export type SetOrganizationUserSessionIssuerAuthenticationHostMutationError =
  * setAuthenticationHost organizationUserSessionIssuers
  *
  * @remarks
- * Move a user_session_issuer in the caller's organization onto or off the deployment's authentication host. A shared authorization server with a pinned issuer URL is re-pinned to the matching host, so its issuer URL and token endpoint change; other issuers announce their authorization servers on the new host. Clients and anything configured with the previous URLs must be updated. Refused when the deployment has no authentication host, and for issuers managed by Speakeasy. Requires org:admin.
+ * Move a user_session_issuer in the caller's organization onto or off the deployment's authentication host. A shared MCP sign-in with a pinned issuer URL is re-pinned to the matching host, so its issuer URL and token endpoint change; other issuers announce their authorization servers on the new host. Clients and anything configured with the previous URLs must be updated. Refused when the deployment has no authentication host, and for issuers managed by Speakeasy. Requires org:admin.
  */
 export function useSetOrganizationUserSessionIssuerAuthenticationHostMutation(
   options?: MutationHookOptions<

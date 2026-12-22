@@ -88,13 +88,13 @@ func loadClientTemplate(ctx context.Context, q *repo.Queries, projectID uuid.UUI
 	case source.ClientIDMetadataUri.Valid:
 		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "a client metadata document client has no credentials to copy; register a new client instead")
 	case TokenEndpointAuthMethod(source.TokenEndpointAuthMethod.String) == TokenEndpointAuthMethodPrivateKeyJWT:
-		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "a client that signs in with a key set cannot be used as a template, because the identity provider only knows the original client's key set address; create a new client instead")
+		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "a client that signs in with a key set cannot be used as a template, because the Authorization Server only knows the original client's key set address; create a new client instead")
 	case CredentialOwner(source.CredentialOwner) == CredentialOwnerSelf:
 		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "a client that signs in as itself cannot be used as a template for a personal sign-in")
 	case source.IdentityProviderConnectionID.Valid:
 		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "this client is managed by an identity provider connection and cannot be used as a template")
 	case source.UpstreamRejectedAt.Valid:
-		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "the identity provider no longer accepts the template client's credentials; create a new client instead")
+		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "the Authorization Server no longer accepts the template client's credentials; create a new client instead")
 	case strings.TrimSpace(clientID) != source.ClientID:
 		return clientTemplate{}, identityRefusal(ErrIdentityInvalid, nil, "a template's stored secret is only reused with its own client_id; omit template_client_id and supply the credentials for a different client_id")
 	}

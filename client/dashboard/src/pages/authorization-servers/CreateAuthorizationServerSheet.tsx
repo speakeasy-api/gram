@@ -132,7 +132,7 @@ export function CreateAuthorizationServerSheet({
       await invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
         refetchType: "all",
       });
-      toast.success("Authorization server created");
+      toast.success("Authorization Server created");
       onOpenChange(false);
       routes.remoteIdentityProviders.issuerDetail.goTo(created.id);
     },
@@ -235,8 +235,8 @@ export function CreateAuthorizationServerSheet({
                 </SelectContent>
               </Select>
               <Text muted small>
-                Organizational authorization servers are inherited by every
-                project. Choose a project to scope the authorization server to
+                Organizational Authorization Servers are inherited by every
+                project. Choose a project to scope the Authorization Server to
                 it.
               </Text>
             </Stack>
@@ -292,7 +292,7 @@ export function CreateAuthorizationServerSheet({
                 placeholder="my-authorization-server"
               />
               <Text muted small>
-                Identifier for this authorization server. Auto-derived from the
+                Identifier for this Authorization Server. Auto-derived from the
                 Issuer URL until you edit it.
               </Text>
             </Stack>
@@ -321,7 +321,7 @@ export function CreateAuthorizationServerSheet({
               value={logoAssetId}
               onChange={setLogoAssetId}
               onUploadingChange={setLogoUploading}
-              description="Shown beside this authorization server in the dashboard and on the connect consent page."
+              description="Shown beside this Authorization Server in the dashboard and on the connect consent page."
             />
 
             <Stack gap={2}>
@@ -335,7 +335,7 @@ export function CreateAuthorizationServerSheet({
               />
               <Text muted small>
                 Linked from the New Client sheet so operators can set up an
-                OAuth client with this authorization server themselves.
+                OAuth client with this Authorization Server themselves.
               </Text>
             </Stack>
 

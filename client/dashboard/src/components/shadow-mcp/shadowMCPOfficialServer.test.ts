@@ -97,7 +97,7 @@ describe("onboardReadiness", () => {
     expect(readiness.checks[2]?.detail).toBe("It needs no sign-in.");
   });
 
-  it("is ready for a server that names its sign-in provider", () => {
+  it("is ready for a server that names its Authorization Server", () => {
     const readiness = onboardReadiness({
       outcome: "authentication_required",
       protectedResourceMetadataUrl:
@@ -108,7 +108,7 @@ describe("onboardReadiness", () => {
     expect(readiness.blocker).toBeUndefined();
   });
 
-  it("names the registration method the sign-in provider supports", () => {
+  it("names the registration method the Authorization Server supports", () => {
     const prm = "https://mcp.example.com/.well-known/oauth-protected-resource";
     expect(
       onboardReadiness({

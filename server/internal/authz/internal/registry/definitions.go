@@ -372,7 +372,7 @@ var Definitions = Registry{
 			},
 		},
 		{
-			// An upstream auth client. Use is stored as mcp:auth with no server
+			// A shared auth client (a credential). Use is stored as mcp:auth with no server
 			// dimension, so a block follows the client to every server
 			// sharing it. Nothing implies it.
 			Kind:     "mcp_auth_client",
@@ -395,8 +395,8 @@ var Definitions = Registry{
 					Open:          nil,
 					DimensionSets: nil,
 					Category:      "",
-					Label:         "Use shared auth clients",
-					Description:   "Use an upstream auth client to reach MCP servers. Applies on every server that shares the client.",
+					Label:         "Use credentials",
+					Description:   "Use a credential to reach MCP servers. The grant's selector decides whether it covers shared credentials or the holder's own personal connections.",
 					Sensitivity:   SensitivityNone,
 					Agent:         SafeSince(5),
 				},

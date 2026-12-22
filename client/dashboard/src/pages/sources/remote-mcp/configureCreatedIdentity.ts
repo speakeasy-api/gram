@@ -240,7 +240,7 @@ export async function configureCreatedRemoteMcpIdentity({
     return setupRequired(
       mcpServer,
       identityMode,
-      "The authorization server requires manual client registration. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.",
+      "The Authorization Server requires manual client registration. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.",
       result,
     );
   }
@@ -265,9 +265,9 @@ const DETECTION_FAILURE_MESSAGE: Record<DetectionFailure, string> = {
   no_metadata:
     "OAuth metadata could not be discovered. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.",
   lookup_failed:
-    "Existing authorization servers could not be checked. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.",
+    "Existing Authorization Servers could not be checked. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.",
   existing_incomplete:
-    "The matching authorization server is missing OAuth endpoints. Update it in Authorization Servers.",
+    "The matching Authorization Server is missing OAuth endpoints. Update it in Authorization Servers.",
   metadata_failed:
     "The authorization server metadata could not be discovered. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.",
   issuer_mismatch:
@@ -282,8 +282,8 @@ function commitFailureMessage(
   if (result.failure) {
     const outcome =
       result.failure.outcome === "unreachable"
-        ? "The authorization server was unreachable"
-        : "The authorization server refused registration";
+        ? "The Authorization Server was unreachable"
+        : "The Authorization Server refused registration";
     return `${outcome}. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.`;
   }
   return "Automatic client registration is unavailable. An organization admin can open Settings > Sign-in and select Add credential to set up personal sign-in.";

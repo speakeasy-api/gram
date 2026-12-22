@@ -504,7 +504,7 @@ func (s *RegistrationService) DashboardAuthorization(ctx context.Context, princi
 	}, nil
 }
 
-// AttachDefaultIdentityProvider attaches the one OAuth provider advertised by
+// AttachDefaultIdentityProvider attaches the one authorization server advertised by
 // an MCP server's Remote MCP source. The caller supplies no provider identity,
 // OAuth configuration, client ID, secret, code, or token.
 func (s *RegistrationService) AttachDefaultIdentityProvider(ctx context.Context, principal Principal, projectSlug, mcpID string) (CatalogIdentityProviderAttachmentResult, error) {
@@ -520,14 +520,14 @@ func (s *RegistrationService) AttachDefaultIdentityProvider(ctx context.Context,
 	}
 	enabled, err := s.gate.Enabled(ctx, principal.OrganizationID, projectSlug)
 	if err != nil {
-		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("check identity-provider attachment gate: %w", err)
+		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("check authorization-server attachment gate: %w", err)
 	}
 	if !enabled {
 		return CatalogIdentityProviderAttachmentResult{}, ErrRegistrationUnavailable
 	}
 	project, err := s.store.ResolveProject(ctx, principal.OrganizationID, projectSlug)
 	if err != nil {
-		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("resolve identity-provider attachment project: %w", err)
+		return CatalogIdentityProviderAttachmentResult{}, fmt.Errorf("resolve authorization-server attachment project: %w", err)
 	}
 	if err := s.requireEligibleTarget(ctx, principal.OrganizationID, project); err != nil {
 		return CatalogIdentityProviderAttachmentResult{}, err

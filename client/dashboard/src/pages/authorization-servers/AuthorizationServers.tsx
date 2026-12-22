@@ -100,13 +100,13 @@ function AuthorizationServersOverview() {
       await invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
         refetchType: "all",
       });
-      toast.success("Authorization server is now organizational");
+      toast.success("Authorization Server is now organizational");
     },
     onError: (error) => {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Failed to move authorization server",
+          : "Failed to move Authorization Server",
       );
     },
   });
@@ -162,7 +162,7 @@ function AuthorizationServersOverview() {
     <>
       <ResourceListPage
         title="Organizational Authorization Servers"
-        description="Authorization servers shared across every project in the organization. Prefer creating clients on platform-maintained servers when available unless client setup documentation needs customization for your organization workflows."
+        description="Authorization Servers shared across every project in the organization. Prefer creating clients on platform-maintained servers when available unless client setup documentation needs customization for your organization workflows."
         primaryAction={
           <RequireScope scope="org:admin" level="component" disallowSupport>
             <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -180,7 +180,7 @@ function AuthorizationServersOverview() {
           isLoading={organizationalTier.isLoading}
           isError={organizationalTier.isError}
           showProject={false}
-          emptyMessage="No organizational authorization servers yet."
+          emptyMessage="No organizational Authorization Servers yet."
           onDelete={setDeleteTarget}
           onMakeOrganizational={handleMakeOrganizational}
           onMoveToProject={setMoveTarget}
@@ -197,7 +197,7 @@ function AuthorizationServersOverview() {
               Project-Specific Authorization Servers
             </Heading>
             <Text muted small className="max-w-2xl">
-              Authorization servers within a single project in the organization.
+              Authorization Servers within a single project in the organization.
               Prefer creating clients on platform-maintained servers when
               available unless client setup documentation needs customization
               for your organization workflows.
@@ -209,7 +209,7 @@ function AuthorizationServersOverview() {
             isLoading={projectTier.isLoading}
             isError={projectTier.isError}
             showProject
-            emptyMessage="No project-specific authorization servers yet."
+            emptyMessage="No project-specific Authorization Servers yet."
             onDelete={setDeleteTarget}
             onMakeOrganizational={handleMakeOrganizational}
             onMoveToProject={setMoveTarget}
@@ -232,9 +232,9 @@ function AuthorizationServersOverview() {
                   Platform Authorization Servers
                 </Heading>
                 <Text muted small className="max-w-2xl">
-                  Common authorization servers maintained by the platform
+                  Common Authorization Servers maintained by the platform
                   administrators for configuring your own clients. Prefer using
-                  these over creating duplicate authorization servers unless the
+                  these over creating duplicate Authorization Servers unless the
                   client setup documentation needs to be customized when
                   creating MCP Servers.
                 </Text>
@@ -250,7 +250,7 @@ function AuthorizationServersOverview() {
               showProject={false}
               readOnly
               onAddClient={isSupportSession ? undefined : setAddClientTarget}
-              emptyMessage="No platform authorization servers available."
+              emptyMessage="No platform Authorization Servers available."
               onDelete={setDeleteTarget}
               onMakeOrganizational={handleMakeOrganizational}
               onMoveToProject={setMoveTarget}
@@ -354,13 +354,13 @@ function IssuerTable({
   const actionsHeader = showActions ? [{ label: "" }] : [];
   const headers = showProject
     ? [
-        { label: "Authorization server" },
+        { label: "Authorization Server" },
         { label: "Project" },
         { label: "Clients" },
         ...actionsHeader,
       ]
     : [
-        { label: "Authorization server" },
+        { label: "Authorization Server" },
         { label: "Clients" },
         ...actionsHeader,
       ];
@@ -374,7 +374,7 @@ function IssuerTable({
       >
         {isError ? (
           <Text variant="body" className="text-destructive">
-            Failed to load authorization servers. Refresh the page to try again.
+            Failed to load Authorization Servers. Refresh the page to try again.
           </Text>
         ) : (
           <Text variant="body" muted>
@@ -399,7 +399,7 @@ function IssuerTable({
               />
             }
             href={issuerHref(item.issuer)}
-            ariaLabel={`View authorization server ${issuerDisplayName(item.issuer)}`}
+            ariaLabel={`View Authorization Server ${issuerDisplayName(item.issuer)}`}
           >
             <td className="px-3 py-3">
               <Text
@@ -453,7 +453,7 @@ function IssuerTable({
       </DotTable>
       {isError ? (
         <Text small className="text-destructive py-2">
-          Couldn&apos;t load every authorization server. Refresh the page to try
+          Couldn&apos;t load every Authorization Server. Refresh the page to try
           again.
         </Text>
       ) : null}
@@ -577,7 +577,7 @@ function RowActions({
               </>
             )}
             <DropdownMenuItem onClick={onConsolidate}>
-              Consolidate into another authorization server
+              Consolidate into another Authorization Server
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onDelete}>Delete</DropdownMenuItem>
@@ -621,7 +621,7 @@ function MoveToProjectDialog({
       await invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
         refetchType: "all",
       });
-      toast.success("Authorization server moved");
+      toast.success("Authorization Server moved");
       onClose();
     },
     onError: (error) => {
@@ -660,9 +660,9 @@ function MoveToProjectDialog({
     >
       <Dialog.Content>
         <Dialog.Header>
-          <Dialog.Title>Move authorization server</Dialog.Title>
+          <Dialog.Title>Move Authorization Server</Dialog.Title>
           <Dialog.Description>
-            Choose a project to scope this authorization server to, or make it
+            Choose a project to scope this Authorization Server to, or make it
             organizational (inherited by every project).
           </Dialog.Description>
         </Dialog.Header>
@@ -731,7 +731,7 @@ export function DeleteIssuerDialog({
       await invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
         refetchType: "all",
       });
-      toast.success("Authorization server deleted");
+      toast.success("Authorization Server deleted");
       onDeleted?.();
       onClose();
     },
@@ -739,7 +739,7 @@ export function DeleteIssuerDialog({
       toast.error(
         error instanceof Error
           ? error.message
-          : "Failed to delete authorization server",
+          : "Failed to delete Authorization Server",
       );
     },
   });
@@ -753,11 +753,11 @@ export function DeleteIssuerDialog({
         if (!open) onClose();
       }}
       title={`Delete "${issuerLabel}"?`}
-      description="This permanently removes the authorization server. Clients must be deleted first."
-      confirmLabel="Delete authorization server"
+      description="This permanently removes the Authorization Server. Clients must be deleted first."
+      confirmLabel="Delete Authorization Server"
       isPending={deleteMutation.isPending}
       impact={{
-        summary: `${clientCount} ${clientCount === 1 ? "client is" : "clients are"} registered with this authorization server.`,
+        summary: `${clientCount} ${clientCount === 1 ? "client is" : "clients are"} registered with this Authorization Server.`,
         mcpServerNames: preflight?.mcpServerNames,
         isLoading: preflightLoading,
       }}

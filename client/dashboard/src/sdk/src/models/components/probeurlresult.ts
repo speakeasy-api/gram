@@ -25,7 +25,7 @@ export const ProbeURLResultOutcome = {
 export type ProbeURLResultOutcome = OpenEnum<typeof ProbeURLResultOutcome>;
 
 /**
- * How Speakeasy can register as a client with the server's sign-in provider. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider's metadata could not be read).
+ * How Speakeasy can register as a client with the server's Authorization Server. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider's metadata could not be read).
  */
 export const SignInSetup = {
   Dcr: "dcr",
@@ -34,7 +34,7 @@ export const SignInSetup = {
   Unknown: "unknown",
 } as const;
 /**
- * How Speakeasy can register as a client with the server's sign-in provider. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider's metadata could not be read).
+ * How Speakeasy can register as a client with the server's Authorization Server. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider's metadata could not be read).
  */
 export type SignInSetup = OpenEnum<typeof SignInSetup>;
 
@@ -63,7 +63,7 @@ export type ProbeURLResult = {
    */
   serverName?: string | undefined;
   /**
-   * How Speakeasy can register as a client with the server's sign-in provider. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider's metadata could not be read).
+   * How Speakeasy can register as a client with the server's Authorization Server. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider's metadata could not be read).
    */
   signInSetup?: SignInSetup | undefined;
 };

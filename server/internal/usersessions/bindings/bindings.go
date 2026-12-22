@@ -13,7 +13,7 @@ import (
 
 // ErrNotFound indicates that the requested issuer is not attachable in the
 // caller's project or organization.
-var ErrNotFound = errors.New("user session issuer not found")
+var ErrNotFound = errors.New("inbound session issuer not found")
 
 // ValidateAndLock verifies that issuerID is visible to projectID and locks its
 // owner-binding key. The second read closes the race with organization issuer

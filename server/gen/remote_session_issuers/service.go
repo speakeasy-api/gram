@@ -44,10 +44,10 @@ type Service interface {
 	// issuer URL. Provide exactly one.
 
 	// Looking up by issuer is how an automatic setup flow decides whether an
-	// Authorization Server already has an identity provider before creating one: a
-	// 404 means nothing describes that URL yet, so create it. Unlike id and slug,
-	// which address at most one record, several issuers may legitimately describe
-	// the same URL — a project may keep its own alongside one inherited from its
+	// Authorization Server is already set up before creating one: a 404 means
+	// nothing describes that URL yet, so create it. Unlike id and slug, which
+	// address at most one record, several issuers may legitimately describe the
+	// same URL — a project may keep its own alongside one inherited from its
 	// organization or from the platform catalog. This returns the one this project
 	// would use, preferring project over organization over platform and, within a
 	// tier, the oldest.

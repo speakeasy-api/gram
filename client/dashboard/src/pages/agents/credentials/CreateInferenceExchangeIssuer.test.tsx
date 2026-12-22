@@ -54,12 +54,11 @@ function setup(
 }
 it("creates a shared project issuer without any MCP or external issuer API", async () => {
   const { onCreated, onBusy } = setup();
-  fireEvent.change(
-    screen.getByLabelText("Speakeasy authorization server slug"),
-    { target: { value: "inference-worker" } },
-  );
+  fireEvent.change(screen.getByLabelText("Shared MCP sign-in slug"), {
+    target: { value: "inference-worker" },
+  });
   fireEvent.click(
-    screen.getByRole("button", { name: "Create shared authorization server" }),
+    screen.getByRole("button", { name: "Create shared MCP sign-in" }),
   );
   await screen.findByText(/created and selected/);
   expect(mocks.create).toHaveBeenCalledWith({
@@ -78,7 +77,7 @@ it("creates a shared project issuer without any MCP or external issuer API", asy
 it("allows project administrators to create an issuer without inference or workload privileges", async () => {
   setup();
   fireEvent.click(
-    screen.getByRole("button", { name: "Create shared authorization server" }),
+    screen.getByRole("button", { name: "Create shared MCP sign-in" }),
   );
   await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
 });
@@ -86,14 +85,12 @@ it("explains project:write and disables creation when it is absent", () => {
   mocks.permitted = false;
   setup();
   expect(
-    screen.getByText(
-      /Creating an exchange authorization server requires project:write/,
-    ),
+    screen.getByText(/Creating a shared MCP sign-in requires project:write/),
   ).toBeTruthy();
   expect(
     (
       screen.getByRole("button", {
-        name: "Create shared authorization server",
+        name: "Create shared MCP sign-in",
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
@@ -103,17 +100,16 @@ it("shows creation errors and permits correcting the slug before retry", async (
   mocks.create.mockRejectedValueOnce(new Error("Slug already exists"));
   setup();
   fireEvent.click(
-    screen.getByRole("button", { name: "Create shared authorization server" }),
+    screen.getByRole("button", { name: "Create shared MCP sign-in" }),
   );
   expect((await screen.findByRole("alert")).textContent).toContain(
     "Slug already exists",
   );
-  fireEvent.change(
-    screen.getByLabelText("Speakeasy authorization server slug"),
-    { target: { value: "inference-two" } },
-  );
+  fireEvent.change(screen.getByLabelText("Shared MCP sign-in slug"), {
+    target: { value: "inference-two" },
+  });
   fireEvent.click(
-    screen.getByRole("button", { name: "Create shared authorization server" }),
+    screen.getByRole("button", { name: "Create shared MCP sign-in" }),
   );
   await screen.findByText(/created and selected/);
   expect(mocks.create).toHaveBeenCalledTimes(2);
@@ -125,11 +121,11 @@ it("retries endpoint discovery without duplicating a successfully created issuer
     .mockResolvedValue(undefined);
   setup(onCreated);
   fireEvent.click(
-    screen.getByRole("button", { name: "Create shared authorization server" }),
+    screen.getByRole("button", { name: "Create shared MCP sign-in" }),
   );
   await screen.findByRole("alert");
   fireEvent.click(
-    screen.getByRole("button", { name: "Retry loading exchange server" }),
+    screen.getByRole("button", { name: "Retry loading shared MCP sign-in" }),
   );
   await screen.findByText(/created and selected/);
   expect(mocks.create).toHaveBeenCalledTimes(1);

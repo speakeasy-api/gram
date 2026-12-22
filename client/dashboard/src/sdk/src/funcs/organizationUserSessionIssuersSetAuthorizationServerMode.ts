@@ -42,7 +42,7 @@ import { Result } from "../types/fp.js";
  * setAuthorizationServerMode organizationUserSessionIssuers
  *
  * @remarks
- * Switch a user_session_issuer in the caller's organization between per-endpoint ('endpoint') and shared ('shared') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared authorization server: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared authorization server could not be served. Requires org:admin.
+ * Switch a user_session_issuer in the caller's organization between per-endpoint ('endpoint') and shared ('shared') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared MCP sign-in: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared MCP sign-in could not be served. Requires org:admin.
  */
 export function organizationUserSessionIssuersSetAuthorizationServerMode(
   client: GramCore,

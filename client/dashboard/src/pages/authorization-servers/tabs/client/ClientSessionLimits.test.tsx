@@ -215,10 +215,10 @@ it("is read-only for a client an identity provider connection manages", () => {
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
   expect(
-    screen.getByText(/connection to the authorization server after/),
+    screen.getByText(/connection to the Authorization Server after/),
   ).toBeTruthy();
   expect(
-    screen.getByText(/The authorization server's own session rules/),
+    screen.getByText(/The Authorization Server's own session rules/),
   ).toBeTruthy();
 });
 

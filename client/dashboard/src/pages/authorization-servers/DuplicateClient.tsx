@@ -146,7 +146,7 @@ function DuplicateClientDialog({
   const isPlatformAdmin = useIsPlatformAdmin();
   const { fetch: authedFetch } = useFetcher();
 
-  const issuerName = issuer?.name || "the authorization server";
+  const issuerName = issuer?.name || "the Authorization Server";
   const registrationEndpoint = issuer?.registrationEndpoint?.trim() ?? "";
   const { available: dcrAvailable } = dynamicClientRegistrationAvailability({
     registrationEndpoint,

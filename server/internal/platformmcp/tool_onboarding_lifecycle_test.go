@@ -37,13 +37,13 @@ func TestIdentityProviderAttachmentReturnsOnlyBoundedResults(t *testing.T) {
 			name:    "unsupported provider contract",
 			err:     ErrIdentityProviderAttachmentUnsupported,
 			code:    "automatic_identity_provider_attachment_unsupported",
-			message: "This MCP server's sign-in provider could not be set up automatically, so nothing was changed: either the server does not advertise exactly one sign-in provider with the OAuth metadata and automatic client registration (dynamic client registration or a client ID metadata document) this needs, or that provider refused the registration. Explain that to the user and ask how they want to proceed.",
+			message: "This MCP server's Authorization Server could not be set up automatically, so nothing was changed: either the server does not advertise exactly one Authorization Server with the OAuth metadata and automatic client registration (dynamic client registration or a client ID metadata document) this needs, or that Authorization Server refused the registration. Explain that to the user and ask how they want to proceed.",
 		},
 		{
 			name:    "existing attachment conflict",
 			err:     ErrIdentityProviderAttachmentConflict,
 			code:    "identity_provider_attachment_conflict",
-			message: "The server or its provider configuration changed, or the existing OAuth client is not offered on this server. No attachment was made. Check this exact server and configure its User Identity offer before retrying.",
+			message: "The server or its Authorization Server configuration changed, or the existing OAuth client is not offered on this server. No attachment was made. Check this exact server and configure its User Identity offer before retrying.",
 		},
 	}
 

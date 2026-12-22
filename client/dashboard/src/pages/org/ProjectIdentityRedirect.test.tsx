@@ -23,15 +23,23 @@ function Destination() {
 it.each([
   [
     "/org/mcp-sessions?projectSlug=selected",
-    "/org/projects/selected/mcp-sessions",
+    "/org/projects/selected/mcp-sign-in",
   ],
   [
     "/org/mcp-sessions?project=deleted&subjectUrn=user%3A1#details",
-    "/org/projects/working/mcp-sessions?subjectUrn=user%3A1#details",
+    "/org/projects/working/mcp-sign-in?subjectUrn=user%3A1#details",
   ],
   [
     "/org/mcp-sessions?projectSlug=deleted",
-    "/org/projects/working/mcp-sessions",
+    "/org/projects/working/mcp-sign-in",
+  ],
+  [
+    "/org/mcp-sign-in/usi_1/connections?projectSlug=selected",
+    "/org/projects/selected/mcp-sign-in/usi_1/connections",
+  ],
+  [
+    "/org/authorization-servers/provider?project=selected",
+    "/org/projects/selected/authorization-servers/provider",
   ],
   [
     "/org/agent-management?id=agent-1",
@@ -39,11 +47,11 @@ it.each([
   ],
   [
     "/org/mcp-sessions?project=selected&subjectUrn=user%3A1",
-    "/org/projects/selected/mcp-sessions?subjectUrn=user%3A1",
+    "/org/projects/selected/mcp-sign-in?subjectUrn=user%3A1",
   ],
   [
     "/org/remote-identity-providers/provider/clients/client/sessions#details",
-    "/org/projects/working/remote-identity-providers/provider/clients/client/sessions#details",
+    "/org/projects/working/authorization-servers/provider/clients/client/sessions#details",
   ],
 ])("redirects legacy URL %s", (source, destination) => {
   render(

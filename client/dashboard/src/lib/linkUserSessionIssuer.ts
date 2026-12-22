@@ -62,7 +62,7 @@ export async function linkToolsetUserSessionIssuer(
   }
   if (!canonical) {
     throw new Error(
-      "This toolset has no hosted MCP server, so a sign-in provider cannot be linked to it.",
+      "This toolset has no hosted MCP server, so an MCP sign-in cannot be linked to it.",
     );
   }
   return await updateServerIssuer(

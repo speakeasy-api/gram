@@ -161,7 +161,7 @@ export function RotateClientDialog({
           refetchType: "all",
         }),
       ]);
-      toast.success("Client re-registered with the authorization server");
+      toast.success("Client re-registered with the Authorization Server");
       onClose();
     },
     onError: (error) => {
@@ -178,7 +178,7 @@ export function RotateClientDialog({
         if (!open) onClose();
       }}
       title={`Rotate client "${clientLabel}"?`}
-      description="Speakeasy registers a new client with the authorization server and replaces this client's ID and secret in place. Its attachments are kept, but every session minted against the old client is revoked, so users reconnect once."
+      description="Speakeasy registers a new client with the Authorization Server and replaces this client's ID and secret in place. Its attachments are kept, but every session minted against the old client is revoked, so users reconnect once."
       confirmLabel="Rotate client"
       isPending={rotate.isPending}
       impact={{
@@ -227,7 +227,7 @@ export function ChangeClientIdDialog({
         if (!open) onClose();
       }}
       title="Change the client ID?"
-      description={`Speakeasy will identify this client to the authorization server as "${newClientId}". Everyone connected through it is signed out and reconnects once. The client's settings and attachments are kept.`}
+      description={`Speakeasy will identify this client to the Authorization Server as "${newClientId}". Everyone connected through it is signed out and reconnects once. The client's settings and attachments are kept.`}
       confirmLabel="Change client ID"
       pendingLabel="Saving…"
       isPending={isPending}

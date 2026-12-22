@@ -2029,7 +2029,7 @@ func (s *Service) CreateOrganization(ctx context.Context, payload *gen.CreateOrg
 	// WorkOS webhook inserted its row first.
 	actor, actorDisplayName, _ := adminActor(ctx)
 	if err := usersessions.ProvisionNewOrganizationIssuerTx(ctx, tx, s.audit, s.organizationIssuerHosts, org.ID, actor, actorDisplayName); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("provision organization user session issuer: %w", err), organizationCreationUncertain).LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, fmt.Errorf("provision organization inbound session issuer: %w", err), organizationCreationUncertain).LogError(ctx, logger)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

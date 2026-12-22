@@ -38737,8 +38737,8 @@ type AdminMcpServerHealthUserSessionIssuerResponseBody struct {
 	// one per MCP server (endpoint), or one for the issuer at /oauth/usi/{id}
 	// (shared).
 	AuthorizationServerMode string `form:"authorization_server_mode" json:"authorization_server_mode" xml:"authorization_server_mode"`
-	// Whether a shared authorization server's issuer URL is pinned, so it stays
-	// the same if the deployment's hosts change.
+	// Whether a shared MCP sign-in's issuer URL is pinned, so it stays the same if
+	// the deployment's hosts change.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
 	// Set when the issuer trusts an external authorization server's assertions.
 	TrustedRemoteSession *AdminMcpServerHealthTrustedRemoteSessionResponseBody `form:"trusted_remote_session,omitempty" json:"trusted_remote_session,omitempty" xml:"trusted_remote_session,omitempty"`

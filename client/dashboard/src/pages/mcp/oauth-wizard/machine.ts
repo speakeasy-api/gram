@@ -169,7 +169,7 @@ export const oauthWizardMachine = setup({
           },
         },
         verifying: {
-          meta: { title: "Verifying provider metadata" },
+          meta: { title: "Verifying authorization server metadata" },
           invoke: {
             src: "discoverExternalOAuth",
             input: ({ context }): DiscoverExternalOAuthInput => ({
@@ -191,7 +191,7 @@ export const oauthWizardMachine = setup({
                 error: ({ event }) =>
                   errorMessage(
                     event.error,
-                    "Could not verify provider metadata",
+                    "Could not verify authorization server metadata",
                   ),
               }),
             },
@@ -211,7 +211,7 @@ export const oauthWizardMachine = setup({
           },
         },
         review: {
-          meta: { title: "Review provider metadata" },
+          meta: { title: "Review authorization server metadata" },
           on: {
             FIELD_EXTERNAL: {
               target: "providerIssuer",
@@ -289,7 +289,7 @@ export const oauthWizardMachine = setup({
                   result: () => ({
                     success: true,
                     message:
-                      "Your external OAuth server has been configured successfully.",
+                      "Your external authorization server has been configured successfully.",
                   }),
                 }),
                 "captureExternalSuccess",
@@ -411,7 +411,7 @@ export const oauthWizardMachine = setup({
                   result: () => ({
                     success: true,
                     message:
-                      "Your MCP server is now secured with MCP sessions backed by your OAuth server.",
+                      "Your MCP server is now secured with MCP sessions backed by your Authorization Server.",
                   }),
                 }),
                 "captureProxyCreateSuccess",

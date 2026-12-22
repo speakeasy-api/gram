@@ -886,7 +886,7 @@ describe("Needs attention connection rows", () => {
     renderWidgets();
     await settled();
     expect(rows().map((l) => l.getAttribute("href"))).toEqual([
-      "/org/projects/project/mcp-sessions",
+      "/org/projects/project/mcp-sign-in",
     ]);
   });
 
@@ -902,7 +902,7 @@ describe("Needs attention connection rows", () => {
     ).toHaveLength(5);
     const viewAll = within(card()).getByRole("link", { name: "View all" });
     expect(viewAll.getAttribute("href")).toBe(
-      "/org/projects/project/mcp-sessions",
+      "/org/projects/project/mcp-sign-in",
     );
   });
 

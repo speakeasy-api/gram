@@ -442,8 +442,8 @@ export function ClientAssertionAudienceField({
         </SelectContent>
       </Select>
       <Text small muted>
-        Use the issuer URL unless your identity provider requires the token
-        endpoint URL, as required by providers such as Okta.
+        Use the issuer URL unless the Authorization Server requires the token
+        endpoint URL, as Okta does.
       </Text>
     </Stack>
   );
@@ -610,7 +610,7 @@ export function ScopesField({
       />
       <Text muted small>
         Leave empty to request what the MCP server asks for at each sign-in.
-        Choose from the scopes this authorization server advertises, or type one
+        Choose from the scopes this Authorization Server advertises, or type one
         to add it.
       </Text>
     </Stack>

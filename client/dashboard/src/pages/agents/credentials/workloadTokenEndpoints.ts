@@ -23,14 +23,14 @@ export interface SetupValues {
   onEndpointChange: (id: string) => void;
   refreshAndSelect: (id: string) => Promise<void>;
   /**
-   * The shared authorization server recommended for this agent: the one most
+   * The shared MCP sign-in recommended for this agent: the one most
    * of its servers already use, else the organization's own, else the only
    * one there is. "" when none is available.
    */
   recommendedEndpointId: string;
   /**
    * How many of the agent's servers already use the recommended one. Zero
-   * when none of them use any shared authorization server yet.
+   * when none of them use any shared MCP sign-in yet.
    */
   recommendedUsedBy: number;
   /**
@@ -39,8 +39,8 @@ export interface SetupValues {
    */
   selectedProjectId: string;
   /**
-   * The agent's servers that won't accept tokens from the chosen shared
-   * authorization server, or null when they all will. An agent running on a
+   * The agent's servers that won't accept tokens from the chosen shared MCP
+   * sign-in, or null when they all will. An agent running on a
    * platform gets one token, and only servers on that server accept it.
    */
   mismatch: ProviderMismatch | null;
@@ -51,12 +51,12 @@ export interface SetupValues {
   checking: boolean;
 }
 
-/** The agent's servers that the chosen shared authorization server can't sign in to. */
+/** The agent's servers that the chosen shared MCP sign-in can't sign in to. */
 export interface ProviderMismatch {
-  /** The chosen shared authorization server, or null when none is available. */
+  /** The chosen shared MCP sign-in, or null when none is available. */
   target: { id: string; slug: string } | null;
   /**
-   * Each server not on it, with the shared authorization server it uses now,
+   * Each server not on it, with the shared MCP sign-in it uses now,
    * or null when it has its own per-server sign-in.
    */
   servers: { server: SetupServer; current: string | null }[];
@@ -105,7 +105,7 @@ export function groupTokenEndpoints(
  * inbound session issuer the operator selects, at the organization level or in a
  * project. Only issuers in shared mode serve one, at /oauth/usi/{id}.
  *
- * A token from a shared authorization server is accepted only by the MCP
+ * A token from a shared MCP sign-in is accepted only by the MCP
  * servers that sign in through it, so an agent's servers must all be on the
  * one chosen. Every one available is offered, the recommended one first
  * chosen; while some servers aren't on the chosen one there are no values to
@@ -195,7 +195,7 @@ export function useSetupValues(
           },
     unavailableReason:
       mismatch !== null
-        ? "Some of this agent's servers aren't on the shared authorization server chosen for it, so its token won't work at them."
+        ? "Some of this agent's servers aren't on the shared MCP sign-in chosen for it, so its token won't work at them."
         : unavailableReason(
             query.isPending,
             query.isError,
@@ -216,7 +216,7 @@ export function useSetupValues(
       );
       if (!match)
         throw new Error(
-          "The shared authorization server was created, but its exchange endpoint is not available yet. Retry loading the exchange server.",
+          "The shared MCP sign-in was created, but its exchange endpoint is not available yet. Try loading it again.",
         );
       setChosenId(id);
     },
@@ -232,10 +232,10 @@ function unavailableReason(
   if (isPending) return "Loading token endpoints…";
   if (isError) return "Speakeasy couldn't load its token endpoints. Try again.";
   if (count === 0 && targetProjectId !== undefined) {
-    return "No shared Speakeasy authorization server is available for this project or organization.";
+    return "No shared MCP sign-in is available for this project or organization.";
   }
   if (count === 0) {
-    return "No usable shared Speakeasy authorization server is available for this organization yet, so Speakeasy can't fill in these values. Ask your Speakeasy contact to set one up for your organization or a project.";
+    return "No usable shared MCP sign-in is available for this organization yet, so Speakeasy can't fill in these values. Ask your Speakeasy contact to set one up for your organization or a project.";
   }
   return null;
 }

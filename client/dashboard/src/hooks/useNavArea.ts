@@ -24,8 +24,8 @@ const AREA_BY_PAGE_SLUG: Record<string, NavArea> = {
   // Identity
   identities: "Identity",
   "agent-management": "Identity",
-  "mcp-sessions": "Identity",
-  "remote-identity-providers": "Identity",
+  "mcp-sign-in": "Identity",
+  "authorization-servers": "Identity",
   // Security and Policy
   watchdog: "Security and Policy",
   "risk-policies": "Security and Policy",

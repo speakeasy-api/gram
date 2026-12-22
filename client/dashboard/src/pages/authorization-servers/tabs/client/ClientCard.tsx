@@ -139,7 +139,7 @@ export function ClientCard({
   const privateKeyJwtSelected = isPrivateKeyJwtAuthMethod(shownAuthMethod);
   const serviceAccount = client.credentialOwner === "self";
   const { entitled: customerManagedKeys } = useCustomerManagedKeys();
-  const issuerName = issuer?.name ?? "the authorization server";
+  const issuerName = issuer?.name ?? "the Authorization Server";
   let privateKeyJwtUnavailable: string | undefined;
   if (!supportsAudience) {
     privateKeyJwtUnavailable =
@@ -379,7 +379,7 @@ export function ClientCard({
                   disabled={!canEdit}
                 />
                 <Text small muted>
-                  The ID the authorization server issued for this client.
+                  The ID the Authorization Server issued for this client.
                   Changing it signs out everyone connected through the client.
                 </Text>
               </div>
@@ -399,7 +399,7 @@ export function ClientCard({
               />
               <Text small muted>
                 Leave empty to request what the MCP server asks for at each
-                sign-in. Choose from the scopes this authorization server
+                sign-in. Choose from the scopes this Authorization Server
                 advertises, or type one to add it.
               </Text>
             </div>
@@ -464,11 +464,11 @@ export function ClientCard({
                     disabled={!canEdit}
                   />
                   <Label htmlFor={forwardClientNameId}>
-                    Send the MCP client&apos;s name to the authorization server
+                    Send the MCP client&apos;s name to the Authorization Server
                   </Label>
                 </div>
                 <Text small muted>
-                  Shows the authorization server the name the MCP client gives
+                  Shows the Authorization Server the name the MCP client gives
                   itself, such as Claude or Cursor, in the{" "}
                   <code className="bg-muted px-1 py-0.5 text-xs">
                     speakeasy_client_name
@@ -516,7 +516,7 @@ export function ClientCard({
                   </Label>
                 </div>
                 <Text small muted>
-                  On for apps registered with the authorization server under the
+                  On for apps registered with the Authorization Server under the
                   legacy /oauth/callback URL. Turn it off once the app has the
                   /mcp/remote_login_callback URL registered. Saved with your
                   other changes.

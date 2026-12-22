@@ -36,7 +36,7 @@ type selection struct {
 	configuredScopes []string
 
 	// trustedIssuerID and trustedClientID are the inbound session issuer's
-	// outbound identity provider registration, filled in by authorize.
+	// trusted identity provider registration, filled in by authorize.
 	trustedIssuerID uuid.UUID
 	trustedClientID uuid.UUID
 

@@ -59,7 +59,7 @@ type RefreshResult struct {
 	// a caller's log line and the metric series always agree.
 	Outcome remotesessionmetrics.RefreshOutcome
 
-	// IssuerURL is the outbound identity provider's issuer URL, the same value
+	// IssuerURL is the outbound authorization server's issuer URL, the same value
 	// the outbound refresh metric carries as its gram.oauth.issuer dimension.
 	IssuerURL string
 }
@@ -72,7 +72,7 @@ type RefreshResult struct {
 // also matches ErrRemoteSessionUnavailable or ErrRemoteSessionMisconfigured
 // when the failure calls for that remedy rather than a re-link.
 type RefreshError struct {
-	// IssuerURL is the outbound identity provider's issuer URL; empty when the
+	// IssuerURL is the outbound authorization server's issuer URL; empty when the
 	// attempt died before the session's client and issuer rows could be
 	// loaded.
 	IssuerURL string
@@ -943,7 +943,7 @@ func (s *RefreshService) refreshNow(ctx context.Context, q *remotesessions_repo.
 // any other failure is the database answering and may clear on retry.
 func refreshClientLoadError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return newTokenRefreshError("the session's client or identity provider no longer exists; check the issuer's configuration", err, refreshRemedyAdministrator)
+		return newTokenRefreshError("the connection's Client or Authorization Server no longer exists; check the Authorization Server's configuration", err, refreshRemedyAdministrator)
 	}
 	return fmt.Errorf("load remote_session_client for refresh: %w", err)
 }

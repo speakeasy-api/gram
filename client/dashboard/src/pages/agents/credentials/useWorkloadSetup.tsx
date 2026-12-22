@@ -66,7 +66,7 @@ import { useSetupValues, type SetupValues } from "./workloadTokenEndpoints";
 export interface WorkloadSetup {
   exchange: SetupValues;
   /**
-   * Whether the platform takes its tokens from a shared authorization server,
+   * Whether the platform takes its tokens from a shared MCP sign-in,
    * so one is chosen for it. False until the platform's setup is known, and
    * for a platform that gets its tokens its own way.
    */
@@ -581,8 +581,8 @@ export function useWorkloadSetup({
     ) {
       setError(
         setupValues.checking
-          ? "Still checking which shared authorization server this agent's servers use. Try again in a moment."
-          : "Some of this agent's servers aren't on the shared authorization server chosen for it. Go back to Agent sign-in to fix it.",
+          ? "Still checking which shared MCP sign-in this agent's servers use. Try again in a moment."
+          : "Some of this agent's servers aren't on the shared MCP sign-in chosen for it. Go back to Agent sign-in to fix it.",
       );
       return false;
     }

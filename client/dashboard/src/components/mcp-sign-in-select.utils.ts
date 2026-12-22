@@ -8,6 +8,6 @@ import type { UserSessionIssuer } from "@gram/client/models/components/usersessi
  */
 export function userSessionIssuerLabel(issuer: UserSessionIssuer): string {
   const ownership = issuer.projectId === "" ? "Organization" : "Project";
-  const shared = issuer.issuerUrl ? " · Shared authorization server" : "";
+  const shared = issuer.issuerUrl ? " · Shared MCP sign-in" : "";
   return `${issuer.slug} — ${ownership}${shared}`;
 }

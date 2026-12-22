@@ -379,8 +379,8 @@ type UpdateRemoteSessionClientPayload struct {
 	ID string
 	// Correct the client_id registered with the issuer. Refused for Client ID
 	// Metadata Document (CIMD) clients and clients managed by an identity provider
-	// connection. A changed value revokes every remote session obtained through
-	// the client, so each user must reconnect. Omit to leave unchanged.
+	// connection. A changed value revokes every connection made through the
+	// client, so each user must reconnect. Omit to leave unchanged.
 	ClientID *string
 	// Replace the client's display name. Pass an empty string to clear it so the
 	// client shows its client_id. Omit to leave unchanged.
@@ -401,21 +401,21 @@ type UpdateRemoteSessionClientPayload struct {
 	// speakeasy_client_name on /authorize. Only sent for anonymous sessions. Omit
 	// to leave unchanged.
 	ForwardClientName *bool
-	// End a remote session obtained through this client after this many seconds
-	// without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it
+	// End a connection made through this client after this many seconds without
+	// use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it
 	// requires org:admin. Omit to leave unchanged. Raising or removing a limit
 	// does not revive a session it has already ended: that session is revoked and
 	// its user reconnects.
 	SessionInactivityTimeoutSeconds *int
-	// End a remote session obtained through this client this many seconds after it
-	// was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing
-	// it requires org:admin. Omit to leave unchanged. Raising or removing a limit
+	// End a connection made through this client this many seconds after it was
+	// authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it
+	// requires org:admin. Omit to leave unchanged. Raising or removing a limit
 	// does not revive a session it has already ended: that session is revoked and
 	// its user reconnects.
 	SessionMaximumDurationSeconds *int
 	// Platform admins only. Set true to run the client in compatibility mode with
 	// the legacy callback URL, or false to migrate it to the current callback URL
-	// once that URL is registered with the identity provider. Omit to leave
+	// once that URL is registered with the Authorization Server. Omit to leave
 	// unchanged.
 	LegacyCallbackURL *bool
 }

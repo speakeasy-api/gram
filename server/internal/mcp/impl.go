@@ -1420,7 +1420,7 @@ type hostedServing struct {
 // between the well-known prefix and the slug — mcproute.MCP for /mcp/{slug}, no
 // leading or trailing slashes.
 //
-// extraUpstreamTokens are the upstream outbound session access tokens
+// extraUpstreamTokens are the outbound session access tokens
 // collected by a caller-side issuer gate, keyed by remote_session_issuer_id.
 // When non-empty they satisfy the toolset's oauth2 security schemes so the
 // downstream tool dispatch doesn't 401.

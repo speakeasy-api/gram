@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { InfoIcon } from "lucide-react";
 
 const UNKNOWN_TIER_MESSAGE =
-  "An authorization server already exists for this issuer URL.";
+  "An Authorization Server already exists for this issuer URL.";
 
 // What reusing the existing record gives the operator instead of adding their
 // own. Phrased as what they gain, because duplicating is a legitimate choice and
@@ -25,7 +25,7 @@ function tierRationale(
   viewerScope: IssuerDuplicateScope,
 ): string {
   if (viewerScope === "platform") {
-    return "The catalog already covers this authorization server. A second entry gives every tenant two records for one authorization server with nothing to tell them apart.";
+    return "The catalog already covers this Authorization Server. A second entry gives every tenant two records for one Authorization Server with nothing to tell them apart.";
   }
 
   switch (match.tier) {
@@ -39,7 +39,7 @@ function tierRationale(
       // projectName is populated exactly when the caller might not be able to
       // place the match, so its presence is what distinguishes the two cases.
       if (match.projectName) {
-        return "Consolidating onto one record avoids each project maintaining its own metadata and documentation for the same authorization server.";
+        return "Consolidating onto one record avoids each project maintaining its own metadata and documentation for the same Authorization Server.";
       }
       return "It's already configured here, so a second record would double the metadata and documentation you maintain.";
   }
@@ -51,13 +51,13 @@ function tierRationale(
 function tierCopy(match: RemoteSessionIssuerDuplicateMatch): string {
   switch (match.tier) {
     case "platform-level":
-      return "Speakeasy already has an authorization server for this issuer URL.";
+      return "Speakeasy already has an Authorization Server for this issuer URL.";
     case "organization-level":
-      return "Your organization already has an authorization server for this issuer URL.";
+      return "Your organization already has an Authorization Server for this issuer URL.";
     case "project-specific":
       if (match.projectName)
-        return `Project "${match.projectName}" already has an authorization server for this issuer URL.`;
-      return `This project already has an authorization server for this issuer URL.`;
+        return `Project "${match.projectName}" already has an Authorization Server for this issuer URL.`;
+      return `This project already has an Authorization Server for this issuer URL.`;
   }
   return UNKNOWN_TIER_MESSAGE;
 }
@@ -97,9 +97,9 @@ function otherMatchesSentence(
     .join(", ");
 
   if (others.length === 1) {
-    return `Another authorization server also uses it: ${named}.`;
+    return `Another Authorization Server also uses it: ${named}.`;
   }
-  return `Other authorization servers also use it: ${named}.`;
+  return `Other Authorization Servers also use it: ${named}.`;
 }
 
 // IssuerDuplicateWarning tells an operator that something they can already see

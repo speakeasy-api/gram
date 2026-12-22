@@ -27,9 +27,9 @@ vi.mock("./sections/authentication/AuthenticationSection", () => ({
     ),
 }));
 vi.mock("./sections/authentication/CredentialsSection", () => ({
-  UPSTREAM_CREDENTIALS_SECTION_ID: "upstream-credentials",
+  MCP_CREDENTIALS_SECTION_ID: "credentials",
   CredentialsSection: () => (
-    <h2 data-testid="upstream-credentials-section">Credentials</h2>
+    <h2 data-testid="credentials-section">Credentials</h2>
   ),
 }));
 
@@ -368,14 +368,14 @@ describe("SettingsTab typed outbound identity", () => {
       "Tool Filtering",
       "Danger Zone",
     ]);
-    expect(screen.getByTestId("upstream-credentials-section")).toBeTruthy();
+    expect(screen.getByTestId("credentials-section")).toBeTruthy();
     expect(screen.queryByTestId("legacy-identity-section")).toBeNull();
     // The legacy anchor resolves to outbound credentials, not inbound sessions.
     const upstream = document.getElementById("authentication");
     const sessions = screen.getByRole("heading", { name: "MCP sign-in" });
-    expect(
-      upstream?.contains(screen.getByTestId("upstream-credentials-section")),
-    ).toBe(true);
+    expect(upstream?.contains(screen.getByTestId("credentials-section"))).toBe(
+      true,
+    );
     expect(upstream?.contains(sessions)).toBe(false);
     expect(sessions.getAttribute("data-server-id")).toBe(mcpServer.id);
   });
@@ -393,7 +393,7 @@ describe("SettingsTab typed outbound identity", () => {
       "Sign-in method",
       "Credentials",
     ]);
-    expect(screen.getByTestId("upstream-credentials-section")).toBeTruthy();
+    expect(screen.getByTestId("credentials-section")).toBeTruthy();
   });
 
   it("never offers outbound identity on unproxied or toolset-backed servers", () => {

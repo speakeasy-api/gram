@@ -199,7 +199,7 @@ type NewOrganizationProvisioning struct {
 	// organization created in tx.
 	SeedAuthClientDefaults func(ctx context.Context, tx pgx.Tx, organizationID string) error
 
-	// ProvisionIssuer creates the user session issuer of an organization
+	// ProvisionIssuer creates the inbound session issuer of an organization
 	// created in tx.
 	ProvisionIssuer func(ctx context.Context, tx pgx.Tx, organizationID string, actor urn.Principal, actorDisplayName *string) error
 }
@@ -931,7 +931,7 @@ func (r *Resolver) provisionNewOrganization(ctx context.Context, tx pgx.Tx, orga
 		return fmt.Errorf("seed auth client defaults: %w", err)
 	}
 	if err := r.newOrganizations.ProvisionIssuer(ctx, tx, organizationID, membershipSyncActor, nil); err != nil {
-		return fmt.Errorf("provision user session issuer: %w", err)
+		return fmt.Errorf("provision inbound session issuer: %w", err)
 	}
 	return nil
 }

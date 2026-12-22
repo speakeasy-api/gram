@@ -128,7 +128,7 @@ var _ = Service("workloadIdentities", func() {
 	})
 
 	Method("listTokenEndpoints", func() {
-		Description("List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.")
+		Description("List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared MCP sign-in for are left out. Requires workload:read.")
 
 		Payload(func() {
 			security.SessionPayload()
@@ -764,7 +764,7 @@ var WorkloadCustomFlows = Type("WorkloadCustomFlows", func() {
 var WorkloadTokenEndpoint = Type("WorkloadTokenEndpoint", func() {
 	Meta("struct:pkg:path", "types")
 
-	Description("The shared authorization server of an MCP sign-in, which an external platform exchanges its workload token at.")
+	Description("A shared MCP sign-in, which an external platform exchanges its workload token at.")
 
 	Attribute("user_session_issuer_id", String, "The MCP sign-in id.", func() {
 		Format(FormatUUID)

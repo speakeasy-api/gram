@@ -20,8 +20,8 @@ export function ProxyCredentialsForm(): JSX.Element {
       <div className="max-h-[60vh] space-y-4 overflow-auto">
         <div>
           <Text muted small className="mb-4">
-            Enter the client credentials from your OAuth provider. These will be
-            stored securely in a new environment created for this proxy.
+            Enter the client credentials from your Authorization Server. These
+            will be stored securely in a new environment created for this proxy.
           </Text>
 
           {error && <Text className="mb-4 text-sm text-red-500!">{error}</Text>}

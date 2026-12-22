@@ -144,7 +144,7 @@ func (r *Report) selectionClass(class CredentialClass) *SelectionCounts {
 	return counts
 }
 
-// liveCredential is a live user session credential as coverage reads it.
+// liveCredential is a live inbound session credential as coverage reads it.
 type liveCredential struct {
 	class  CredentialClass
 	issuer uuid.UUID
@@ -177,7 +177,7 @@ func decideSelection(row ListSelectionMappingsRow, issuer uuid.UUID) (SelectionO
 	}
 }
 
-// liveCredentials reads every live user session credential in the
+// liveCredentials reads every live inbound session credential in the
 // organization.
 func liveCredentials(ctx context.Context, q *Queries, organizationID string, size int32) (map[uuid.UUID]liveCredential, error) {
 	credentials := map[uuid.UUID]liveCredential{}

@@ -79,7 +79,7 @@ var _ = Service("cliAuth", func() {
 		})
 
 		Result(func() {
-			Attribute("access_token", String, "The raw gram_ API key, carrying the scope requested at authorize. Returned exactly once.")
+			Attribute("access_token", String, "The raw Speakeasy API key (gram_ prefix), not an OAuth access token, carrying the scope requested at authorize. Returned exactly once.")
 			Attribute("user_email", String, "Email of the user the key was minted for.")
 			Attribute("project_slug", String, "Slug of the project the key is scoped to.")
 			Attribute("organization_id", String, "Organization ID the key was minted for.")

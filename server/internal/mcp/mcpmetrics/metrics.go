@@ -26,7 +26,7 @@ const (
 )
 
 // InstrumentOAuthIDJAGExchange is the OTel instrument name for the counter of
-// ID-JAG token exchanges by outcome and rejection reason. Only exchanges that
+// ID-JAG redemptions (jwt-bearer grant) by outcome and rejection reason. Only redemptions that
 // reach the jwt-bearer grant handler are counted, plus a shared token
 // endpoint's refusal of one naming no resource. Refusals during client
 // authentication, client admission, AI tool blocking, or another shared
@@ -278,7 +278,7 @@ type Metrics struct {
 	// shared authorization server refused, by issuer, reason, and stage.
 	oauthResourceRejectedCounter metric.Int64Counter
 
-	// oauthIDJAGExchangeCounter counts ID-JAG token exchanges by issuer,
+	// oauthIDJAGExchangeCounter counts ID-JAG jwt-bearer redemptions by issuer,
 	// outcome, and rejection reason.
 	oauthIDJAGExchangeCounter metric.Int64Counter
 
@@ -431,7 +431,7 @@ func NewMetrics(meter metric.Meter, logger *slog.Logger) *Metrics {
 
 	oauthIDJAGExchangeCounter, err := meter.Int64Counter(
 		InstrumentOAuthIDJAGExchange,
-		metric.WithDescription("ID-JAG token exchanges reaching Speakeasy's jwt-bearer grant handler, by inbound session issuer, outcome, and rejection reason; refusals during client authentication, client admission, AI tool blocking, or a shared token endpoint's resource check happen earlier and are not counted, except a request naming no resource"),
+		metric.WithDescription("ID-JAG redemptions reaching Speakeasy's jwt-bearer grant handler, by inbound session issuer, outcome, and rejection reason; refusals during client authentication, client admission, AI tool blocking, or a shared token endpoint's resource check happen earlier and are not counted, except a request naming no resource"),
 		metric.WithUnit("{exchange}"),
 	)
 	if err != nil {

@@ -1,4 +1,4 @@
-// Package selectionbackfill records, for every live user session credential,
+// Package selectionbackfill records, for every live inbound session credential,
 // the outbound OAuth client it uses for each MCP server it can reach, and
 // reports the pairs existing configuration does not decide. It records
 // through the same statement issuance uses, so a run is idempotent and agrees
@@ -106,7 +106,7 @@ type Options struct {
 
 // Gap is one credential and server pair left without a choice.
 type Gap struct {
-	// CredentialID is the user session credential.
+	// CredentialID is the inbound session credential.
 	CredentialID uuid.UUID `json:"credential_id"`
 
 	// MCPServerID is the reachable server.
@@ -154,7 +154,7 @@ type Report struct {
 	Gaps []Gap `json:"gaps"`
 }
 
-// Run scans live user session credentials and, with Apply, records their
+// Run scans live inbound session credentials and, with Apply, records their
 // choices through the same statement issuance uses.
 func Run(ctx context.Context, db DBTX, opts Options) (Report, error) {
 	pageSize := opts.PageSize

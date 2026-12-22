@@ -2536,7 +2536,7 @@ type ListLiveCredentialClassesRow struct {
 	CredentialClass     string
 }
 
-// One row per live user session credential in the organization after the
+// One row per live inbound session credential in the organization after the
 // cursor, with the class coverage is reported by and the user session issuer
 // it was issued by. A credential is live while a row of it is not deleted and
 // can still refresh; its class is read from its latest row. The subject kind

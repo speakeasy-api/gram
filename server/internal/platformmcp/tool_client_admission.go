@@ -278,13 +278,13 @@ func clientAdmissionToolError(err error) (*mcp.CallToolResult, bool) {
 	case errors.Is(err, ErrClientAdmissionInvalid):
 		return clientAdmissionErrorTool("invalid_request", "This MCP server is not fully set up with its own sign-in settings, or something about it changed since you last looked. Read it again with find_mcp or get_mcp; do not retry the same input."), true
 	case errors.Is(err, ErrForbidden):
-		return clientAdmissionErrorTool("forbidden", "You do not have the required access to this MCP server's sign-in issuer. A project issuer needs project access; an organization-managed issuer needs organization read to view and organization administration to change. Nothing was changed."), true
+		return clientAdmissionErrorTool("forbidden", "You do not have the required access to this MCP server's MCP sign-in. A project MCP sign-in needs project access; an organization-managed MCP sign-in needs organization read to view and organization administration to change. Nothing was changed."), true
 	case errors.Is(err, ErrClientAdmissionStaleReview):
 		return clientAdmissionErrorTool("redirect_host_review_required", hostChangeReviewGuidance(ClientAdmissionChange{})), true
 	case errors.Is(err, ErrClientAdmissionInventoryTooLarge):
 		return clientAdmissionErrorTool("redirect_host_inventory_too_large", "Nothing was changed. "+redirectInventoryOmittedTooLarge), true
 	case errors.Is(err, ErrClientAdmissionNoIssuer):
-		return clientAdmissionErrorTool("invalid_request", "This MCP server does not sign in through an MCP Sign-In issuer, so it has no client admission settings. Nothing was changed."), true
+		return clientAdmissionErrorTool("invalid_request", "This MCP server does not sign in through MCP sign-in, so it has no client admission settings. Nothing was changed."), true
 	case errors.Is(err, ErrClientAdmissionInventoryIncomplete):
 		return clientAdmissionErrorTool("redirect_host_inventory_incomplete", "Nothing was changed. "+redirectInventoryOmittedIncomplete), true
 	case errors.Is(err, ErrClientAdmissionUnavailable):

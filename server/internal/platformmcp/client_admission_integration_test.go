@@ -504,7 +504,7 @@ func TestClientAdmissionReportsCurrentDashboardInspectCallbacks(t *testing.T) {
 	_, err = descriptorByName(t, registrar, "set_mcp_client_admission").Invoke(liveServerCallContext(ctx, connected), args)
 	var refusal *ToolRefusalError
 	require.ErrorAs(t, err, &refusal, "the agent is told the server has no sign-in settings, not that the write succeeded")
-	require.Contains(t, refusal.Payload, "does not sign in through an MCP Sign-In issuer")
+	require.Contains(t, refusal.Payload, "does not sign in through MCP sign-in")
 }
 
 // allowIssuer authorizes every issuer read and change.

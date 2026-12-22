@@ -62,7 +62,7 @@ func (s *Service) ListRemoteSessions(ctx context.Context, payload *gen.ListRemot
 	}
 
 	if hidden, err := s.isHiddenDemoSubject(ctx, payload.SubjectUrn); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "resolve demo remote session subject").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "resolve demo connection subject").LogError(ctx, logger)
 	} else if hidden {
 		return &gen.ListRemoteSessionsResult{Items: []*types.RemoteSession{}, NextCursor: nil}, nil
 	}
@@ -101,7 +101,7 @@ func (s *Service) ListRemoteSessions(ctx context.Context, payload *gen.ListRemot
 		items = append(items, mv.BuildRemoteSessionView(row.RemoteSession, conv.FromPGText[string](row.SubjectDisplayName), conv.FromPGText[string](row.SubjectEmail)))
 	}
 	if err := s.redactDemoRemoteSessions(ctx, items); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "redact demo remote sessions").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "redact demo connections").LogError(ctx, logger)
 	}
 
 	var nextCursor *string

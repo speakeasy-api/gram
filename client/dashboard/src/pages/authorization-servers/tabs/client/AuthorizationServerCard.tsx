@@ -19,7 +19,7 @@ function registrationMethods(issuer: RemoteSessionIssuer): string[] {
   return methods;
 }
 
-export function IdentityProviderCard({
+export function AuthorizationServerCard({
   issuerId,
   issuer,
 }: {
@@ -71,7 +71,7 @@ export function IdentityProviderCard({
                     issuerId,
                   )}
                 >
-                  View authorization server
+                  View Authorization Server
                 </Link>
               </TextLink>
             </div>

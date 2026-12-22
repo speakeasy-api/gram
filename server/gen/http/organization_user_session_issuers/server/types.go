@@ -24,7 +24,7 @@ type CreateIssuerRequestBody struct {
 	// Maximum issued MCP session lifetime, in hours. Creating an organization
 	// issuer requires org:admin.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
-	// End an issued user session after this many seconds without a token refresh.
+	// End an issued MCP session after this many seconds without a token refresh.
 	// At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating
 	// an organization issuer requires org:admin.
 	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
@@ -67,7 +67,7 @@ type UpdateIssuerRequestBody struct {
 	// Maximum issued MCP session lifetime, in hours. Changing it requires
 	// org:admin. Omit to leave unchanged.
 	SessionDurationHours *int `form:"session_duration_hours,omitempty" json:"session_duration_hours,omitempty" xml:"session_duration_hours,omitempty"`
-	// End an issued user session after this many seconds without a token refresh.
+	// End an issued MCP session after this many seconds without a token refresh.
 	// At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it
 	// requires org:admin. Omit to leave unchanged. New sign-ins take the new
 	// value. A session already signed in keeps the timeout it started with,
@@ -219,24 +219,22 @@ type CreateIssuerResponseBody struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.
@@ -318,24 +316,22 @@ type GetIssuerResponseBody struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.
@@ -409,24 +405,22 @@ type UpdateIssuerResponseBody struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.
@@ -453,9 +447,9 @@ type ListMcpServersResponseBody struct {
 type GetAuthenticationHostImpactResponseBody struct {
 	// The issuer as it is now.
 	Issuer *UserSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
-	// Where clients sign in now: the shared authorization server's issuer URL, or
-	// the origin that announces each MCP server's own authorization server. Empty
-	// for a shared issuer this deployment does not serve.
+	// Where clients sign in now: the shared MCP sign-in's issuer URL, or the
+	// origin that announces each MCP server's own authorization server. Empty for
+	// a shared issuer this deployment does not serve.
 	AuthorizationServerBefore string `form:"authorization_server_before" json:"authorization_server_before" xml:"authorization_server_before"`
 	// Where clients sign in after the move, in the same terms.
 	AuthorizationServerAfter string `form:"authorization_server_after" json:"authorization_server_after" xml:"authorization_server_after"`
@@ -531,24 +525,22 @@ type SetAuthenticationHostResponseBody struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.
@@ -566,28 +558,27 @@ type SetAuthenticationHostResponseBody struct {
 type GetAuthorizationServerModeImpactResponseBody struct {
 	// The issuer as it is now.
 	Issuer *UserSessionIssuerResponseBody `form:"issuer" json:"issuer" xml:"issuer"`
-	// Where clients sign in now: the shared authorization server's issuer URL, or
-	// the origin that announces each MCP server's own authorization server. Empty
-	// for a shared issuer this deployment does not serve.
+	// Where clients sign in now: the shared MCP sign-in's issuer URL, or the
+	// origin that announces each MCP server's own authorization server. Empty for
+	// a shared issuer this deployment does not serve.
 	AuthorizationServerBefore string `form:"authorization_server_before" json:"authorization_server_before" xml:"authorization_server_before"`
 	// Where clients sign in after the switch, in the same terms. Empty when the
-	// shared authorization server could not be served, in which case the switch is
-	// refused.
+	// shared MCP sign-in could not be served, in which case the switch is refused.
 	AuthorizationServerAfter string `form:"authorization_server_after" json:"authorization_server_after" xml:"authorization_server_after"`
 	// Whether the switch changes the issuer's mode. False when it is already in
 	// that mode.
 	Changes bool `form:"changes" json:"changes" xml:"changes"`
 	// Why the switch would be refused, when it would be: shared_unavailable when
-	// this deployment cannot serve its shared authorization server. Absent when
-	// the switch can go ahead.
+	// this deployment cannot serve its shared MCP sign-in. Absent when the switch
+	// can go ahead.
 	UnavailableReason *string `form:"unavailable_reason,omitempty" json:"unavailable_reason,omitempty" xml:"unavailable_reason,omitempty"`
 	// Live MCP servers, toolsets, and meta MCP servers attached to the issuer.
 	// Those reached over a private network ingress keep their per-endpoint
 	// authorization servers in either mode.
 	McpServerCount int `form:"mcp_server_count" json:"mcp_server_count" xml:"mcp_server_count"`
-	// Live refreshable sessions minted by the shared authorization server, other
-	// than workload sessions. Leaving shared mode stops that server, so these must
-	// sign in again once their access expires. Zero when entering shared mode:
+	// Live refreshable sessions minted by the shared MCP sign-in, other than
+	// workload sessions. Leaving shared mode stops that server, so these must sign
+	// in again once their access expires. Zero when entering shared mode:
 	// per-endpoint sessions keep refreshing.
 	ReauthorizationSessionCount int `form:"reauthorization_session_count" json:"reauthorization_session_count" xml:"reauthorization_session_count"`
 	// Whether the issuer trusts an identity provider for Enterprise Managed Auth.
@@ -662,24 +653,22 @@ type SetAuthorizationServerModeResponseBody struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.
@@ -777,24 +766,22 @@ type MoveIssuerResponseBody struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.
@@ -847,11 +834,10 @@ type GetIssuerMigratePreflightResponseBody struct {
 	// values become authoritative for future authorization; existing sessions and
 	// refresh tokens are unaffected. Besides the issuer settings, this reports
 	// authorization_server_mode, use_authentication_host, and issuer_url (the
-	// shared authorization server's issuer identifier, empty when not served)
-	// whenever they differ: repointed MCP servers then direct clients to a
-	// different authorization server, so anything configured with the source's
-	// values, such as an identity provider or a federated platform, must be
-	// updated.
+	// shared MCP sign-in's issuer identifier, empty when not served) whenever they
+	// differ: repointed MCP servers then direct clients to a different
+	// authorization server, so anything configured with the source's values, such
+	// as an identity provider or a federated platform, must be updated.
 	Warnings []*UserSessionIssuerFieldMismatchResponseBody `form:"warnings" json:"warnings" xml:"warnings"`
 	// Stable fingerprint of the current warnings, server impacts, and dropped
 	// client links. Empty when there are none; otherwise pass this exact value to
@@ -4444,24 +4430,22 @@ type UserSessionIssuerResponseBody struct {
 	// stored setting: on a deployment without an authentication host it has no
 	// effect, and issuer_url shows the host actually used.
 	UseAuthenticationHost bool `form:"use_authentication_host" json:"use_authentication_host" xml:"use_authentication_host"`
-	// Whether the shared authorization server's issuer URL was fixed when the
-	// issuer was set up, so it stays the same if the deployment's hosts change. An
-	// unpinned shared issuer derives its issuer URL from the deployment's current
-	// hosts, so a host change also changes the values configured on other
-	// platforms. Always false outside shared mode.
+	// Whether the shared MCP sign-in's issuer URL was fixed when the issuer was
+	// set up, so it stays the same if the deployment's hosts change. An unpinned
+	// shared issuer derives its issuer URL from the deployment's current hosts, so
+	// a host change also changes the values configured on other platforms. Always
+	// false outside shared mode.
 	IssuerURLPinned bool `form:"issuer_url_pinned" json:"issuer_url_pinned" xml:"issuer_url_pinned"`
-	// The RFC 8414 issuer identifier of the issuer's shared authorization server.
-	// Present only for a shared issuer whose authorization server this deployment
-	// serves.
+	// The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for
+	// a shared issuer whose authorization server this deployment serves.
 	IssuerURL *string `form:"issuer_url,omitempty" json:"issuer_url,omitempty" xml:"issuer_url,omitempty"`
-	// The token endpoint of the issuer's shared authorization server. Present
-	// exactly when issuer_url is.
+	// The token endpoint of this shared MCP sign-in. Present exactly when
+	// issuer_url is.
 	TokenEndpoint *string `form:"token_endpoint,omitempty" json:"token_endpoint,omitempty" xml:"token_endpoint,omitempty"`
 	// Why a shared issuer's authorization server is not served, so its MCP servers
-	// fall back to per-endpoint authorization servers: the pinned issuer URL is
-	// not this issuer's shared authorization server (pinned_issuer_url_invalid),
-	// or it is on a host this deployment does not serve (host_not_served). Absent
-	// otherwise.
+	// fall back to per-endpoint authorization servers: the pinned issuer URL does
+	// not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is
+	// on a host this deployment does not serve (host_not_served). Absent otherwise.
 	AuthorizationServerUnavailableReason *string `form:"authorization_server_unavailable_reason,omitempty" json:"authorization_server_unavailable_reason,omitempty" xml:"authorization_server_unavailable_reason,omitempty"`
 	// The owning project's name. Present on organization-level reads of
 	// project-specific issuers.

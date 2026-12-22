@@ -18,7 +18,7 @@ import type { SetupServer } from "./setupInstructions";
 
 /**
  * The exchange, run inside the pod each time it needs a Speakeasy token. It
- * names no resource: the shared authorization server then issues one access
+ * names no resource: the shared MCP sign-in then issues one access
  * token for every MCP server of its issuer, and the agent's policy decides
  * which of them answer. Naming one would bind the token to that server, and
  * the pod's identity token is accepted once, so a second server's exchange

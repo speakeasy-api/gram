@@ -11947,7 +11947,7 @@ paths:
         type: cursor
   /admin/remote-session-issuers.migrateToGlobalIssuer:
     post:
-      description: 'Consolidate an organization- or project-level remote_session_issuer onto a global one: re-point every client from the source issuer onto the target, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. The source may belong to any organization; the target must be a global issuer. Both must agree on issuer (compared canonically), token_endpoint, and authorization_endpoint. One source per call. Requires platform admin.'
+      description: 'Consolidate an organization- or project-level remote_session_issuer onto a global one: re-point every client from the source issuer onto the target, then soft-delete the source. Existing connections are preserved, so no user re-authenticates. The source may belong to any organization; the target must be a global issuer. Both must agree on issuer (compared canonically), token_endpoint, and authorization_endpoint. One source per call. Requires platform admin.'
       operationId: adminMigrateToGlobalIssuer
       requestBody:
         content:
@@ -16230,7 +16230,7 @@ components:
           description: The MCP sign-in ID.
         issuer_url_pinned:
           type: boolean
-          description: Whether a shared authorization server's issuer URL is pinned, so it stays the same if the deployment's hosts change.
+          description: Whether a shared MCP sign-in's issuer URL is pinned, so it stays the same if the deployment's hosts change.
         other_servers_using_issuer:
           type: array
           items:

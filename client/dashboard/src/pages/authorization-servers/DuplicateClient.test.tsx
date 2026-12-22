@@ -183,7 +183,7 @@ describe("DuplicateClientFlow", () => {
     expect(
       screen.getByRole("link", { name: "View client" }).getAttribute("href"),
     ).toBe(
-      "/org/projects/project/remote-identity-providers/issuer-1/clients/copy-id",
+      "/org/projects/project/authorization-servers/issuer-1/clients/copy-id",
     );
   });
 

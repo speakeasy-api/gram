@@ -32,7 +32,7 @@ import { HeadlessCallersSection } from "./HeadlessCallersSection";
 
 import { useSetupStep } from "./useSetupStep";
 
-export const UPSTREAM_CREDENTIALS_SECTION_ID = "upstream-credentials";
+export const MCP_CREDENTIALS_SECTION_ID = "credentials";
 
 /**
  * The credentials Speakeasy uses to reach this server's upstream, and whether
@@ -65,7 +65,7 @@ export function CredentialsSection({
     query.data?.clients.find((client) => client.id === openClientId) ?? null;
 
   return (
-    <SettingsSection id={UPSTREAM_CREDENTIALS_SECTION_ID}>
+    <SettingsSection id={MCP_CREDENTIALS_SECTION_ID}>
       <SettingsSection.Header>
         <SettingsSection.Title>Credentials</SettingsSection.Title>
         <SettingsSection.Description>

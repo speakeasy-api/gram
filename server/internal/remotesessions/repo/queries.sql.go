@@ -4671,7 +4671,7 @@ type GetEMAChainingConfirmedAudienceParams struct {
 // The ID-JAG audience an administrator confirmed for one upstream on the
 // organization's live Okta connection to the trusted identity provider. Okta
 // mints only for the resource app's Issuer URL, which can differ from the
-// downstream authorization server's issuer. Confirmed resources are stored
+// outbound authorization server's issuer. Confirmed resources are stored
 // without a trailing slash.
 func (q *Queries) GetEMAChainingConfirmedAudience(ctx context.Context, arg GetEMAChainingConfirmedAudienceParams) (string, error) {
 	row := q.db.QueryRow(ctx, getEMAChainingConfirmedAudience,

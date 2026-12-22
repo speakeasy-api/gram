@@ -57,10 +57,10 @@ func resolveIssuerTunnelBinding(ctx context.Context, logger *slog.Logger, q *rep
 		return none, nil
 	}
 	if !authCtx.IsAdmin {
-		return none, oops.E(oops.CodeForbidden, nil, "binding an identity provider to an MCP tunnel requires a platform admin").LogError(ctx, logger)
+		return none, oops.E(oops.CodeForbidden, nil, "binding an Authorization Server to an MCP tunnel requires a platform admin").LogError(ctx, logger)
 	}
 	if !projectID.Valid {
-		return none, oops.E(oops.CodeBadRequest, nil, "an organization-level identity provider cannot be bound to a project tunnel").LogError(ctx, logger)
+		return none, oops.E(oops.CodeBadRequest, nil, "an organization-level Authorization Server cannot be bound to a project tunnel").LogError(ctx, logger)
 	}
 	tunnelID, err := uuid.Parse(*raw)
 	if err != nil {
@@ -455,7 +455,7 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 	}
 	tunneledMcpServerID := normalizeOptionalTunnelBinding(payload.TunneledMcpServerID)
 	if tunneledMcpServerID != nil && !authCtx.IsAdmin {
-		return nil, oops.E(oops.CodeForbidden, nil, "changing an identity provider's MCP tunnel binding requires a platform admin").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeForbidden, nil, "changing an Authorization Server's MCP tunnel binding requires a platform admin").LogError(ctx, logger)
 	}
 
 	if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
@@ -681,8 +681,8 @@ func (s *Service) ListRemoteSessionIssuers(ctx context.Context, payload *gen.Lis
 // The not-found returns are logged at warn rather than error on purpose. A miss
 // is a client-fault 404, and .LogError would also mark the OpenTelemetry span as
 // errored — which matters most for the issuer arm, where a miss is the normal
-// path: automatic setup asks "does an identity provider already describe this
-// upstream?" and creates one when the answer is no. See AGE-3082 for the
+// path: automatic setup asks "does an authorization server already describe this
+// MCP server?" and creates one when the answer is no. See AGE-3082 for the
 // codebase-wide migration of the remaining CodeNotFound .LogError call sites.
 func (s *Service) GetRemoteSessionIssuer(ctx context.Context, payload *gen.GetRemoteSessionIssuerPayload) (*types.RemoteSessionIssuer, error) {
 	authCtx, ok := contextvalues.GetAuthContext(ctx)

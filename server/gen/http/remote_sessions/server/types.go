@@ -3179,11 +3179,11 @@ type RemoteSessionClientResponseBody struct {
 	// legacy callback URL. The authorize leg then sends that URL and a JSON state
 	// instead of the current callback. Cleared when the client is rotated.
 	LegacyCallbackURL bool `form:"legacy_callback_url" json:"legacy_callback_url" xml:"legacy_callback_url"`
-	// Seconds without use after which a remote session obtained through this
-	// client ends. Absent when there is no inactivity limit.
+	// Seconds without use after which a connection made through this client ends.
+	// Absent when there is no inactivity limit.
 	SessionInactivityTimeoutSeconds *int `form:"session_inactivity_timeout_seconds,omitempty" json:"session_inactivity_timeout_seconds,omitempty" xml:"session_inactivity_timeout_seconds,omitempty"`
-	// Seconds after authorization at which a remote session obtained through this
-	// client ends. Absent when there is no maximum.
+	// Seconds after authorization at which a connection made through this client
+	// ends. Absent when there is no maximum.
 	SessionMaximumDurationSeconds *int `form:"session_maximum_duration_seconds,omitempty" json:"session_maximum_duration_seconds,omitempty" xml:"session_maximum_duration_seconds,omitempty"`
 	// Who the access credential belongs to. subject means each caller connects
 	// their own account at the Authorization Server; self means the client holds
@@ -3386,8 +3386,8 @@ type ServerIdentityClientConfigurationRequestBody struct {
 	// connection, a client the issuer has rejected, and a template whose stored
 	// secret has expired unless client_secret is supplied.
 	TemplateClientID *string `form:"template_client_id,omitempty" json:"template_client_id,omitempty" xml:"template_client_id,omitempty"`
-	// How the client authenticates at the provider token endpoint, or the
-	// preferred method for DCR.
+	// How the client authenticates at the Authorization Server's token endpoint,
+	// or the preferred method for DCR.
 	TokenEndpointAuthMethod *string `form:"token_endpoint_auth_method,omitempty" json:"token_endpoint_auth_method,omitempty" xml:"token_endpoint_auth_method,omitempty"`
 	// Each value must be an RFC 6749 scope token.
 	Scope []string `form:"scope,omitempty" json:"scope,omitempty" xml:"scope,omitempty"`

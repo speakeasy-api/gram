@@ -107,7 +107,7 @@ describe("MCP sign-in Command K candidates", () => {
       void redirectHosts?.run("open");
     });
     expect(result.current.destination).toBe(
-      "/one/projects/default/mcp-sessions/local/settings#allowed-redirect-hosts",
+      "/one/projects/default/mcp-sign-in/local/settings#allowed-redirect-hosts",
     );
 
     // Selecting it again from the same URL does not change the hash, so the
@@ -126,7 +126,7 @@ describe("MCP sign-in Command K candidates", () => {
       });
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       expect(result.current.destination).toBe(
-        "/one/projects/default/mcp-sessions/local/settings#allowed-redirect-hosts",
+        "/one/projects/default/mcp-sign-in/local/settings#allowed-redirect-hosts",
       );
     } finally {
       section.remove();
@@ -140,7 +140,7 @@ describe("MCP sign-in Command K candidates", () => {
       void result.current.candidates[0]?.run("open");
     });
     expect(result.current.destination).toBe(
-      "/one/projects/default/mcp-sessions/inherited",
+      "/one/projects/default/mcp-sign-in/inherited",
     );
   });
 
@@ -295,7 +295,7 @@ describe("MCP sign-in Command K candidates", () => {
       void result.current.candidates[1]?.run("open");
     });
     expect(result.current.destination).toBe(
-      "/two/projects/default/mcp-sessions/other/settings#allowed-redirect-hosts",
+      "/two/projects/default/mcp-sign-in/other/settings#allowed-redirect-hosts",
     );
   });
 
@@ -311,7 +311,7 @@ describe("MCP sign-in Command K candidates", () => {
       void result.current.candidates[1]?.run("open");
     });
     expect(result.current.destination).toBe(
-      "/one/projects/sibling/mcp-sessions/inherited/settings#allowed-redirect-hosts",
+      "/one/projects/sibling/mcp-sign-in/inherited/settings#allowed-redirect-hosts",
     );
   });
 

@@ -266,13 +266,13 @@ export function PersonalSignInFields({
             value: "scratch",
             title: "New from scratch",
             description:
-              "Use a new OAuth app. You choose the authorization server, then enter a client ID and secret or let Speakeasy register one.",
+              "Use a new OAuth app. You choose the Authorization Server, then enter a client ID and secret or let Speakeasy register one.",
           },
           {
             value: "existing",
             title: "New from existing",
             description:
-              "Reuse an OAuth app another MCP already uses. Copies its authorization server, client ID and secret. You can change the scopes.",
+              "Reuse an OAuth app another MCP already uses. Copies its Authorization Server, client ID and secret. You can change the scopes.",
           },
         ]}
       />
@@ -459,7 +459,7 @@ function DetectedNote({
     return (
       <Text muted small className="flex items-center gap-1.5">
         <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-        Checking which authorization server this server uses…
+        Checking which Authorization Server this server uses…
       </Text>
     );
   }

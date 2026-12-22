@@ -43,8 +43,8 @@ type Service interface {
 	GetCustomFlows(context.Context, *GetCustomFlowsPayload) (res *WorkloadCustomFlows, err error)
 	// List the token endpoints an external platform can be pointed at: one per MCP
 	// sign-in in shared mode, at the organization level and in each project, with
-	// the issuer it serves. Issuers this deployment does not serve a shared
-	// authorization server for are left out. Requires workload:read.
+	// the issuer it serves. Issuers this deployment does not serve a shared MCP
+	// sign-in for are left out. Requires workload:read.
 	ListTokenEndpoints(context.Context, *ListTokenEndpointsPayload) (res *types.WorkloadTokenEndpoints, err error)
 	// Trust an external issuer to vouch for workloads. Requires workload:write.
 	// Returns the whole policy, so a caller replaces its view rather than merging

@@ -129,11 +129,9 @@ function ProjectInferenceSetup({
         </p>
       )}
       <section className="space-y-3">
-        <h2 className="text-lg font-medium">
-          Speakeasy exchange authorization server
-        </h2>
+        <h2 className="text-lg font-medium">Shared MCP Sign-in</h2>
         <p className="text-sm">
-          Select a shared authorization server owned by this project or your
+          Select a shared MCP sign-in owned by this project or your
           organization. This is separate from the external JWT issuer below and
           requires no MCP server.
         </p>

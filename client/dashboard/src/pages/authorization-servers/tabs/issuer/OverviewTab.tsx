@@ -81,7 +81,7 @@ function DocumentationUrlValue({ value }: { value: string | undefined }) {
 // requested when a sign-in has no other scope source.
 function scopeFallbackLabel(omitScopeFallback: boolean | undefined): string {
   return omitScopeFallback
-    ? "Authorization server defaults"
+    ? "Authorization Server defaults"
     : "Every advertised scope";
 }
 
@@ -137,7 +137,7 @@ export function OverviewTab({
         </InfoSection>
       </div>
 
-      <InfoSection title="Authorization server details">
+      <InfoSection title="Authorization Server details">
         <InfoField label="Scopes">
           <ScopeList scopes={issuer.scopesSupported} />
         </InfoField>

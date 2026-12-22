@@ -59,7 +59,7 @@ export function ClientsTab({
   } else if (!isLoading && items.length === 0) {
     body = (
       <Text muted className="py-8 text-center">
-        No clients registered with this authorization server.
+        No clients registered with this Authorization Server.
       </Text>
     );
   } else {

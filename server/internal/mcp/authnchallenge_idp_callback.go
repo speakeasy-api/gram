@@ -1,8 +1,8 @@
 // IDP callback handler for the issuer-gated authn-challenge surface.
 // Pairs with remote_login_callback (in remotesessions/) — the other
-// callback on this surface, used for outbound OAuth resource providers
-// (Linear, Notion, etc.). Reading the two side-by-side: IDP returns user
-// identity; remote returns resource-access tokens.
+// callback on this surface, used for outbound authorization servers
+// (Linear, Notion, etc.). Reading the two side-by-side: the IDP returns user
+// identity; the outbound authorization server returns resource-access tokens.
 
 package mcp
 

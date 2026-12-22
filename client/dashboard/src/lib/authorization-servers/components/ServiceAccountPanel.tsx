@@ -37,6 +37,7 @@ import { ClientKeyRegistration } from "./ClientKeyRegistration";
 import { StaticCredentialFields } from "./CredentialFields";
 import { IssuerLogo } from "./IssuerLogo";
 import { KeySetPicker } from "./KeySetPicker";
+import { RadioRows } from "./RadioRows";
 import { ScopeMultiSelect } from "./ScopeMultiSelect";
 import { SigningKeySourceStep } from "./SigningKeySourceStep";
 import { StepMarker } from "./StepMarker";
@@ -138,7 +139,7 @@ export function ServiceAccountPanel({
                   value: "client-secret",
                   title: "Client secret",
                   description:
-                    "Paste a client ID and secret from the authorization server.",
+                    "Paste a client ID and secret from the Authorization Server.",
                 },
                 {
                   value: "signing-key",
@@ -265,7 +266,7 @@ function OAuthClientFields({
   clientHref: (issuerId: string, clientId: string) => string;
 }): JSX.Element {
   const bound = draft.showingBound(format) ? draft.boundClient : undefined;
-  const providerName = draft.issuer?.name ?? "the authorization server";
+  const providerName = draft.issuer?.name ?? "the Authorization Server";
   // The client being created reads the provider and these fields, so they
   // hold still until the request settles.
   const locked =
@@ -364,14 +365,14 @@ function ProviderRow({
               disabled={disabled || draft.issuersLoading}
             >
               <SelectTrigger
-                aria-label="Authorization server"
+                aria-label="Authorization Server"
                 className="h-auto w-auto gap-1.5 border-0 p-0 text-base font-medium shadow-none"
               >
                 <SelectValue
                   placeholder={
                     draft.issuersLoading
-                      ? "Loading authorization servers…"
-                      : "Choose an authorization server"
+                      ? "Loading Authorization Servers…"
+                      : "Choose an Authorization Server"
                   }
                 />
               </SelectTrigger>
@@ -417,13 +418,13 @@ function ProviderRow({
       </div>
       {!issuer && !draft.issuersLoading ? (
         <Text muted small>
-          A service account needs the authorization server&apos;s token
+          A service account needs the Authorization Server&apos;s token
           endpoint. Missing one?{" "}
           <Link
             to={providersHref}
             className="hover:text-foreground underline underline-offset-2"
           >
-            Add an authorization server
+            Add an Authorization Server
           </Link>
           .
         </Text>
@@ -465,7 +466,7 @@ function ClientSecretFields({
   draft: ServiceAccountClientDraft;
   disabled: boolean;
 }): JSX.Element {
-  const providerName = draft.issuer?.name ?? "the authorization server";
+  const providerName = draft.issuer?.name ?? "the Authorization Server";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
@@ -583,7 +584,7 @@ function SigningKeySteps({
                       </Text>
                     ) : !draft.issuerUsable ? (
                       <Text muted small>
-                        Choose an authorization server with a token endpoint
+                        Choose an Authorization Server with a token endpoint
                         first.
                       </Text>
                     ) : null}
@@ -677,24 +678,30 @@ function AdvancedFields({
         </div>
         {format === "client-secret" ? (
           <div className="flex flex-col gap-1.5">
-            <Label>Send the secret in</Label>
-            <Select
+            <Label>Token endpoint auth method</Label>
+            <RadioRows
+              label="Token endpoint auth method"
+              wrapDescriptions
               value={draft.secretMethod}
               onValueChange={(next) =>
                 draft.setSecretMethod(next as SecretMethod)
               }
               disabled={disabled}
-            >
-              <SelectTrigger aria-label="Send the secret in">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="client_secret_basic">
-                  Authorization header (default)
-                </SelectItem>
-                <SelectItem value="client_secret_post">Request body</SelectItem>
-              </SelectContent>
-            </Select>
+              rows={[
+                {
+                  value: "client_secret_basic",
+                  title: "client_secret_basic",
+                  description: "Secret in the Authorization header (default)",
+                  mono: true,
+                },
+                {
+                  value: "client_secret_post",
+                  title: "client_secret_post",
+                  description: "Secret in the request body",
+                  mono: true,
+                },
+              ]}
+            />
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
@@ -710,9 +717,7 @@ function AdvancedFields({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="issuer">
-                  Authorization server URL (default)
-                </SelectItem>
+                <SelectItem value="issuer">Issuer URL (default)</SelectItem>
                 <SelectItem value="token_endpoint">
                   Token endpoint URL
                 </SelectItem>

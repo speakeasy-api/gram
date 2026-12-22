@@ -112,8 +112,8 @@ type ConnectionAttemptCountsResult struct {
 type ConnectionAttemptDetail struct {
 	StartedAt           string
 	UserSessionIssuerID *string
-	// The sign-in provider on the step that ended the attempt. Absent when that
-	// step names none, or the provider was removed.
+	// The Authorization Server on the step that ended the attempt. Absent when
+	// that step names none, or the Authorization Server was removed.
 	SignInProvider *ConnectionSignInProvider
 	TraceID        *string
 	Steps          []*ConnectionAttemptStep

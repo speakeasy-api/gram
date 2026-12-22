@@ -41,7 +41,7 @@ WHERE h.id = @id::uuid AND h.remote_mcp_server_id = r.id
 -- Upserted by a fixed id, so a reseed rewrites it in place.
 -- name: FixtureUpsertForwardedHeader :execrows
 INSERT INTO remote_mcp_server_headers (id, remote_mcp_server_id, name, description, is_required, is_secret, value_from_request_header)
-SELECT @id::uuid, r.id, @name::text, 'Your own upstream token, forwarded from this request header', TRUE, TRUE, @from_request_header::text
+SELECT @id::uuid, r.id, @name::text, 'Your own credential for the resource behind the MCP server, forwarded from this request header', TRUE, TRUE, @from_request_header::text
 FROM remote_mcp_servers r
 WHERE r.id = @remote_mcp_server_id::uuid AND r.project_id = @project_id::uuid AND r.deleted IS FALSE
 ON CONFLICT (id) DO UPDATE

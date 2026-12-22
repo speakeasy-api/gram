@@ -160,9 +160,9 @@ func (s *Service) CreateUserSessionClient(ctx context.Context, payload *gen.Crea
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Deleted, or moved to an owner this request was not authorized
 			// against. A retry is authorized against the current issuer.
-			return nil, oops.E(oops.CodeConflict, err, "user session issuer changed while saving; try again").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, err, "MCP sign-in changed while saving; try again").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer redirect hosts").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in redirect hosts").LogError(ctx, logger)
 	}
 	if denial := oauthwire.ValidateRegistrationRedirectHosts(allowedRedirectHosts, req.RedirectURIs); denial != nil {
 		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)
@@ -306,9 +306,9 @@ func (s *Service) UpdateUserSessionClientRedirectURIs(ctx context.Context, paylo
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Deleted, or moved to an owner this request was not authorized
 			// against. A retry is authorized against the current issuer.
-			return nil, oops.E(oops.CodeConflict, err, "user session issuer changed while saving; try again").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, err, "MCP sign-in changed while saving; try again").LogWarn(ctx, logger)
 		}
-		return nil, oops.E(oops.CodeUnexpected, err, "lock user session issuer redirect hosts").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in redirect hosts").LogError(ctx, logger)
 	}
 	if denial := oauthwire.ValidateRegistrationRedirectHosts(allowedRedirectHosts, payload.RedirectUris); denial != nil {
 		return nil, oops.E(oops.CodeBadRequest, denial, "%s", denial.Description).LogError(ctx, logger)

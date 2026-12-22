@@ -194,7 +194,7 @@ it.each([false, true])(
   "omits platform issuer management for platform admin=%s",
   (isPlatformAdmin) => {
     mocks.isPlatformAdmin = isPlatformAdmin;
-    renderSidebar("/example/remote-identity-providers/issuer-1");
+    renderSidebar("/example/authorization-servers/issuer-1");
     expect(
       screen.queryByRole("link", { name: /Remote Identity Providers/ }),
     ).toBeNull();

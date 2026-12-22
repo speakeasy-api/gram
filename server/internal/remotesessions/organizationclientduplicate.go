@@ -169,7 +169,7 @@ func (s *Service) DuplicateClient(ctx context.Context, payload *orgclientsgen.Du
 			OrganizationID:                  conv.ToPGText(authCtx.ActiveOrganizationID),
 		})
 		if err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "copy remote session client session limits").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeUnexpected, err, "copy the Client's session limits").LogError(ctx, logger)
 		}
 	}
 
@@ -350,7 +350,7 @@ func (s *Service) duplicateCredentialClient(
 	// source or its key set goes away, and dynamic registration cannot
 	// register one either.
 	if TokenEndpointAuthMethod(source.TokenEndpointAuthMethod.String) == TokenEndpointAuthMethodPrivateKeyJWT {
-		return repo.RemoteSessionClient{}, "", oops.E(oops.CodeBadRequest, nil, "a client that signs in with a key set cannot be duplicated, because the identity provider only knows the original client's key set address; create a new client instead").LogWarn(ctx, logger)
+		return repo.RemoteSessionClient{}, "", oops.E(oops.CodeBadRequest, nil, "a client that signs in with a key set cannot be duplicated, because the Authorization Server only knows the original client's key set address; create a new client instead").LogWarn(ctx, logger)
 	}
 
 	if err := requireSelfClientIssuer(owner, issuer); err != nil {
@@ -382,7 +382,7 @@ func (s *Service) duplicateCredentialClient(
 		// The copy shares the source's registration, so a registration the
 		// provider already refuses would be refused for the copy too.
 		if source.UpstreamRejectedAt.Valid {
-			return repo.RemoteSessionClient{}, "", oops.E(oops.CodeBadRequest, nil, "the identity provider no longer accepts this client's credentials; duplicate it with a new registration instead").LogWarn(ctx, logger)
+			return repo.RemoteSessionClient{}, "", oops.E(oops.CodeBadRequest, nil, "the Authorization Server no longer accepts this client's credentials; duplicate it with a new registration instead").LogWarn(ctx, logger)
 		}
 	} else {
 		// Only a registration /oauth/proxy-register can produce replaces the

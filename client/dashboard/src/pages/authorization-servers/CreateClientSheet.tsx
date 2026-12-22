@@ -475,7 +475,7 @@ export function CreateClientSheet({
               </Stack>
             ) : (
               <Text muted small>
-                The client will be created in this authorization server's
+                The client will be created in this Authorization Server's
                 project.
               </Text>
             )}

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ClientDetail from "./ClientDetail";
 
 const BASE =
-  "/org/projects/project/remote-identity-providers/issuer-1/clients/client-1";
+  "/org/projects/project/authorization-servers/issuer-1/clients/client-1";
 
 function Passthrough({ children }: { children?: ReactNode }) {
   return <>{children}</>;
@@ -72,7 +72,7 @@ function renderAt(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
-          path="/:orgSlug/projects/:projectSlug/remote-identity-providers/:issuerId/clients/:clientId/*"
+          path="/:orgSlug/projects/:projectSlug/authorization-servers/:issuerId/clients/:clientId/*"
           element={
             <>
               <ClientDetail />

@@ -127,7 +127,7 @@ type InboundEMAIssuer struct {
 
 	// Audience is what to configure as Speakeasy's audience in the identity
 	// provider, set for a shared authorization server.
-	Audience string `json:"audience,omitempty" jsonschema:"the value the identity provider must put in the ID-JAG aud claim: this issuer's shared authorization server issuer URL"`
+	Audience string `json:"audience,omitempty" jsonschema:"the value the identity provider must put in the ID-JAG aud claim: this shared MCP sign-in's issuer URL"`
 
 	// AudienceNote explains a missing Audience.
 	AudienceNote string `json:"audience_note,omitempty"`
@@ -467,7 +467,7 @@ func inboundEMATrustOutput(previous string, provider InboundEMAIdentityProvider,
 		output.ReplacedRemoteSessionIssuerID = previous
 	}
 	if authserver.Mode(issuer.AuthorizationServerMode) != authserver.ModeShared {
-		output.Warnings = append(output.Warnings, "This issuer gives each MCP server its own authorization server, so ID-JAGs must name each server's URL as their audience, and Speakeasy may refuse an inbound-only trust on it. Prefer an issuer with a shared authorization server.")
+		output.Warnings = append(output.Warnings, "This issuer gives each MCP server its own authorization server, so ID-JAGs must name each server's URL as their audience, and Speakeasy may refuse an inbound-only trust on it. Prefer a shared MCP sign-in.")
 	}
 	return output
 }
@@ -646,9 +646,9 @@ func (s *InboundEMATrustService) issuerState(ctx context.Context, organizationID
 	}
 	switch {
 	case authserver.Mode(issuer.AuthorizationServerMode) != authserver.ModeShared:
-		state.AudienceNote = "This issuer gives each MCP server its own authorization server, so there is no single audience: each ID-JAG must name its MCP server's URL. Switch the issuer to a shared authorization server in the dashboard, or configure the identity provider for each MCP server."
+		state.AudienceNote = "This issuer gives each MCP server its own authorization server, so there is no single audience: each ID-JAG must name its MCP server's URL. Switch the issuer to a shared MCP sign-in in the dashboard, or configure the identity provider for each MCP server."
 	case issuer.IssuerURL == nil || *issuer.IssuerURL == "":
-		state.AudienceNote = "This issuer's shared authorization server is unavailable: " + conv.PtrValOr(issuer.AuthorizationServerUnavailableReason, "unknown") + "."
+		state.AudienceNote = "This shared MCP sign-in is unavailable: " + conv.PtrValOr(issuer.AuthorizationServerUnavailableReason, "unknown") + "."
 	default:
 		state.Audience = *issuer.IssuerURL
 	}
@@ -779,7 +779,7 @@ func inboundEMAManagementError(what string, err error) error {
 
 func inboundEMAReadNextStep(output GetInboundEMATrustOutput) string {
 	if len(output.Issuers) == 0 {
-		return "This organization has no organization-level MCP sign-in. Create one with a shared authorization server in the dashboard first."
+		return "This organization has no organization-level MCP sign-in. Create a shared MCP sign-in in the dashboard first."
 	}
 	var unread strings.Builder
 	for _, issuer := range output.Issuers {

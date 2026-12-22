@@ -92,9 +92,9 @@ type Service interface {
 	GetGlobalIssuerMigratePreflight(context.Context, *GetGlobalIssuerMigratePreflightPayload) (res *IssuerMigratePreflight, err error)
 	// Consolidate an organization- or project-level remote_session_issuer onto a
 	// global one: re-point every client from the source issuer onto the target,
-	// then soft-delete the source. Existing remote sessions are preserved, so no
-	// user re-authenticates. The source may belong to any organization; the target
-	// must be a global issuer. Both must agree on issuer (compared canonically),
+	// then soft-delete the source. Existing connections are preserved, so no user
+	// re-authenticates. The source may belong to any organization; the target must
+	// be a global issuer. Both must agree on issuer (compared canonically),
 	// token_endpoint, and authorization_endpoint. One source per call. Requires
 	// platform admin.
 	MigrateToGlobalIssuer(context.Context, *MigrateToGlobalIssuerPayload) (res *MigrateRemoteSessionIssuerResult, err error)

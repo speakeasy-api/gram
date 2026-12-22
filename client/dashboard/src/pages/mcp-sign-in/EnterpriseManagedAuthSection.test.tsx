@@ -46,7 +46,7 @@ vi.mock("@gram/client/react-query/organizationRemoteSessionIssuer.js", () => ({
 }));
 vi.mock("@/lib/authorization-servers/components/ProviderLink", () => ({
   IssuerLink: ({ issuer }: { issuer: { id: string; name: string } }) => (
-    <a href={`/remote-identity-providers/${issuer.id}`}>{issuer.name}</a>
+    <a href={`/authorization-servers/${issuer.id}`}>{issuer.name}</a>
   ),
 }));
 const ema = vi.hoisted(() => ({
@@ -196,7 +196,7 @@ describe("EnterpriseManagedAuthSection", () => {
     expect(screen.queryByRole("link", { name: "Okta connection" })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Login" }).getAttribute("href"),
-    ).toBe("/remote-identity-providers/remote-1");
+    ).toBe("/authorization-servers/remote-1");
   });
 
   it("treats a provider Okta's own setup created as Okta, whatever its domain", () => {

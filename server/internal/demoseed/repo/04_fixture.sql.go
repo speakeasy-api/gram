@@ -414,7 +414,7 @@ func (q *Queries) FixtureUpsertEnvironmentEntry(ctx context.Context, arg Fixture
 
 const fixtureUpsertForwardedHeader = `-- name: FixtureUpsertForwardedHeader :execrows
 INSERT INTO remote_mcp_server_headers (id, remote_mcp_server_id, name, description, is_required, is_secret, value_from_request_header)
-SELECT $1::uuid, r.id, $2::text, 'Your own upstream token, forwarded from this request header', TRUE, TRUE, $3::text
+SELECT $1::uuid, r.id, $2::text, 'Your own credential for the resource behind the MCP server, forwarded from this request header', TRUE, TRUE, $3::text
 FROM remote_mcp_servers r
 WHERE r.id = $4::uuid AND r.project_id = $5::uuid AND r.deleted IS FALSE
 ON CONFLICT (id) DO UPDATE

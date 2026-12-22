@@ -15,13 +15,13 @@ import {
 } from "./usersessionissuer.js";
 
 /**
- * Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared authorization server. Absent when the switch can go ahead.
+ * Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared MCP sign-in. Absent when the switch can go ahead.
  */
 export const UserSessionIssuerAuthorizationServerModeImpactUnavailableReason = {
   SharedUnavailable: "shared_unavailable",
 } as const;
 /**
- * Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared authorization server. Absent when the switch can go ahead.
+ * Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared MCP sign-in. Absent when the switch can go ahead.
  */
 export type UserSessionIssuerAuthorizationServerModeImpactUnavailableReason =
   OpenEnum<
@@ -33,11 +33,11 @@ export type UserSessionIssuerAuthorizationServerModeImpactUnavailableReason =
  */
 export type UserSessionIssuerAuthorizationServerModeImpact = {
   /**
-   * Where clients sign in after the switch, in the same terms. Empty when the shared authorization server could not be served, in which case the switch is refused.
+   * Where clients sign in after the switch, in the same terms. Empty when the shared MCP sign-in could not be served, in which case the switch is refused.
    */
   authorizationServerAfter: string;
   /**
-   * Where clients sign in now: the shared authorization server's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.
+   * Where clients sign in now: the shared MCP sign-in's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.
    */
   authorizationServerBefore: string;
   /**
@@ -57,7 +57,7 @@ export type UserSessionIssuerAuthorizationServerModeImpact = {
    */
   mcpServerCount: number;
   /**
-   * Live refreshable sessions minted by the shared authorization server, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.
+   * Live refreshable sessions minted by the shared MCP sign-in, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.
    */
   reauthorizationSessionCount: number;
   /**
@@ -65,7 +65,7 @@ export type UserSessionIssuerAuthorizationServerModeImpact = {
    */
   servesOrganizationGateway: boolean;
   /**
-   * Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared authorization server. Absent when the switch can go ahead.
+   * Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared MCP sign-in. Absent when the switch can go ahead.
    */
   unavailableReason?:
     | UserSessionIssuerAuthorizationServerModeImpactUnavailableReason

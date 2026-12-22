@@ -7,8 +7,8 @@
 
 package types
 
-// The shared authorization server of an MCP sign-in, which an external
-// platform exchanges its workload token at.
+// A shared MCP sign-in, which an external platform exchanges its workload
+// token at.
 type WorkloadTokenEndpoint struct {
 	// The MCP sign-in id.
 	UserSessionIssuerID string

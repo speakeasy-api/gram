@@ -12172,7 +12172,7 @@ paths:
                 type: cursor
     /admin/remote-session-issuers.migrateToGlobalIssuer:
         post:
-            description: 'Consolidate an organization- or project-level remote_session_issuer onto a global one: re-point every client from the source issuer onto the target, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. The source may belong to any organization; the target must be a global issuer. Both must agree on issuer (compared canonically), token_endpoint, and authorization_endpoint. One source per call. Requires platform admin.'
+            description: 'Consolidate an organization- or project-level remote_session_issuer onto a global one: re-point every client from the source issuer onto the target, then soft-delete the source. Existing connections are preserved, so no user re-authenticates. The source may belong to any organization; the target must be a global issuer. Both must agree on issuer (compared canonically), token_endpoint, and authorization_endpoint. One source per call. Requires platform admin.'
             operationId: adminMigrateToGlobalIssuer
             requestBody:
                 content:
@@ -20834,7 +20834,7 @@ paths:
                 name: GlobalRemoteSessionIssuers
     /rpc/adminRemoteSessions.migrateToGlobalIssuer:
         post:
-            description: 'Consolidate an organization- or project-level remote_session_issuer onto a global one: re-point every client from the source issuer onto the target, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. The source may belong to any organization; the target must be a global issuer. Both must agree on issuer (compared canonically), token_endpoint, and authorization_endpoint. One source per call. Requires platform admin.'
+            description: 'Consolidate an organization- or project-level remote_session_issuer onto a global one: re-point every client from the source issuer onto the target, then soft-delete the source. Existing connections are preserved, so no user re-authenticates. The source may belong to any organization; the target must be a global issuer. Both must agree on issuer (compared canonically), token_endpoint, and authorization_endpoint. One source per call. Requires platform admin.'
             operationId: migrateToGlobalRemoteSessionIssuer
             parameters:
                 - allowEmptyValue: true
@@ -60619,7 +60619,7 @@ paths:
                 name: RemoveOrganizationRemoteSessionClientFromMcpServer
     /rpc/organizationRemoteSessionClients.rotate:
         post:
-            description: Re-register a dynamically registered remote_session_client with its issuer in place, replacing the client_id and secret while keeping the row's id, issuer bindings, MCP server attachments, and key set links. Every remote session minted against the old client_id is revoked, so users reconnect once. Use when the issuer reports the registration expired (upstream_rejected_at is set) or to rotate proactively. The replacement is registered at the registration_endpoint the client's issuer publishes, so the issuer must publish one. Requires org:admin.
+            description: Re-register a dynamically registered remote_session_client with its issuer in place, replacing the client_id and secret while keeping the row's id, issuer bindings, MCP server attachments, and key set links. Every connection made through the old client_id is revoked, so users reconnect once. Use when the issuer reports the registration expired (upstream_rejected_at is set) or to rotate proactively. The replacement is registered at the registration_endpoint the client's issuer publishes, so the issuer must publish one. Requires org:admin.
             operationId: rotateOrganizationRemoteSessionClient
             parameters:
                 - allowEmptyValue: true
@@ -61701,7 +61701,7 @@ paths:
                 name: OrganizationRemoteSessionIssuerEMAServices
     /rpc/organizationRemoteSessionIssuers.migrate:
         post:
-            description: 'Consolidate two remote_session_issuers that point at the same Authorization Server: re-point every client from the source issuer onto the target issuer, then soft-delete the source. Existing remote sessions are preserved, so no user re-authenticates. Both issuers must belong to the caller''s organization and agree on issuer, token_endpoint, and authorization_endpoint. The issuer identifier is compared canonically, so two spellings differing only by a trailing slash or an explicit default port count as the same Authorization Server; the two endpoints are compared literally. The target may not be narrower in scope than the source: a project-specific issuer may migrate onto an issuer in the same project or onto an organization-level issuer, and an organization-level issuer may migrate onto another organization-level issuer. Requires org:admin.'
+            description: 'Consolidate two remote_session_issuers that point at the same Authorization Server: re-point every client from the source issuer onto the target issuer, then soft-delete the source. Existing connections are preserved, so no user re-authenticates. Both issuers must belong to the caller''s organization and agree on issuer, token_endpoint, and authorization_endpoint. The issuer identifier is compared canonically, so two spellings differing only by a trailing slash or an explicit default port count as the same Authorization Server; the two endpoints are compared literally. The target may not be narrower in scope than the source: a project-specific issuer may migrate onto an issuer in the same project or onto an organization-level issuer, and an organization-level issuer may migrate onto another organization-level issuer. Requires org:admin.'
             operationId: migrateOrganizationRemoteSessionIssuer
             parameters:
                 - allowEmptyValue: true
@@ -64053,7 +64053,7 @@ paths:
                 name: MoveOrganizationUserSessionIssuer
     /rpc/organizationUserSessionIssuers.setAuthenticationHost:
         post:
-            description: Move a user_session_issuer in the caller's organization onto or off the deployment's authentication host. A shared authorization server with a pinned issuer URL is re-pinned to the matching host, so its issuer URL and token endpoint change; other issuers announce their authorization servers on the new host. Clients and anything configured with the previous URLs must be updated. Refused when the deployment has no authentication host, and for issuers managed by Speakeasy. Requires org:admin.
+            description: Move a user_session_issuer in the caller's organization onto or off the deployment's authentication host. A shared MCP sign-in with a pinned issuer URL is re-pinned to the matching host, so its issuer URL and token endpoint change; other issuers announce their authorization servers on the new host. Clients and anything configured with the previous URLs must be updated. Refused when the deployment has no authentication host, and for issuers managed by Speakeasy. Requires org:admin.
             operationId: setOrganizationUserSessionIssuerAuthenticationHost
             parameters:
                 - allowEmptyValue: true
@@ -64140,7 +64140,7 @@ paths:
                 name: SetOrganizationUserSessionIssuerAuthenticationHost
     /rpc/organizationUserSessionIssuers.setAuthorizationServerMode:
         post:
-            description: 'Switch a user_session_issuer in the caller''s organization between per-endpoint (''endpoint'') and shared (''shared'') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared authorization server: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared authorization server could not be served. Requires org:admin.'
+            description: 'Switch a user_session_issuer in the caller''s organization between per-endpoint (''endpoint'') and shared (''shared'') authorization servers. Every attached MCP server then directs clients to the new authorization server, so anything configured with the previous one, such as an identity provider, must be updated. Leaving shared mode stops the shared MCP sign-in: sessions it minted can no longer be refreshed, and workload sessions and token exchanges that need it are refused. Per-endpoint authorization servers keep serving in either mode, so entering shared mode keeps existing sessions. A pinned issuer URL is kept, so returning to shared mode restores it. Refused when the shared MCP sign-in could not be served. Requires org:admin.'
             operationId: setOrganizationUserSessionIssuerAuthorizationServerMode
             parameters:
                 - allowEmptyValue: true
@@ -73074,7 +73074,7 @@ paths:
             description: |-
                 Get a remote_session_issuer by id, by slug, or by an Authorization Server's issuer URL. Provide exactly one.
 
-                Looking up by issuer is how an automatic setup flow decides whether an Authorization Server already has an identity provider before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.
+                Looking up by issuer is how an automatic setup flow decides whether an Authorization Server is already set up before creating one: a 404 means nothing describes that URL yet, so create it. Unlike id and slug, which address at most one record, several issuers may legitimately describe the same URL — a project may keep its own alongside one inherited from its organization or from the platform catalog. This returns the one this project would use, preferring project over organization over platform and, within a tier, the oldest.
 
                 The issuer URL is canonicalized before matching: scheme and host are lowercased, the scheme's default port is dropped, and trailing slashes are stripped. http and https are deliberately NOT equated, path case is significant, and a URL carrying a query or fragment is rejected (RFC 8414 forbids both on issuer identifiers). Canonicalization applies to the supplied URL only, never to stored values, so an issuer recorded with an unusual spelling may not be found and a duplicate is created instead, which is the safe direction to fail.
             operationId: getRemoteSessionIssuer
@@ -73662,7 +73662,7 @@ paths:
                 name: UpdateRemoteSessionIssuer
     /rpc/remoteSessions.attachBinding:
         post:
-            description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
+            description: Manage exact connection attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
             operationId: attachBinding
             parameters:
                 - allowEmptyValue: true
@@ -74256,7 +74256,7 @@ paths:
                 name: RemoteSessionsCount
     /rpc/remoteSessions.detachBinding:
         post:
-            description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
+            description: Manage exact connection attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
             operationId: detachBinding
             parameters:
                 - allowEmptyValue: true
@@ -74747,7 +74747,7 @@ paths:
                 name: RemoteSessions
     /rpc/remoteSessions.listBindings:
         get:
-            description: Manage exact remote session attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
+            description: Manage exact connection attachments for an agent. Reads require agent authorization or write permission. Changes require an ordinary human session and agent write permission. Attachment requires ownership of the connection; editors can remove any assignment. Never returns credentials.
             operationId: listBindings
             parameters:
                 - allowEmptyValue: true
@@ -101239,7 +101239,7 @@ paths:
                 name: UserSessionFacets
     /rpc/userSessions.mint:
         post:
-            description: 'Mint a user_session on behalf of the authenticated dashboard user, bound to an issuer-gated audience: an MCP server, a meta MCP server, or a legacy toolset without an mcp_servers wrapper. Exactly one of toolset_id, mcp_server_id, or meta_mcp_server_id must be provided. The minted JWT matches the shape /token would emit after a successful OAuth dance, so the runtime MCP gateway validates it through the same path as a real MCP client''s bearer.'
+            description: 'Mint an MCP session (a user_session) on behalf of the authenticated dashboard user, bound to an issuer-gated audience: an MCP server, a meta MCP server, or a legacy toolset without an mcp_servers wrapper. Exactly one of toolset_id, mcp_server_id, or meta_mcp_server_id must be provided. The minted JWT matches the shape /token would emit after a successful OAuth dance, so the runtime MCP gateway validates it through the same path as a real MCP client''s bearer.'
             operationId: mintUserSession
             parameters:
                 - allowEmptyValue: true
@@ -103112,7 +103112,7 @@ paths:
                 name: WorkloadPlatforms
     /rpc/workloadIdentities.listTokenEndpoints:
         get:
-            description: 'List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared authorization server for are left out. Requires workload:read.'
+            description: 'List the token endpoints an external platform can be pointed at: one per MCP sign-in in shared mode, at the organization level and in each project, with the issuer it serves. Issuers this deployment does not serve a shared MCP sign-in for are left out. Requires workload:read.'
             operationId: listWorkloadTokenEndpoints
             parameters:
                 - allowEmptyValue: true
@@ -108205,7 +108205,7 @@ components:
                     description: The MCP sign-in ID.
                 issuer_url_pinned:
                     type: boolean
-                    description: Whether a shared authorization server's issuer URL is pinned, so it stays the same if the deployment's hosts change.
+                    description: Whether a shared MCP sign-in's issuer URL is pinned, so it stays the same if the deployment's hosts change.
                 other_servers_using_issuer:
                     type: array
                     items:
@@ -117982,7 +117982,7 @@ components:
                     maximum: 2.562047e+06
                 session_inactivity_timeout_seconds:
                     type: integer
-                    description: End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating an organization issuer requires org:admin.
+                    description: End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating an organization issuer requires org:admin.
                     example: 604800
                     format: int64
                     minimum: 0
@@ -119276,7 +119276,7 @@ components:
                     maximum: 2.562047e+06
                 session_inactivity_timeout_seconds:
                     type: integer
-                    description: End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Without org:admin, a project issuer may have an inactivity timeout of at most 604800 seconds (1 week) with a maximum of at most 1080 hours (45 days), or no inactivity timeout with a maximum of at most 336 hours (14 days).
+                    description: End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Without org:admin, a project issuer may have an inactivity timeout of at most 604800 seconds (1 week) with a maximum of at most 1080 hours (45 days), or no inactivity timeout with a maximum of at most 336 hours (14 days).
                     example: 604800
                     format: int64
                     minimum: 0
@@ -133909,7 +133909,7 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/UserSessionIssuerFieldMismatch'
-                    description: 'Configuration differences that do not block the migration. The target''s values become authoritative for future authorization; existing sessions and refresh tokens are unaffected. Besides the issuer settings, this reports authorization_server_mode, use_authentication_host, and issuer_url (the shared authorization server''s issuer identifier, empty when not served) whenever they differ: repointed MCP servers then direct clients to a different authorization server, so anything configured with the source''s values, such as an identity provider or a federated platform, must be updated.'
+                    description: 'Configuration differences that do not block the migration. The target''s values become authoritative for future authorization; existing sessions and refresh tokens are unaffected. Besides the issuer settings, this reports authorization_server_mode, use_authentication_host, and issuer_url (the shared MCP sign-in''s issuer identifier, empty when not served) whenever they differ: repointed MCP servers then direct clients to a different authorization server, so anything configured with the source''s values, such as an identity provider or a federated platform, must be updated.'
                 warnings_fingerprint:
                     type: string
                     description: Stable fingerprint of the current warnings, server impacts, and dropped client links. Empty when there are none; otherwise pass this exact value to migrateIssuer to confirm them. Counts that change on their own, such as unscoped_session_count, are not part of it.
@@ -134892,7 +134892,7 @@ components:
                     description: 'The name the server reports for itself in the MCP handshake: its title, or its name when it has no title. Present only when outcome is mcp_available and the server reports one.'
                 sign_in_setup:
                     type: string
-                    description: 'How Speakeasy can register as a client with the server''s sign-in provider. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider''s metadata could not be read).'
+                    description: 'How Speakeasy can register as a client with the server''s Authorization Server. Present only when authentication is required and the challenge advertised protected resource metadata: dcr (dynamic client registration), cimd (client ID metadata document), manual (a client must be registered by hand), or unknown (the provider''s metadata could not be read).'
                     enum:
                         - dcr
                         - cimd
@@ -136245,7 +136245,7 @@ components:
             properties:
                 access_token:
                     type: string
-                    description: The raw gram_ API key, carrying the scope requested at authorize. Returned exactly once.
+                    description: The raw Speakeasy API key (gram_ prefix), not an OAuth access token, carrying the scope requested at authorize. Returned exactly once.
                 organization_id:
                     type: string
                     description: Organization ID the key was minted for.
@@ -136782,11 +136782,11 @@ components:
                     description: Explicit OAuth scopes the dance requests for this client. Null falls back to the issuer's scopes_supported.
                 session_inactivity_timeout_seconds:
                     type: integer
-                    description: Seconds without use after which a remote session obtained through this client ends. Absent when there is no inactivity limit.
+                    description: Seconds without use after which a connection made through this client ends. Absent when there is no inactivity limit.
                     format: int64
                 session_maximum_duration_seconds:
                     type: integer
-                    description: Seconds after authorization at which a remote session obtained through this client ends. Absent when there is no maximum.
+                    description: Seconds after authorization at which a connection made through this client ends. Absent when there is no maximum.
                     format: int64
                 token_endpoint_auth_audience_format:
                     type: string
@@ -141446,7 +141446,7 @@ components:
                     format: uuid
                 token_endpoint_auth_method:
                     type: string
-                    description: How the client authenticates at the provider token endpoint, or the preferred method for DCR.
+                    description: How the client authenticates at the Authorization Server's token endpoint, or the preferred method for DCR.
                     enum:
                         - client_secret_basic
                         - client_secret_post
@@ -147041,7 +147041,7 @@ components:
             properties:
                 access_token:
                     type: string
-                    description: The raw per-user API key (carries the `agent_user` scope). Returned exactly once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
+                    description: The raw per-user Speakeasy API key (carries the `agent_user` scope), not an OAuth access token. Returned exactly once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
                 expires_in:
                     type: integer
                     description: Always zero. The minted key has no expiry (api_keys has no TTL).
@@ -150597,7 +150597,7 @@ components:
                     maximum: 2.562047e+06
                 session_inactivity_timeout_seconds:
                     type: integer
-                    description: 'End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
+                    description: 'End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
                     example: 604800
                     format: int64
                     minimum: 0
@@ -150802,7 +150802,7 @@ components:
                     maxLength: 512
                 client_id:
                     type: string
-                    description: Correct the client_id registered with the issuer. Refused for Client ID Metadata Document (CIMD) clients and clients managed by an identity provider connection. A changed value revokes every remote session obtained through the client, so each user must reconnect. Omit to leave unchanged.
+                    description: Correct the client_id registered with the issuer. Refused for Client ID Metadata Document (CIMD) clients and clients managed by an identity provider connection. A changed value revokes every connection made through the client, so each user must reconnect. Omit to leave unchanged.
                     minLength: 1
                 client_secret:
                     type: string
@@ -150820,7 +150820,7 @@ components:
                     format: uuid
                 legacy_callback_url:
                     type: boolean
-                    description: Platform admins only. Set true to run the client in compatibility mode with the legacy callback URL, or false to migrate it to the current callback URL once that URL is registered with the identity provider. Omit to leave unchanged.
+                    description: Platform admins only. Set true to run the client in compatibility mode with the legacy callback URL, or false to migrate it to the current callback URL once that URL is registered with the Authorization Server. Omit to leave unchanged.
                 scope:
                     type: array
                     items:
@@ -150830,14 +150830,14 @@ components:
                     description: Replace the explicit OAuth scopes for this client. Omit to leave unchanged.
                 session_inactivity_timeout_seconds:
                     type: integer
-                    description: 'End a remote session obtained through this client after this many seconds without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
+                    description: 'End a connection made through this client after this many seconds without use. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
                     example: 604800
                     format: int64
                     minimum: 0
                     maximum: 2.147483647e+09
                 session_maximum_duration_seconds:
                     type: integer
-                    description: 'End a remote session obtained through this client this many seconds after it was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
+                    description: 'End a connection made through this client this many seconds after it was authorized. At least 3600 (1 hour). Pass 0 to remove the limit. Changing it requires org:admin. Omit to leave unchanged. Raising or removing a limit does not revive a session it has already ended: that session is revoked and its user reconnects.'
                     example: 2592000
                     format: int64
                     minimum: 0
@@ -151802,7 +151802,7 @@ components:
                     maximum: 2.562047e+06
                 session_inactivity_timeout_seconds:
                     type: integer
-                    description: 'End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
+                    description: 'End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Pass 0 to remove the inactivity timeout. Changing it requires org:admin. Omit to leave unchanged. New sign-ins take the new value. A session already signed in keeps the timeout it started with, shortened to a tighter new value from its next refresh: a longer or removed timeout applies only to new sign-ins, and a session that started without a timeout never gains one.'
                     example: 604800
                     format: int64
                     minimum: 0
@@ -152635,7 +152635,7 @@ components:
                         - shared
                 authorization_server_unavailable_reason:
                     type: string
-                    description: 'Why a shared issuer''s authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL is not this issuer''s shared authorization server (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.'
+                    description: 'Why a shared issuer''s authorization server is not served, so its MCP servers fall back to per-endpoint authorization servers: the pinned issuer URL does not belong to this shared MCP sign-in (pinned_issuer_url_invalid), or it is on a host this deployment does not serve (host_not_served). Absent otherwise.'
                     enum:
                         - pinned_issuer_url_invalid
                         - host_not_served
@@ -152662,10 +152662,10 @@ components:
                     format: uuid
                 issuer_url:
                     type: string
-                    description: The RFC 8414 issuer identifier of the issuer's shared authorization server. Present only for a shared issuer whose authorization server this deployment serves.
+                    description: The RFC 8414 issuer identifier of this shared MCP sign-in. Present only for a shared issuer whose authorization server this deployment serves.
                 issuer_url_pinned:
                     type: boolean
-                    description: Whether the shared authorization server's issuer URL was fixed when the issuer was set up, so it stays the same if the deployment's hosts change. An unpinned shared issuer derives its issuer URL from the deployment's current hosts, so a host change also changes the values configured on other platforms. Always false outside shared mode.
+                    description: Whether the shared MCP sign-in's issuer URL was fixed when the issuer was set up, so it stays the same if the deployment's hosts change. An unpinned shared issuer derives its issuer URL from the deployment's current hosts, so a host change also changes the values configured on other platforms. Always false outside shared mode.
                 organization_id:
                     type: string
                     description: The owning organization id.
@@ -152693,7 +152693,7 @@ components:
                     description: Issuer slug. Unique for project-owned issuers; organization-owned issuer slugs may repeat.
                 token_endpoint:
                     type: string
-                    description: The token endpoint of the issuer's shared authorization server. Present exactly when issuer_url is.
+                    description: The token endpoint of this shared MCP sign-in. Present exactly when issuer_url is.
                 trusted_remote_session_client_id:
                     type: string
                     description: The organization-level remote_session_client Speakeasy uses with the trusted issuer. Absent when enterprise-managed authorization is disabled.
@@ -152729,7 +152729,7 @@ components:
             properties:
                 authorization_server_changes:
                     type: boolean
-                    description: 'True when the authorization server the server advertises to clients changes: its own per-server authorization server, a shared authorization server''s issuer URL, or none. Anything configured with the current authorization server, such as an identity provider or a federated platform, must be updated.'
+                    description: 'True when the authorization server the server advertises to clients changes: its own per-server authorization server, a shared MCP sign-in''s issuer URL, or none. Anything configured with the current authorization server, such as an identity provider or a federated platform, must be updated.'
                 candidate_issuer:
                     $ref: '#/components/schemas/UserSessionIssuer'
                 current_issuer:
@@ -152749,7 +152749,7 @@ components:
                     description: Where clients sign in after the move, in the same terms.
                 authorization_server_before:
                     type: string
-                    description: 'Where clients sign in now: the shared authorization server''s issuer URL, or the origin that announces each MCP server''s own authorization server. Empty for a shared issuer this deployment does not serve.'
+                    description: 'Where clients sign in now: the shared MCP sign-in''s issuer URL, or the origin that announces each MCP server''s own authorization server. Empty for a shared issuer this deployment does not serve.'
                 changes:
                     type: boolean
                     description: Whether the move changes where clients sign in. False when the issuer is already where it would move.
@@ -152771,10 +152771,10 @@ components:
             properties:
                 authorization_server_after:
                     type: string
-                    description: Where clients sign in after the switch, in the same terms. Empty when the shared authorization server could not be served, in which case the switch is refused.
+                    description: Where clients sign in after the switch, in the same terms. Empty when the shared MCP sign-in could not be served, in which case the switch is refused.
                 authorization_server_before:
                     type: string
-                    description: 'Where clients sign in now: the shared authorization server''s issuer URL, or the origin that announces each MCP server''s own authorization server. Empty for a shared issuer this deployment does not serve.'
+                    description: 'Where clients sign in now: the shared MCP sign-in''s issuer URL, or the origin that announces each MCP server''s own authorization server. Empty for a shared issuer this deployment does not serve.'
                 changes:
                     type: boolean
                     description: Whether the switch changes the issuer's mode. False when it is already in that mode.
@@ -152789,14 +152789,14 @@ components:
                     format: int64
                 reauthorization_session_count:
                     type: integer
-                    description: 'Live refreshable sessions minted by the shared authorization server, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.'
+                    description: 'Live refreshable sessions minted by the shared MCP sign-in, other than workload sessions. Leaving shared mode stops that server, so these must sign in again once their access expires. Zero when entering shared mode: per-endpoint sessions keep refreshing.'
                     format: int64
                 serves_organization_gateway:
                     type: boolean
                     description: Whether the issuer is the one the organization's Project Gateway signs clients in with. The gateway's sign-in address changes with it, and Kit runtime assistants need it in shared mode.
                 unavailable_reason:
                     type: string
-                    description: 'Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared authorization server. Absent when the switch can go ahead.'
+                    description: 'Why the switch would be refused, when it would be: shared_unavailable when this deployment cannot serve its shared MCP sign-in. Absent when the switch can go ahead.'
                     enum:
                         - shared_unavailable
             description: What switching a user_session_issuer between per-endpoint and shared authorization servers changes for its clients.
@@ -154133,7 +154133,7 @@ components:
                 user_session_issuer_slug:
                     type: string
                     description: The MCP sign-in slug.
-            description: The shared authorization server of an MCP sign-in, which an external platform exchanges its workload token at.
+            description: A shared MCP sign-in, which an external platform exchanges its workload token at.
             required:
                 - user_session_issuer_id
                 - user_session_issuer_slug
@@ -154346,7 +154346,7 @@ tags:
     - name: templates
       description: Manages re-usable prompt templates for a project.
     - name: tokenExchange
-      description: 'Device-agent token exchange: trade an org-scoped install credential (an API key with the ''agent'' scope) plus a vouched user email for a long-lived, per-user API key scoped for the device agent.'
+      description: 'Device-agent credential exchange (not OAuth token exchange): trade an org-scoped install credential (an API key with the ''agent'' scope) plus a vouched user email for a long-lived, per-user API key scoped for the device agent.'
     - name: tools
       description: Dashboard API for interacting with tools.
     - name: toolsets

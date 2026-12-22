@@ -1,11 +1,11 @@
-# Handover: RSI/RSC configuration for toolset-based MCP servers
+# Handover: outbound session issuer and client configuration for toolset-based MCP servers
 
 Branch: `walker/toolset-remote-session-config` (off `origin/main`, uncommitted working tree).
 Status: implementation complete, all checks green, manual browser verification done except one edge (see "Remaining work").
 
 ## Goal
 
-Bring the remote-MCP-server identity-provider configuration (inbound session issuer + outbound session issuer/client, the "sheet" flow) to toolset/catalog-based MCP servers on the old toolset detail page. Motivation: USI/RSI/RSC is the target auth direction for all server kinds, and today a toolset that gets a USI wired via the one-shot `WireUserSessionIssuerModal` has no UI to tweak or manage it afterwards.
+Bring the remote MCP server authentication configuration (inbound session issuer + outbound session issuer/client, the "sheet" flow) to toolset/catalog-based MCP servers on the old toolset detail page. Abbreviations in the rest of this doc: USI is an inbound session issuer (MCP sign-in, `user_session_issuers`), RSI an outbound session issuer (Authorization Server, `remote_session_issuers`), and RSC an outbound session client (Client, `remote_session_clients`). Motivation: USI/RSI/RSC is the target auth direction for all server kinds, and today a toolset that gets a USI wired via the one-shot `WireUserSessionIssuerModal` has no UI to tweak or manage it afterwards.
 
 ## Agreed design decisions (from spec interview, 2026-07-08)
 
@@ -15,7 +15,7 @@ Bring the remote-MCP-server identity-provider configuration (inbound session iss
    - USI wired: shared manage surface only, even if inert legacy config remains (`manage`).
    - Legacy OAuth configured, unwired: legacy UI plus a convert path (`legacy`). Proxy/gram paradigms convert via the existing wire modal; external OAuth converts via the attach sheet with the issuer URL prefilled from the stored RFC 8414 metadata.
    - Nothing configured: shared attach surface only, legacy wizard unreachable (`attach`).
-4. No full USI unlink anywhere. Once wired, the link is permanent; only the RSI/RSC layer is tweakable (add/edit/remove identity providers).
+4. No full USI unlink anywhere. Once wired, the link is permanent; only the RSI/RSC layer is tweakable (add/edit/remove outbound session issuers, shown as Authorization Servers).
 5. Convert leaves legacy config in the DB inert (wire-modal precedent). No `removeOAuthServer` call.
 6. The matrix is enabled for every user.
 
@@ -26,7 +26,7 @@ New files:
 - `x/tabs/settings/sections/authentication/authTarget.ts`: `AuthTarget` type plus `useMcpServerAuthTarget` and `useToolsetAuthTarget` hooks. Each supplies `slug`, `userSessionIssuerId`, optional `remoteMcpServerId` (probe seed, undefined for toolsets so the RFC 9728 probe stays idle), `linkUserSessionIssuer`, and `invalidate`.
 - `toolsetAuthSurface.ts`: pure matrix logic. `getOAuthParadigm` (moved out of MCPEnvironmentSettings), `toolsetAuthSurface`, and `externalOauthIssuerUrl`.
 - `toolsetAuthSurface.test.ts`: 13 unit tests, all passing.
-- `ToolsetAuthenticationSection.tsx`: toolset-page chrome. `ToolsetAuthenticationSection` renders a PageSection "Authentication" wrapping `AuthenticationSectionBody`, plus a PageSection "User sessions" wrapping `UserSessionsList` when wired. `ConvertToUserSessionsButton` is the external-OAuth convert entry (opens the attach sheet with `userSessionIssuer={null}` and all project issuers selectable).
+- `ToolsetAuthenticationSection.tsx`: toolset-page chrome. `ToolsetAuthenticationSection` renders a PageSection "Authentication" wrapping `AuthenticationSectionBody`, plus a PageSection "MCP Sessions" wrapping `UserSessionsList` when wired. `ConvertToUserSessionsButton` is the external-OAuth convert entry (opens the attach sheet with `userSessionIssuer={null}` and all project issuers selectable).
 
 Modified files:
 
@@ -43,8 +43,8 @@ Untouched on purpose: `WireUserSessionIssuerModal` and its machine, `ModifyRemot
 - `pnpm -F dashboard type-check`, `pnpm -F dashboard lint`: green.
 - `pnpm -F dashboard test toolsetAuthSurface`: 13/13 pass. The full suite has 53 failures in 7 files, but the identical failures exist on clean main (verified by stashing and rerunning), so they are pre-existing.
 - Browser against local stack (dashboard at https://localhost:5173, note HTTPS):
-  - Remote server regression: `/mcp/x/r-linear-9e27/settings#authentication` renders exactly as before (session duration, issuer row with Edit/Delete, user sessions panel).
-  - Manage surface: `/mcp/linear#authentication` (toolset with USI wired) shows Authentication + User sessions sections, attach sheet opens.
+  - Remote server regression: `/mcp/x/r-linear-9e27/settings#authentication` renders exactly as before (session duration, issuer row with Edit/Delete, MCP Sessions panel).
+  - Manage surface: `/mcp/linear#authentication` (toolset with USI wired) shows Authentication + MCP Sessions sections, attach sheet opens.
   - Attach surface: `/mcp/jamf#authentication` (unconfigured toolset) shows the "No authentication configured" empty state with Configure Manually (Use Discovered disabled since no probe), no sessions section, no legacy wizard.
   - No console errors.
 

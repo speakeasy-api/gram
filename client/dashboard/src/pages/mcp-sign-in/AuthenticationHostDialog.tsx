@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { invalidateIssuers } from "./invalidateIssuers";
 
 /**
- * Confirms moving an authorization server onto or off the deployment's
+ * Confirms moving an MCP sign-in onto or off the deployment's
  * authentication host. Where clients sign in changes, so the server's preview
  * names the address before and after, and anything set up with the current
  * one must be updated.

@@ -22,8 +22,8 @@ describe("useNavArea", () => {
     "/org/projects/proj/identities",
     "/org/projects/proj/identities/user%3A1/overview",
     "/org/projects/proj/agent-management",
-    "/org/projects/proj/mcp-sessions",
-    "/org/projects/proj/remote-identity-providers/provider/clients/client/sessions",
+    "/org/projects/proj/mcp-sign-in",
+    "/org/projects/proj/authorization-servers/provider/clients/client/sessions",
   ])("puts %s in Identity", (path) => {
     expect(areaAt(path)).toBe("Identity");
   });

@@ -68,7 +68,7 @@ import { RoleTemplatePicker } from "./RoleTemplatePicker";
 import { roleTemplates, type RoleTemplate } from "./roleTemplates";
 import { useOrgMcpServers } from "./useOrgMcpServers";
 
-const CREDENTIALS_SECTION_ID = "role-upstream-credentials";
+const CREDENTIALS_SECTION_ID = "role-credentials";
 import type {
   RoleGrant as SdkRoleGrant,
   Scope,

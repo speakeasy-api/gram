@@ -72,7 +72,7 @@ type PersonMCPConnection struct {
 	Failing                []ConnectionFailing `json:"failing"`
 	// UpstreamHost is the provider's host, for people who read every connection log.
 	UpstreamHost string `json:"upstream_host,omitempty"`
-	// SignInProvider names the sign-in provider on the latest attempt's ending, for people who read every connection log.
+	// SignInProvider names the Authorization Server on the latest attempt's ending, for people who read every connection log.
 	SignInProvider string `json:"sign_in_provider,omitempty"`
 }
 

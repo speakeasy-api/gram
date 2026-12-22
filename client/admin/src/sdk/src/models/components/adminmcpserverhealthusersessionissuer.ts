@@ -129,7 +129,7 @@ export type AdminMcpServerHealthUserSessionIssuer = {
    */
   id: string;
   /**
-   * Whether a shared authorization server's issuer URL is pinned, so it stays the same if the deployment's hosts change.
+   * Whether a shared MCP sign-in's issuer URL is pinned, so it stays the same if the deployment's hosts change.
    */
   issuerUrlPinned: boolean;
   /**

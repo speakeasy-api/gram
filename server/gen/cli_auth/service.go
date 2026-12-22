@@ -106,8 +106,8 @@ type RedeemPayload struct {
 
 // RedeemResult is the result type of the cliAuth service redeem method.
 type RedeemResult struct {
-	// The raw gram_ API key, carrying the scope requested at authorize. Returned
-	// exactly once.
+	// The raw Speakeasy API key (gram_ prefix), not an OAuth access token,
+	// carrying the scope requested at authorize. Returned exactly once.
 	AccessToken string
 	// Email of the user the key was minted for.
 	UserEmail string

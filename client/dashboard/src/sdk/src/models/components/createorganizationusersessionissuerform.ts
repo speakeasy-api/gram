@@ -35,7 +35,7 @@ export type CreateOrganizationUserSessionIssuerForm = {
    */
   sessionDurationHours: number;
   /**
-   * End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating an organization issuer requires org:admin.
+   * End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Creating an organization issuer requires org:admin.
    */
   sessionInactivityTimeoutSeconds?: number | undefined;
   /**

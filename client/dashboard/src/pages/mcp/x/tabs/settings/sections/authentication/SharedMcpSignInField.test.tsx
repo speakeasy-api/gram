@@ -2,7 +2,7 @@ import type { UserSessionIssuer } from "@gram/client/models/components/usersessi
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { SharedAuthorizationServerField } from "./SharedAuthorizationServerField";
+import { SharedMcpSignInField } from "./SharedMcpSignInField";
 
 function issuer(overrides: Partial<UserSessionIssuer>): UserSessionIssuer {
   return {
@@ -28,11 +28,11 @@ afterEach(() => {
   cleanup();
 });
 
-describe("SharedAuthorizationServerField", () => {
+describe("SharedMcpSignInField", () => {
   it("shows the values another platform needs", () => {
     render(
       <TooltipProvider>
-        <SharedAuthorizationServerField
+        <SharedMcpSignInField
           userSessionIssuer={issuer({
             issuerUrl: "https://app.example.com/oauth/usi/issuer-1",
             tokenEndpoint: "https://app.example.com/oauth/usi/issuer-1/token",
@@ -53,9 +53,9 @@ describe("SharedAuthorizationServerField", () => {
     ).toBeDefined();
   });
 
-  it("says when the shared authorization server is not served", () => {
+  it("says when the shared MCP sign-in is not served", () => {
     render(
-      <SharedAuthorizationServerField
+      <SharedMcpSignInField
         userSessionIssuer={issuer({
           authorizationServerUnavailableReason: "host_not_served",
         })}
@@ -70,7 +70,7 @@ describe("SharedAuthorizationServerField", () => {
 
   it("stays out of the way for a per-server authorization server", () => {
     const { container } = render(
-      <SharedAuthorizationServerField
+      <SharedMcpSignInField
         userSessionIssuer={issuer({ authorizationServerMode: "endpoint" })}
         mcpUrl={undefined}
       />,
@@ -82,7 +82,7 @@ describe("SharedAuthorizationServerField", () => {
   it("leaves out the resource while the server's URL is unknown", () => {
     render(
       <TooltipProvider>
-        <SharedAuthorizationServerField
+        <SharedMcpSignInField
           userSessionIssuer={issuer({
             issuerUrl: "https://app.example.com/oauth/usi/issuer-1",
             tokenEndpoint: "https://app.example.com/oauth/usi/issuer-1/token",

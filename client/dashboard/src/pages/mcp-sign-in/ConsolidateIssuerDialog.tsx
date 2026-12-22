@@ -40,7 +40,7 @@ import {
 import { Skeleton } from "@/components/ui/Skeleton";
 
 /**
- * Consolidates one Speakeasy authorization server into another: its clients,
+ * Consolidates one MCP sign-in into another: its clients,
  * sessions, and MCP servers move to the target, and it is removed. The
  * server's preflight decides what blocks the move and which settings change;
  * confirming here confirms exactly those changes.

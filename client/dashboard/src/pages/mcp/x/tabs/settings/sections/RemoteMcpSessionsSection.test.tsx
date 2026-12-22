@@ -36,7 +36,7 @@ describe("RemoteMcpSessionsSection", () => {
     expect(screen.getByText("MCP sign-in")).toBeDefined();
     expect(screen.getByText("Used by this server")).toBeDefined();
     expect(screen.queryByText(/Sessions last/)).toBeNull();
-    expect(screen.queryByText("Shared authorization server")).toBeNull();
+    expect(screen.queryByText("Shared MCP sign-in")).toBeNull();
     expect(screen.queryByText("Session length")).toBeNull();
     expect(screen.queryByText("Client access")).toBeNull();
   });

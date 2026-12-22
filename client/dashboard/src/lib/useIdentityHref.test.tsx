@@ -33,7 +33,7 @@ function buildAt(
 describe("useIdentityHrefBuilder", () => {
   it("carries every window parameter onto the person's page, and nothing else", () => {
     const href = buildAt(
-      "/acme/mcp-sessions?range=custom&from=a&to=b&label=Last+quarter&other=x",
+      "/acme/mcp-sign-in?range=custom&from=a&to=b&label=Last+quarter&other=x",
     );
     expect(href({ userId: "user-1" })).toBe(
       "/acme/projects/default/identities/user%3Auser-1/overview?range=custom&from=a&to=b&label=Last+quarter",
@@ -41,7 +41,7 @@ describe("useIdentityHrefBuilder", () => {
   });
 
   it("opens the project the caller names rather than the request fallback", () => {
-    const href = buildAt("/acme/mcp-sessions", "access", "billing");
+    const href = buildAt("/acme/mcp-sign-in", "access", "billing");
     expect(href({ userId: "user-1" })).toBe(
       "/acme/projects/billing/identities/user%3Auser-1/access",
     );

@@ -27,7 +27,7 @@ type ReadScope struct {
 	// WholeOrganization reads every project and organization gateway instead of one project.
 	WholeOrganization bool
 
-	// IssuerID, when set, keeps one MCP authentication provider's failures, attributed as Connection Logs does.
+	// IssuerID, when set, keeps one MCP sign-in's (inbound session issuer's) failures, attributed as Connection Logs does.
 	IssuerID uuid.UUID
 
 	// IssuerServerIDs are the servers and gateways attached to IssuerID now.

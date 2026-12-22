@@ -1530,7 +1530,7 @@ func (s *Service) rotateRefreshToken(
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.SerializationFailure {
 			logOAuthClientCredentialEvent(ctx, logger, r, "oauth refresh_token request deferred", clientRow.ClientID, presentedAuthMethod, "refresh_token", "issuer_changed_during_rotation")
 			tracker.Continue()
-			return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "the identity provider changed during rotation; retry")
+			return true, writeTokenError(ctx, w, logger, http.StatusServiceUnavailable, "temporarily_unavailable", "the MCP sign-in changed during rotation; retry")
 		}
 		return true, oops.E(oops.CodeUnexpected, err, "lock MCP sign-in for refresh token rotation").LogError(ctx, logger)
 	}
@@ -1826,7 +1826,7 @@ func (s *Service) rotateRefreshToken(
 }
 
 // refreshNeedsUpstreamReconnect reports whether a session's refresh should be
-// refused because a required upstream outbound session needs reconnecting. A new
+// refused because a required outbound session needs reconnecting. A new
 // access token would only hit the same invalid_token from the MCP runtime,
 // while invalid_grant sends the client through the consent page that
 // reconnects the upstream. It fails open (meta MCP endpoints, check errors)

@@ -468,7 +468,7 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 	}
 	tunneledMcpServerID := normalizeOptionalTunnelBinding(payload.TunneledMcpServerID)
 	if tunneledMcpServerID != nil && !authCtx.IsAdmin {
-		return nil, oops.E(oops.CodeForbidden, nil, "changing an identity provider's MCP tunnel binding requires a platform admin").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeForbidden, nil, "changing an Authorization Server's MCP tunnel binding requires a platform admin").LogError(ctx, logger)
 	}
 
 	// An empty logo asset id stays legal: the update query reads it as the
@@ -1065,7 +1065,7 @@ func (s *Service) MoveIssuer(ctx context.Context, payload *orgissuersgen.MoveIss
 	// A tunnel binding is project-scoped, so the issuer cannot leave its
 	// project while bound. Checked after the re-read so it sees the locked row.
 	if existing.TunneledMcpServerID.Valid && (!projectID.Valid || existing.ProjectID.UUID != projectID.UUID) {
-		return nil, oops.E(oops.CodeConflict, nil, "clear the identity provider's MCP tunnel binding before moving it out of its project").LogError(ctx, logger)
+		return nil, oops.E(oops.CodeConflict, nil, "clear the Authorization Server's MCP tunnel binding before moving it out of its project").LogError(ctx, logger)
 	}
 
 	beforeView := mv.BuildRemoteSessionIssuerView(existing)

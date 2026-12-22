@@ -152,7 +152,7 @@ func supersedes(rc repo.OktaResourceConnection, result Result, startedAt time.Ti
 
 // applies reports whether result may be recorded on rc at all. invalid_target
 // for another audience does not establish that the confirmed connection is
-// missing. Compare the actual requested audience, not the downstream AS issuer.
+// missing. Compare the actual requested audience, not the outbound authorization server's issuer.
 func applies(rc repo.OktaResourceConnection, result Result, audience string) bool {
 	return result != ResultConnectionMissing || remotesessions.IssuerURLsEqual(rc.Audience, audience)
 }

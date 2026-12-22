@@ -59,7 +59,7 @@ func ProvisionNewOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogge
 
 	existing, err := upstreamclientsrepo.New(tx).ListOrganizationLevelUserSessionIssuerIDs(ctx, organizationID)
 	if err != nil {
-		return fmt.Errorf("list organization-level user session issuers: %w", err)
+		return fmt.Errorf("list organization-level inbound session issuers: %w", err)
 	}
 	if len(existing) > 0 {
 		return nil
@@ -79,7 +79,7 @@ func ProvisionNewOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogge
 		UseAuthenticationHost:           pgtype.Bool{Bool: false, Valid: true},
 	})
 	if err != nil {
-		return fmt.Errorf("create organization user session issuer: %w", err)
+		return fmt.Errorf("create organization inbound session issuer: %w", err)
 	}
 	if _, err := hosts.SharedAuthorizationServer(row); err != nil {
 		return fmt.Errorf("check shared authorization server: %w", err)
@@ -95,7 +95,7 @@ func ProvisionNewOrganizationIssuerTx(ctx context.Context, tx pgx.Tx, auditLogge
 		Slug:                           row.Slug,
 		UserSessionIssuerSnapshotAfter: UserSessionIssuerView(row),
 	}); err != nil {
-		return fmt.Errorf("audit organization user session issuer creation: %w", err)
+		return fmt.Errorf("audit organization inbound session issuer creation: %w", err)
 	}
 
 	// Whether the organization has one organization-level issuer decides

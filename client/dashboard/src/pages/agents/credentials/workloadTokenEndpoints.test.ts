@@ -99,7 +99,7 @@ it("treats only cross-project endpoints as empty for inference without a contact
   expect(result.current.values).toBeUndefined();
   expect(result.current.endpointGroups).toEqual([]);
   expect(result.current.unavailableReason).toBe(
-    "No shared Speakeasy authorization server is available for this project or organization.",
+    "No shared MCP sign-in is available for this project or organization.",
   );
 });
 

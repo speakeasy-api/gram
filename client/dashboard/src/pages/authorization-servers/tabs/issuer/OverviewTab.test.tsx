@@ -51,7 +51,7 @@ describe("issuer overview scope fallback", () => {
   it("reads true as sending none", () => {
     render(<OverviewTab issuer={issuer(true)} />);
     expect(value("Scope fallback").textContent).toContain(
-      "Authorization server defaults",
+      "Authorization Server defaults",
     );
   });
 });

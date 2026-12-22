@@ -1710,23 +1710,19 @@ describe("Connecting a GKE cluster", () => {
 
     // Says plainly that the agent signs in through one shared server.
     expect(
-      await screen.findByText(
-        /signs in through a\s+shared authorization server/,
-      ),
+      await screen.findByText(/signs in through a\s+shared MCP sign-in/),
     ).toBeTruthy();
     expect(screen.getByText(/This is the only one available\./)).toBeTruthy();
     expect(screen.getByText("These servers aren't on shared")).toBeTruthy();
     expect(
-      screen.getByText(
-        "Uses its own sign-in, not a shared authorization server.",
-      ),
+      screen.getByText("Uses its own sign-in, not a shared MCP sign-in."),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
     ).toBe(true);
   });
 
-  it("says where the chosen shared authorization server is managed", async () => {
+  it("says where the chosen shared MCP sign-in is managed", async () => {
     mocks.platforms.mockReturnValue([gke]);
     mocks.tokenEndpoints.mockReturnValue([
       {
@@ -1763,22 +1759,16 @@ describe("Connecting a GKE cluster", () => {
       await screen.findByText(/None of this agent's servers use one yet/),
     ).toBeTruthy();
     expect(screen.queryByText(/most of this agent's servers/)).toBeNull();
-    // It is not on the Authorization Servers page, so the step points at the
-    // page that lists it, in the project that owns it.
-    expect(
-      screen.getByText(
-        /listed on the MCP Sign-in page, not on the Authorization/,
-      ),
-    ).toBeTruthy();
+    // The step links to the page that lists it, in the project that owns it.
     const link = screen.getByRole("link", {
       name: "Open assistant-shared in MCP Sign-in",
     });
     expect(link.getAttribute("href")).toBe(
-      "/acme/projects/project-two/mcp-sessions/usi_project/mcp-servers",
+      "/acme/projects/project-two/mcp-sign-in/usi_project/mcp-servers",
     );
   });
 
-  it("asks for a shared authorization server when there is none", async () => {
+  it("asks for a shared MCP sign-in when there is none", async () => {
     mocks.platforms.mockReturnValue([gke]);
     mocks.tokenEndpoints.mockReturnValue([]);
     mocks.mcpServers.mockResolvedValue({
@@ -1797,7 +1787,7 @@ describe("Connecting a GKE cluster", () => {
 
     expect(
       await screen.findByText(
-        "Set up a shared authorization server for this agent's servers, or remove the ones that sign people in, to continue.",
+        "Set up a shared MCP sign-in for this agent's servers, or remove the ones that sign people in, to continue.",
       ),
     ).toBeTruthy();
     // With none to choose, the step gives no reason to pick one.
@@ -1831,7 +1821,7 @@ describe("Connecting a GKE cluster", () => {
 
       expect(
         await screen.findByText(
-          "Checking which shared authorization server the servers use…",
+          "Checking which shared MCP sign-in the servers use…",
         ),
       ).toBeTruthy();
       expect(
@@ -1922,7 +1912,7 @@ describe("Connecting a GKE cluster", () => {
     await screen.findByRole("radio", { name: /GitHub Actions/, checked: true });
     expect(screen.queryByText(/These servers aren't on/)).toBeNull();
     // The device agent gets its own tokens, so no shared server is chosen.
-    expect(screen.queryByLabelText("Shared authorization server")).toBeNull();
+    expect(screen.queryByLabelText("Shared MCP sign-in")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -2024,7 +2014,7 @@ describe("Connecting a GKE cluster", () => {
     // Quoted, so nothing in a value is read as shell syntax.
     expect(text).toContain(`TOKEN_ENDPOINT='${sharedServer.tokenEndpoint}'`);
     expect(text).toContain(`MCP_URL='${serverUrl}'`);
-    // No resource: the shared authorization server then issues one token for
+    // No resource: the shared MCP sign-in then issues one token for
     // all of the agent's servers. Naming one would bind the token to it, and
     // the pod's identity token is accepted only once.
     expect(text).not.toContain("resource=");
@@ -2056,9 +2046,7 @@ describe("Connecting a GKE cluster", () => {
   it("says why the values are missing and which placeholders stand in", async () => {
     await reachPodStep();
 
-    expect(
-      screen.getByText(/usable shared Speakeasy authorization server/),
-    ).toBeTruthy();
+    expect(screen.getByText(/usable shared MCP sign-in/)).toBeTruthy();
     expect(document.body.textContent).toContain("audience: SPEAKEASY_AUDIENCE");
     expect(
       screen.getByText(/Until then, the snippet below shows/),
@@ -2068,9 +2056,7 @@ describe("Connecting a GKE cluster", () => {
     await screen.findByRole("heading", {
       name: "Exchange the token and call the server",
     });
-    expect(
-      screen.getByText(/usable shared Speakeasy authorization server/),
-    ).toBeTruthy();
+    expect(screen.getByText(/usable shared MCP sign-in/)).toBeTruthy();
     expect(document.body.textContent).toContain(
       "TOKEN_ENDPOINT='SPEAKEASY_TOKEN_ENDPOINT'",
     );
@@ -7988,7 +7974,7 @@ describe("Connecting a GitHub repository", () => {
     expect(await screen.findByText("CI tools")).toBeTruthy();
     expect(mocks.getPlugin).toHaveBeenCalledTimes(1);
     expect((await screen.findByText(/The job skips Billing/)).textContent).toBe(
-      "The job skips Billing: a job gets its token from a Speakeasy authorization server, and that server has none.",
+      "The job skips Billing: a job gets its token from a shared MCP sign-in, and that server has none.",
     );
     expect(
       await screen.findByText(/Release Bot cannot use Analytics,/),

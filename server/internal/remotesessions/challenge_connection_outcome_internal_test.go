@@ -74,13 +74,13 @@ func TestExchangeToBlockedAddressIsNotProviderFailure(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, page.Code, "the status is unchanged")
 	require.Contains(t, text, "because its sign-in address is a private or internal one that Speakeasy can't reach. This isn't something you did.")
 	require.Contains(t, text, "Ask your IT administrators to fix this server's sign-in address.")
-	require.Contains(t, html.UnescapeString(text), "Problem: The sign-in provider uses a private or internal address Speakeasy can't reach.", "Technical details name the problem")
+	require.Contains(t, html.UnescapeString(text), "Problem: The Authorization Server uses a private or internal address Speakeasy can't reach.", "Technical details name the problem")
 	require.NotContains(t, text, "isn't available right now")
 	require.NotContains(t, text, "idp.example.com isn't")
 
 	failure := exchangeFailure(t.Context(), testenv.NewLogger(t), err, false)
 	require.Equal(t, oops.CodeGatewayError, failure.Code, "the status is unchanged")
-	require.Equal(t, "token exchange failed: the sign-in provider uses a private or internal address Speakeasy can't reach. Ask your administrator to check the sign-in provider's address", failure.Error())
+	require.Equal(t, "token exchange failed: the Authorization Server uses a private or internal address Speakeasy can't reach. Ask your administrator to check the Authorization Server's address", failure.Error())
 }
 
 // A missing token endpoint reads the same plain words; only Technical details say it doesn't exist.
@@ -105,7 +105,7 @@ func TestExchangeToMissingAddressNamesItOnlyInTechnicalDetails(t *testing.T) {
 	text := html.UnescapeString(strings.Join(strings.Fields(page.Body.String()), " "))
 	require.Equal(t, http.StatusBadGateway, page.Code)
 	require.Contains(t, text, "because its sign-in address doesn't exist. This isn't something you did.")
-	require.Contains(t, text, "Problem: The sign-in provider's address doesn't exist.")
+	require.Contains(t, text, "Problem: The Authorization Server's address doesn't exist.")
 	require.NotContains(t, text, "private or internal")
 }
 
@@ -123,7 +123,7 @@ func TestExchangeWhoseLookupFailsStaysUnreachable(t *testing.T) {
 	_, err = manager.exchangeCode(t.Context(), policy.Client(), RemoteLoginState{TokenEndpoint: "https://token.example.invalid/token"}, TokenEndpointClientAuth{Method: TokenEndpointAuthMethodNone}, "", "code")
 	require.Error(t, err)
 	require.Equal(t, mcpconnectionattempts.CodeProviderUnreachable, exchangeHappened(err, false))
-	require.Equal(t, "token exchange with the identity provider failed: the identity provider could not be reached", exchangeFailure(t.Context(), testenv.NewLogger(t), err, false).Error())
+	require.Equal(t, "token exchange with the Authorization Server failed: the Authorization Server could not be reached", exchangeFailure(t.Context(), testenv.NewLogger(t), err, false).Error())
 }
 
 // A tunneled exchange dials our own gateway, so a refused address there is never the admin's.

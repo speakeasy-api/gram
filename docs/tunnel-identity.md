@@ -19,7 +19,7 @@ cause startup to fail. Locally, `./zero` (or `mise run zero:tunnel-identity`)
 writes a signing key pair to `mise.local.toml`, and `mise.toml` sets the local
 tunnel gateway as the issuer.
 
-The issuer and JWKS URL are independent of your server's OAuth provider and
+The issuer and JWKS URL are independent of your server's Authorization Server and
 custom domain. You do not need to configure a per-server assertion issuer in Speakeasy.
 
 ## Wire contract
@@ -66,7 +66,7 @@ old resource are not forwarded. Existing saved settings are unchanged by deploym
 
 Supported subjects are `user:<USER_ID>`, `api_key:<API_KEY_ID>` and
 `agent:<AGENT_ID>`. These are Speakeasy identifiers, not email
-addresses or upstream account IDs. API keys and agents are never identified as
+addresses or account IDs at an Authorization Server. API keys and agents are never identified as
 their human creator or owner. Human assertions also carry `email`; use the
 stable `sub` as the identity key because an email can change. The assertion does
 not make an `email_verified` claim.
@@ -75,7 +75,7 @@ During OAuth consent, Speakeasy can include the authenticated human's identity w
 `allowed_methods=["server/discover", "initialize", "notifications/initialized", "ping", "tools/list"]`.
 Runtime assertions omit this claim, so treat a token that carries it as
 discovery-only. Speakeasy enforces the method list and blocks tool calls before
-forwarding; upstreams can ignore this claim. An upstream's own access policy
+forwarding; your server can ignore this claim. Your server's own access policy
 still determines the tools it exposes.
 
 Speakeasy issues discovery assertions only within ten minutes of the challenge's
@@ -90,7 +90,7 @@ occurred, so the assertion cannot rule it out.
 Issuance is limited to private tunneled destinations. Public destinations,
 anonymous callers, embedded chat sessions, assistant credentials, workload
 sessions and background probes do not receive an assertion in this version.
-Background connection probes continue using the upstream's existing credentials.
+Background connection probes continue using the server's existing credentials.
 Servers that choose to require the identity header must account for callers
 without an assertion. Interactive consent validation includes the authenticated
 human's discovery assertion when available.

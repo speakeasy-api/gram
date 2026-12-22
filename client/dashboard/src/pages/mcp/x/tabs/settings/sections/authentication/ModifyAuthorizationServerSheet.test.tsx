@@ -364,7 +364,7 @@ it("reports a partial save and avoids writing the same URLs again on retry", asy
     screen.getByRole("button", { name: "Save for all affected servers" }),
   );
   expect(
-    await screen.findByText(/authorization server changes were saved/),
+    await screen.findByText(/Authorization Server changes were saved/),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
   await waitFor(() => expect(sdk.updateClient).toHaveBeenCalledTimes(2));

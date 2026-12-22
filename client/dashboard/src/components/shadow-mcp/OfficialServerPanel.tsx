@@ -613,7 +613,7 @@ function UnlinkedPanel({
 
   const readiness = result ? onboardReadiness(result) : null;
   // The sheets take their sign-in default from the check, so none opens
-  // before the check has an answer: an OAuth server would default to no
+  // before the check has an answer: an authorization server would default to no
   // sign-in. A failed check still lets the admin go on.
   const checking = !result && !checkFailed;
   const catalog = useListMCPCatalog();
@@ -797,7 +797,7 @@ function UnlinkedPanel({
                 ? "The check did not finish, so it is not known whether it can be set up in one step. Set it up yourself, or ask Speakeasy and we will set it up with you."
                 : "It cannot be made official automatically. Set it up yourself, or ask Speakeasy and we will set it up with you."
             : readiness?.ready
-              ? "Speakeasy can register itself with its sign-in provider, so it is ready in one step."
+              ? "Speakeasy can register itself with its Authorization Server, so it is ready in one step."
               : "Speakeasy serves this URL as a new server. Sign-in may need a client you register by hand."
         }
         actions={

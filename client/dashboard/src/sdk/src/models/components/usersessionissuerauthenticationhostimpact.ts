@@ -21,7 +21,7 @@ export type UserSessionIssuerAuthenticationHostImpact = {
    */
   authorizationServerAfter: string;
   /**
-   * Where clients sign in now: the shared authorization server's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.
+   * Where clients sign in now: the shared MCP sign-in's issuer URL, or the origin that announces each MCP server's own authorization server. Empty for a shared issuer this deployment does not serve.
    */
   authorizationServerBefore: string;
   /**

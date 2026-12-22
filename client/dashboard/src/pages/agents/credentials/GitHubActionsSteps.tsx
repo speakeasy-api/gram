@@ -114,7 +114,7 @@ export function PluginsStep({
       {withoutAuthorization.length > 0 && (
         <p className="text-muted-foreground">
           The job skips {withoutAuthorization.join(", ")}: a job gets its token
-          from a Speakeasy authorization server, and{" "}
+          from a shared MCP sign-in, and{" "}
           {withoutAuthorization.length === 1 ? "that server has" : "they have"}{" "}
           none.
         </p>

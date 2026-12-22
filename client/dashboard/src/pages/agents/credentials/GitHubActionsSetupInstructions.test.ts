@@ -695,7 +695,7 @@ describe("plugins a job receives", () => {
     );
   });
 
-  it("set apart servers with no Speakeasy authorization server, since a job skips them too", () => {
+  it("set apart servers with no shared MCP sign-in, since a job skips them too", () => {
     const mixed = plugin(
       "mixed",
       [{ principalUrn: "*", installMode: "required" }],

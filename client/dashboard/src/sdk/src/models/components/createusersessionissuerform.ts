@@ -57,7 +57,7 @@ export type CreateUserSessionIssuerForm = {
    */
   sessionDurationHours: number;
   /**
-   * End an issued user session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Without org:admin, a project issuer may have an inactivity timeout of at most 604800 seconds (1 week) with a maximum of at most 1080 hours (45 days), or no inactivity timeout with a maximum of at most 336 hours (14 days).
+   * End an issued MCP session after this many seconds without a token refresh. At least 3600 (1 hour). Omit or pass 0 for no inactivity timeout. Without org:admin, a project issuer may have an inactivity timeout of at most 604800 seconds (1 week) with a maximum of at most 1080 hours (45 days), or no inactivity timeout with a maximum of at most 336 hours (14 days).
    */
   sessionInactivityTimeoutSeconds?: number | undefined;
   /**

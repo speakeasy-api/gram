@@ -11,13 +11,13 @@ describe("userSessionIssuerLabel", () => {
     authorizationServerMode: "shared",
   } as UserSessionIssuer;
 
-  it("marks an issuer that serves a shared authorization server", () => {
+  it("marks an issuer that serves a shared MCP sign-in", () => {
     expect(
       userSessionIssuerLabel({
         ...base,
         issuerUrl: "https://app.example.com/oauth/usi/issuer-1",
       }),
-    ).toBe("workforce — Organization · Shared authorization server");
+    ).toBe("workforce — Organization · Shared MCP sign-in");
   });
 
   it("does not mark a shared issuer whose authorization server is not served", () => {

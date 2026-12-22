@@ -52,15 +52,13 @@ it.each([
     );
     expect(
       screen
-        .getByRole("link", { name: "View existing authorization server" })
+        .getByRole("link", { name: "View existing Authorization Server" })
         .getAttribute("href"),
-    ).toBe(
-      `/org/projects/${projectSlug}/remote-identity-providers/other-issuer`,
-    );
+    ).toBe(`/org/projects/${projectSlug}/authorization-servers/other-issuer`);
   },
 );
 it.each(["missing", "inaccessible-issuer"])(
-  "does not link unresolved authorization server %s into the active project",
+  "does not link unresolved Authorization Server %s into the active project",
   (id) => {
     render(
       <MemoryRouter>

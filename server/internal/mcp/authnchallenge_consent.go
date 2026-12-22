@@ -2339,7 +2339,7 @@ func tokenLine(renderedAt time.Time, token *remotesessions.IntrospectedToken, ac
 }
 
 // issuerCardBranding resolves the branding a consent card renders for its
-// identity provider: a trimmed non-empty name wins, otherwise the identifier
+// outbound authorization server: a trimmed non-empty name wins, otherwise the identifier
 // the page always rendered (the slug). Callers run WithCatalogBranding first,
 // so the name and logo may be the platform catalog's; the dashboard's
 // formatRemoteSessionIssuerDisplay has no such fallback.

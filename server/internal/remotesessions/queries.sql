@@ -7162,7 +7162,7 @@ ORDER BY created_at, id;
 -- The ID-JAG audience an administrator confirmed for one upstream on the
 -- organization's live Okta connection to the trusted identity provider. Okta
 -- mints only for the resource app's Issuer URL, which can differ from the
--- downstream authorization server's issuer. Confirmed resources are stored
+-- outbound authorization server's issuer. Confirmed resources are stored
 -- without a trailing slash.
 SELECT r.audience
 FROM okta_resource_connections AS r

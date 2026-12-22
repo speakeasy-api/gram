@@ -53,7 +53,7 @@ export function MigrateIssuerDialog({
       await invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
         refetchType: "all",
       });
-      toast.success("Authorization servers consolidated");
+      toast.success("Authorization Servers consolidated");
       onMigrated?.();
       onClose();
     },
@@ -61,7 +61,7 @@ export function MigrateIssuerDialog({
       toast.error(
         error instanceof Error
           ? error.message
-          : "Failed to consolidate authorization servers",
+          : "Failed to consolidate Authorization Servers",
       );
     },
   });
@@ -98,7 +98,7 @@ export function MigrateIssuerDialog({
             Consolidate "{issuerDisplayName(source.issuer)}"
           </Dialog.Title>
           <Dialog.Description>
-            Move this authorization server's clients onto another that serves
+            Move this Authorization Server's clients onto another that serves
             the same issuer, then remove this one. Existing sessions keep
             working, so nobody has to sign in again.
           </Dialog.Description>
@@ -110,14 +110,14 @@ export function MigrateIssuerDialog({
           </Label>
           {candidates.length === 0 ? (
             <Text small muted>
-              No other authorization server in this organization can absorb this
+              No other Authorization Server in this organization can absorb this
               one. A target must be organizational, or belong to the same
               project.
             </Text>
           ) : (
             <Select value={targetId} onValueChange={setTargetId}>
               <SelectTrigger>
-                <SelectValue placeholder="Select an authorization server" />
+                <SelectValue placeholder="Select an Authorization Server" />
               </SelectTrigger>
               <SelectContent>
                 {candidates.map((candidate) => (

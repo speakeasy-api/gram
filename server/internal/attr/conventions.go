@@ -683,8 +683,9 @@ const (
 	// OAuthErrorKey / OAuthErrorDescriptionKey carry the `error` /
 	// `error_description` parameters from RFC 6749 / RFC 7591 error responses
 	// — the ones Speakeasy emits across DCR registration, /authorize, /token, and
-	// /revoke, and the ones an upstream authorization server answers Speakeasy
-	// with (IdP and remote-login callbacks, token refresh).
+	// /revoke, and the ones the inbound sign-in IdP or an outbound authorization
+	// server answers Speakeasy with (IdP and outbound sign-in callbacks, token
+	// refresh).
 	OAuthErrorKey               = attribute.Key("gram.oauth.error")
 	OAuthForwardedClientNameKey = attribute.Key("gram.oauth.forwarded_client_name")
 	OAuthErrorDescriptionKey    = attribute.Key("gram.oauth.error_description")
@@ -843,7 +844,7 @@ const (
 
 	OAuthPresentedAuthMethodKey = attribute.Key("gram.oauth.presented_auth_method")
 	// OAuthResourceKey is the RFC 8707 resource indicator sent to an
-	// upstream authorization server during the remote-session dance.
+	// outbound authorization server during the outbound sign-in.
 	OAuthResourceKey = attribute.Key("gram.oauth.resource")
 	OAuthProviderKey = attribute.Key("gram.oauth.provider")
 	// IdentityChainingProviderKey is the EMA provider kind serving an
@@ -857,7 +858,7 @@ const (
 	// IdentityChainingFallbackKey reports an attempt after an earlier
 	// provider in the order failed.
 	IdentityChainingFallbackKey = attribute.Key("gram.identity_chaining.fallback")
-	// IdentityChainingCredentialSourceKey says where a released downstream
+	// IdentityChainingCredentialSourceKey says where a released outbound
 	// credential came from: cached, adopted from the consent page, minted, or
 	// a consent credential dropped as stale.
 	IdentityChainingCredentialSourceKey = attribute.Key("gram.identity_chaining.credential_source")

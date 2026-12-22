@@ -779,7 +779,7 @@ func decodeIssuerDocumentWithLegacyNulls(body []byte, requested *url.URL, legacy
 //
 // RFC 8414 §3 inserts the well-known path between the host and the issuer path;
 // OpenID Connect Discovery appends "/.well-known/openid-configuration" after the
-// issuer. Many identity providers (Auth0, Okta, Google, Azure AD, Keycloak)
+// issuer. Many authorization servers (Auth0, Okta, Google, Azure AD, Keycloak)
 // serve only the OIDC document. When the issuer has a path, the origin-style
 // locations are a last resort, since some gateways and SPA catch-alls serve
 // metadata at the root regardless of the issuer path. Duplicate URLs (e.g.
@@ -971,9 +971,9 @@ func collectDiscoveryWarnings(requestedIssuer string, doc IssuerDocument) []stri
 	// can distinguish them — persistence collapses both to an empty array.
 	switch {
 	case doc.CodeChallengeMethodsSupported == nil:
-		warnings = append(warnings, "code_challenge_methods_supported missing from discovery document; the MCP specification requires verifying that the identity provider advertises PKCE S256 support, and a future change may enforce this")
+		warnings = append(warnings, "code_challenge_methods_supported missing from discovery document; the MCP specification requires verifying that the Authorization Server advertises PKCE S256 support, and a future change may enforce this")
 	case !slices.Contains(doc.CodeChallengeMethodsSupported, "S256"):
-		warnings = append(warnings, "discovery document does not list S256 in code_challenge_methods_supported; the MCP specification requires verifying that the identity provider advertises PKCE S256 support, and a future change may enforce this")
+		warnings = append(warnings, "discovery document does not list S256 in code_challenge_methods_supported; the MCP specification requires verifying that the Authorization Server advertises PKCE S256 support, and a future change may enforce this")
 	}
 	return warnings
 }
@@ -1022,7 +1022,7 @@ func (d IssuerDocument) Raw() json.RawMessage {
 // fetched or read at all: here the upstream answered, and what it said is the
 // problem.
 //
-// Both map to a 4xx. The upstream is the customer's own identity provider, so
+// Both map to a 4xx. The upstream is the customer's own authorization server, so
 // a document Speakeasy will not act on is a fact about their configuration to
 // surface, not a Speakeasy fault to page on.
 type UntrustedIssuerDocumentError struct {

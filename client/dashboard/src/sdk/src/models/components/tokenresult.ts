@@ -13,7 +13,7 @@ import { SDKValidationError } from "../errors/sdkvalidationerror.js";
  */
 export type TokenResult = {
   /**
-   * The raw per-user API key (carries the `agent_user` scope). Returned exactly once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
+   * The raw per-user Speakeasy API key (carries the `agent_user` scope), not an OAuth access token. Returned exactly once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
    */
   accessToken: string;
   /**

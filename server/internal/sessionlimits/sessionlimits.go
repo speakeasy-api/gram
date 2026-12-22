@@ -1,5 +1,6 @@
 // Package sessionlimits validates and converts the MCP session limits the
-// management API sets on user session issuers and remote session clients: an
+// management API sets on inbound session issuers (user_session_issuers) and
+// outbound session clients (remote_session_clients): an
 // inactivity timeout and a maximum duration, each stored as whole seconds in a
 // nullable INTEGER column where NULL means no limit.
 //
@@ -18,7 +19,8 @@ import (
 
 // MinimumSeconds is the shortest limit the management API accepts. It matches
 // the floor session enforcement applies (mcp.MinimumInactivityTimeout and the
-// GREATEST(..., 3600) predicates in the egress queries), so a stored value is
+// GREATEST(..., 3600) predicates in the inbound and outbound session expiry
+// queries), so a stored value is
 // always the one in force.
 const MinimumSeconds = int(time.Hour / time.Second)
 
@@ -26,7 +28,7 @@ const MinimumSeconds = int(time.Hour / time.Second)
 const MaximumSeconds = math.MaxInt32
 
 // DefaultIssuerInactivitySeconds is the inactivity timeout new MCP sign-ins
-// (user session issuers) get: 1 week.
+// (inbound session issuers) get: 1 week.
 const DefaultIssuerInactivitySeconds = 7 * 24 * 60 * 60
 
 // DefaultIssuerMaximumHours is the maximum session length new MCP sign-ins get,

@@ -276,7 +276,7 @@ export const NEEDS_GATEWAY_SIGN_IN =
 
 /** Plain words for a member whose sign-in isn't set up on the gateway. */
 export const GATEWAY_SIGN_IN_WHY =
-  "Its sign-in isn't set up on this gateway. An admin adds its authorization server in the gateway's sign-in settings.";
+  "Its sign-in isn't set up on this gateway. An admin adds its Authorization Server in the gateway's sign-in settings.";
 
 const describedServerSchema = z.object({
   isError: z.boolean().optional(),

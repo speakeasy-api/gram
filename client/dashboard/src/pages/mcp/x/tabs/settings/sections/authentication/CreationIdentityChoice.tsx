@@ -127,7 +127,7 @@ export function CreationIdentityChoice({
         </Alert>
       ) : value === "user" && !rbacLoading && !canCreateIdentity ? (
         <Alert variant="warning" dismissible={false}>
-          User identity creates an authorization server and requires
+          User identity creates an Authorization Server and requires
           project:write. Choose another identity mode or ask a project
           administrator.
         </Alert>

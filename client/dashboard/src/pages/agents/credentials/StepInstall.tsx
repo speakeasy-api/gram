@@ -237,16 +237,13 @@ export function StepInstall({
           "Ask an administrator to enable project gateway machine access, then reload this page.",
       },
       no_organization_issuer: {
-        description:
-          "The project gateway needs an organization sign-in issuer.",
-        action:
-          "Configure the organization's sign-in issuer, then reload this page.",
+        description: "The project gateway needs an organization MCP sign-in.",
+        action: "Set up the organization's MCP sign-in, then reload this page.",
       },
       multiple_organization_issuers: {
         description:
-          "The project gateway has more than one organization sign-in issuer.",
-        action:
-          "Choose one organization sign-in issuer, then reload this page.",
+          "The project gateway has more than one organization MCP sign-in.",
+        action: "Choose one organization MCP sign-in, then reload this page.",
       },
       custom_domain_only: {
         description:

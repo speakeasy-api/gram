@@ -1013,12 +1013,12 @@ function IssuerPanel({
         <KeyValue label="Authentication host">
           {issuer.useAuthenticationHost ? "Used" : "Not used"}
         </KeyValue>
-        <KeyValue label="Authorization server">
+        <KeyValue label="Sign-in mode">
           {issuer.authorizationServerMode === "shared"
-            ? `Shared by the issuer · issuer URL ${issuer.issuerUrlPinned ? "pinned" : "not pinned"}`
+            ? `Shared MCP sign-in · issuer URL ${issuer.issuerUrlPinned ? "pinned" : "not pinned"}`
             : "One per MCP server"}
         </KeyValue>
-        <KeyValue label="Trusted remote session">
+        <KeyValue label="Trusted Authorization Server">
           {trusted ? (
             <span className={MONO}>
               issuer {trusted.issuerId} · client {trusted.clientId}

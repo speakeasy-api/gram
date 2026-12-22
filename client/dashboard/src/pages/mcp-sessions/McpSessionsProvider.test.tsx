@@ -110,10 +110,10 @@ function Pathname() {
 function renderProvider(tab: string) {
   render(
     <TooltipProvider>
-      <MemoryRouter initialEntries={[`/mcp-sessions/provider_1/${tab}`]}>
+      <MemoryRouter initialEntries={[`/mcp-sign-in/provider_1/${tab}`]}>
         <Routes>
           <Route
-            path="/mcp-sessions/:issuerId/*"
+            path="/mcp-sign-in/:issuerId/*"
             element={<McpSessionsProvider />}
           />
           <Route path="*" element={null} />
@@ -164,7 +164,7 @@ describe("McpSessionsProvider", () => {
     expect(screen.getByRole("option", { name: /acme-sso/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("option", { name: /beta-sso/ }));
     expect(screen.getByTestId("pathname").textContent).toMatch(
-      /\/mcp-sessions\/provider_2\/mcp-servers$/,
+      /\/mcp-sign-in\/provider_2\/mcp-servers$/,
     );
   });
 
@@ -204,7 +204,7 @@ describe("McpSessionsProvider", () => {
     connectionAccess.value = "none";
     renderProvider("connection-logs?status=failed");
     expect(screen.getByTestId("pathname").textContent).toBe(
-      "/org/projects/project/mcp-sessions/provider_1/connections",
+      "/org/projects/project/mcp-sign-in/provider_1/connections",
     );
     expect(screen.getByTestId("search").textContent).toBe("?status=failed");
   });
@@ -225,7 +225,7 @@ describe("McpSessionsProvider", () => {
     ).toHaveLength(0);
     expect(screen.queryByTestId("skeleton")).toBeNull();
     expect(screen.getByTestId("pathname").textContent).toBe(
-      "/mcp-sessions/provider_1/overview",
+      "/mcp-sign-in/provider_1/overview",
     );
   });
 
@@ -234,7 +234,7 @@ describe("McpSessionsProvider", () => {
     renderProvider("overview");
     expect(screen.getByText("acme-sso")).toBeTruthy();
     expect(screen.getByTestId("pathname").textContent).toBe(
-      "/mcp-sessions/provider_1/overview",
+      "/mcp-sign-in/provider_1/overview",
     );
   });
 });

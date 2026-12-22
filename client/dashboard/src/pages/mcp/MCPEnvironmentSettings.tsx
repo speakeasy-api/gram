@@ -1014,7 +1014,7 @@ function ExternalOAuthSection({ toolset }: OAuthSectionProps) {
   return (
     <PageSection
       heading="OAuth"
-      description="OAuth let's you control access to MCP servers through an identity provider."
+      description="OAuth lets you control access to MCP servers through an authorization server."
       headingExtra={undefined}
       action={
         <div className="flex items-center gap-2">
@@ -1132,7 +1132,7 @@ function OAuthStatusDisplay({
           {PARADIGM_LABELS[oauthParadigm]} is configured
         </p>
         <p className="text-success-foreground text-sm">
-          Users will authenticate with your external OAuth server before
+          Users will authenticate with your external authorization server before
           accessing this MCP server.
         </p>
       </div>
@@ -1174,7 +1174,7 @@ function OAuthStatusDisplay({
           OAuth cannot be configured because there are no tools in this server
           that require OAuth authentication. OAuth is available for public MCP
           servers that have at least one tool requiring OAuth authentication, or
-          private servers (using Speakeasy as an auth provider).
+          private servers that sign in through Speakeasy.
         </p>
       )}
     </div>

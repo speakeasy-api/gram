@@ -705,7 +705,7 @@ func (s *Service) UpdateClient(ctx context.Context, payload *orgclientsgen.Updat
 		return nil, oops.E(oops.CodeConflict, nil, "Client moved to another issuer; reload and retry").LogError(ctx, logger)
 	}
 
-	if err := idpmanagedresources.RequireUnmanaged(existing.RemoteSessionClient.IdentityProviderConnectionID, "this remote session client"); err != nil {
+	if err := idpmanagedresources.RequireUnmanaged(existing.RemoteSessionClient.IdentityProviderConnectionID, "this Client"); err != nil {
 		return nil, err
 	}
 
@@ -878,7 +878,7 @@ func (s *Service) RotateClient(ctx context.Context, payload *orgclientsgen.Rotat
 		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Client").LogError(ctx, logger)
 	}
 
-	if err := idpmanagedresources.RequireUnmanaged(existing.RemoteSessionClient.IdentityProviderConnectionID, "this remote session client"); err != nil {
+	if err := idpmanagedresources.RequireUnmanaged(existing.RemoteSessionClient.IdentityProviderConnectionID, "this Client"); err != nil {
 		return nil, err
 	}
 
@@ -903,19 +903,19 @@ func (s *Service) RotateClient(ctx context.Context, payload *orgclientsgen.Rotat
 		case errors.Is(err, ErrClientNotRotatable):
 			return nil, oops.E(oops.CodeBadRequest, err, "only dynamically registered clients that sign users in and use a client secret or no client authentication can be rotated; client metadata document, managed, private_key_jwt and credential_owner self clients cannot").LogWarn(ctx, logger)
 		case errors.Is(err, ErrIssuerHasNoRegistrationEndpoint):
-			return nil, oops.E(oops.CodeBadRequest, err, "the identity provider publishes no registration endpoint to re-register the client at").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeBadRequest, err, "the Authorization Server publishes no registration endpoint to re-register the client at").LogWarn(ctx, logger)
 		case errors.Is(err, ErrClientRotationInProgress):
 			return nil, oops.E(oops.CodeConflict, err, "the client is already being rotated; reload to see the result").LogWarn(ctx, logger)
 		case errors.Is(err, ErrIssuerConfigurationChanged):
-			return nil, oops.E(oops.CodeConflict, err, "the identity provider configuration changed during rotation; reload and retry").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeConflict, err, "the Authorization Server configuration changed during rotation; reload and retry").LogWarn(ctx, logger)
 		case errors.Is(err, ErrClientRegistrationIneligibleForIdentityProviderLogin):
-			return nil, oops.E(oops.CodeBadRequest, err, "the identity provider returned a replacement client that is not eligible for identity-provider login").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeBadRequest, err, "the Authorization Server returned a replacement client that is not eligible for identity-provider login").LogWarn(ctx, logger)
 		case errors.Is(err, ErrInvalidDynamicClientRegistrationEndpoint):
-			return nil, oops.E(oops.CodeBadRequest, err, "invalid identity provider registration endpoint").LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeBadRequest, err, "invalid Authorization Server registration endpoint").LogWarn(ctx, logger)
 		case errors.As(err, &registrationErr) && registrationErr.StatusCode >= http.StatusBadRequest && registrationErr.StatusCode < http.StatusInternalServerError:
-			return nil, oops.E(oops.CodeBadRequest, err, "identity provider rejected the client registration: %s", registrationErr.ProviderMessage).LogWarn(ctx, logger)
+			return nil, oops.E(oops.CodeBadRequest, err, "the Authorization Server rejected the client registration: %s", registrationErr.ProviderMessage).LogWarn(ctx, logger)
 		case errors.As(err, &registrationErr):
-			return nil, oops.E(oops.CodeGatewayError, err, "failed to re-register the client with the identity provider").LogError(ctx, logger)
+			return nil, oops.E(oops.CodeGatewayError, err, "failed to re-register the client with the Authorization Server").LogError(ctx, logger)
 		case errors.Is(err, clientsecrets.ErrUnattributed):
 			return nil, oops.E(oops.CodeFailedPrecondition, err, "this client was stored without its organization, so its secret cannot be stored while the organization moves to its own encryption key; backfill the client's organization first").LogWarn(ctx, logger)
 		case orgencryption.IsKeyProblem(err):
@@ -1016,7 +1016,7 @@ func (s *Service) DeleteClient(ctx context.Context, payload *orgclientsgen.Delet
 		return oops.E(oops.CodeUnexpected, err, "get organization admin Client").LogError(ctx, logger)
 	}
 
-	if err := idpmanagedresources.RequireDeletable(ctx, dbtx, authCtx.ActiveOrganizationID, existing.RemoteSessionClient.IdentityProviderConnectionID, "this remote session client"); err != nil {
+	if err := idpmanagedresources.RequireDeletable(ctx, dbtx, authCtx.ActiveOrganizationID, existing.RemoteSessionClient.IdentityProviderConnectionID, "this Client"); err != nil {
 		return err
 	}
 

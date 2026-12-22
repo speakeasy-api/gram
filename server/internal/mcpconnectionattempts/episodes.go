@@ -245,7 +245,7 @@ type attemptFacts struct {
 	SignInSubjects []string    `ch:"sign_in_subjects"`
 	SignInTimes    []time.Time `ch:"sign_in_times"`
 
-	// Issuers are the providers recorded on the attempt's rows.
+	// Issuers are the MCP sign-ins (user_session_issuers) recorded on the attempt's rows.
 	Issuers []string `ch:"issuers"`
 }
 

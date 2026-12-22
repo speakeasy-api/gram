@@ -14,9 +14,10 @@ import (
 	"goa.design/goa/v3/security"
 )
 
-// Device-agent token exchange: trade an org-scoped install credential (an API
-// key with the 'agent' scope) plus a vouched user email for a long-lived,
-// per-user API key scoped for the device agent.
+// Device-agent credential exchange (not OAuth token exchange): trade an
+// org-scoped install credential (an API key with the 'agent' scope) plus a
+// vouched user email for a long-lived, per-user API key scoped for the device
+// agent.
 type Service interface {
 	// Exchange the org-scoped device-agent install credential plus a vouched user
 	// email for a long-lived, per-user API key carrying the 'agent_user' scope.
@@ -60,8 +61,9 @@ type ExchangePayload struct {
 
 // TokenResult is the result type of the tokenExchange service exchange method.
 type TokenResult struct {
-	// The raw per-user API key (carries the `agent_user` scope). Returned exactly
-	// once; store it securely. Presented as the Gram-Key on user-scoped endpoints.
+	// The raw per-user Speakeasy API key (carries the `agent_user` scope), not an
+	// OAuth access token. Returned exactly once; store it securely. Presented as
+	// the Gram-Key on user-scoped endpoints.
 	AccessToken string
 	// Always empty. The minted key is long-lived and does not refresh; its
 	// lifecycle lever is revocation.

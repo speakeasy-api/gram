@@ -268,7 +268,7 @@ func RegisterDynamicClient(ctx context.Context, policy *guardian.Policy, tunnels
 }
 
 // handleProxyRegister performs Dynamic Client Registration against an outbound
-// OAuth provider on behalf of the dashboard user so the dashboard can wire up
+// authorization server on behalf of the dashboard user so the dashboard can wire up
 // remote_session_clients without hitting the upstream's registration_endpoint
 // from the browser (CORS). SSRF is gated by the guardian policy's HTTP client.
 func (s *Service) handleProxyRegister(w http.ResponseWriter, r *http.Request) error {
@@ -402,21 +402,21 @@ func (s *Service) handleProxyRegister(w http.ResponseWriter, r *http.Request) er
 
 func proxyRegistrationError(err error) *oops.ShareableError {
 	if errors.Is(err, ErrInvalidDynamicClientRegistrationEndpoint) {
-		return oops.E(oops.CodeBadRequest, err, "invalid identity provider registration endpoint")
+		return oops.E(oops.CodeBadRequest, err, "invalid Authorization Server registration endpoint")
 	}
 	if registrationErr, ok := errors.AsType[*DynamicClientRegistrationError](err); ok && registrationErr.StatusCode >= http.StatusBadRequest && registrationErr.StatusCode < http.StatusInternalServerError && registration.ClassifyDCR(err).Outcome == registration.OutcomeRefused {
 		if registrationErr.ProviderMessage != "" {
-			return oops.E(oops.CodeBadRequest, err, "identity provider rejected the client registration: %s", registrationErr.ProviderMessage)
+			return oops.E(oops.CodeBadRequest, err, "the Authorization Server rejected the client registration: %s", registrationErr.ProviderMessage)
 		}
-		return oops.E(oops.CodeBadRequest, err, "identity provider rejected the client registration")
+		return oops.E(oops.CodeBadRequest, err, "the Authorization Server rejected the client registration")
 	}
 	// A provider that answers 2xx with a body we cannot use has refused just as
 	// finally as one that answered 4xx: retrying returns the same response. A
 	// gateway error would tell the caller to try again.
 	if _, ok := errors.AsType[*registration.InvalidSuccessResponseError](err); ok {
-		return oops.E(oops.CodeBadRequest, err, "identity provider returned an unusable registration response")
+		return oops.E(oops.CodeBadRequest, err, "the Authorization Server returned an unusable registration response")
 	}
-	return oops.E(oops.CodeGatewayError, err, "failed to register client with identity provider")
+	return oops.E(oops.CodeGatewayError, err, "failed to register the client with the Authorization Server")
 }
 
 // dcrErrorDetail extracts a human-readable reason from an RFC 7591 error

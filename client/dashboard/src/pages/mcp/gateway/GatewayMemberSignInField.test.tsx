@@ -113,7 +113,7 @@ it("reads typed state per proxied member without offering a gateway mutation", (
     screen
       .getByRole("link", { name: "Repair credentials" })
       .getAttribute("href"),
-  ).toBe("/servers/incomplete#upstream-credentials");
+  ).toBe("/servers/incomplete#credentials");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(mocks.retry).toHaveBeenCalledOnce();
 });

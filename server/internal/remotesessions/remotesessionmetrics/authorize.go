@@ -12,7 +12,7 @@ import (
 const meterUpstreamAuthorize = "gram.remote_session.upstream_authorize"
 
 // Authorize holds the outbound authorize instrument: an unsampled census of
-// authorize-URL attempts against outbound identity providers, one count per
+// authorize-URL attempts against outbound authorization servers, one count per
 // flow the consent screen tries to send a user out on.
 //
 // Attempts, not completed builds, on purpose: it records at

@@ -128,7 +128,7 @@ func TestGatewayMemberThatRefusesConnections(t *testing.T) {
 	require.Equal(t, `server "member" did not answer: it is unreachable or timed out`+contextvalues.ConnectionReferenceMarker+row.AttemptID.String(), text)
 }
 
-// A sign-in provider whose address egress policy refuses reads as the admin's on every surface, on the
+// An outbound authorization server whose address egress policy refuses reads as the admin's on every surface, on the
 // first call and on calls paced inside the cooldown that follows, and is never shown as a provider outage.
 func TestGatewayMemberSignInProviderAtBlockedAddress(t *testing.T) {
 	t.Parallel()
@@ -154,7 +154,7 @@ func TestGatewayMemberSignInProviderAtBlockedAddress(t *testing.T) {
 		row := rec.Rows()[len(rec.Rows())-1]
 		require.Equal(t, mcpconnectionattempts.CodeAddressNotAllowed.String(), row.Reason, call)
 		require.Equal(t, string(mcpconnectionattempts.WhoAdmin), row.WhoFixes, call)
-		require.Empty(t, row.ProviderHost, "a sign-in provider's address names no member host")
+		require.Empty(t, row.ProviderHost, "an outbound authorization server address names no member host")
 
 		status := f.connectionStatus(t, ctx)
 		require.Equal(t, metamcp.SignInUnavailable, status.Servers[0].Status, call)
@@ -234,7 +234,7 @@ func TestCodeServersVerifyMemberAtBlockedAddress(t *testing.T) {
 	requirePlainEndUserText(t, page.Items[0].Connection.Instructions)
 }
 
-// The gateway list says a member's sign-in provider address is the problem, inside the cooldown that follows it.
+// The gateway list says a member's outbound authorization server address is the problem, inside the cooldown that follows it.
 func TestServeConsent_GatewayListSaysTheSignInProviderAddress(t *testing.T) {
 	t.Parallel()
 
@@ -388,7 +388,7 @@ func requirePlainEndUserText(t *testing.T, text string) {
 	}
 }
 
-// signInAddressOutage is a member's real connection error after its sign-in provider's token endpoint failed at tokenEndpoint.
+// signInAddressOutage is a member's real connection error after its outbound authorization server's token endpoint failed at tokenEndpoint.
 func signInAddressOutage(t *testing.T, tokenEndpoint string, guardianOpts ...func(*guardian.Policy)) error {
 	t.Helper()
 	ctx, ti := newTestMCPServiceWithMeterProviderAndGuardianOptions(t, testenv.NewMeterProvider(t), guardianOpts...)
@@ -428,8 +428,8 @@ func TestConsentAgentOutagePageNamesTheProblemOnlyInTechnicalDetails(t *testing.
 		message  string
 		body     string
 	}{
-		"refused": {endpoint: "https://192.0.2.10/token", opts: []func(*guardian.Policy){guardian.WithBlockedCIDRBlocks("192.0.2.0/24")}, detail: "The sign-in provider uses a private or internal address Speakeasy can't reach.", message: "can't connect: its sign-in address is a private or internal one that Speakeasy can't reach. Waiting won't fix this. Ask your administrator to fix the server's sign-in address.", body: "because its sign-in address is a private or internal one that Speakeasy can't reach. This isn't something you did."},
-		"missing": {endpoint: "https://token.example.invalid/token", opts: []func(*guardian.Policy){guardian.WithResolver(missingIssuer)}, detail: "The sign-in provider's address doesn't exist.", message: "can't connect: its sign-in address doesn't exist. Waiting won't fix this. Ask your administrator to fix the server's sign-in address.", body: "because its sign-in address doesn't exist. This isn't something you did."},
+		"refused": {endpoint: "https://192.0.2.10/token", opts: []func(*guardian.Policy){guardian.WithBlockedCIDRBlocks("192.0.2.0/24")}, detail: "The Authorization Server uses a private or internal address Speakeasy can't reach.", message: "can't connect: its sign-in address is a private or internal one that Speakeasy can't reach. Waiting won't fix this. Ask your administrator to fix the server's sign-in address.", body: "because its sign-in address is a private or internal one that Speakeasy can't reach. This isn't something you did."},
+		"missing": {endpoint: "https://token.example.invalid/token", opts: []func(*guardian.Policy){guardian.WithResolver(missingIssuer)}, detail: "The Authorization Server's address doesn't exist.", message: "can't connect: its sign-in address doesn't exist. Waiting won't fix this. Ask your administrator to fix the server's sign-in address.", body: "because its sign-in address doesn't exist. This isn't something you did."},
 	} {
 		outage := signInAddressOutage(t, tc.endpoint, tc.opts...)
 

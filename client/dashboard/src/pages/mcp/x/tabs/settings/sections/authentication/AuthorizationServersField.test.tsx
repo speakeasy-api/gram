@@ -107,10 +107,10 @@ describe("AuthorizationServersField", () => {
     renderField([], { isError: true });
 
     expect(
-      screen.getByText(/Failed to load the authorization servers/),
+      screen.getByText(/Failed to load the Authorization Servers/),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: /add authorization server/i }),
+      screen.queryByRole("button", { name: /add Authorization Server/i }),
     ).toBeNull();
   });
 
@@ -119,7 +119,7 @@ describe("AuthorizationServersField", () => {
 
     expect(screen.getByText("Acme Identity")).toBeTruthy();
     expect(
-      screen.getByText(/Failed to load the authorization servers/),
+      screen.getByText(/Failed to load the Authorization Servers/),
     ).toBeTruthy();
   });
 
@@ -129,7 +129,7 @@ describe("AuthorizationServersField", () => {
     renderField([issuer()]);
 
     expect(
-      screen.getByRole("button", { name: /add authorization server/i }),
+      screen.getByRole("button", { name: /add Authorization Server/i }),
     ).toBeTruthy();
   });
 
@@ -139,7 +139,7 @@ describe("AuthorizationServersField", () => {
     renderField([issuer()], { allowAdditionalProviders: false });
 
     expect(
-      screen.queryByRole("button", { name: /add authorization server/i }),
+      screen.queryByRole("button", { name: /add Authorization Server/i }),
     ).toBeNull();
   });
 
@@ -148,9 +148,7 @@ describe("AuthorizationServersField", () => {
 
     expect(
       screen.getByRole("link", { name: "Acme Identity" }).getAttribute("href"),
-    ).toBe(
-      "/org-slug/projects/project-slug/remote-identity-providers/issuer-1",
-    );
+    ).toBe("/org-slug/projects/project-slug/authorization-servers/issuer-1");
   });
 
   // Inherited organization and platform providers resolve through the same
@@ -163,9 +161,7 @@ describe("AuthorizationServersField", () => {
 
     expect(
       screen.getByRole("link", { name: "Acme Identity" }).getAttribute("href"),
-    ).toBe(
-      "/org-slug/projects/project-slug/remote-identity-providers/issuer-1",
-    );
+    ).toBe("/org-slug/projects/project-slug/authorization-servers/issuer-1");
   });
 
   // The detail page requires org:read/org:admin, so without them the name has

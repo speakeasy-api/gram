@@ -52,7 +52,7 @@ function landing(url: string): string {
   render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
-        <Route path="/mcp-sessions" element={<McpSessionsIndex />} />
+        <Route path="/mcp-sign-in" element={<McpSessionsIndex />} />
         <Route path="/p/*" element={<Landed />} />
       </Routes>
     </MemoryRouter>,
@@ -69,24 +69,24 @@ describe("McpSessionsIndex", () => {
 
   it("opens Overview for a bare visit with connection health on", () => {
     health.mockReturnValue("on");
-    expect(landing("/mcp-sessions")).toBe("/p/provider_1/overview");
+    expect(landing("/mcp-sign-in")).toBe("/p/provider_1/overview");
   });
 
   it("opens Connections for ?view=sessions and drops the param", () => {
     health.mockReturnValue("on");
-    expect(landing("/mcp-sessions?view=sessions")).toBe(
+    expect(landing("/mcp-sign-in?view=sessions")).toBe(
       "/p/provider_1/connections",
     );
   });
 
   it("opens Connections with connection health off", () => {
     health.mockReturnValue("off");
-    expect(landing("/mcp-sessions")).toBe("/p/provider_1/connections");
+    expect(landing("/mcp-sign-in")).toBe("/p/provider_1/connections");
   });
 
   it("drops ?view=sessions with connection health off too", () => {
     health.mockReturnValue("off");
-    expect(landing("/mcp-sessions?view=sessions")).toBe(
+    expect(landing("/mcp-sign-in?view=sessions")).toBe(
       "/p/provider_1/connections",
     );
   });
@@ -94,9 +94,9 @@ describe("McpSessionsIndex", () => {
   it("opens Connections for a member who reads no connections, query kept", () => {
     health.mockReturnValue("on");
     connectionAccess.value = "none";
-    expect(landing("/mcp-sessions")).toBe("/p/provider_1/connections");
+    expect(landing("/mcp-sign-in")).toBe("/p/provider_1/connections");
     cleanup();
-    expect(landing("/mcp-sessions?status=failed")).toBe(
+    expect(landing("/mcp-sign-in?status=failed")).toBe(
       "/p/provider_1/connections?status=failed",
     );
   });
@@ -104,6 +104,6 @@ describe("McpSessionsIndex", () => {
   it("opens Overview for a member who reads only their own connections", () => {
     health.mockReturnValue("on");
     connectionAccess.value = "own";
-    expect(landing("/mcp-sessions")).toBe("/p/provider_1/overview");
+    expect(landing("/mcp-sign-in")).toBe("/p/provider_1/overview");
   });
 });

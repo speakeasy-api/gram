@@ -200,10 +200,10 @@ type AuthnChallengeState struct {
 	Subject   *urn.SessionSubject `json:"subject,omitempty"`
 	CreatedAt time.Time           `json:"created_at"`
 	// FirstParty marks a challenge minted by the dashboard for its own user
-	// (via ServeFirstPartyConnect) rather than by a DCR-registered MCP client's
+	// (via ServeFirstPartyConnect) rather than by an MCP client's
 	// /authorize. First-party challenges carry no ClientID/RedirectURI: the
 	// consent page renders the outbound session cards so the user can link
-	// outbound providers, but there is no client to approve or redirect back to
+	// outbound authorization servers, but there is no client to approve or redirect back to
 	// — completing the connections is terminal.
 	FirstParty bool `json:"first_party,omitempty"`
 	// BindingRefreshAttemptID survives challenge ID rotation and links the exact dashboard attachment decision.
@@ -398,7 +398,7 @@ const (
 	issuerGateReasonRevocationUnavailable = "revocation_check_unavailable"
 
 	// issuerGateReasonInvalidRemoteSession: the bearer token was accepted but
-	// a required upstream outbound session for the issuer is missing or
+	// a required outbound session for the issuer is missing or
 	// unusable, so the runtime challenged the client to reconnect.
 	issuerGateReasonInvalidRemoteSession = "invalid_remote_session"
 
@@ -422,13 +422,13 @@ const (
 	issuerGateReasonClientCredentialMisconfigured = "client_credential_misconfigured"
 
 	// issuerGateReasonRemoteSessionResolveFailed: the bearer token was
-	// accepted but resolving the upstream outbound session failed with a 500.
+	// accepted but resolving the outbound session failed with a 500.
 	// Only the connection row carries it; it is not counted as a rejection.
 	issuerGateReasonRemoteSessionResolveFailed = "remote_session_resolve_failed"
 )
 
 // The texts the issuer gate returns when the bearer token was accepted but a
-// required upstream outbound session cannot be used. Each doubles as an RFC 6750
+// required outbound session cannot be used. Each doubles as an RFC 6750
 // error_description, so it must stay printable ASCII without '"' or '\'.
 const (
 	// remoteSessionReconnectDescription tells the user the outbound grant is
@@ -1067,7 +1067,7 @@ const issuerGateScope = string(authz.ScopeMCPConnect)
 var issuerGateScopesSupported = []string{issuerGateScope}
 
 // AuthenticateChallengeHeader builds the WWW-Authenticate value (RFC 9728
-// §5.3, RFC 6750 §3): `Bearer resource_metadata="<protectedResourceURL>",
+// §5.1, RFC 6750 §3): `Bearer resource_metadata="<protectedResourceURL>",
 // scope="mcp:connect"`, for the 401s this server raises itself.
 func AuthenticateChallengeHeader(protectedResourceURL string) string {
 	return resourceMetadataChallengeHeader(protectedResourceURL) + fmt.Sprintf(`, scope="%s"`, issuerGateScope)
@@ -1441,7 +1441,7 @@ func (s *Service) resolveIssuerGateAccessTokens(ctx context.Context, w http.Resp
 }
 
 // rejectRemoteSession answers a ResolveAccessTokens failure. The Speakeasy
-// credential is valid in every rejection; only an upstream outbound session
+// credential is valid in every rejection; only an outbound session
 // behind it is not.
 func (s *Service) rejectRemoteSession(ctx context.Context, w http.ResponseWriter, authentication *issuerGateAuthentication, err error) error {
 	switch {
@@ -1524,7 +1524,7 @@ func setOutageRetryAfter(w http.ResponseWriter) {
 }
 
 // recordRemoteSessionRejection logs and counts an issuer-gate rejection whose
-// bearer token was accepted but whose upstream outbound session was not. The
+// bearer token was accepted but whose outbound session was not. The
 // response itself is byte-identical to other rejections of the same status,
 // so this line is what tells them apart in production.
 func (s *Service) recordRemoteSessionRejection(ctx context.Context, authentication *issuerGateAuthentication, message, reason string, code mcpconnectionattempts.Code, cause error, opts ...mcpconnectionattempts.Option) {
@@ -1540,14 +1540,14 @@ func (s *Service) recordRemoteSessionRejection(ctx context.Context, authenticati
 	s.recordRemoteSessionOutcome(ctx, authentication, reason, code, cause, opts...)
 }
 
-// remoteSessionResolveFailed records an upstream outbound session the gate
+// remoteSessionResolveFailed records an outbound session the gate
 // could not resolve and returns the logged 500.
 func (s *Service) remoteSessionResolveFailed(ctx context.Context, logger *slog.Logger, authentication *issuerGateAuthentication, err error) error {
 	s.recordRemoteSessionOutcome(ctx, authentication, issuerGateReasonRemoteSessionResolveFailed, resolveFailureHappened(err), err)
 	return oops.E(oops.CodeUnexpected, err, "resolve Authorization Server session").LogError(ctx, logger)
 }
 
-// recordRemoteSessionOutcome writes the request row for an upstream outbound
+// recordRemoteSessionOutcome writes the request row for an outbound
 // session the gate could not use, unless a refresh already wrote it.
 func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication *issuerGateAuthentication, reason string, code mcpconnectionattempts.Code, cause error, extra ...mcpconnectionattempts.Option) {
 	// Only a fresh, admitted standalone refresh row replaces this gate row.
@@ -1571,7 +1571,7 @@ func (s *Service) recordRemoteSessionOutcome(ctx context.Context, authentication
 }
 
 // writeRemoteSessionReconnectChallenge answers a request whose required
-// upstream outbound session is missing or its grant is gone, which only the
+// outbound session is missing or its grant is gone, which only the
 // person reconnecting it at {routeBase}/{slug}/connect repairs. Without an error
 // code, clients tend to replay the token they hold indefinitely; RFC 6750 section
 // 3.1 lets invalid_token prompt a refresh, which the token endpoint refuses for

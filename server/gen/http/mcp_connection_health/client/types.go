@@ -2132,8 +2132,8 @@ type ConnectionFacetValueResponseBody struct {
 type ConnectionAttemptDetailResponseBody struct {
 	StartedAt           *string `form:"started_at,omitempty" json:"started_at,omitempty" xml:"started_at,omitempty"`
 	UserSessionIssuerID *string `form:"user_session_issuer_id,omitempty" json:"user_session_issuer_id,omitempty" xml:"user_session_issuer_id,omitempty"`
-	// The sign-in provider on the step that ended the attempt. Absent when that
-	// step names none, or the provider was removed.
+	// The Authorization Server on the step that ended the attempt. Absent when
+	// that step names none, or the Authorization Server was removed.
 	SignInProvider *ConnectionSignInProviderResponseBody `form:"sign_in_provider,omitempty" json:"sign_in_provider,omitempty" xml:"sign_in_provider,omitempty"`
 	TraceID        *string                               `form:"trace_id,omitempty" json:"trace_id,omitempty" xml:"trace_id,omitempty"`
 	Steps          []*ConnectionAttemptStepResponseBody  `form:"steps,omitempty" json:"steps,omitempty" xml:"steps,omitempty"`

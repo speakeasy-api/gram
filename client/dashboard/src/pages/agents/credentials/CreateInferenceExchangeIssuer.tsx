@@ -5,7 +5,7 @@ import { useSdkClient } from "@/contexts/Sdk";
 import { useRBAC } from "@/hooks/useRBAC";
 import { TextField } from "./SetupFields";
 
-/** Creates only a Speakeasy authorization server, not an external issuer or MCP server. */
+/** Creates only a shared MCP sign-in, not an external issuer or MCP server. */
 export function CreateInferenceExchangeIssuer({
   onCreated,
   onBusy,
@@ -50,7 +50,7 @@ export function CreateInferenceExchangeIssuer({
       setError(
         failure instanceof Error
           ? failure.message
-          : "Could not create the shared authorization server. Try again.",
+          : "Could not create the shared MCP sign-in. Try again.",
       );
     } finally {
       setBusy(false);
@@ -60,24 +60,21 @@ export function CreateInferenceExchangeIssuer({
   if (complete)
     return (
       <p className="text-sm">
-        Shared Speakeasy authorization server created and selected. No MCP
-        server was created.
+        Shared MCP sign-in created and selected. No MCP server was created.
       </p>
     );
   return (
     <div className="space-y-3 border p-3">
-      <h3 className="font-medium">
-        Create a shared Speakeasy authorization server
-      </h3>
+      <h3 className="font-medium">Create a shared MCP sign-in</h3>
       <p className="text-sm">
         Create one in {project.name} for workload token exchange, with a maximum
         session duration of one hour.
       </p>
       {!canCreate && (
         <p className="text-sm">
-          Creating an exchange authorization server requires project:write for{" "}
+          Creating a shared MCP sign-in requires project:write for{" "}
           {project.name}. Ask a project administrator to create one, or use an
-          existing project or organization server above. Workload trust still
+          existing project or organization one above. Workload trust still
           requires workload:write, and inference requires the owner’s explicit
           inference:execute permission.
         </p>
@@ -85,7 +82,7 @@ export function CreateInferenceExchangeIssuer({
       <fieldset disabled={!canCreate || busy || !!createdID.current}>
         <TextField
           id="inference-exchange-slug"
-          label="Speakeasy authorization server slug"
+          label="Shared MCP sign-in slug"
           value={slug}
           onChange={setSlug}
           placeholder="inference"
@@ -100,10 +97,10 @@ export function CreateInferenceExchangeIssuer({
         onClick={() => void create()}
       >
         {busy
-          ? "Preparing exchange server…"
+          ? "Preparing shared MCP sign-in…"
           : createdID.current
-            ? "Retry loading exchange server"
-            : "Create shared authorization server"}
+            ? "Retry loading shared MCP sign-in"
+            : "Create shared MCP sign-in"}
       </Button>
       {error && (
         <p role="alert" className="text-destructive text-sm">

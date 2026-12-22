@@ -71,9 +71,9 @@ type Service interface {
 	GetIssuerMigratePreflight(context.Context, *GetIssuerMigratePreflightPayload) (res *OrganizationIssuerMigratePreflight, err error)
 	// Consolidate two remote_session_issuers that point at the same Authorization
 	// Server: re-point every client from the source issuer onto the target issuer,
-	// then soft-delete the source. Existing remote sessions are preserved, so no
-	// user re-authenticates. Both issuers must belong to the caller's organization
-	// and agree on issuer, token_endpoint, and authorization_endpoint. The issuer
+	// then soft-delete the source. Existing connections are preserved, so no user
+	// re-authenticates. Both issuers must belong to the caller's organization and
+	// agree on issuer, token_endpoint, and authorization_endpoint. The issuer
 	// identifier is compared canonically, so two spellings differing only by a
 	// trailing slash or an explicit default port count as the same Authorization
 	// Server; the two endpoints are compared literally. The target may not be

@@ -54,7 +54,7 @@ const (
 //   - the OpenAPI Server calls the fixture's stub of the demo API, through a
 //     system environment, and its external OAuth server is the fixture's:
 //     callers bring a fixture token, which its tools forward upstream;
-//   - Example OAuth: its URL, MCP Fixture OAuth provider, protected resource
+//   - Example OAuth: its URL, MCP Fixture OAuth Authorization Server, protected resource
 //     and client ID metadata document client move from the example.com host
 //     the servers phase writes to the fixture, and every live seeded sign-in
 //     holds real fixture tokens;
@@ -124,7 +124,7 @@ func (s *seeder) seedFixtureServers(ctx context.Context) error {
 		return err
 	}
 	n, err = q.FixturePointIssuer(ctx, repo.FixturePointIssuerParams{Issuer: base, Scopes: fixtureauth.DefaultScopes, Name: fixtureProviderName, ID: s.det("remote-identity-provider-linear"), ProjectID: proj})
-	if err := expect("point the OAuth provider", n, err); err != nil {
+	if err := expect("point the Authorization Server", n, err); err != nil {
 		return err
 	}
 	n, err = q.FixturePointProtectedResource(ctx, repo.FixturePointProtectedResourceParams{

@@ -50,18 +50,18 @@ export function ChangeIssuerConfirmDialog({
   let summary: string;
   if (impact.isError) {
     summary = replacing
-      ? "Couldn't check whether the authorization server changes too. You can still change the MCP sign-in."
+      ? "Couldn't check whether the sign-in address changes too. You can still change the MCP sign-in."
       : "Couldn't check where clients will sign in. You can still require sign-in.";
   } else if (!replacing) {
     summary = candidateIssuerUrl
-      ? `Clients will sign in through the shared authorization server, ${candidateIssuerUrl}.`
-      : "Clients will sign in through this server's own authorization server.";
+      ? `Clients will sign in through the shared MCP sign-in, ${candidateIssuerUrl}.`
+      : "Clients will sign in through this server's dedicated MCP sign-in.";
   } else if (impact.data?.authorizationServerChanges) {
     summary = candidateIssuerUrl
-      ? `Clients will also be sent to a different authorization server, ${candidateIssuerUrl}. Update any identity provider or platform set up with the current one.`
-      : "Clients will also be sent to a different authorization server. Update any identity provider or platform set up with the current one.";
+      ? `Clients will also sign in at a different address, ${candidateIssuerUrl}. Update any identity provider or platform set up with the current one.`
+      : "Clients will also sign in at a different address. Update any identity provider or platform set up with the current one.";
   } else {
-    summary = "Clients keep using the same authorization server.";
+    summary = "Clients keep signing in at the same address.";
   }
 
   return (

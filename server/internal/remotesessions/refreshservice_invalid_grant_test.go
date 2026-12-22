@@ -158,7 +158,7 @@ func TestRefreshNow_EmptySuccessBody_KeepsRefreshGrant(t *testing.T) {
 	)
 
 	require.Equal(t, remotesessionmetrics.RefreshOutcomeInternalError, failure.Outcome)
-	require.Equal(t, "the identity provider returned no access token", tokenErr.Reason)
+	require.Equal(t, "the Authorization Server returned no access token", tokenErr.Reason)
 	require.Empty(t, tokenErr.UpstreamCode())
 	require.True(t, active.RefreshTokenOrgEncrypted.Valid, "an empty success body must not clear the grant")
 }

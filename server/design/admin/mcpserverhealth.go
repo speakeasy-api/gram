@@ -139,7 +139,7 @@ var AdminMcpServerHealthUserSessionIssuer = Type("AdminMcpServerHealthUserSessio
 	Attribute("authorization_server_mode", String, "Which OAuth authorization server the issuer's MCP servers point clients to: one per MCP server (endpoint), or one for the issuer at /oauth/usi/{id} (shared).", func() {
 		Enum("endpoint", "shared")
 	})
-	Attribute("issuer_url_pinned", Boolean, "Whether a shared authorization server's issuer URL is pinned, so it stays the same if the deployment's hosts change.")
+	Attribute("issuer_url_pinned", Boolean, "Whether a shared MCP sign-in's issuer URL is pinned, so it stays the same if the deployment's hosts change.")
 	Attribute("trusted_remote_session", AdminMcpServerHealthTrustedRemoteSession, "Set when the issuer trusts an external authorization server's assertions.")
 	Attribute("other_servers_using_issuer", ArrayOf(AdminMcpServerHealthServerRef), "Other live servers in the project that share this issuer.")
 	Attribute("created_at", String, func() { Format(FormatDateTime) })

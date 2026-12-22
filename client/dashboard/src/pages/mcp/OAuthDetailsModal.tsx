@@ -44,11 +44,13 @@ export function OAuthDetailsModal({
           <Stack gap={4}>
             {toolset.externalOauthServer && (
               <Stack gap={2}>
-                <Text className="font-medium">External OAuth Server</Text>
+                <Text className="font-medium">
+                  External authorization server
+                </Text>
                 <Stack gap={2} className="pl-4">
                   <div>
                     <Text small className="text-muted-foreground font-medium">
-                      External OAuth Server Slug:
+                      External authorization server slug:
                     </Text>
                     <CodeBlock className="mt-1">
                       {toolset.externalOauthServer.slug}
@@ -57,7 +59,7 @@ export function OAuthDetailsModal({
                   {!toolset.externalOauthServer.authorizationServerIssuer && (
                     <div>
                       <Text small className="text-muted-foreground font-medium">
-                        OAuth Authorization Server Discovery URL:
+                        Authorization server discovery URL:
                       </Text>
                       <CodeBlock
                         className="mt-1"
@@ -77,7 +79,7 @@ export function OAuthDetailsModal({
                     </Text>
                     <CodeBlock className="mt-1">
                       {toolset.externalOauthServer.authorizationServerIssuer
-                        ? "Provider hosted"
+                        ? "Hosted by the authorization server"
                         : "Speakeasy hosted"}
                     </CodeBlock>
                   </div>
@@ -96,7 +98,7 @@ export function OAuthDetailsModal({
                   ) : (
                     <div>
                       <Text small className="text-muted-foreground font-medium">
-                        OAuth Authorization Server Metadata:
+                        Authorization server metadata:
                       </Text>
                       <CodeBlock
                         className="mt-1"

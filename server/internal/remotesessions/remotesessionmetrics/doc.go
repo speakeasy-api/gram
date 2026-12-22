@@ -1,6 +1,6 @@
 // Package remotesessionmetrics holds the metric instruments for the outbound
 // sessions subsystem — the outbound OAuth legs where Speakeasy acts as an OAuth
-// client against a customer's outbound identity provider. The inbound leg,
+// client against a customer's outbound authorization server. The inbound leg,
 // where MCP clients authorize against Speakeasy itself, is instrumented separately
 // in internal/mcp/mcpmetrics.
 //
