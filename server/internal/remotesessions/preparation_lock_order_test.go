@@ -52,10 +52,10 @@ func finishPreparationHeaderWrite(t *testing.T, ctx context.Context, ti *testIns
 	t.Helper()
 	auth, _ := contextvalues.GetAuthContext(ctx)
 	// This is the source header mutation's actual transactional synchronization
-	// path: hold source, mutate header evidence, then synchronize typed copies.
+	// path: hold source, mutate the header, then synchronize EMA reach.
 	err := repo.New(writer).InsertPreparationSourceHeaderFixtureLock(ctx, repo.InsertPreparationSourceHeaderFixtureLockParams{SourceID: sourceID, ProjectID: *auth.ProjectID})
 	require.NoError(t, err)
-	require.NoError(t, authclientbackfill.SyncRemoteSource(ctx, writer, auth.ActiveOrganizationID, sourceID))
+	require.NoError(t, authclientbackfill.SyncEMASources(ctx, writer, auth.ActiveOrganizationID, []uuid.UUID{sourceID}))
 	require.NoError(t, writer.Commit(ctx))
 }
 
@@ -86,7 +86,7 @@ func TestPrepareEMA_OpposingHeaderWriterCompletes(t *testing.T) {
 	fixture2, fixtureErr := repo.New(ti.conn).CountPreparationHeaderCopiesFixture(ctx, repo.CountPreparationHeaderCopiesFixtureParams{ClientID: typed, OrganizationID: auth.ActiveOrganizationID})
 	require.NoError(t, fixtureErr)
 	copies = int(fixture2)
-	require.Equal(t, 1, copies)
+	require.Zero(t, copies)
 }
 
 func TestPreparationDCR_CompletionWaitsForHeaderWriterWithoutReplay(t *testing.T) {

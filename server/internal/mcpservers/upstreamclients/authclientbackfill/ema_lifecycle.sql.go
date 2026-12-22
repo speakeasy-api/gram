@@ -356,6 +356,117 @@ func (q *Queries) ListEMAWriterLockScope(ctx context.Context, arg ListEMAWriterL
 	return items, nil
 }
 
+const listHeaderClientLinksForEMA = `-- name: ListHeaderClientLinksForEMA :many
+SELECT l.id, l.auth_client_id
+FROM mcp_server_auth_clients AS l
+JOIN mcp_auth_clients AS ac
+  ON ac.id = l.auth_client_id
+ AND ac.organization_id = l.organization_id
+ AND ac.source = 'backfill'
+ AND ac.client_type IN ('static_credential', 'pass_through')
+ AND ac.deleted IS FALSE
+JOIN mcp_servers AS s ON s.id = l.mcp_server_id AND s.project_id = l.project_id
+WHERE l.organization_id = $1::text
+  AND l.mcp_server_id = ANY($2::uuid[])
+  AND l.source = 'backfill'
+  AND l.deleted IS FALSE
+  AND EXISTS (
+    SELECT 1 FROM mcp_server_auth_clients AS el
+    JOIN mcp_auth_clients AS e ON e.id = el.auth_client_id AND e.organization_id = el.organization_id
+    WHERE el.organization_id = l.organization_id
+      AND el.mcp_server_id = l.mcp_server_id
+      AND el.deleted IS FALSE
+      AND e.client_type = 'ema' AND e.enabled AND e.deleted IS FALSE
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM remote_mcp_server_headers AS h
+    WHERE h.remote_mcp_server_id = s.remote_mcp_server_id
+      AND h.deleted IS FALSE AND lower(h.name) = 'authorization'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM tunneled_mcp_server_headers AS h
+    WHERE h.tunneled_mcp_server_id = s.tunneled_mcp_server_id
+      AND h.deleted IS FALSE AND lower(h.name) = 'authorization'
+  )
+ORDER BY l.id
+`
+
+type ListHeaderClientLinksForEMAParams struct {
+	OrganizationID string
+	McpServerIds   []uuid.UUID
+}
+
+type ListHeaderClientLinksForEMARow struct {
+	ID           uuid.UUID
+	AuthClientID uuid.UUID
+}
+
+// Live backfilled links from the given servers to the auth clients an earlier
+// release derived from server headers. A server is left out when it offers no
+// live EMA client, or when its source has an Authorization header: its derived
+// client is then offered beside EMA.
+func (q *Queries) ListHeaderClientLinksForEMA(ctx context.Context, arg ListHeaderClientLinksForEMAParams) ([]ListHeaderClientLinksForEMARow, error) {
+	rows, err := q.db.Query(ctx, listHeaderClientLinksForEMA, arg.OrganizationID, arg.McpServerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHeaderClientLinksForEMARow
+	for rows.Next() {
+		var i ListHeaderClientLinksForEMARow
+		if err := rows.Scan(&i.ID, &i.AuthClientID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnlinkedAuthClients = `-- name: ListUnlinkedAuthClients :many
+SELECT ac.id
+FROM mcp_auth_clients AS ac
+WHERE ac.organization_id = $1::text
+  AND ac.id = ANY($2::uuid[])
+  AND ac.deleted IS FALSE
+  AND NOT EXISTS (
+    SELECT 1 FROM mcp_server_auth_clients AS l
+    JOIN mcp_servers AS s ON s.id = l.mcp_server_id AND s.project_id = l.project_id AND s.deleted IS FALSE
+    WHERE l.auth_client_id = ac.id
+      AND l.organization_id = ac.organization_id
+      AND l.deleted IS FALSE
+  )
+ORDER BY ac.id
+`
+
+type ListUnlinkedAuthClientsParams struct {
+	OrganizationID string
+	AuthClientIds  []uuid.UUID
+}
+
+// The auth clients among those given that no live server offers any more.
+func (q *Queries) ListUnlinkedAuthClients(ctx context.Context, arg ListUnlinkedAuthClientsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnlinkedAuthClients, arg.OrganizationID, arg.AuthClientIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockEMALifecycleClients = `-- name: LockEMALifecycleClients :exec
 SELECT ac.id FROM mcp_auth_clients ac
 WHERE ac.organization_id= $1::text AND ac.id=ANY($2::uuid[])

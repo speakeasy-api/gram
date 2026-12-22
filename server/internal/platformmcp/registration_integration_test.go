@@ -1274,11 +1274,10 @@ func TestFindReceiptIsExistingOnlyAndUserScoped(t *testing.T) {
 	require.Equal(t, receipt.ID, existing.ID)
 }
 
-// TestRegistrationStoreRecordsTypedAuthClientsForConfiguredHeaders proves the
-// catalog registration models the credential headers it writes: the server it
-// creates offers a typed auth client derived from them, without waiting for
-// the offline backfill.
-func TestRegistrationStoreRecordsTypedAuthClientsForConfiguredHeaders(t *testing.T) {
+// TestRegistrationStoreKeepsConfiguredHeadersApartFromAuthClients proves a
+// catalog registration writes a credential header to the server alone: no auth
+// client is derived from it.
+func TestRegistrationStoreKeepsConfiguredHeadersApartFromAuthClients(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -1317,8 +1316,8 @@ func TestRegistrationStoreRecordsTypedAuthClientsForConfiguredHeaders(t *testing
 
 	offered, err := authclientbackfill.New(conn).ListServerAuthClientsFixture(ctx, registration.McpServerID)
 	require.NoError(t, err)
-	require.NotEmpty(t, offered,
-		"the configured credential header is offered through a typed auth client")
+	require.Empty(t, offered,
+		"the server sends its configured header itself, so no auth client is recorded for it")
 }
 
 func TestRegistrationSkipsSlugOwnedByLongerOrgPrefix(t *testing.T) {

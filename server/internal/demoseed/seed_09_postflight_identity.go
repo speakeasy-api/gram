@@ -240,7 +240,9 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 				AuthClientID:   s.det("auth-client-github-token"),
 			})
 		}, 2, "demo seed postflight: expected the bound assistant's two profiles to choose the shared token on the Example OAuth server, found %d"},
-		{byProj(s.q.PostflightIDServiceAccountHeaders), 1, "demo seed postflight: expected 1 Remote MCP Service Account header, found %d"},
+		{func(ctx context.Context) (int64, error) {
+			return s.q.PostflightIDSharedCredentialHeaders(ctx, repo.PostflightIDSharedCredentialHeadersParams{ProjectID: proj, ServerID: s.det("mcpserver-slack")})
+		}, 1, "demo seed postflight: expected 1 shared credential header on the Example Shared Credential server, found %d"},
 		// Managed-agent credentials are a separate surface from ordinary MCP
 		// connections, even though both fixtures belong to the same project.
 		{bySignIn(s.q.PostflightIDSignInAgentSessions), 1, "demo seed postflight: expected 1 managed agent session, found %d"},

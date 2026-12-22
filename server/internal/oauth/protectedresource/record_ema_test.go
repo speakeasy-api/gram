@@ -63,12 +63,11 @@ func (f metadataEMAFixture) assertTyped(t *testing.T, ctx context.Context, live 
 		require.Equal(t, f.typed, client.ID)
 		require.Len(t, links, 1)
 		require.Equal(t, f.server, links[0].ID)
-		require.Len(t, headers, 1)
 	} else {
 		require.ErrorIs(t, clientErr, pgx.ErrNoRows)
 		require.Empty(t, links)
-		require.Empty(t, headers)
 	}
+	require.Empty(t, headers, "a server's header is never copied onto the client")
 }
 
 func TestRecordEMA_MetadataEligibilityLifecycle(t *testing.T) {

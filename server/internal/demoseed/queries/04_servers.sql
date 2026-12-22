@@ -309,15 +309,6 @@ SET metadata_url = EXCLUDED.metadata_url,
     metadata_fetched_at = EXCLUDED.metadata_fetched_at,
     updated_at = clock_timestamp();
 
--- name: ServersInsertSlackIdentityHeader :exec
-INSERT INTO remote_mcp_server_headers
-  (id, remote_mcp_server_id, name, description, is_required, is_secret, value)
-VALUES
-  (@id::uuid,
-   @remote_mcp_server_id::uuid, 'Authorization',
-   'Inert demo Service Account credential', TRUE, FALSE,
-   'Bearer DEMO-NONFUNCTIONAL-TOKEN');
-
 -- name: ServersInsertMetaMCPServer :exec
 INSERT INTO meta_mcp_servers (id, organization_id, project_id, name,
                               user_session_issuer_id) VALUES
@@ -744,8 +735,8 @@ VALUES
 -- Typed auth clients, as the upstream OAuth migration records them: the
 -- Example OAuth server's personal client over its OAuth registration, and one
 -- static credential it also offers, so the server settings show a server
--- offering two. The Example Shared Credential server sends its own static
--- header and offers none.
+-- offering two. The Example Shared Credential server offers one static
+-- credential.
 -- The projects delete cascades the clients, their headers and associations.
 -- name: ServersInsertAuthClient :exec
 INSERT INTO mcp_auth_clients
@@ -780,17 +771,6 @@ INSERT INTO mcp_auth_client_headers
 VALUES
   (@id::uuid, @auth_client_id::uuid, @org_id::text, @name::text, TRUE,
    @value::text);
-
--- name: ServersCopyStaticCredentialHeader :execrows
-INSERT INTO mcp_auth_client_headers
- (id, auth_client_id, organization_id, name, description, is_required, is_secret, value, value_from_request_header)
-SELECT @id::uuid, client.id, client.organization_id,
- source.name, source.description, source.is_required, source.is_secret, source.value, source.value_from_request_header
-FROM remote_mcp_server_headers AS source
-JOIN remote_mcp_servers AS server ON server.id = source.remote_mcp_server_id AND server.project_id = @project_id::uuid
-JOIN mcp_auth_clients AS client ON client.id = @auth_client_id::uuid AND client.project_id = server.project_id
- AND client.organization_id = @org_id::text
-WHERE source.id = @header_id::uuid AND NOT source.deleted AND NOT server.deleted;
 
 -- name: ServersInsertServerAuthClient :exec
 INSERT INTO mcp_server_auth_clients

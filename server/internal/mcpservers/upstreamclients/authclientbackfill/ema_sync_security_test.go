@@ -118,6 +118,7 @@ func TestCopyOntoEMAClient_RetiresCopiesOfDeletedProject(t *testing.T) {
 	tx := testenv.BeginTx(t, t.Context(), f.pool)
 	require.NoError(t, SyncEMABinding(t.Context(), tx, f.orgID, binding))
 	require.NoError(t, tx.Commit(t.Context()))
+	f.run(true)
 	id := EMAClientID(f.orgID, issuer, client, gatewayResource)
 	require.Len(t, f.headers(id), 1)
 

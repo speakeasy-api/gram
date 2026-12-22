@@ -1050,21 +1050,6 @@ func (q *Queries) PostflightIDServerClientAssociations(ctx context.Context, proj
 	return count, err
 }
 
-const postflightIDServiceAccountHeaders = `-- name: PostflightIDServiceAccountHeaders :one
-SELECT count(*)
-FROM remote_mcp_server_headers header
-JOIN remote_mcp_servers remote ON remote.id = header.remote_mcp_server_id
-WHERE remote.project_id = $1::uuid AND header.deleted IS FALSE
-  AND lower(header.name) = 'authorization' AND header.value IS NOT NULL
-`
-
-func (q *Queries) PostflightIDServiceAccountHeaders(ctx context.Context, projectID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, postflightIDServiceAccountHeaders, projectID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const postflightIDSessionAttachments = `-- name: PostflightIDSessionAttachments :one
 SELECT count(*)
 FROM principal_remote_session_bindings b
@@ -1107,6 +1092,33 @@ WHERE organization_id = $1::text
 
 func (q *Queries) PostflightIDSessionBindings(ctx context.Context, orgID string) (int64, error) {
 	row := q.db.QueryRow(ctx, postflightIDSessionBindings, orgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const postflightIDSharedCredentialHeaders = `-- name: PostflightIDSharedCredentialHeaders :one
+SELECT count(*)
+FROM mcp_server_auth_clients AS offer
+JOIN mcp_auth_clients AS client
+  ON client.id = offer.auth_client_id AND client.organization_id = offer.organization_id
+ AND client.client_type = 'static_credential' AND client.source = 'admin'
+ AND client.enabled AND client.deleted IS FALSE
+JOIN mcp_auth_client_headers AS header
+  ON header.auth_client_id = client.id AND header.organization_id = client.organization_id
+ AND header.deleted IS FALSE
+WHERE offer.project_id = $1::uuid AND offer.mcp_server_id = $2::uuid
+  AND offer.deleted IS FALSE
+  AND lower(header.name) = 'authorization' AND header.value IS NOT NULL
+`
+
+type PostflightIDSharedCredentialHeadersParams struct {
+	ProjectID uuid.UUID
+	ServerID  uuid.UUID
+}
+
+func (q *Queries) PostflightIDSharedCredentialHeaders(ctx context.Context, arg PostflightIDSharedCredentialHeadersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, postflightIDSharedCredentialHeaders, arg.ProjectID, arg.ServerID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

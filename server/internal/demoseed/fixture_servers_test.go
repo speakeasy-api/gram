@@ -70,15 +70,10 @@ func testFixtureServersPointAtHostedFixture(t *testing.T, spec Spec) {
 		require.NoError(t, err)
 		require.Equal(t, "Example Shared Credential", serviceAccount.Name.String)
 		require.Equal(t, base+fixtureauth.PathSharedMCP, serviceAccount.Url)
-		static, err := q.GetRemoteMCPServerHeaderFixture(ctx, s.det("agent-identity-header-slack"))
-		require.NoError(t, err)
-		require.Equal(t, "Bearer "+fixtureauth.SharedToken, static.Value.String)
-		require.False(t, static.IsSecret, "a secret header must hold ciphertext; this one holds the checked-in token")
-
 		sharedHeader, err := q.GetAuthClientHeaderFixture(ctx, s.det("auth-client-slack-header"))
 		require.NoError(t, err)
-		require.Equal(t, static.Value, sharedHeader.Value)
-		require.Equal(t, static.IsSecret, sharedHeader.IsSecret)
+		require.Equal(t, "Bearer "+fixtureauth.SharedToken, sharedHeader.Value.String)
+		require.False(t, sharedHeader.IsSecret, "a secret header must hold ciphertext; this one holds the checked-in token")
 
 		header, err := q.GetAuthClientHeaderFixture(ctx, s.det("auth-client-github-token-header"))
 		require.NoError(t, err)

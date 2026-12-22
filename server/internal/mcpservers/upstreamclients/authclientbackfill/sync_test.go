@@ -331,3 +331,87 @@ func (f *fixture) detach(serverID, clientID uuid.UUID) {
 		RemoteSessionClientID: clientID,
 	}))
 }
+
+// tunneledSource seeds a tunneled source holding an Authorization header, with
+// a server in front of it.
+func (f *fixture) tunneledSource() (sourceID, serverID uuid.UUID) {
+	f.t.Helper()
+	sourceID, serverID = uuid.New(), uuid.New()
+	require.NoError(f.t, f.q.SeedTunneledSourceFixture(f.t.Context(), SeedTunneledSourceFixtureParams{
+		ID:                 sourceID,
+		ProjectID:          f.projectID,
+		Name:               "tunnel-" + sourceID.String()[:8],
+		KeyHash:            "kh-" + sourceID.String(),
+		ResourceIdentifier: pgtype.Text{String: "", Valid: false},
+	}))
+	require.NoError(f.t, f.q.SeedTunneledMCPServerFixture(f.t.Context(), SeedTunneledMCPServerFixtureParams{
+		ID:                  serverID,
+		ProjectID:           f.projectID,
+		Slug:                pgtype.Text{String: "ts-" + serverID.String()[:8], Valid: true},
+		TunneledMcpServerID: uuid.NullUUID{UUID: sourceID, Valid: true},
+	}))
+	_, err := f.q.SeedTunneledHeaderFixture(f.t.Context(), SeedTunneledHeaderFixtureParams{
+		TunneledMcpServerID:    sourceID,
+		Name:                   "Authorization",
+		IsSecret:               true,
+		Value:                  pgtype.Text{String: secretValue, Valid: true},
+		ValueFromRequestHeader: pgtype.Text{String: "", Valid: false},
+	})
+	require.NoError(f.t, err)
+	return sourceID, serverID
+}
+
+// A source the organization does not own is refused outright, so one
+// organization cannot reach another's records through a sync.
+func TestSyncSource_RefusesForeignOrganization(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{SourceKindRemote, SourceKindTunneled} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			var source, server uuid.UUID
+			var sync func(string) error
+			tx := testenv.BeginTx(t, t.Context(), f.pool)
+			if kind == SourceKindRemote {
+				source = f.source()
+				server = f.serverOn(source)
+				f.staticHeader(source, "Authorization")
+				f.sync(source)
+				sync = func(org string) error { return SyncRemoteSource(t.Context(), tx, org, source) }
+			} else {
+				source, server = f.tunneledSource()
+				f.syncTunneled(source)
+				sync = func(org string) error { return SyncTunneledSource(t.Context(), tx, org, source) }
+			}
+			derived := f.live(TypeStaticCredential)
+			require.Len(t, derived, 1)
+
+			require.ErrorIs(t, sync("org_"+uuid.NewString()), ErrSourceNotFound)
+			require.NoError(t, tx.Rollback(t.Context()))
+
+			require.Equal(t, derived, f.live(TypeStaticCredential))
+			require.Equal(t, []uuid.UUID{derived[0].ID}, f.links(server))
+		})
+	}
+}
+
+// Clients and links an administrator created are not derived from the
+// source's headers, so a sync that retires the derived ones leaves them.
+func TestSyncRemoteSource_PreservesExplicitAuthClients(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	source := f.source()
+	server := f.serverOn(source)
+	header := f.staticHeader(source, "Authorization")
+	f.sync(source)
+	explicit := f.adminHeaderClient(server)
+	require.Len(t, f.live(TypeStaticCredential), 2)
+
+	require.NoError(t, f.q.SoftDeleteRemoteHeaderFixture(t.Context(), header))
+	f.sync(source)
+
+	require.Equal(t, []uuid.UUID{explicit}, ids(f.live(TypeStaticCredential)))
+	offered, err := f.q.ListServerAuthClientsFixture(t.Context(), server)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{explicit}, offered)
+}

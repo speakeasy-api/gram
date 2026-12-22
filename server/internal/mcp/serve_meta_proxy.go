@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -196,13 +195,6 @@ type memberDial struct {
 	recoverPersonal func(ctx context.Context) (error, bool)
 }
 
-func serverHeadersHaveCredential(headers []remotemcp_repo.RemoteMcpServerHeader) bool {
-	return slices.ContainsFunc(headers, func(header remotemcp_repo.RemoteMcpServerHeader) bool {
-		return header.Value.String != "" && header.ValueFromRequestHeader.String == "" &&
-			proxy.IsCredentialHeader(header.Name, header.IsSecret, false)
-	})
-}
-
 func (d memberDial) upstreamCredential() remotemcp.UpstreamCredentialSent {
 	return remotemcp.UpstreamCredentialSent{Attached: !d.anonymous, Self: d.clientCredential, Configured: d.configuredHeaders, Forwarded: false}
 }
@@ -210,15 +202,6 @@ func (d memberDial) upstreamCredential() remotemcp.UpstreamCredentialSent {
 // sentCredential is what of the dialed credentials the final request to the member still carried.
 func (d memberDial) sentCredential(answer memberRejection) remotemcp.UpstreamCredentialSent {
 	return remotemcp.SentCredential(answer.authorizationSent, answer.configuredSent, !d.anonymous, d.clientCredential)
-}
-
-// memberSendsConfiguredCredential reports an admin-set credential among the headers a member's
-// build sends. Build drops the server's credential headers once the client's headers are selected.
-func memberSendsConfiguredCredential(headers []remotemcp_repo.RemoteMcpServerHeader, clientHeaders []proxy.ConfiguredHeader, clientSelected bool) bool {
-	if clientSelected {
-		return remotemcp.HasConfiguredCredential(clientHeaders)
-	}
-	return serverHeadersHaveCredential(headers)
 }
 
 func memberSessionKey(route any, token string) string {
@@ -578,12 +561,10 @@ func (s *Service) routeMetaMember(
 			return memberDial{}, "remote", terr
 		}
 		options := []remotemcp.BuildOption{remotemcp.WithoutToolsCallIdentityCoverage(), remotemcp.WithMetaMCPServerID(gate.metaServerID.String()), s.memberConnectionOption(ctx, &gate, member, ownSignInClient(routed)), remotemcp.WithOwnerSlugs(ctx, gate.organizationID, member.projectID, member.projectSlug, serverRow.Slug.String)}
-		clientSelected := member.authClient != nil && (member.authClient.outcome != authClientLegacy || member.authClient.sendsClientHeaders())
-		var clientHeaders []proxy.ConfiguredHeader
-		if clientSelected {
-			clientHeaders = member.authClient.headers
-			options = append(options, remotemcp.WithAuthClientHeaders(clientHeaders))
+		if member.authClient != nil && (member.authClient.outcome != authClientLegacy || member.authClient.sendsClientHeaders()) {
+			options = append(options, remotemcp.WithAuthClientHeaders(member.authClient.headers))
 		}
+		sentHeaders := remotemcp.SentHeaders(headers, options...)
 		var authHeaders []proxy.ConfiguredHeader
 		if member.authClient != nil && member.authClient.outcome != authClientLegacy {
 			authHeaders = member.authClient.headers
@@ -592,11 +573,11 @@ func (s *Service) routeMetaMember(
 		// members. Such a caller must not reach a member's upstream with the
 		// organization's stored credentials while the organization blocks it.
 		if member.visibility == mcpservers.VisibilityPublic && !gate.authenticated {
-			if err := refuseAnonymousRemoteCredentials(ctx, logger, s.db, gate.organizationID, member.serverID, remotemcp.SentHeaders(headers, options...), upstreamToken != ""); err != nil {
+			if err := refuseAnonymousRemoteCredentials(ctx, logger, s.db, gate.organizationID, member.serverID, sentHeaders, upstreamToken != ""); err != nil {
 				return memberDial{}, "remote", memberSecretsBlocked(member, err)
 			}
 		}
-		return memberDial{anonymous: upstreamToken == "", clientCredential: routed.CredentialOwner == remotesessions.CredentialOwnerSelf, fix: nil, oauthSignIn: agentOAuthSignIn(member, tokens), sessionKey: memberSessionKey([]any{remoteServer.Url, remoteServer.TransportType, headers, authHeaders}, upstreamToken), credential: memberServedCredential(gate, member, routed), tunneled: false, configuredHeaders: memberSendsConfiguredCredential(headers, clientHeaders, clientSelected), provider: remoteServer.Url, serviceClient: ownSignInClient(routed), providerIssuer: routedIssuer(tokens, routed), sent: routed, recoverPersonal: nil, build: func(context.Context) (*proxy.Proxy, error) {
+		return memberDial{anonymous: upstreamToken == "", clientCredential: routed.CredentialOwner == remotesessions.CredentialOwnerSelf, fix: nil, oauthSignIn: agentOAuthSignIn(member, tokens), sessionKey: memberSessionKey([]any{remoteServer.Url, remoteServer.TransportType, headers, authHeaders}, upstreamToken), credential: memberServedCredential(gate, member, routed), tunneled: false, configuredHeaders: len(storedCredentialHeaderNames(sentHeaders, upstreamToken != "")) > 0, provider: remoteServer.Url, serviceClient: ownSignInClient(routed), providerIssuer: routedIssuer(tokens, routed), sent: routed, recoverPersonal: nil, build: func(context.Context) (*proxy.Proxy, error) {
 			// No WWW-Authenticate relay: a member's auth challenge must not
 			// invite the client to re-authenticate against the meta MCP.
 			p := s.remoteProxyManager.Build(logger, &remoteServer, member.serverID.String(), headers, member.visibility, gate.organizationID, member.projectID.String(), upstreamToken, "", nil, options...)

@@ -2,8 +2,8 @@ package proxy
 
 // IsCredentialHeader reports whether a server header carries outbound
 // credential material: Authorization, a secret value, or a value forwarded
-// from the caller's request. Under the typed auth client resolver these
-// belong to the selected client, never to the server.
+// from the caller's request. It classifies headers for redaction, secret
+// policy and failure attribution; it never decides whether one is sent.
 func IsCredentialHeader(name string, secret bool, fromRequest bool) bool {
 	return secret || fromRequest || headerKey(name) == "authorization"
 }
@@ -11,8 +11,10 @@ func IsCredentialHeader(name string, secret bool, fromRequest bool) bool {
 // MergeAuthClientHeaders orders a resolved auth client's headers against the
 // server's. Under [HeaderPolicyRemote] the server's headers come first and the
 // client's follow, so the client wins a shared name; the resolved bearer is
-// still applied after both. Under [HeaderPolicyTunneled] the given headers
-// route the request, so a client header never takes one of their names.
+// still applied after both. A name the server requires stays required, so a
+// client header without a value fails the request instead of being left out.
+// Under [HeaderPolicyTunneled] the given headers route the request, so a client
+// header never takes one of their names.
 func MergeAuthClientHeaders(policy HeaderPolicy, headers []ConfiguredHeader, client []ConfiguredHeader) []ConfiguredHeader {
 	merged := make([]ConfiguredHeader, 0, len(headers)+len(client))
 	if policy == HeaderPolicyTunneled {
@@ -25,12 +27,20 @@ func MergeAuthClientHeaders(policy HeaderPolicy, headers []ConfiguredHeader, cli
 		return append(merged, headers...)
 	}
 	owned := headerKeys(client)
+	required := make(map[string]bool)
 	for _, h := range headers {
-		if !owned[headerKey(h.Name)] {
+		key := headerKey(h.Name)
+		if !owned[key] {
 			merged = append(merged, h)
+			continue
 		}
+		required[key] = required[key] || h.IsRequired
 	}
-	return append(merged, client...)
+	for _, h := range client {
+		h.IsRequired = h.IsRequired || required[headerKey(h.Name)]
+		merged = append(merged, h)
+	}
+	return merged
 }
 
 func headerKeys(headers []ConfiguredHeader) map[string]bool {

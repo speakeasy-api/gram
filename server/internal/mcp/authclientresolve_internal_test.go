@@ -100,19 +100,18 @@ func TestDecideAuthClient(t *testing.T) {
 		{"an unknown type is a gap", live("smoke_signal"), authClientGap, authClientReasonUnknownType},
 		{"an unmapped OAuth choice is served the old way", with(authClientTypeRemoteSession, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.AuthClientID = uuid.NullUUID{} }), authClientLegacy, authClientReasonUnmapped},
 		{"a personal connection that may chain is served the old way", with(authClientTypeRemoteSession, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.RegistrationHasEma = true }), authClientLegacy, authClientReasonLegacyMayChain},
-		{"a personal connection that may chain but misses a server credential header is a setup gap", with(authClientTypeRemoteSession, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) {
-			r.RegistrationHasEma = true
-			r.CredentialHeadersUncovered = true
-		}), authClientGap, authClientReasonSetup},
 		{"a service account never chains", with(authClientTypeServiceAccount, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.RegistrationHasEma = true }), authClientResolved, ""},
-		{"an OAuth client missing a server credential header is a setup gap", with(authClientTypeRemoteSession, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.CredentialHeadersUncovered = true }), authClientGap, authClientReasonSetup},
+		{"an OAuth client resolves beside the server's own credential headers", with(authClientTypeRemoteSession, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.ServerHasCredentialHeaders = true }), authClientResolved, ""},
 		{"an OAuth client requiring the inbound Authorization is a setup gap", with(authClientTypeServiceAccount, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.RequiresDeniedSource = true }), authClientGap, authClientReasonSetup},
 		{"a static credential on a tunneled server is served the old way", headersOnly(authClientTypeStaticCredential, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.Tunneled = true }), authClientLegacy, authClientReasonTunneledHeaders},
 		{"a pass-through on a tunneled server is served the old way", headersOnly(authClientTypePassThrough, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.Tunneled = true }), authClientLegacy, authClientReasonTunneledHeaders},
-		{"stale header copies are served the old way", headersOnly(authClientTypeStaticCredential, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.HeadersStale = true }), authClientLegacy, authClientReasonHeadersStale},
-		{"a personal connection's stale header copies are served the old way", with(authClientTypeRemoteSession, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.HeadersStale = true }), authClientLegacy, authClientReasonHeadersStale},
-		{"a service account's stale header copies are served the old way", with(authClientTypeServiceAccount, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.HeadersStale = true }), authClientLegacy, authClientReasonHeadersStale},
-		{"a headers-only client missing a server credential header is a setup gap", headersOnly(authClientTypePassThrough, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.CredentialHeadersUncovered = true }), authClientGap, authClientReasonSetup},
+		{"a derived static credential resolves through the server's headers", headersOnly(authClientTypeStaticCredential, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) {
+			r.HeadersDerived = true
+			r.ServerHasCredentialHeaders = true
+		}), authClientResolved, ""},
+		{"a derived static credential whose server has no credential headers left is a setup gap", headersOnly(authClientTypeStaticCredential, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.HeadersDerived = true }), authClientGap, authClientReasonSetup},
+		{"a derived OAuth client needs no server headers", with(authClientTypeServiceAccount, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.HeadersDerived = true }), authClientResolved, ""},
+		{"a headers-only client resolves beside the server's own credential headers", headersOnly(authClientTypePassThrough, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.ServerHasCredentialHeaders = true }), authClientResolved, ""},
 		{"a pass-through requiring the inbound Authorization is a setup gap", headersOnly(authClientTypePassThrough, func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.RequiresDeniedSource = true }), authClientGap, authClientReasonSetup},
 		{"no-auth on a server offering no enabled client", noAuth(false, false), authClientNoAuth, ""},
 		{"no-auth on a server with credentials no auth client records yet is a gap", noAuth(false, true), authClientGap, authClientReasonNoAuthStale},
@@ -133,11 +132,17 @@ func TestDecideAuthClient(t *testing.T) {
 			row.ServerHasOauthClients = true
 			return row
 		}(), authClientGap, authClientReasonNoAuthForbidden},
-		{"no-auth on a server with credential headers is a setup gap", func() upstreamclientsrepo.GetAuthClientSelectionRow {
+		{"no-auth on a server with credential headers that was once linked to a client is a setup gap", func() upstreamclientsrepo.GetAuthClientSelectionRow {
 			row := noAuth(false, false)
-			row.CredentialHeadersUncovered = true
+			row.ServerHasCredentialHeaders = true
+			row.ServerEverLinked = true
 			return row
 		}(), authClientGap, authClientReasonSetup},
+		{"no-auth on a server with credential headers and never a client sends the headers", func() upstreamclientsrepo.GetAuthClientSelectionRow {
+			row := noAuth(false, false)
+			row.ServerHasCredentialHeaders = true
+			return row
+		}(), authClientNoAuth, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -146,7 +151,7 @@ func TestDecideAuthClient(t *testing.T) {
 			require.Equal(t, tc.outcome, res.outcome)
 			require.Equal(t, tc.reason, res.reason)
 			oauthBacked := res.clientType == authClientTypeRemoteSession || res.clientType == authClientTypeServiceAccount
-			mappedFallback := res.outcome == authClientLegacy && (res.reason == authClientReasonHeadersStale || res.reason == authClientReasonLegacyMayChain)
+			mappedFallback := res.outcome == authClientLegacy && res.reason == authClientReasonLegacyMayChain
 			// A mapped fallback keeps its validated registration for the permit,
 			// and identity chaining serves through an EMA client's registration.
 			if (oauthBacked && (res.outcome == authClientResolved || mappedFallback)) || res.reason == authClientReasonEMA {
@@ -283,12 +288,12 @@ func (f *authClientFixture) sourceHeader(name string, secret bool, value, forwar
 	return id
 }
 
-// copyHeader stores a header copy on a client.
 func (f *authClientFixture) requireSourceHeader(id uuid.UUID) {
 	f.t.Helper()
 	require.NoError(f.t, f.q.SetRemoteHeaderRequiredFixture(f.t.Context(), authclientbackfill.SetRemoteHeaderRequiredFixtureParams{IsRequired: true, ID: id}))
 }
 
+// copyHeader stores a header on a client.
 func (f *authClientFixture) copyHeader(clientID uuid.UUID, name string, required, secret bool, value, forwarded pgtype.Text) {
 	f.t.Helper()
 	require.NoError(f.t, f.q.SeedAuthClientHeaderFixture(f.t.Context(), authclientbackfill.SeedAuthClientHeaderFixtureParams{AuthClientID: clientID, OrganizationID: f.orgID, Name: name, IsRequired: required, IsSecret: secret, Value: value, ValueFromRequestHeader: forwarded}))
@@ -418,6 +423,32 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 		require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, "with every client disabled the server needs none")
 	})
 
+	t.Run("a no-auth choice on a server with a credential header is refused for the clients the server has", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, clientType string
+			enabled          bool
+			reason           string
+		}{
+			{name: "enabled header client", clientType: authClientTypeStaticCredential, enabled: true, reason: authClientReasonUnmapped},
+			{name: "disabled header client", clientType: authClientTypeStaticCredential, enabled: false, reason: authClientReasonUnmapped},
+			{name: "enabled OAuth client", clientType: authClientTypeRemoteSession, enabled: true, reason: authClientReasonNoAuthForbidden},
+			{name: "disabled OAuth client", clientType: authClientTypeRemoteSession, enabled: false, reason: authClientReasonSetup},
+		} {
+			f := newAuthClientFixture(t, pool)
+			f.sourceHeader("X-Api-Key", true, text("sealed-v1"), pgtype.Text{})
+			registration := uuid.NullUUID{}
+			if tc.clientType == authClientTypeRemoteSession {
+				registration = validUUID(f.registration)
+			}
+			id := f.adminClient(tc.clientType, registration)
+			require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: tc.enabled, ID: id}))
+			res := decideCompatibility(f.resolve(f.choose(uuid.NullUUID{})))
+			require.Equal(t, authClientGap, res.outcome, tc.name)
+			require.Equal(t, tc.reason, res.reason, tc.name)
+		}
+	})
+
 	t.Run("a legacy attach alone makes a no-auth choice stale", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
@@ -473,125 +504,89 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 	t.Run("a declared header client is not replaced by a legacy OAuth attach", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
-		f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
+		f.adminClient(authClientTypePassThrough, uuid.NullUUID{})
 		f.attach()
 		res := decideCompatibility(f.resolve(f.choose(uuid.NullUUID{})))
 		require.Equal(t, authClientGap, res.outcome)
 	})
 
-	t.Run("no-auth on a server with credential headers is a setup gap", func(t *testing.T) {
+	t.Run("no-auth on a server never linked to a client sends its headers", func(t *testing.T) {
 		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		f.sourceHeader("X-Api-Key", true, text("sealed-key"), pgtype.Text{})
-		require.Equal(t, authClientReasonSetup, f.resolve(f.choose(uuid.NullUUID{})).reason)
-	})
-
-	t.Run("no-auth on a server whose only credential header is Authorization is a setup gap", func(t *testing.T) {
-		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		f.sourceHeader("Authorization", false, text("Bearer plain"), pgtype.Text{})
-		require.Equal(t, authClientReasonSetup, f.resolve(f.choose(uuid.NullUUID{})).reason)
-	})
-
-	t.Run("static copies matching the server's headers resolve", func(t *testing.T) {
-		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		f.requireSourceHeader(f.sourceHeader("Authorization", true, text("sealed-v1"), pgtype.Text{}))
-		f.sourceHeader("X-Api-Version", false, text("2"), pgtype.Text{})
-		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
-		f.copyHeader(id, "Authorization", true, true, text("sealed-v1"), pgtype.Text{})
-		require.Equal(t, authClientResolved, f.resolve(f.choose(validUUID(id))).outcome)
-	})
-
-	t.Run("a server header made required leaves the copy stale", func(t *testing.T) {
-		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		headerID := f.sourceHeader("X-Upstream", false, pgtype.Text{}, text("X-Caller"))
-		id := f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
-		f.copyHeader(id, "X-Upstream", false, false, pgtype.Text{}, text("X-Caller"))
-		selector := f.choose(validUUID(id))
-		require.Equal(t, authClientResolved, f.resolve(selector).outcome)
-		f.requireSourceHeader(headerID)
-		require.Equal(t, authClientReasonHeadersStale, f.resolve(selector).reason)
-	})
-
-	t.Run("a server header made secret leaves the copy stale", func(t *testing.T) {
-		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		headerID := f.sourceHeader("X-Api-Version", false, text("2"), pgtype.Text{})
-		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
-		f.copyHeader(id, "X-Api-Version", false, false, text("2"), pgtype.Text{})
-		selector := f.choose(validUUID(id))
-		require.Equal(t, authClientResolved, f.resolve(selector).outcome)
-		require.NoError(t, f.q.UpdateRemoteHeaderFixture(ctx, authclientbackfill.UpdateRemoteHeaderFixtureParams{Name: "X-Api-Version", Value: text("2"), ValueFromRequestHeader: pgtype.Text{}, IsSecret: true, ID: headerID}))
-		require.Equal(t, authClientReasonHeadersStale, f.resolve(selector).reason)
-	})
-
-	t.Run("a rotated server header leaves the copy stale", func(t *testing.T) {
-		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		headerID := f.sourceHeader("Authorization", true, text("sealed-v1"), pgtype.Text{})
-		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
-		f.copyHeader(id, "Authorization", true, true, text("sealed-v1"), pgtype.Text{})
-		selector := f.choose(validUUID(id))
-		require.NoError(t, f.q.UpdateRemoteHeaderFixture(ctx, authclientbackfill.UpdateRemoteHeaderFixtureParams{Name: "Authorization", Value: text("sealed-v2"), ValueFromRequestHeader: pgtype.Text{}, IsSecret: true, ID: headerID}))
-		res := f.resolve(selector)
-		require.Equal(t, authClientLegacy, res.outcome)
-		require.Equal(t, authClientReasonHeadersStale, res.reason)
-	})
-
-	t.Run("an OAuth client never sends a stale auxiliary credential", func(t *testing.T) {
-		t.Parallel()
-		for _, change := range []string{"rotated", "removed", "remapped"} {
-			t.Run(change, func(t *testing.T) {
-				t.Parallel()
-				f := newAuthClientFixture(t, pool)
-				headerID := f.sourceHeader("X-Api-Key", true, text("sealed-v1"), pgtype.Text{})
-				id := f.oauthClient(authClientTypeServiceAccount)
-				f.copyHeader(id, "X-Api-Key", false, true, text("sealed-v1"), pgtype.Text{})
-				selector := f.choose(validUUID(id))
-				require.Equal(t, authClientResolved, f.resolve(selector).outcome)
-				switch change {
-				case "rotated":
-					require.NoError(t, f.q.UpdateRemoteHeaderFixture(ctx, authclientbackfill.UpdateRemoteHeaderFixtureParams{Name: "X-Api-Key", Value: text("sealed-v2"), ValueFromRequestHeader: pgtype.Text{}, IsSecret: true, ID: headerID}))
-				case "removed":
-					require.NoError(t, f.q.SoftDeleteRemoteHeaderFixture(ctx, headerID))
-				case "remapped":
-					require.NoError(t, f.q.UpdateRemoteHeaderFixture(ctx, authclientbackfill.UpdateRemoteHeaderFixtureParams{Name: "X-Api-Key", Value: pgtype.Text{}, ValueFromRequestHeader: text("X-Caller-Key"), IsSecret: true, ID: headerID}))
-				}
-				res := f.resolve(selector)
-				require.Equal(t, authClientLegacy, res.outcome)
-				require.Equal(t, authClientReasonHeadersStale, res.reason)
-				require.Empty(t, res.headers, "the stale copy is never sent")
-			})
+		for _, name := range []string{"X-Api-Key", "Authorization"} {
+			f := newAuthClientFixture(t, pool)
+			f.sourceHeader(name, true, text("sealed-v1"), pgtype.Text{})
+			require.Equal(t, authClientNoAuth, f.resolve(f.choose(uuid.NullUUID{})).outcome, name)
 		}
 	})
 
-	t.Run("a deleted server header leaves the copy stale", func(t *testing.T) {
+	t.Run("no-auth stays refused once a server with credential headers was linked to a client", func(t *testing.T) {
 		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		headerID := f.sourceHeader("X-Upstream", false, pgtype.Text{}, text("X-Caller"))
-		id := f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
-		f.copyHeader(id, "X-Upstream", false, false, pgtype.Text{}, text("X-Caller"))
-		selector := f.choose(validUUID(id))
-		require.Equal(t, authClientResolved, f.resolve(selector).outcome)
-		require.NoError(t, f.q.SoftDeleteRemoteHeaderFixture(ctx, headerID))
-		require.Equal(t, authClientReasonHeadersStale, f.resolve(selector).reason)
+		for _, change := range []string{"detached", "disabled", "deleted"} {
+			f := newAuthClientFixture(t, pool)
+			f.sourceHeader("X-Api-Key", true, text("sealed-v1"), pgtype.Text{})
+			id := f.adminClient(authClientTypeServiceAccount, validUUID(f.registration))
+			switch change {
+			case "detached":
+				require.NoError(t, f.q.SoftDeleteServerAuthClientLinksFixture(ctx, f.serverID))
+			case "disabled":
+				require.NoError(t, f.q.SetAuthClientEnabledFixture(ctx, authclientbackfill.SetAuthClientEnabledFixtureParams{Enabled: false, ID: id}))
+			case "deleted":
+				require.NoError(t, f.q.SoftDeleteAuthClientFixture(ctx, id))
+			}
+			require.Equal(t, authClientReasonSetup, f.resolve(f.choose(uuid.NullUUID{})).reason, change)
+		}
 	})
 
-	t.Run("a server credential header the client does not carry is a setup gap", func(t *testing.T) {
+	t.Run("a derived client keeps serving and never sends its copy after the server's header changes", func(t *testing.T) {
+		t.Parallel()
+		for _, clientType := range []string{authClientTypeStaticCredential, authClientTypeServiceAccount} {
+			for _, change := range []string{"none", "rotated", "remapped", "required", "added"} {
+				t.Run(clientType+" "+change, func(t *testing.T) {
+					t.Parallel()
+					f := newAuthClientFixture(t, pool)
+					headerID := f.sourceHeader("X-Api-Key", true, text("sealed-v1"), pgtype.Text{})
+					registration := uuid.NullUUID{}
+					if clientType == authClientTypeServiceAccount {
+						registration = validUUID(f.registration)
+						f.attach()
+					}
+					id := f.client(clientType, registration, true)
+					f.copyHeader(id, "X-Api-Key", false, true, text("sealed-v1"), pgtype.Text{})
+					switch change {
+					case "rotated":
+						require.NoError(t, f.q.UpdateRemoteHeaderFixture(ctx, authclientbackfill.UpdateRemoteHeaderFixtureParams{Name: "X-Api-Key", Value: text("sealed-v2"), ValueFromRequestHeader: pgtype.Text{}, IsSecret: true, ID: headerID}))
+					case "remapped":
+						require.NoError(t, f.q.UpdateRemoteHeaderFixture(ctx, authclientbackfill.UpdateRemoteHeaderFixtureParams{Name: "X-Api-Key", Value: pgtype.Text{}, ValueFromRequestHeader: text("X-Caller-Key"), IsSecret: true, ID: headerID}))
+					case "required":
+						f.requireSourceHeader(headerID)
+					case "added":
+						f.sourceHeader("X-Extra", true, text("sealed-extra"), pgtype.Text{})
+					}
+					// The copy is not valid ciphertext: serving would fail if it
+					// were read to be sent.
+					res := f.serve(f.choose(validUUID(id)))
+					require.Equal(t, authClientResolved, res.outcome)
+					require.False(t, res.sendsClientHeaders())
+					require.Empty(t, res.headers)
+				})
+			}
+		}
+	})
+
+	t.Run("a deleted server header", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
-		f.requireSourceHeader(f.sourceHeader("Authorization", true, text("sealed-v1"), pgtype.Text{}))
-		f.sourceHeader("X-Api-Key", true, text("sealed-key"), pgtype.Text{})
+		headerID := f.sourceHeader("X-Api-Key", true, text("sealed-v1"), pgtype.Text{})
 		static := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
-		f.copyHeader(static, "Authorization", true, true, text("sealed-v1"), pgtype.Text{})
-		require.Equal(t, authClientReasonSetup, f.resolve(f.choose(validUUID(static))).reason)
-
-		oauth := f.oauthClient(authClientTypeRemoteSession)
-		require.Equal(t, authClientReasonSetup, f.resolve(f.choose(validUUID(oauth))).reason, "the bearer replaces Authorization, not X-Api-Key")
-		f.copyHeader(oauth, "X-Api-Key", false, true, text("sealed-key"), pgtype.Text{})
-		require.Equal(t, authClientResolved, f.resolve(f.choose(validUUID(oauth))).outcome)
+		oauth := f.oauthClient(authClientTypeServiceAccount)
+		for _, id := range []uuid.UUID{static, oauth} {
+			f.copyHeader(id, "X-Api-Key", false, true, text("sealed-v1"), pgtype.Text{})
+		}
+		require.NoError(t, f.q.SoftDeleteRemoteHeaderFixture(ctx, headerID))
+		require.Equal(t, authClientReasonSetup, f.resolve(f.choose(validUUID(static))).reason, "the credential was the header, so nothing is left to serve with")
+		res := f.serve(f.choose(validUUID(oauth)))
+		require.Equal(t, authClientResolved, res.outcome)
+		require.Empty(t, res.headers, "the deleted header's copy is never sent")
 	})
 
 	t.Run("a personal connection behind a ready EMA client may chain", func(t *testing.T) {
@@ -714,12 +709,10 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 	})
 
 	for _, destination := range []string{"Authorization", "X-Token"} {
-		t.Run("an optional copy reading the inbound Authorization into "+destination+" is not sent", func(t *testing.T) {
+		t.Run("an optional client header reading the inbound Authorization into "+destination+" is not sent", func(t *testing.T) {
 			t.Parallel()
 			f := newAuthClientFixture(t, pool)
-			f.sourceHeader(destination, false, pgtype.Text{}, text("Authorization"))
-			f.sourceHeader("X-Upstream", false, pgtype.Text{}, text("X-Caller"))
-			id := f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
+			id := f.adminClient(authClientTypePassThrough, uuid.NullUUID{})
 			f.copyHeader(id, destination, false, false, pgtype.Text{}, text("Authorization"))
 			f.copyHeader(id, "X-Upstream", false, false, pgtype.Text{}, text("X-Caller"))
 			res := f.serve(f.choose(validUUID(id)))
@@ -727,11 +720,10 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 			require.Equal(t, []proxy.ConfiguredHeader{{IsRequired: false, Name: "X-Upstream", StaticValue: "", ValueFromRequestHeader: "X-Caller"}}, res.headers)
 		})
 
-		t.Run("a required copy reading the inbound Authorization into "+destination+" is a setup gap", func(t *testing.T) {
+		t.Run("a required client header reading the inbound Authorization into "+destination+" is a setup gap", func(t *testing.T) {
 			t.Parallel()
 			f := newAuthClientFixture(t, pool)
-			f.requireSourceHeader(f.sourceHeader(destination, false, pgtype.Text{}, text("authorization")))
-			id := f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
+			id := f.adminClient(authClientTypePassThrough, uuid.NullUUID{})
 			f.copyHeader(id, destination, true, false, pgtype.Text{}, text("authorization"))
 			res := f.serve(f.choose(validUUID(id)))
 			require.Equal(t, authClientGap, res.outcome)
@@ -743,8 +735,7 @@ func TestResolveAuthClientReadsTheRecordedChoice(t *testing.T) {
 	t.Run("a headers-only client left with no headers is a setup gap", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
-		f.sourceHeader("X-Token", false, pgtype.Text{}, text("Authorization"))
-		id := f.client(authClientTypePassThrough, uuid.NullUUID{}, true)
+		id := f.adminClient(authClientTypePassThrough, uuid.NullUUID{})
 		f.copyHeader(id, "X-Token", false, false, pgtype.Text{}, text("Authorization"))
 		res := f.serve(f.choose(validUUID(id)))
 		require.Equal(t, authClientGap, res.outcome, "nothing left to send would call the upstream anonymously")
@@ -1068,27 +1059,16 @@ func TestAuthClientConsentUsesSharedResolver(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
 		clientID := f.oauthClient(authClientTypeRemoteSession)
-		f.sourceHeader("X-Version", false, text("current"), pgtype.Text{})
-		f.copyHeader(clientID, "X-Version", false, false, text("stale"), pgtype.Text{})
+		ema := f.client(authClientTypeEMA, validUUID(f.registration), true)
+		require.NoError(t, f.q.SeedAuthClientEMAFixture(t.Context(), authclientbackfill.SeedAuthClientEMAFixtureParams{Resource: "https://api.example.com", AuthClientID: ema}))
 		selector := f.choose(validUUID(clientID))
 		permitter := &recordingPermitter{asked: nil}
 		f.service.authClientPermitter = permitter
 		allowed := f.serve(selector)
 		require.Equal(t, authClientLegacy, allowed.outcome)
-		require.Equal(t, authClientReasonHeadersStale, allowed.reason)
+		require.Equal(t, authClientReasonLegacyMayChain, allowed.reason)
 		require.Len(t, permitter.asked, 1)
 		require.Equal(t, validUUID(f.registration), permitter.asked[0].RegistrationID, "the fallback is permitted on the validated registration")
-
-		gateway := &recordingPermitter{asked: nil}
-		f.service.authClientPermitter = gateway
-		members := []metaMember{{serverID: f.serverID, backend: metaMemberBackendProxied}}
-		choices := &memberChoices{selector: selector, subject: urn.NewUserSubject("user_1")}
-		choices.apply(t.Context(), testenv.NewLogger(t), members)
-		require.Len(t, gateway.asked, 1)
-		require.Equal(t, validUUID(f.registration), gateway.asked[0].RegistrationID, "a gateway member's fallback is permitted on it too")
-		require.NotNil(t, members[0].authClient)
-		require.Equal(t, authClientLegacy, members[0].authClient.outcome, "the fallback is still served the old way")
-		require.Equal(t, authClientReasonHeadersStale, members[0].authClient.reason)
 
 		f.service.authClientPermitter = denyPermitter{}
 		require.Equal(t, authClientNoAccess, f.serve(selector).outcome)
@@ -1216,27 +1196,25 @@ func TestResolveAuthClientTrustsAdministratorConfiguration(t *testing.T) {
 		require.Equal(t, validUUID(f.registration), res.choice.clientID)
 	})
 
-	t.Run("a copied client offered on another server by an administrator is not a stale copy there", func(t *testing.T) {
+	t.Run("a derived client an administrator offers on another server sends that server's headers", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
 		f.sourceHeader("Authorization", true, text("sealed-first"), pgtype.Text{})
 		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
 		f.copyHeader(id, "Authorization", false, true, text("sealed-first"), pgtype.Text{})
-		require.Equal(t, authClientResolved, f.resolve(f.choose(validUUID(id))).outcome)
+		attach := func() {
+			f.serverID, f.remoteID = f.server()
+			require.NoError(t, f.q.SeedServerAuthClientLinkFixture(t.Context(), authclientbackfill.SeedServerAuthClientLinkFixtureParams{ProjectID: f.projectID, OrganizationID: f.orgID, McpServerID: f.serverID, AuthClientID: id, Source: "admin"}))
+		}
 
-		f.serverID, f.remoteID = f.server()
+		attach()
 		f.sourceHeader("Authorization", true, text("sealed-second"), pgtype.Text{})
-		require.NoError(t, f.q.SeedServerAuthClientLinkFixture(t.Context(), authclientbackfill.SeedServerAuthClientLinkFixtureParams{ProjectID: f.projectID, OrganizationID: f.orgID, McpServerID: f.serverID, AuthClientID: id, Source: "admin"}))
-		require.Equal(t, authClientResolved, f.resolve(f.choose(validUUID(id))).outcome)
-	})
+		res := f.serve(f.choose(validUUID(id)))
+		require.Equal(t, authClientResolved, res.outcome)
+		require.Empty(t, res.headers, "the first server's credential never reaches the second")
 
-	t.Run("a copied client on its backfilled server is still checked against the server's settings", func(t *testing.T) {
-		t.Parallel()
-		f := newAuthClientFixture(t, pool)
-		f.sourceHeader("Authorization", true, text("sealed-server"), pgtype.Text{})
-		id := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
-		f.copyHeader(id, "Authorization", false, true, text("sealed-old"), pgtype.Text{})
-		require.Equal(t, authClientReasonHeadersStale, f.resolve(f.choose(validUUID(id))).reason)
+		attach()
+		require.Equal(t, authClientReasonSetup, f.resolve(f.choose(validUUID(id))).reason, "a server without credential headers has nothing to send")
 	})
 }
 

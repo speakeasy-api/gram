@@ -218,13 +218,13 @@ WHERE a.mcp_server_id = ANY(@mcp_server_ids::uuid[])
 -- client is still usable for the server, and what the server says about
 -- needing upstream authentication. A client outside the server's tenant reads
 -- as absent, never as another tenant's client.
--- A client the backfill copied from a server's settings, offered through a
--- backfilled association, is checked against the settings it mirrors, which
--- server edits still write: its OAuth registration must still be attached to
--- the server, its header copies must still match the server's headers, and the
--- server's credential headers must be carried by it. A client or association
--- an administrator created is authoritative and mirrors nothing, so those
--- checks do not apply to it.
+-- A client the backfill recorded, offered through a backfilled association, is
+-- checked against the setting it mirrors: its OAuth registration must still be
+-- attached to the server. A client or association an administrator created is
+-- authoritative and mirrors nothing, so that check does not apply to it.
+-- headers_derived reports that any headers stored on the client are copies of
+-- a server's own headers. Nothing keeps those copies current, so the request
+-- sends the server's headers and never the copies.
 -- With typed_only (always for serving, enrollment-dependent for consent),
 -- auth client links alone say what a server offers: an offered client's
 -- registration counts as attached, and an upstream OAuth client association
@@ -350,7 +350,9 @@ SELECT sel.mcp_server_id,
        (
          -- Upstream credentials the auth client records do not cover yet: no
          -- auth client was ever linked to the server, live or detached, but it
-         -- has a live upstream OAuth client or a credential header on its source.
+         -- has a live upstream OAuth client or, through a tunnel, a credential
+         -- header, which no request sends. A remote server's headers are sent
+         -- with every request, so they need no auth client.
          NOT EXISTS (
            SELECT 1
            FROM mcp_server_auth_clients AS pend_link
@@ -376,17 +378,6 @@ SELECT sel.mcp_server_id,
                AND pend_assoc.project_id = m.project_id
                AND pend_assoc.organization_id = sel.organization_id
                AND pend_assoc.deleted IS FALSE
-           )
-           OR EXISTS (
-             SELECT 1
-             FROM remote_mcp_server_headers AS pend_header
-             JOIN remote_mcp_servers AS pend_source
-               ON pend_source.id = pend_header.remote_mcp_server_id
-              AND pend_source.project_id = m.project_id
-              AND pend_source.deleted IS FALSE
-             WHERE pend_header.remote_mcp_server_id = m.remote_mcp_server_id
-               AND pend_header.deleted IS FALSE
-               AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
            )
            OR EXISTS (
              SELECT 1
@@ -434,42 +425,26 @@ SELECT sel.mcp_server_id,
              AND a.deleted IS FALSE
          ))
        )::boolean AS server_has_oauth_clients,
-       (copy.mirrored AND EXISTS (
-         SELECT 1
-         FROM mcp_auth_client_headers AS c
-         WHERE c.auth_client_id = ac.id
-           AND c.organization_id = sel.organization_id
-           AND c.deleted IS FALSE
-           AND NOT EXISTS (
-             SELECT 1
-             FROM remote_mcp_server_headers AS h
-             WHERE h.remote_mcp_server_id = m.remote_mcp_server_id
-               AND h.deleted IS FALSE
-               AND h.name = c.name
-               AND h.value IS NOT DISTINCT FROM c.value
-               AND h.value_from_request_header IS NOT DISTINCT FROM c.value_from_request_header
-               AND h.is_required = c.is_required
-               AND h.is_secret = c.is_secret
-           )
-       ))::boolean AS headers_stale,
-       (copy.mirrored AND EXISTS (
+       -- Administrators cannot edit the headers of a client they did not
+       -- create, so every header on a backfilled client is a copy.
+       COALESCE(ac.source = 'backfill', FALSE)::boolean AS headers_derived,
+       EXISTS (
          SELECT 1
          FROM remote_mcp_server_headers AS h
          WHERE h.remote_mcp_server_id = m.remote_mcp_server_id
            AND h.deleted IS FALSE
            AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-           -- An OAuth client's bearer replaces the server's Authorization.
-           AND NOT (lower(h.name) = 'authorization' AND COALESCE(ac.client_type IN ('remote_session', 'service_account'), FALSE))
-           AND NOT EXISTS (
-             SELECT 1
-             FROM mcp_auth_client_headers AS c
-             WHERE c.auth_client_id = ac.id
-               AND c.organization_id = sel.organization_id
-               AND c.deleted IS FALSE
-               AND lower(c.name) = lower(h.name)
-           )
-       ))::boolean AS credential_headers_uncovered,
+       )::boolean AS server_has_credential_headers,
+       -- Any link counts, detached or to a disabled or deleted client: a server
+       -- that once required a credential never starts allowing no-auth because
+       -- its credentials went away.
        EXISTS (
+         SELECT 1
+         FROM mcp_server_auth_clients AS ever_link
+         WHERE ever_link.mcp_server_id = sel.mcp_server_id
+           AND ever_link.organization_id = sel.organization_id
+       )::boolean AS server_ever_linked,
+       ((ac.source <> 'backfill' AND EXISTS (
          SELECT 1
          FROM mcp_auth_client_headers AS c
          WHERE c.auth_client_id = ac.id
@@ -479,7 +454,7 @@ SELECT sel.mcp_server_id,
            -- Mirrors proxy.IsDeniedPassThroughSource.
            AND replace(lower(btrim(c.value_from_request_header)), '_', '-')
                IN ('authorization', 'cookie', 'set-cookie', 'proxy-authorization')
-       )::boolean AS requires_denied_source,
+       )) IS TRUE)::boolean AS requires_denied_source,
        EXISTS (
          SELECT 1
          FROM mcp_server_auth_clients AS link
@@ -507,8 +482,6 @@ LEFT JOIN mcp_auth_clients AS ac
  AND ac.organization_id = sel.organization_id
  AND (ac.project_id IS NULL OR ac.project_id = sel.project_id)
 CROSS JOIN LATERAL (
-  -- No client reads as mirrored, so a no-auth choice keeps being checked
-  -- against the server's credential headers.
   SELECT (ac.id IS NULL OR (ac.source = 'backfill' AND NOT EXISTS (
     SELECT 1
     FROM mcp_server_auth_clients AS link
@@ -526,7 +499,7 @@ LEFT JOIN remote_session_issuers AS rsi
 
 -- name: ListAuthClientHeaders :many
 -- A live auth client's own headers, for the proxy to send after the server's
--- non-credential headers. Values stay as stored; secret ones are encrypted.
+-- headers. Values stay as stored; secret ones are encrypted.
 -- slack_app clients store internal Slack app credentials and are never
 -- forwarded as outbound HTTP headers to upstream MCP servers.
 SELECT h.auth_client_id, h.name, h.is_required, h.is_secret, h.value, h.value_from_request_header
@@ -567,7 +540,9 @@ SELECT m.id AS mcp_server_id,
        (
          -- Upstream credentials the auth client records do not cover yet: no
          -- auth client was ever linked to the server, live or detached, but it
-         -- has a live upstream OAuth client or a credential header on its source.
+         -- has a live upstream OAuth client or, through a tunnel, a credential
+         -- header, which no request sends. A remote server's headers are sent
+         -- with every request, so they need no auth client.
          NOT EXISTS (
            SELECT 1
            FROM mcp_server_auth_clients AS pend_link
@@ -593,17 +568,6 @@ SELECT m.id AS mcp_server_id,
                AND pend_assoc.project_id = m.project_id
                AND pend_assoc.organization_id = p.organization_id
                AND pend_assoc.deleted IS FALSE
-           )
-           OR EXISTS (
-             SELECT 1
-             FROM remote_mcp_server_headers AS pend_header
-             JOIN remote_mcp_servers AS pend_source
-               ON pend_source.id = pend_header.remote_mcp_server_id
-              AND pend_source.project_id = m.project_id
-              AND pend_source.deleted IS FALSE
-             WHERE pend_header.remote_mcp_server_id = m.remote_mcp_server_id
-               AND pend_header.deleted IS FALSE
-               AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
            )
            OR EXISTS (
              SELECT 1

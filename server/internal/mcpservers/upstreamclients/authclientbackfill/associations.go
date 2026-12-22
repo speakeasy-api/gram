@@ -107,12 +107,11 @@ func dedupeServers(serverIDs []uuid.UUID) []uuid.UUID {
 }
 
 // SyncServerAssociations records the typed auth clients and server links the
-// given servers' outbound OAuth associations need, then brings the credential
-// header copies on those servers' outbound OAuth and EMA clients in line, all
-// inside the caller's transaction. Every write that adds an association runs
-// it for the servers it associated, so a registration set up after an
-// organization's backfill run is served by a typed client straight away
-// rather than waiting for the next run.
+// given servers' outbound OAuth associations need, inside the caller's
+// transaction. Every write that adds an association runs it for the servers it
+// associated, so a registration set up after an organization's backfill run is
+// served by a typed client straight away rather than waiting for the next run.
+// A server's own headers are never copied onto a client here.
 //
 // For each live association on the servers it makes the decision the backfill
 // makes for that association, and only that one:
@@ -146,7 +145,6 @@ func dedupeServers(serverIDs []uuid.UUID) []uuid.UUID {
 // registration gates through PreflightServerAssociations rather than leave
 // them to the call that needs them.
 func SyncServerAssociations(ctx context.Context, tx pgx.Tx, organizationID string, serverIDs ...uuid.UUID) error {
-	ctx = withAtomicHeaderSync(ctx)
 	if organizationID == "" {
 		return errors.New("sync server associations: no tenant scope")
 	}
@@ -173,7 +171,7 @@ func SyncServerAssociations(ctx context.Context, tx pgx.Tx, organizationID strin
 	if err := q.LockServerOAuthClientsForSync(ctx, LockServerOAuthClientsForSyncParams{OrganizationID: organizationID, McpServerIds: servers, RegistrationIds: registrations}); err != nil {
 		return fmt.Errorf("lock OAuth clients for synchronization: %w", err)
 	}
-	opts := Options{OrganizationID: organizationID, Apply: true, PageSize: 0, TypedOnly: false}
+	opts := Options{OrganizationID: organizationID, Apply: true, PageSize: 0, TypedOnly: false, SkipServerHeaders: true}
 	// The report is the decision log the backfill keeps for its operator; a
 	// sync writes the same records and discards the account of them.
 	report := newReport(true)
@@ -192,9 +190,7 @@ func SyncServerAssociations(ctx context.Context, tx pgx.Tx, organizationID strin
 	if err := q.RetireServerStaleBackfillLinks(ctx, RetireServerStaleBackfillLinksParams{OrganizationID: organizationID, McpServerIds: servers}); err != nil {
 		return fmt.Errorf("retire stale OAuth links: %w", err)
 	}
-	// After all OAuth client/link writes, decide copies. Tombstoned typed
-	// links still name registrations whose final legacy association was pruned.
-	return syncDerivedCopies(ctx, tx, q, opts, &report, servers)
+	return nil
 }
 
 // serverAssociationAttempts bounds how often SyncServerAssociations decides

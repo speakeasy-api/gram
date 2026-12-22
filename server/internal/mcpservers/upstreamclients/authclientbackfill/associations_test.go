@@ -20,8 +20,8 @@ func (f *fixture) syncAssociations(organizationID string, serverIDs ...uuid.UUID
 }
 
 // An association added after the organization's backfill run gets the typed
-// client, link and header copies a run would record, so a run straight after
-// finds nothing left to do and the organization stays ready.
+// client and link a run would record, so a run straight after has no client or
+// link left to record.
 func TestSyncServerAssociations_RecordsWhatTheBackfillWouldAfterAMigration(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -41,12 +41,11 @@ func TestSyncServerAssociations_RecordsWhatTheBackfillWouldAfterAMigration(t *te
 	require.Equal(t, OAuthClientID(f.orgID, registration, TypeRemoteSession), clientID, "the client is not under the backfill's stable id")
 	require.Equal(t, uuid.NullUUID{UUID: f.projectID, Valid: true}, clients[0].ProjectID, "the client is not scoped like its registration")
 	require.Equal(t, []uuid.UUID{clientID}, f.links(server))
-	require.Len(t, f.headers(clientID), 1, "the source's credential header is not carried by the client")
+	require.Empty(t, f.headers(clientID), "a server's header is never copied onto a client")
 
 	dry := f.run(false)
 	require.Zero(t, dry.PendingClients)
 	require.Zero(t, dry.PendingLinks)
-	require.Zero(t, dry.PendingHeaders)
 	require.Zero(t, dry.Gaps)
 	require.Zero(t, dry.PendingGrants, "a personal client is covered by the existing default")
 
@@ -54,7 +53,7 @@ func TestSyncServerAssociations_RecordsWhatTheBackfillWouldAfterAMigration(t *te
 	f.syncAssociations(f.orgID, server)
 	require.Len(t, f.live(TypeRemoteSession), 1)
 	require.Equal(t, []uuid.UUID{clientID}, f.links(server))
-	require.Len(t, f.headers(clientID), 1)
+	require.Empty(t, f.headers(clientID))
 }
 
 // A self-owned registration gets a service account client, as in a run, and
@@ -190,7 +189,7 @@ func TestSyncServerAssociations_RetiresLastPrunedAssociation(t *testing.T) {
 	f.syncAssociations(f.orgID, server)
 	id := OAuthClientID(f.orgID, registration, TypeRemoteSession)
 	require.Equal(t, []uuid.UUID{id}, f.links(server))
-	require.Len(t, f.headers(id), 1)
+	require.Empty(t, f.headers(id))
 
 	// Mirror reconciliation pruning the final legacy association, then
 	// publishing its affected server in the same transaction.
@@ -199,5 +198,4 @@ func TestSyncServerAssociations_RetiresLastPrunedAssociation(t *testing.T) {
 	require.NoError(t, SyncServerAssociations(t.Context(), tx, f.orgID, server))
 	require.NoError(t, tx.Commit(t.Context()))
 	require.Empty(t, f.links(server), "pruned association retained its typed link")
-	require.Empty(t, f.headers(id), "pruned association retained copied credentials")
 }

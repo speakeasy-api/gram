@@ -92,7 +92,8 @@ func TestSyncEMABinding_RetiresEarlierStandaloneOption(t *testing.T) {
 	require.NoError(t, f.q.SetServerUserSessionIssuerFixture(t.Context(), SetServerUserSessionIssuerFixtureParams{ID: server, UserSessionIssuerID: uuid.NullUUID{UUID: usi, Valid: true}}))
 	f.staticHeader(source, "X-API-Key")
 	f.sync(source)
-	require.Len(t, f.live(TypeStaticCredential), 1)
+	derived := SourceClientID(f.orgID, SourceKindRemote, source, TypeStaticCredential)
+	require.Equal(t, []uuid.UUID{derived}, f.links(server))
 	client, issuer := f.emaClient()
 	resource := "https://mcp.example.com/" + source.String()[:8]
 	binding := f.binding(usi, issuer, client, resource, []string{"read"})
@@ -102,7 +103,7 @@ func TestSyncEMABinding_RetiresEarlierStandaloneOption(t *testing.T) {
 	id := EMAClientID(f.orgID, issuer, client, resource)
 	require.Equal(t, []uuid.UUID{id}, f.links(server))
 	require.Empty(t, f.live(TypeStaticCredential))
-	require.Len(t, f.headers(id), 1)
+	require.Empty(t, f.headers(id), "a server's header is never copied onto the client")
 }
 
 func TestSyncRemoteSource_OAuthOwnershipBlocksStandalone(t *testing.T) {

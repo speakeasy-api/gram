@@ -46,7 +46,7 @@ func TestPrepareEMA_TypedOwnershipLifecycle(t *testing.T) {
 			q := authclientbackfill.New(ti.conn)
 			copies, err := q.ListAuthClientHeadersFixture(ctx, old)
 			require.NoError(t, err)
-			require.Len(t, copies, 1)
+			require.Empty(t, copies, "a server's header is never copied onto the client")
 			governor := identitychaining.NewGovernor(testenv.NewLogger(t), ti.conn, upstreamtokenstest.New(t, ti.conn, testenv.NewEncryptionClient(t)), nil)
 			request := identitychaining.Request{OrganizationID: auth.ActiveOrganizationID, ProjectID: *auth.ProjectID, UserSessionIssuerID: in.UserSessionIssuerID, UpstreamResource: in.Resource, RemoteSessionClientID: conv.ToNullUUID(in.ClientID)}
 			require.True(t, governor.Governs(ctx, request))
@@ -85,14 +85,14 @@ func TestPrepareEMA_TypedOwnershipLifecycle(t *testing.T) {
 				id := assertPreparationTypedClient(t, ctx, ti, replacement, in.Resource)
 				copies, err = q.ListAuthClientHeadersFixture(ctx, id)
 				require.NoError(t, err)
-				require.Len(t, copies, 1)
+				require.Empty(t, copies)
 				request.RemoteSessionClientID = conv.ToNullUUID(replacement)
 				require.True(t, governor.Governs(ctx, request))
 			} else {
 				standalone := authclientbackfill.SourceClientID(auth.ActiveOrganizationID, authclientbackfill.SourceKindRemote, source, authclientbackfill.TypeStaticCredential)
 				links, err = q.ListBackfillLinkedServersFixture(ctx, standalone)
 				require.NoError(t, err)
-				require.Equal(t, []uuid.UUID{server}, links, "normal ownership removal must restore the eligible standalone option")
+				require.Empty(t, links, "no credential is derived from the server's headers")
 			}
 		})
 	}

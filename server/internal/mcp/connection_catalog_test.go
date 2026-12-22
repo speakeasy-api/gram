@@ -25,6 +25,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/codemode"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcp"
@@ -189,7 +190,9 @@ func TestConnectionCatalogPersistsTypedAuthClientWithoutBackfill(t *testing.T) {
 			if kind == "static_credential" {
 				server, err := mcpserversrepo.New(ti.conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: serverID, ProjectID: *auth.ProjectID})
 				require.NoError(t, err)
-				_, err = fixtures.SeedRemoteHeaderFixture(ctx, authclientfixtures.SeedRemoteHeaderFixtureParams{RemoteMcpServerID: server.RemoteMcpServerID.UUID, Name: "X-Fixture-Key", Value: pgtype.Text{String: "fixture-key", Valid: true}})
+				sealed, err := ti.enc.Encrypt([]byte("fixture-key"))
+				require.NoError(t, err)
+				_, err = fixtures.SeedRemoteHeaderFixture(ctx, authclientfixtures.SeedRemoteHeaderFixtureParams{RemoteMcpServerID: server.RemoteMcpServerID.UUID, Name: "X-Fixture-Key", IsSecret: true, Value: conv.ToPGText(sealed)})
 				require.NoError(t, err)
 				require.NoError(t, fixtures.SeedAuthClientHeaderFixture(ctx, authclientfixtures.SeedAuthClientHeaderFixtureParams{AuthClientID: authClientID, OrganizationID: auth.ActiveOrganizationID, Name: "X-Fixture-Key", Value: pgtype.Text{String: "fixture-key", Valid: true}}))
 			}
@@ -216,9 +219,8 @@ func TestConnectionCatalogPersistsTypedAuthClientWithoutBackfill(t *testing.T) {
 }
 
 // Each case uses the real consent, issuance and public tools/call paths. A
-// typed client's headers resolve only as exact copies of the server's declared
-// headers, so fresh cases declare the same header the client copies; stale
-// cases change the copy, and execution must send the server's current value.
+// client copied from the server's headers never sends its copies, so execution
+// must send the server's current value whether or not the copy still matches.
 func TestConnectionCatalogDirectProgressiveRechecksTypedExecution(t *testing.T) {
 	t.Parallel()
 	for _, discovery := range []metamcp.DiscoveryMode{metamcp.DiscoveryModeDirect, metamcp.DiscoveryModeProgressive} {
@@ -244,7 +246,7 @@ func TestConnectionCatalogDirectProgressiveRechecksTypedExecution(t *testing.T) 
 				insertQualifiedRemoteSessionToken(t, ctx, ti, issuer.ID, registration, urn.NewUserSubject(mockidp.MockUserID), "fixture-token", upstream.url)
 				fixtures := authclientfixtures.New(ti.conn)
 				// A backfilled client carries copies of the server's headers,
-				// which go stale when the server's headers change.
+				// which nothing updates when the server's headers change.
 				seedClient := func(value, origin string) uuid.UUID {
 					id, err := fixtures.SeedAuthClientFixture(ctx, authclientfixtures.SeedAuthClientFixtureParams{OrganizationID: auth.ActiveOrganizationID, ProjectID: uuid.NullUUID{UUID: *auth.ProjectID, Valid: true}, ClientType: "remote_session", Source: origin, RemoteSessionClientID: uuid.NullUUID{UUID: registration, Valid: true}})
 					require.NoError(t, err)

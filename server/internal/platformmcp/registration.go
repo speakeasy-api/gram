@@ -698,14 +698,10 @@ func (s *RegistrationStore) createPrivateRegistrationComponents(ctx context.Cont
 	if err != nil {
 		return createdRegistrationComponents{}, fmt.Errorf("create platform mcp server: %w", err)
 	}
-	// The source's credential headers and the new server's reach decide the
-	// typed auth clients it offers, recorded here rather than left to the
-	// offline backfill.
+	// The new server's reach decides the ema clients it offers, recorded here
+	// rather than left to the offline backfill.
 	if err := authclientbackfill.SyncEMAServers(ctx, tx, organizationID, []uuid.UUID{server.ID}); err != nil {
 		return createdRegistrationComponents{}, fmt.Errorf("sync platform mcp server EMA clients: %w", err)
-	}
-	if err := authclientbackfill.SyncRemoteSource(ctx, tx, organizationID, remote.ID); err != nil {
-		return createdRegistrationComponents{}, fmt.Errorf("sync platform mcp source auth clients: %w", err)
 	}
 
 	if _, err := mcpendpointsrepo.New(tx).CreateMCPEndpoint(ctx, mcpendpointsrepo.CreateMCPEndpointParams{

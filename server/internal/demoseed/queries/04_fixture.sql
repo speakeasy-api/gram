@@ -32,12 +32,6 @@ DO UPDATE SET environment_id = EXCLUDED.environment_id, updated_at = clock_times
 UPDATE remote_mcp_servers SET url = @url::text, updated_at = clock_timestamp()
 WHERE id = @id::uuid AND project_id = @project_id::uuid AND deleted IS FALSE;
 
--- name: FixtureSetRemoteHeaderValue :execrows
-UPDATE remote_mcp_server_headers h SET value = @value::text, is_secret = FALSE, updated_at = clock_timestamp()
-FROM remote_mcp_servers r
-WHERE h.id = @id::uuid AND h.remote_mcp_server_id = r.id
-  AND r.project_id = @project_id::uuid AND h.deleted IS FALSE AND h.value IS NOT NULL;
-
 -- Upserted by a fixed id, so a reseed rewrites it in place.
 -- name: FixtureUpsertForwardedHeader :execrows
 INSERT INTO remote_mcp_server_headers (id, remote_mcp_server_id, name, description, is_required, is_secret, value_from_request_header)

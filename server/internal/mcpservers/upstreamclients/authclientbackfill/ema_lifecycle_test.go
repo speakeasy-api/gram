@@ -23,7 +23,7 @@ func TestSyncEMARegistrations_ConcurrentAdminDetach(t *testing.T) {
 	require.NoError(t, SyncEMABinding(t.Context(), tx, f.orgID, binding))
 	require.NoError(t, tx.Commit(t.Context()))
 	id := EMAClientID(f.orgID, issuer, client, gatewayResource)
-	require.Len(t, f.headers(id), 1)
+	require.Empty(t, f.headers(id), "a server's header is never copied onto the client")
 
 	// Mirror the actual admin API: it locks the typed client before touching
 	// its link. A sync waiting on that client must not hold the link first.
@@ -56,7 +56,6 @@ func TestSyncEMARegistrations_ConcurrentAdminDetach(t *testing.T) {
 	require.NoError(t, admin.Commit(ctx))
 	require.NoError(t, <-done)
 	require.Empty(t, f.links(server), "sync resurrected an administrator detach")
-	require.Empty(t, f.headers(id), "detached client kept copied credentials")
 	sourceKind, err := New(f.pool).GetEMALinkSourceFixture(t.Context(), GetEMALinkSourceFixtureParams{AuthClientID: id, McpServerID: server, ProjectID: f.projectID})
 	require.NoError(t, err)
 	require.Equal(t, "admin", sourceKind)
@@ -114,8 +113,7 @@ func TestSyncEMARegistrations_AmbiguousSiblingPreservesExistingOwnership(t *test
 			require.NoError(t, SyncEMABinding(t.Context(), tx, f.orgID, binding))
 			require.NoError(t, tx.Commit(t.Context()))
 			id := EMAClientID(f.orgID, issuer, client, gatewayResource)
-			copies := f.headers(id)
-			require.Len(t, copies, 1)
+			require.Empty(t, f.headers(id), "a server's header is never copied onto the client")
 			siblingIssuer := f.userSessionIssuer()
 			siblingServer := f.serverAt(gatewayResource, siblingIssuer)
 			resource, scopes := gatewayResource, []string{"write"}
@@ -130,7 +128,6 @@ func TestSyncEMARegistrations_AmbiguousSiblingPreservesExistingOwnership(t *test
 			require.NoError(t, tx.Commit(t.Context()))
 			require.Equal(t, []uuid.UUID{id}, f.links(server), "ambiguity must not retire previously preserved ownership")
 			require.Empty(t, f.links(siblingServer), "ambiguous configuration must not publish a new link")
-			require.Equal(t, copies, f.headers(id), "ambiguity retired existing credential copies")
 		})
 	}
 }

@@ -6577,17 +6577,6 @@ WHERE chosen.id IS NOT NULL
            )
            OR EXISTS (
              SELECT 1
-             FROM remote_mcp_server_headers AS pend_header
-             JOIN remote_mcp_servers AS pend_source
-               ON pend_source.id = pend_header.remote_mcp_server_id
-              AND pend_source.project_id = r.project_id
-              AND pend_source.deleted IS FALSE
-             WHERE pend_header.remote_mcp_server_id = r.remote_mcp_server_id
-               AND pend_header.deleted IS FALSE
-               AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
-           )
-           OR EXISTS (
-             SELECT 1
              FROM tunneled_mcp_server_headers AS pend_header
              JOIN tunneled_mcp_servers AS pend_source
                ON pend_source.id = pend_header.tunneled_mcp_server_id
@@ -6802,7 +6791,10 @@ mapped AS (
            -- repeats this comparison; the two must stay identical.
            AND (
              SELECT COALESCE(
-                      cmp.client_headers = cmp.source_headers,
+                      cmp.client_headers = cmp.source_headers
+                      -- A backfilled client stands for the server's current
+                      -- headers whatever its own copies hold.
+                      OR (ac.source = 'backfill' AND cmp.source_headers IS NOT NULL),
                       -- A source with no credential headers has none to carry. A
                       -- client or association an administrator created there is
                       -- the server's own configuration and mirrors nothing, as
@@ -7248,7 +7240,10 @@ mapped AS MATERIALIZED (
            -- repeats this comparison; the two must stay identical.
            AND (
              SELECT COALESCE(
-                      cmp.client_headers = cmp.source_headers,
+                      cmp.client_headers = cmp.source_headers
+                      -- A backfilled client stands for the server's current
+                      -- headers whatever its own copies hold.
+                      OR (ac.source = 'backfill' AND cmp.source_headers IS NOT NULL),
                       -- A source with no credential headers has none to carry. A
                       -- client or association an administrator created there is
                       -- the server's own configuration and mirrors nothing, as

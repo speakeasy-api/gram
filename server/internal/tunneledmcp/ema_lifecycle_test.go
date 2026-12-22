@@ -61,11 +61,10 @@ func (f tunneledEMAFixture) assertEMA(t *testing.T, ctx context.Context, live bo
 	require.NoError(t, err)
 	if live {
 		require.Equal(t, []uuid.UUID{f.server}, links)
-		require.Len(t, headers, 1)
 	} else {
 		require.Empty(t, links)
-		require.Empty(t, headers)
 	}
+	require.Empty(t, headers, "a server's header is never copied onto the client")
 }
 
 func TestUpdateServer_ReconcilesTunneledEMAResourceReach(t *testing.T) {

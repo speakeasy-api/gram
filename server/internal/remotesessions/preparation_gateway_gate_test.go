@@ -93,7 +93,7 @@ func TestPreparationGateway_FirstBindingAndOptInSerializeBeforeDiscovery(t *test
 	fixture2, fixtureErr := repo.New(ti.conn).CountPreparationHeaderCopiesFixture(ctx, repo.CountPreparationHeaderCopiesFixtureParams{ClientID: typed, OrganizationID: auth.ActiveOrganizationID})
 	require.NoError(t, fixtureErr)
 	count = int(fixture2)
-	require.Equal(t, 1, count, "committed gateway reach must carry its source credential copy")
+	require.Zero(t, count, "a server's header is never copied onto the client")
 	var disabled bool
 	fixture3, fixtureErr := repo.New(ti.conn).GetPreparationGatewayDisabledFixture(ctx, auth.ActiveOrganizationID)
 	require.NoError(t, fixtureErr)

@@ -217,8 +217,8 @@ func TestAgentKeyChoiceServesAServerWithoutAnIssuerGate(t *testing.T) {
 		return options
 	}
 
-	require.Len(t, serve(keyCtx, false), 1, "the key's chosen credential replaces the server's headers")
-	require.Len(t, serve(ctx, true), 1, "a caller with no agent key keeps the server's headers")
+	require.Len(t, serve(keyCtx, false), 1, "the key's chosen credential is sent with the server's headers")
+	require.Len(t, serve(ctx, true), 1, "a caller with no agent key sends no client headers")
 	omittedChoiceCtx := contextvalues.WithPrincipalAPIKeyAuthorization(ctx, &contextvalues.AuthContext{ActiveOrganizationID: f.orgID, APIKeyID: uuid.NewString()}, agent, contextvalues.PrincipalCredential{AuthorizerUserID: "user_1"})
 	require.Len(t, serve(omittedChoiceCtx, true), 1, "an agent key with no recorded choice keeps legacy headers")
 	server.UserSessionIssuerID = validUUID(uuid.New())

@@ -58,6 +58,7 @@ func TestGatewayOfferCapabilityFollowsServingResolver(t *testing.T) {
 		edit       func(*row)
 		tunneled   bool
 		headers    []proxy.ConfiguredHeader
+		source     []proxy.ConfiguredHeader
 		supported  bool
 	}{
 		{name: "personal independent of legacy association", clientType: authClientTypeRemoteSession, edit: same, supported: true},
@@ -67,11 +68,13 @@ func TestGatewayOfferCapabilityFollowsServingResolver(t *testing.T) {
 		{name: "disabled client", clientType: authClientTypeRemoteSession, edit: func(r *row) { r.ClientEnabled.Bool = false }},
 		{name: "deleted registration", clientType: authClientTypeRemoteSession, edit: func(r *row) { r.RegistrationLive = false }},
 		{name: "detached registration", clientType: authClientTypeRemoteSession, edit: func(r *row) { r.RegistrationAttached = false }},
-		{name: "uncovered credential header", clientType: authClientTypeRemoteSession, edit: func(r *row) { r.CredentialHeadersUncovered = true }},
+		{name: "server credential header", clientType: authClientTypeRemoteSession, edit: func(r *row) { r.ServerHasCredentialHeaders = true }, supported: true},
 		{name: "identity provider", clientType: authClientTypeEMA, edit: same, supported: true},
 		{name: "chaining", clientType: authClientTypeRemoteSession, edit: func(r *row) { r.RegistrationHasEma = true }, supported: true},
-		{name: "stale OAuth headers", clientType: authClientTypeServiceAccount, edit: func(r *row) { r.HeadersStale = true }, supported: true},
-		{name: "stale static headers", clientType: authClientTypeStaticCredential, edit: func(r *row) { r.HeadersStale = true }, supported: true},
+		{name: "derived OAuth", clientType: authClientTypeServiceAccount, edit: func(r *row) { r.HeadersDerived = true }, supported: true},
+		{name: "derived static", clientType: authClientTypeStaticCredential, edit: func(r *row) { r.HeadersDerived, r.ServerHasCredentialHeaders = true, true }, supported: true},
+		{name: "derived static with no server headers left", clientType: authClientTypeStaticCredential, edit: func(r *row) { r.HeadersDerived = true }},
+		{name: "server requires a caller header", clientType: authClientTypeRemoteSession, edit: same, source: []proxy.ConfiguredHeader{{Name: "X-Key", ValueFromRequestHeader: "X-Key", IsRequired: true}}},
 		{name: "required caller header", clientType: authClientTypeRemoteSession, edit: same, headers: []proxy.ConfiguredHeader{{Name: "X-Key", ValueFromRequestHeader: "X-Key", IsRequired: true}}},
 		{name: "OAuth replaces authorization", clientType: authClientTypeRemoteSession, edit: same, headers: []proxy.ConfiguredHeader{{Name: "Authorization", ValueFromRequestHeader: "Authorization", IsRequired: true}}, supported: true},
 		{name: "static auxiliary header", clientType: authClientTypeRemoteSession, edit: same, headers: []proxy.ConfiguredHeader{{Name: "X-Key", StaticValue: "configured", IsRequired: true}}, supported: true},
@@ -114,6 +117,7 @@ func TestGatewayOfferCapabilityFollowsServingResolver(t *testing.T) {
 			}}}
 			metadata := gatewayOfferMetadata{
 				headers:    map[uuid.UUID][]proxy.ConfiguredHeader{clientID: tc.headers},
+				source:     map[uuid.UUID][]proxy.ConfiguredHeader{member.remoteServerID.UUID: tc.source},
 				selections: map[[2]uuid.UUID]upstreamclientsrepo.GetAuthClientSelectionRow{{serverID, clientID}: selection},
 			}
 			require.Equal(t, tc.supported, gatewayOfferCapability(member, offer, metadata))
@@ -217,11 +221,11 @@ func TestConfiguredAuthOffersDoNotDecryptOrVetoAdminHeaders(t *testing.T) {
 	metadata, err := f.service.loadGatewayOfferMetadata(t.Context(), f.orgID, []metaMember{member}, offers)
 	require.NoError(t, err)
 	supported := gatewayOfferCapability(member, offers[f.serverID], metadata)
-	require.True(t, supported, "administrator client replaces the source credential headers")
+	require.True(t, supported, "the client's own value replaces the source's header of the same name")
 	require.True(t, metadata.source[f.remoteID][0].IsSecret)
 }
 
-func TestConfiguredAuthOffersBackfillUsesLegacyHeaderSource(t *testing.T) {
+func TestConfiguredAuthOffersDerivedClientUsesTheServersHeaders(t *testing.T) {
 	t.Parallel()
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_gateway_offer_backfill")
 	require.NoError(t, err)
@@ -238,7 +242,7 @@ func TestConfiguredAuthOffersBackfillUsesLegacyHeaderSource(t *testing.T) {
 	metadata, err := f.service.loadGatewayOfferMetadata(t.Context(), f.orgID, []metaMember{member}, offers)
 	require.NoError(t, err)
 	supported := gatewayOfferCapability(member, offers[f.serverID], metadata)
-	require.False(t, supported, "stale backfill falls back to the source's required caller header")
+	require.False(t, supported, "a derived client sends the server's headers, one of which only the caller can supply")
 }
 
 func TestGatewayOfferMetadataBatchesMembersAndClients(t *testing.T) {

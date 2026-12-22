@@ -290,11 +290,18 @@ WHERE u.project_id = @project_id::uuid AND u.deleted IS FALSE
   AND u.mcp_server_id = @linear_server_id::uuid
   AND u.auth_client_id = @auth_client_id::uuid;
 
--- name: PostflightIDServiceAccountHeaders :one
+-- name: PostflightIDSharedCredentialHeaders :one
 SELECT count(*)
-FROM remote_mcp_server_headers header
-JOIN remote_mcp_servers remote ON remote.id = header.remote_mcp_server_id
-WHERE remote.project_id = @project_id::uuid AND header.deleted IS FALSE
+FROM mcp_server_auth_clients AS offer
+JOIN mcp_auth_clients AS client
+  ON client.id = offer.auth_client_id AND client.organization_id = offer.organization_id
+ AND client.client_type = 'static_credential' AND client.source = 'admin'
+ AND client.enabled AND client.deleted IS FALSE
+JOIN mcp_auth_client_headers AS header
+  ON header.auth_client_id = client.id AND header.organization_id = client.organization_id
+ AND header.deleted IS FALSE
+WHERE offer.project_id = @project_id::uuid AND offer.mcp_server_id = @server_id::uuid
+  AND offer.deleted IS FALSE
   AND lower(header.name) = 'authorization' AND header.value IS NOT NULL;
 
 -- Managed-agent credentials are a separate surface from ordinary MCP

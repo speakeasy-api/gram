@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -423,7 +424,7 @@ func TestToolsCallConnections_ConfiguredCredentialRejected(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			headers := []proxy.ConfiguredHeader{tc.header}
-			require.Equal(t, tc.admin, HasConfiguredCredential(headers))
+			require.Equal(t, tc.admin, slices.ContainsFunc(headers, isConfiguredCredential))
 			for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 				rec := mcpconnectionattemptstest.New(t)
 				reject := func(w http.ResponseWriter, _ *http.Request) {
@@ -943,7 +944,7 @@ func TestRequestConnections_SuppressedKeyRecordsNothing(t *testing.T) {
 			SelfCredential:   false,
 			Request:          nil,
 		}, rec.Recorder, proxy.ServerIdentity{}, upstream.URL, "", headers)
-		require.True(t, HasConfiguredCredential(headers), "the stored row is a credential")
+		require.True(t, slices.ContainsFunc(headers, isConfiguredCredential), "the stored row is a credential")
 		serveRequest(t, connections, upstream.URL, body)
 		rec.RequireNothing()
 	}
@@ -1015,6 +1016,35 @@ func TestRequestConnections_ForbiddenNeedsAnInvalidToken(t *testing.T) {
 			serveToolsCall(t.Context(), t, recordingConnections(rec, "token"), upstream, continueCheckpoint())
 			row := rec.RequireEnded(mcpconnectionattempts.StepMCPRequest, tc.want)
 			require.Equal(t, string(tc.who), row.WhoFixes)
+		})
+	}
+}
+
+// An attached bearer is sent in place of a configured Authorization, so that
+// header is not read as the administrator's credential having been sent.
+func TestCredentialHeadersSentWithAnAttachedBearer(t *testing.T) {
+	t.Parallel()
+	authorization := proxy.ConfiguredHeader{Name: "authorization", StaticValue: "Basic server"}
+	apiKey := proxy.ConfiguredHeader{Name: "X-Api-Key", IsSecret: true, StaticValue: "server-secret"}
+	for _, tc := range []struct {
+		name           string
+		headers        []proxy.ConfiguredHeader
+		bearerAttached bool
+		configured     bool
+	}{
+		{name: "configured authorization", headers: []proxy.ConfiguredHeader{authorization}, bearerAttached: false, configured: true},
+		{name: "bearer in its place", headers: []proxy.ConfiguredHeader{authorization}, bearerAttached: true, configured: false},
+		{name: "secret beside the bearer", headers: []proxy.ConfiguredHeader{authorization, apiKey}, bearerAttached: true, configured: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sent := http.Header{}
+			for _, header := range tc.headers {
+				sent.Set(header.Name, header.StaticValue)
+			}
+			authorizationSent, configured := CredentialHeadersSent(sent, tc.headers, tc.bearerAttached)
+			require.True(t, authorizationSent)
+			require.Equal(t, tc.configured, configured)
 		})
 	}
 }

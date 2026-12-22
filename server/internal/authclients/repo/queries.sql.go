@@ -962,7 +962,9 @@ SELECT
   (
     -- Upstream credentials the auth client records do not cover yet: no
     -- auth client was ever linked to the server, live or detached, but it
-    -- has a live upstream OAuth client or a credential header on its source.
+    -- has a live upstream OAuth client or, through a tunnel, a credential
+    -- header. Every request to a remote server sends its headers, so they need
+    -- no auth client.
     NOT EXISTS (
       SELECT 1
       FROM mcp_server_auth_clients AS pend_link
@@ -988,17 +990,6 @@ SELECT
           AND pend_assoc.project_id = ms.project_id
           AND pend_assoc.organization_id = p.organization_id
           AND pend_assoc.deleted IS FALSE
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM remote_mcp_server_headers AS pend_header
-        JOIN remote_mcp_servers AS pend_source
-          ON pend_source.id = pend_header.remote_mcp_server_id
-         AND pend_source.project_id = ms.project_id
-         AND pend_source.deleted IS FALSE
-        WHERE pend_header.remote_mcp_server_id = ms.remote_mcp_server_id
-          AND pend_header.deleted IS FALSE
-          AND (lower(pend_header.name) = 'authorization' OR pend_header.value_from_request_header IS NOT NULL OR pend_header.is_secret)
       )
       OR EXISTS (
         SELECT 1

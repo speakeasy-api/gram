@@ -157,3 +157,57 @@ SELECT DISTINCT e.remote_session_client_id FROM mcp_auth_client_emas e
 JOIN mcp_server_auth_clients l ON l.auth_client_id = e.auth_client_id AND l.organization_id = e.organization_id
 WHERE e.organization_id = @organization_id::text AND l.mcp_server_id = ANY(@server_ids::uuid[])
 ORDER BY e.remote_session_client_id;
+
+-- name: ListHeaderClientLinksForEMA :many
+-- Live backfilled links from the given servers to the auth clients an earlier
+-- release derived from server headers. A server is left out when it offers no
+-- live EMA client, or when its source has an Authorization header: its derived
+-- client is then offered beside EMA.
+SELECT l.id, l.auth_client_id
+FROM mcp_server_auth_clients AS l
+JOIN mcp_auth_clients AS ac
+  ON ac.id = l.auth_client_id
+ AND ac.organization_id = l.organization_id
+ AND ac.source = 'backfill'
+ AND ac.client_type IN ('static_credential', 'pass_through')
+ AND ac.deleted IS FALSE
+JOIN mcp_servers AS s ON s.id = l.mcp_server_id AND s.project_id = l.project_id
+WHERE l.organization_id = @organization_id::text
+  AND l.mcp_server_id = ANY(@mcp_server_ids::uuid[])
+  AND l.source = 'backfill'
+  AND l.deleted IS FALSE
+  AND EXISTS (
+    SELECT 1 FROM mcp_server_auth_clients AS el
+    JOIN mcp_auth_clients AS e ON e.id = el.auth_client_id AND e.organization_id = el.organization_id
+    WHERE el.organization_id = l.organization_id
+      AND el.mcp_server_id = l.mcp_server_id
+      AND el.deleted IS FALSE
+      AND e.client_type = 'ema' AND e.enabled AND e.deleted IS FALSE
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM remote_mcp_server_headers AS h
+    WHERE h.remote_mcp_server_id = s.remote_mcp_server_id
+      AND h.deleted IS FALSE AND lower(h.name) = 'authorization'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM tunneled_mcp_server_headers AS h
+    WHERE h.tunneled_mcp_server_id = s.tunneled_mcp_server_id
+      AND h.deleted IS FALSE AND lower(h.name) = 'authorization'
+  )
+ORDER BY l.id;
+
+-- name: ListUnlinkedAuthClients :many
+-- The auth clients among those given that no live server offers any more.
+SELECT ac.id
+FROM mcp_auth_clients AS ac
+WHERE ac.organization_id = @organization_id::text
+  AND ac.id = ANY(@auth_client_ids::uuid[])
+  AND ac.deleted IS FALSE
+  AND NOT EXISTS (
+    SELECT 1 FROM mcp_server_auth_clients AS l
+    JOIN mcp_servers AS s ON s.id = l.mcp_server_id AND s.project_id = l.project_id AND s.deleted IS FALSE
+    WHERE l.auth_client_id = ac.id
+      AND l.organization_id = ac.organization_id
+      AND l.deleted IS FALSE
+  )
+ORDER BY ac.id;

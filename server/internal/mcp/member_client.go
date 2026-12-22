@@ -270,7 +270,7 @@ func (rt *memberRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		if tunnelError == "" && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
 			answered.challenges = resp.Header.Values("WWW-Authenticate")
 			if resp.Request != nil {
-				answered.authorizationSent, answered.configuredSent = remotemcp.CredentialHeadersSent(resp.Request.Header, p.Headers)
+				answered.authorizationSent, answered.configuredSent = remotemcp.CredentialHeadersSent(resp.Request.Header, p.Headers, p.AuthorizationOverride != "")
 			}
 		}
 		// The gateway names the agent session only on a forward, and its own failures carry an error.

@@ -94,9 +94,9 @@ func (f *enforcedCallerFixture) chainable() uuid.UUID {
 	return personal
 }
 
-// staleStatic offers a static credential copied from the server's headers
-// whose copy no longer matches them.
-func (f *enforcedCallerFixture) staleStatic() uuid.UUID {
+// derivedStatic offers a static credential copied from the server's headers,
+// one of which has changed since.
+func (f *enforcedCallerFixture) derivedStatic() uuid.UUID {
 	f.t.Helper()
 	headerID := f.sourceHeader("X-Upstream", false, pgtype.Text{}, text("X-Caller"))
 	client := f.client(authClientTypeStaticCredential, uuid.NullUUID{}, true)
@@ -222,10 +222,10 @@ func TestEnforcedSessionCompatibilityPathNeedsNoSignInLink(t *testing.T) {
 		require.False(t, authentication.chosenNoAuth)
 	})
 
-	t.Run("stale copies of a static credential beside an association", func(t *testing.T) {
+	t.Run("a static credential derived from the server's headers beside an association", func(t *testing.T) {
 		t.Parallel()
 		f := newEnforcedCallerFixture(t, pool)
-		selector := f.choose(validUUID(f.staleStatic()))
+		selector := f.choose(validUUID(f.derivedStatic()))
 		selector.userSessionIssuerID = f.signIn
 		// An association the server never configured as an auth client.
 		f.attach()
@@ -237,7 +237,9 @@ func TestEnforcedSessionCompatibilityPathNeedsNoSignInLink(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, choice.noAuth())
 		require.True(t, authentication.chosenNoAuth, "the proxy sends the server's current headers")
-		require.Nil(t, authentication.authClient, "the client's stale copies are not sent")
+		require.NotNil(t, authentication.authClient)
+		require.Equal(t, authClientResolved, authentication.authClient.outcome)
+		require.Empty(t, authentication.authClient.headers, "the client's copies are not sent")
 		tokens, err := f.service.resolveAccessTokens(t.Context(), authentication, false)
 		require.NoError(t, err)
 		require.Empty(t, tokens)
@@ -282,10 +284,10 @@ func TestEnforcedMemberCompatibilityPathNeedsNoSignInLink(t *testing.T) {
 		require.Equal(t, "upstream-token", tokens[f.issuerID].Token)
 	})
 
-	t.Run("stale copies of a static credential beside an association", func(t *testing.T) {
+	t.Run("a static credential derived from the server's headers beside an association", func(t *testing.T) {
 		t.Parallel()
 		f := newEnforcedCallerFixture(t, pool)
-		selector := f.choose(validUUID(f.staleStatic()))
+		selector := f.choose(validUUID(f.derivedStatic()))
 		selector.userSessionIssuerID = f.signIn
 		f.attach()
 
@@ -362,10 +364,10 @@ func TestEnforcedRefreshIsDecidedByTheResolver(t *testing.T) {
 		require.True(t, f.service.refreshNeedsUpstreamReconnect(t.Context(), testenv.NewLogger(t), endpoint, agent, endpoint.Slug).reconnect(), "an agent cannot chain or refresh past an unusable outbound grant")
 	})
 
-	t.Run("stale copies of a static credential refresh", func(t *testing.T) {
+	t.Run("a static credential derived from the server's headers refreshes", func(t *testing.T) {
 		t.Parallel()
 		f, endpoint := setup(t, func(f *enforcedCallerFixture) uuid.NullUUID {
-			client := f.staleStatic()
+			client := f.derivedStatic()
 			f.attach()
 			return validUUID(client)
 		})
@@ -486,16 +488,28 @@ func TestEnforcedCallerWithoutAChoiceIsDecidedByWhatTheServerOffers(t *testing.T
 		require.Equal(t, authClientNoAuth, authentication.authClient.outcome)
 	})
 
-	t.Run("a server's own credential header keeps a no-auth decision a setup gap", func(t *testing.T) {
+	t.Run("a server's own credential header serves without a client", func(t *testing.T) {
 		t.Parallel()
 		f := newEnforcedCallerFixture(t, pool)
 		f.sourceHeader("X-Upstream-Key", true, text("stored"), pgtype.Text{})
-		authentication, _, selected, header, err := serve(t, f)
-		var setup *oops.ShareableError
-		require.ErrorAs(t, err, &setup)
-		require.Equal(t, oops.CodeFailedPrecondition, setup.Code)
+		authentication, choice, selected, _, err := serve(t, f)
+		require.NoError(t, err)
 		require.True(t, selected)
-		require.Empty(t, header.Get("WWW-Authenticate"))
+		require.True(t, choice.noAuth())
+		require.True(t, authentication.chosenNoAuth)
+	})
+
+	t.Run("a server's own credential header is refused without a client once its client is detached", func(t *testing.T) {
+		t.Parallel()
+		f := newEnforcedCallerFixture(t, pool)
+		f.sourceHeader("X-Upstream-Key", true, text("stored"), pgtype.Text{})
+		f.adminClient(authClientTypeStaticCredential, uuid.NullUUID{})
+		require.NoError(t, f.q.SoftDeleteServerAuthClientLinksFixture(t.Context(), f.serverID))
+		authentication, _, selected, _, err := serve(t, f)
+		var refused *oops.ShareableError
+		require.ErrorAs(t, err, &refused)
+		require.Equal(t, oops.CodeUnauthorized, refused.Code)
+		require.True(t, selected)
 		require.False(t, authentication.chosenNoAuth)
 	})
 

@@ -42,6 +42,7 @@ func TestOrganizationGatewayTypedAuthEligibility(t *testing.T) {
 		{name: "admin_header_override", clientType: authz.AuthClientTypeStaticCredential, header: "X-API-Key", source: "X-API-Key", required: true, clientHeader: "static", visibleLegacy: false, visibleEnforced: true},
 		{name: "authorization_from_token", clientType: authz.AuthClientTypeRemoteSession, header: "Authorization", source: "Authorization", required: true, clientHeader: "", visibleLegacy: false, visibleEnforced: true},
 		{name: "required_caller_header", clientType: authz.AuthClientTypeRemoteSession, header: "X-API-Key", source: "X-API-Key", required: true, clientHeader: "fromRequest", visibleLegacy: false, visibleEnforced: false},
+		{name: "required_caller_header_beside_oauth", clientType: authz.AuthClientTypeRemoteSession, header: "X-API-Key", source: "X-API-Key", required: true, clientHeader: "", visibleLegacy: false, visibleEnforced: false},
 		{name: "optional_caller_header", clientType: authz.AuthClientTypeRemoteSession, header: "X-API-Key", source: "X-API-Key", clientHeader: "", visibleLegacy: false, visibleEnforced: true},
 		{name: "static_header", clientType: authz.AuthClientTypeRemoteSession, header: "X-API-Key", value: "configured-key", required: true, clientHeader: "", visibleLegacy: true, visibleEnforced: true},
 	} {

@@ -18,7 +18,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -30,7 +29,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/attr"
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/mcp/httpheaders"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
@@ -572,26 +570,25 @@ func (s *Service) serveConsentProxiedMCP(
 		var options []remotemcp.BuildOption
 		if auth.outcome != authClientLegacy || auth.sendsClientHeaders() {
 			options = append(options, remotemcp.WithAuthClientHeaders(auth.headers))
-			// The typed proxy omits legacy credentials. Their header names are
-			// still owned by the server, not by the caller of the preview.
-			r = r.Clone(ctx)
-			for _, header := range headers {
-				if !proxy.IsCredentialHeader(header.Name, header.IsSecret, header.ValueFromRequestHeader.String != "") {
-					continue
-				}
-				name := strings.ReplaceAll(strings.TrimSpace(header.Name), "_", "-")
-				if proxy.IsProtectedInboundHeader(name) || httpheaders.IsStandardMCPRequestHeader(name) {
-					continue
-				}
-				for inbound := range r.Header {
-					if strings.EqualFold(strings.ReplaceAll(inbound, "_", "-"), name) {
-						delete(r.Header, inbound)
-					}
-				}
-			}
 		}
 		options = append(options, remotemcp.WithOwnerSlugs(ctx, endpoint.OrganizationID, endpoint.ProjectID, "", serverRow.Slug.String))
 		p = s.remoteProxyManager.Build(logger, &remoteServer, serverRow.ID.String(), headers, serverRow.Visibility, endpoint.OrganizationID, endpoint.ProjectID.String(), upstreamToken.Token, "", nil, options...)
+		// The preview answers to the same policy as serving: an anonymous
+		// caller must not reach the upstream with stored credentials while the
+		// organization blocks it.
+		if serverRow.Visibility == mcpservers.VisibilityPublic && !callerInOrganization(ctx, endpoint.OrganizationID) {
+			if err := refuseAnonymousRemoteCredentials(ctx, logger, s.db, endpoint.OrganizationID, serverRow.ID, p.Headers, p.AuthorizationOverride != ""); err != nil {
+				return err
+			}
+		}
+		// The consent page cannot send headers the person's own client is set
+		// up to send, so their absence does not stop the preview: the server
+		// decides what it lists without them.
+		for i := range p.Headers {
+			if p.Headers[i].ValueFromRequestHeader != "" {
+				p.Headers[i].IsRequired = false
+			}
+		}
 	} else {
 		// One state-derived affinity key pins the whole consent session
 		// (initialize, list pages, DELETE) to a single gateway.

@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -218,6 +219,12 @@ type Options struct {
 	// it: this package is a dependency of the product features that hold the
 	// flag.
 	TypedOnly bool
+
+	// SkipServerHeaders leaves out the phase that derives auth clients from
+	// servers' own headers and copies those headers onto clients, and leaves
+	// every client derived that way alone. Requests send a server's headers
+	// themselves, so nothing needs the copies.
+	SkipServerHeaders bool
 }
 
 // Result is one decision. Results carry ids only.
@@ -641,7 +648,7 @@ func RunGrants(ctx context.Context, db Acquirer, opts Options) (Report, error) {
 func runGrantsPhase(ctx context.Context, conn *pgxpool.Conn, opts Options) (Report, error) {
 	report := newReport(opts.Apply)
 	local := newReport(opts.Apply)
-	probe, err := clientsRecorded(ctx, conn, opts.OrganizationID, opts.TypedOnly)
+	probe, err := clientsRecorded(ctx, conn, opts)
 	if err != nil {
 		return report, fmt.Errorf("check recorded auth clients: %w", err)
 	}
@@ -669,10 +676,10 @@ func runLocked(ctx context.Context, db TxStarter, opts Options, startedAt pgtype
 }
 
 // clientsRecorded dry-runs every phase but grants, to tell whether key
-// policies written now would be complete. typedOnly is the run's own, so the
-// probe decides choices as the run does.
-func clientsRecorded(ctx context.Context, db TxStarter, organizationID string, typedOnly bool) (Report, error) {
-	return runPhases(ctx, db, Options{OrganizationID: organizationID, Apply: false, PageSize: 0, TypedOnly: typedOnly}, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, false)
+// policies written now would be complete. opts is the run's own, so the probe
+// decides choices as the run does.
+func clientsRecorded(ctx context.Context, db TxStarter, opts Options) (Report, error) {
+	return runPhases(ctx, db, Options{OrganizationID: opts.OrganizationID, Apply: false, PageSize: 0, TypedOnly: opts.TypedOnly, SkipServerHeaders: opts.SkipServerHeaders}, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, false)
 }
 
 // sharedReady reports whether the recorded auth clients and links are current
@@ -752,6 +759,11 @@ func runPhases(ctx context.Context, db TxStarter, opts Options, startedAt pgtype
 		{name: PhaseSelections, kind: "", run: func(ctx context.Context, tx pgx.Tx, local *Report) error {
 			return runSelections(ctx, New(tx), opts, size, opts.Apply && len(report.PhaseErrors) == 0, local)
 		}},
+	}
+	if opts.SkipServerHeaders {
+		phases = slices.DeleteFunc(phases, func(p phase) bool { return p.name == PhaseHeaders })
+		// Reconciling leaves the clients of a phase that decided nothing alone.
+		failed[KindHeader] = true
 	}
 	if withGrants {
 		phases = append(phases, phase{name: PhaseGrants, kind: "", run: func(ctx context.Context, tx pgx.Tx, local *Report) error {

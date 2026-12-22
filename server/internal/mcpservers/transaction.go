@@ -109,8 +109,7 @@ func CreateMCPServerInTransaction(ctx context.Context, tx pgx.Tx, auditLogger *a
 // createMCPServerInLockedTransaction requires the complete writer scope before any mutation.
 func createMCPServerInLockedTransaction(ctx context.Context, tx pgx.Tx, auditLogger *audit.Logger, input MCPServerTransactionInput) (repo.McpServer, error) {
 	// Before the server row exists, so the source's liveness and ownership are
-	// settled under its row lock and the auth client sync below has that lock
-	// ahead of any server lock.
+	// settled under its row lock, taken ahead of any server lock.
 	sources := credentialSourcesOf([]uuid.NullUUID{input.RemoteMCPServerID}, []uuid.NullUUID{input.TunneledMCPServerID})
 	if err := verifyLiveCredentialSources(ctx, tx, input.ProjectID, sources); err != nil {
 		return repo.McpServer{}, err
@@ -213,13 +212,8 @@ func createMCPServerInLockedTransaction(ctx context.Context, tx pgx.Tx, auditLog
 		}
 	}
 
-	// A source's credential headers are usually set up before any server
-	// fronts them, so offer their auth clients from this server as it appears.
 	if err := authclientbackfill.SyncEMAServers(ctx, tx, input.OrganizationID, []uuid.UUID{server.ID}); err != nil {
 		return repo.McpServer{}, fmt.Errorf("sync server EMA clients: %w", err)
-	}
-	if err := syncCredentialSources(ctx, tx, input.OrganizationID, sources); err != nil {
-		return repo.McpServer{}, err
 	}
 
 	return server, nil

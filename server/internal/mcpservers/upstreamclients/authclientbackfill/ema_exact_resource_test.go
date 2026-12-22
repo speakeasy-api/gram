@@ -26,5 +26,5 @@ func TestSyncEMABinding_PreservesExactResourceIdentity(t *testing.T) {
 	id := EMAClientID(f.orgID, issuer, registration, resource)
 	require.Equal(t, []uuid.UUID{id}, f.links(exactServer))
 	require.NotContains(t, f.links(otherServer), id, "a trailing slash names a different authorization resource")
-	require.Len(t, f.headers(id), 1, "the unrelated source must neither contribute nor suppress credentials")
+	require.Empty(t, f.headers(id), "no server's header is copied onto the client")
 }

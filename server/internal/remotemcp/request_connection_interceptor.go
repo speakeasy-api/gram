@@ -73,7 +73,7 @@ func newRequestConnections(attribution *ConnectionAttribution, recorder *mcpconn
 	if attribution == nil {
 		return nil
 	}
-	connections := &requestConnections{ConnectionAttribution: *attribution, recorder: recorder, metrics: metrics, identity: identity, tunneled: identity.TunneledMCPServerID != "", upstreamAuth: upstreamAuth != "", credentialHeaders: configuredCredentialNames(headers), forwardedHeaders: forwardedHeaderNames(headers), provider: ""}
+	connections := &requestConnections{ConnectionAttribution: *attribution, recorder: recorder, metrics: metrics, identity: identity, tunneled: identity.TunneledMCPServerID != "", upstreamAuth: upstreamAuth != "", credentialHeaders: configuredCredentialNames(headers, upstreamAuth != ""), forwardedHeaders: forwardedHeaderNames(headers), provider: ""}
 	if !connections.tunneled {
 		connections.provider = upstreamURL
 	}
@@ -252,9 +252,10 @@ func (c *requestConnections) sentCredential(sent http.Header) UpstreamCredential
 }
 
 // CredentialHeadersSent reports whether a request that reached the server still carried an
-// Authorization header, and any admin-set credential in headers.
-func CredentialHeadersSent(sent http.Header, headers []proxy.ConfiguredHeader) (authorization, configured bool) {
-	return credentialHeadersSent(sent, configuredCredentialNames(headers))
+// Authorization header, and any admin-set credential in headers. bearerAttached reports a bearer
+// Speakeasy attached, which is sent in place of a configured Authorization.
+func CredentialHeadersSent(sent http.Header, headers []proxy.ConfiguredHeader, bearerAttached bool) (authorization, configured bool) {
+	return credentialHeadersSent(sent, configuredCredentialNames(headers, bearerAttached))
 }
 
 func credentialHeadersSent(sent http.Header, credentialHeaders []string) (authorization, configured bool) {
@@ -347,11 +348,7 @@ type UpstreamCredentialSent struct {
 	Forwarded bool
 }
 
-// HasConfiguredCredential reports an admin-set static credential. A header forwarded from the caller is the caller's.
-func HasConfiguredCredential(headers []proxy.ConfiguredHeader) bool {
-	return slices.ContainsFunc(headers, isConfiguredCredential)
-}
-
+// isConfiguredCredential reports an admin-set static credential. A header forwarded from the caller is the caller's.
 func isConfiguredCredential(header proxy.ConfiguredHeader) bool {
 	return header.StaticValue != "" && header.ValueFromRequestHeader == "" &&
 		proxy.IsCredentialHeader(header.Name, header.IsSecret, false)
@@ -393,10 +390,14 @@ func keyOf(words []string) bool {
 	return false
 }
 
-// configuredCredentialNames lists the admin-set credential headers.
-func configuredCredentialNames(headers []proxy.ConfiguredHeader) []string {
+// configuredCredentialNames lists the admin-set credential headers a request sends. An attached
+// bearer replaces a configured Authorization, so that one is left out.
+func configuredCredentialNames(headers []proxy.ConfiguredHeader, bearerAttached bool) []string {
 	var names []string
 	for _, header := range headers {
+		if bearerAttached && proxy.IsCredentialHeader(header.Name, false, false) {
+			continue
+		}
 		if isConfiguredCredential(header) {
 			names = append(names, header.Name)
 		}

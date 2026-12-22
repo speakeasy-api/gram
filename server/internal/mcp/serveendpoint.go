@@ -899,9 +899,9 @@ func (s *Service) agentKeyUngatedUpstream(
 	return token, issuer, authClientBuildOptions(authentication), nil
 }
 
-// authClientBuildOptions sends the typed auth client's headers in place of
-// the server's credential headers; none when the outbound client choice
-// governs the request without one.
+// authClientBuildOptions sends the typed auth client's headers with the
+// server's; none when the outbound client choice governs the request without
+// one.
 func authClientBuildOptions(authentication *issuerGateAuthentication) []remotemcp.BuildOption {
 	switch {
 	case authentication == nil:

@@ -84,7 +84,6 @@ const (
 	authClientReasonNoAuthStale     = "no_auth_server_has_clients"
 	authClientReasonNotPermitted    = "not_permitted"
 	authClientReasonSetup           = "setup"
-	authClientReasonHeadersStale    = "client_headers_stale"
 	authClientReasonLegacyMayChain  = "legacy_may_chain"
 	authClientReasonTunneledHeaders = "tunneled_headers_only"
 	authClientReasonEMA             = "ema"
@@ -104,6 +103,11 @@ type authClientResolution struct {
 	// tunneled is a server reached through a tunnel, which is sent no client
 	// headers.
 	tunneled bool
+
+	// headersDerived is a client whose stored headers are copies of a
+	// server's own headers. The copies are not kept current, so the request
+	// sends the server's headers and never the copies.
+	headersDerived bool
 
 	// choice routes OAuth-backed clients: the registration and its issuer.
 	choice upstreamChoice
@@ -154,11 +158,12 @@ func (r *authClientResolution) staleNoAuth() bool {
 }
 
 // sendsClientHeaders reports whether the request sends the client's own
-// headers in place of the server's: a resolved client, or a mapped client
+// headers with the server's: a resolved client, or a mapped client
 // whose registration the outbound client choice serves because it may chain
-// an identity. A tunneled server is sent no client headers.
+// an identity. A tunneled server is sent no client headers, and neither is any
+// server sent a derived client's copies.
 func (r *authClientResolution) sendsClientHeaders() bool {
-	if r.tunneled || r.clientType == authClientTypeSlackApp {
+	if r.tunneled || r.headersDerived || r.clientType == authClientTypeSlackApp {
 		return false
 	}
 	return r.outcome == authClientResolved || (r.outcome == authClientLegacy && r.reason == authClientReasonLegacyMayChain)
@@ -321,7 +326,7 @@ func authClientRefusalKey(req authClientPermitRequest, authorization authz.Manda
 // gapResolution is a choice that cannot be used, for reason.
 func gapResolution(reason string) authClientResolution {
 	none := upstreamChoice{clientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, remoteSessionIssuerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}}
-	return authClientResolution{outcome: authClientGap, reason: reason, clientID: uuid.Nil, clientType: "", serverName: "", tunneled: false, choice: none, headers: nil, noAuthChoice: false, saved: false, noAuthAllowed: false, attachedSession: uuid.Nil, attachmentIssuerID: uuid.Nil, authorizerOwner: "", connectionOwner: ""}
+	return authClientResolution{outcome: authClientGap, reason: reason, clientID: uuid.Nil, clientType: "", serverName: "", tunneled: false, headersDerived: false, choice: none, headers: nil, noAuthChoice: false, saved: false, noAuthAllowed: false, attachedSession: uuid.Nil, attachmentIssuerID: uuid.Nil, authorizerOwner: "", connectionOwner: ""}
 }
 
 // decideAuthClient resolves a recorded choice without side effects.
@@ -329,6 +334,7 @@ func decideAuthClient(row upstreamclientsrepo.GetAuthClientSelectionRow) authCli
 	res := gapResolution("")
 	res.serverName = row.ServerName.String
 	res.tunneled = row.Tunneled
+	res.headersDerived = row.HeadersDerived
 	res.noAuthAllowed = !row.RequiresUpstreamAuth && !row.UpstreamAuthPending
 	if row.Ambiguous {
 		res.reason = authClientReasonAmbiguous
@@ -349,14 +355,15 @@ func decideAuthClient(row upstreamclientsrepo.GetAuthClientSelectionRow) authCli
 			// headers.
 			res.outcome = authClientLegacy
 			res.reason = authClientReasonUnmapped
-			if res.noAuthAllowed && !row.CredentialHeadersUncovered {
+			if res.noAuthAllowed && !row.ServerHasCredentialHeaders {
 				// The server declares it needs no authentication, so the
 				// choice stays usable where nothing falls back to the old path.
 				res.reason = authClientReasonNoAuthDeclared
 			}
 		case row.RequiresUpstreamAuth:
 			res.reason = authClientReasonNoAuthForbidden
-		case row.CredentialHeadersUncovered:
+		case row.ServerHasCredentialHeaders && row.ServerEverLinked:
+			// A server never linked to a credential just sends its headers.
 			res.reason = authClientReasonSetup
 		case row.UpstreamAuthPending:
 			// The server has outbound credentials no auth client records
@@ -390,16 +397,7 @@ func decideAuthClient(row upstreamclientsrepo.GetAuthClientSelectionRow) authCli
 			res.reason = authClientReasonRegistration
 		case !row.RegistrationAttached:
 			res.reason = authClientReasonDetached
-		case row.HeadersStale && !row.Tunneled:
-			// The client's copies of the server's auxiliary credential
-			// headers no longer match it; the old path sends the current ones.
-			// A tunneled server is sent no client headers, so nothing stale
-			// reaches it. The registration validated above still names the
-			// client's permit; the old path replaces the choice it serves.
-			res.outcome = authClientLegacy
-			res.reason = authClientReasonHeadersStale
-			res.choice = upstreamChoice{clientID: row.RegistrationID, remoteSessionIssuerID: row.RegistrationIssuerID}
-		case row.CredentialHeadersUncovered, row.RequiresDeniedSource:
+		case row.RequiresDeniedSource:
 			res.reason = authClientReasonSetup
 		case res.clientType == authClientTypeRemoteSession && row.RegistrationHasEma:
 			// The outbound client choice may chain an identity for this
@@ -418,10 +416,11 @@ func decideAuthClient(row upstreamclientsrepo.GetAuthClientSelectionRow) authCli
 			// client's headers through a tunnel is not designed.
 			res.outcome = authClientLegacy
 			res.reason = authClientReasonTunneledHeaders
-		case row.HeadersStale:
-			res.outcome = authClientLegacy
-			res.reason = authClientReasonHeadersStale
-		case row.CredentialHeadersUncovered, row.RequiresDeniedSource:
+		case row.HeadersDerived && !row.ServerHasCredentialHeaders:
+			// The credential is the server's own headers, and the server has
+			// none left: serving would silently be anonymous.
+			res.reason = authClientReasonSetup
+		case row.RequiresDeniedSource:
 			res.reason = authClientReasonSetup
 		default:
 			res.outcome = authClientResolved
@@ -587,8 +586,8 @@ func (s *Service) prepareAuthClient(ctx context.Context, permit authClientPermit
 }
 
 func (s *Service) checkAuthClientPermission(ctx context.Context, permit authClientPermitRequest, res authClientResolution) (authClientResolution, error) {
-	// A mapped client keeps its permit even when serving falls back to the
-	// registration or current server headers.
+	// A mapped client keeps its permit even when serving falls back to its
+	// registration.
 	if res.outcome == authClientResolved || (res.outcome == authClientLegacy && res.clientID != uuid.Nil) {
 		permitter, err := s.authClientPermit()
 		if err != nil {

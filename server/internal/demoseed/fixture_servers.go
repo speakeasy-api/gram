@@ -184,17 +184,11 @@ func (s *seeder) seedFixtureServers(ctx context.Context) error {
 	}
 
 	// 3. Example Shared Credential: every caller shares the checked-in
-	// token, sent as a static Authorization header (Settings shows "Shared
-	// credential").
+	// token, held by the static credential the server offers.
 	n, err = q.FixturePointRemoteServer(ctx, repo.FixturePointRemoteServerParams{Url: base + fixtureauth.PathSharedMCP, ID: s.det("remotemcp-slack"), ProjectID: proj})
 	if err := expect("point the service account server", n, err); err != nil {
 		return err
 	}
-	n, err = q.FixtureSetRemoteHeaderValue(ctx, repo.FixtureSetRemoteHeaderValueParams{Value: "Bearer " + fixtureauth.SharedToken, ID: s.det("agent-identity-header-slack"), ProjectID: proj})
-	if err := expect("set the service account token", n, err); err != nil {
-		return err
-	}
-
 	n, err = q.FixtureSetHeaderValue(ctx, repo.FixtureSetHeaderValueParams{Value: "Bearer " + fixtureauth.SharedToken, ID: s.det("auth-client-slack-header"), OrganizationID: org})
 	if err := expect("set the typed static credential", n, err); err != nil {
 		return err

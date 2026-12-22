@@ -38,7 +38,7 @@ func upstreamAuthReadiness(ctx context.Context, logger *slog.Logger, db *pgxpool
 		}
 	}
 
-	clients, err := authclientbackfill.Run(ctx, db, authclientbackfill.Options{OrganizationID: organizationID, Apply: false, PageSize: 0, TypedOnly: true})
+	clients, err := authclientbackfill.Run(ctx, db, authclientbackfill.Options{OrganizationID: organizationID, Apply: false, PageSize: 0, TypedOnly: true, SkipServerHeaders: true})
 	if err != nil {
 		return fmt.Errorf("check typed auth clients: %w", err)
 	}
@@ -53,7 +53,7 @@ func upstreamAuthReadiness(ctx context.Context, logger *slog.Logger, db *pgxpool
 		pending(fmt.Sprintf("%s auth clients to record", kind), counts.PendingClients)
 		pending(fmt.Sprintf("%s auth client server links to record", kind), counts.PendingLinks)
 	}
-	pending("typed auth client header copies to record", clients.PendingHeaders)
+	pending("typed auth client scope sets to record", clients.PendingHeaders)
 	pending("typed auth client decisions unresolved", clients.Gaps)
 	pending("typed auth clients or links to retire", clients.PendingRetiredClients+clients.PendingRetiredLinks)
 	pending("credential choices to map onto auth clients", clients.PendingSelectionMappings)

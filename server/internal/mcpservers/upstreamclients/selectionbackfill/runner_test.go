@@ -850,33 +850,18 @@ func TestRecordUpstreamClientSelectionsCapturesTheAuthClient(t *testing.T) {
 		require.Equal(t, map[uuid.UUID]uuid.UUID{server: registration}, f.selections(credential))
 	})
 
-	t.Run("a header client derived from changed headers is not named", func(t *testing.T) {
+	t.Run("a header client derived from changed headers is still named", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		issuer := f.projectIssuer()
 		server := f.server(issuer)
 		header := f.staticAuthorization(server)
-		backfill := func() authclientbackfill.Report {
-			report, err := authclientbackfill.Run(t.Context(), f.pool, authclientbackfill.Options{OrganizationID: f.orgID, Apply: true, PageSize: 0})
-			require.NoError(t, err)
-			require.Empty(t, report.PhaseErrors)
-			return report
-		}
-		backfill()
-		// The server now forwards the caller's header instead, and a
-		// credential is issued before the backfill runs again.
+		authClient := f.authClient("static_credential", uuid.Nil, server)
 		require.NoError(t, f.q.ForwardServerHeaderFixture(t.Context(), ForwardServerHeaderFixtureParams{ID: header, ValueFromRequestHeader: pgtype.Text{String: "X-Upstream-Authorization", Valid: true}}))
 		credential := f.session(issuer)
 
 		f.record(issuer, credential)
-		named := f.namedAuthClient(credential, server)
-		require.False(t, named.AuthClientID.Valid, "the static client no longer represents the server's headers")
-		require.True(t, named.NoAuth)
-
-		report := backfill()
-		require.Equal(t, 1, report.SelectionsMapped)
-		require.Empty(t, report.SelectionGaps)
-		require.True(t, f.namedAuthClient(credential, server).AuthClientID.Valid, "the backfill maps it onto the reconciled client")
+		require.Equal(t, uuid.NullUUID{UUID: authClient, Valid: true}, f.namedAuthClient(credential, server).AuthClientID, "requests with it send the server's current header, whatever it copied")
 	})
 }
 

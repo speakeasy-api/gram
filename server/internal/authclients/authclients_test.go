@@ -19,6 +19,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
+	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/visibility"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
@@ -222,7 +223,8 @@ func TestMcpServerAuthenticationStatusIgnoresTheStoredRequirement(t *testing.T) 
 
 // Outbound credentials that no auth client records yet are incomplete setup:
 // the migration has not reached the server, which is never read as needing
-// no authentication.
+// no authentication. A server's own headers are sent as they are, so they
+// leave nothing to set up.
 func TestMcpServerAuthenticationStatusTellsPendingSetupFromNoAuth(t *testing.T) {
 	t.Parallel()
 
@@ -232,6 +234,13 @@ func TestMcpServerAuthenticationStatusTellsPendingSetupFromNoAuth(t *testing.T) 
 	require.NoError(t, testrepo.New(ti.conn).CreateRemoteMCPCredentialHeaderFixture(ctx, testrepo.CreateRemoteMCPCredentialHeaderFixtureParams{RemoteMcpServerID: server.remoteID, Value: conv.ToPGText("sealed")}))
 
 	got, err := ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
+	require.NoError(t, err)
+	require.Equal(t, authclients.StatusNoAuthRequired, got.Status)
+
+	registration := seedRegistration(t, ctx, ti.conn, ti.organizationID, ti.projectID, "subject")
+	_, err = upstreamclientsrepo.New(ti.conn).AssociateMCPServerRemoteSessionClient(ctx, upstreamclientsrepo.AssociateMCPServerRemoteSessionClientParams{OrganizationID: ti.organizationID, ProjectID: ti.projectID, McpServerID: server.id, RemoteSessionClientID: registration})
+	require.NoError(t, err)
+	got, err = ti.service.GetMcpServerAuthentication(ctx, &gen.GetMcpServerAuthenticationPayload{McpServerID: server.id.String()})
 	require.NoError(t, err)
 	require.Equal(t, authclients.StatusSetupIncomplete, got.Status)
 	require.False(t, got.RequiresUpstreamAuth)

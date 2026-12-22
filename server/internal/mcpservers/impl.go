@@ -884,8 +884,8 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 		}
 	}
 	// Both credential sources a backend switch moves this server between,
-	// before the server lock, so the auth client sync below never waits on a
-	// source lock in the opposite order to the source's own writers. The ids
+	// before the server lock, so this never waits on a source lock in the
+	// opposite order to the source's own writers. The ids
 	// come from the payload and from a read taken before the lock, so the
 	// locked row is checked against them below.
 	writtenSources := credentialSourcesOf(
@@ -1111,17 +1111,6 @@ func (s *Service) UpdateMcpServer(ctx context.Context, payload *gen.UpdateMcpSer
 	}
 	if err := authclientbackfill.SyncEMAServers(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{updated.ID}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "sync EMA server reach").LogError(ctx, logger)
-	}
-	if updated.RemoteMcpServerID != existing.RemoteMcpServerID || updated.TunneledMcpServerID != existing.TunneledMcpServerID {
-		if err := syncCredentialSources(ctx, dbtx, authCtx.ActiveOrganizationID, writtenSources); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "sync source auth clients").LogError(ctx, logger)
-		}
-		// The sources only name their own servers, so a server that has just
-		// left one is reached through itself: its outbound OAuth and EMA
-		// clients must stop carrying the headers of the source it left.
-		if err := authclientbackfill.SyncServerDerivedCopies(ctx, dbtx, authCtx.ActiveOrganizationID, updated.ID); err != nil {
-			return nil, oops.E(oops.CodeUnexpected, err, "sync mcp server auth client headers").LogError(ctx, logger)
-		}
 	}
 	reboundBackend := updated.RemoteMcpServerID != existing.RemoteMcpServerID ||
 		updated.TunneledMcpServerID != existing.TunneledMcpServerID ||
@@ -1372,9 +1361,8 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 		return oops.E(oops.CodeUnexpected, err, "lock EMA writer scope").LogError(ctx, logger)
 	}
 
-	// The auth client sync after the tombstone locks the server's credential
-	// source, and a source's own writers lock it before touching its servers.
-	// Taking it here, before the server lock, keeps every path's lock order
+	// A credential source's own writers lock it before touching its servers.
+	// Taking that lock here, before the server lock, keeps every path's lock order
 	// source-then-server. The ids come from a read taken before the lock, so
 	// the tombstoned row is checked against them below.
 	deletedSources := credentialSourcesOf(
@@ -1433,19 +1421,8 @@ func (s *Service) DeleteMcpServer(ctx context.Context, payload *gen.DeleteMcpSer
 		}
 	}
 
-	// After the issuer cascade above, so this path takes the user session
-	// issuer row ahead of the header copy rows, as an identity commit does.
-	if err := syncCredentialSources(ctx, dbtx, authCtx.ActiveOrganizationID, deletedSources); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "sync source auth clients").LogError(ctx, logger)
-	}
-	// The deleted server's own outbound OAuth and EMA clients may have been
-	// the only ones on its source, or may now serve another source's servers
-	// alone: either way their header copies are re-decided from itself.
 	if err := authclientbackfill.SyncEMAServers(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{deleted.ID}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "sync EMA server reach").LogError(ctx, logger)
-	}
-	if err := authclientbackfill.SyncServerDerivedCopies(ctx, dbtx, authCtx.ActiveOrganizationID, deleted.ID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "sync mcp server auth client headers").LogError(ctx, logger)
 	}
 	// The deleted server's associations, and any the cascaded issuer served,
 	// go with it, and so do the typed links derived from them.

@@ -17,7 +17,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	mockidp "github.com/speakeasy-api/gram/dev-idp/pkg/testidp"
 	"github.com/stretchr/testify/require"
 	goahttp "goa.design/goa/v3/http"
@@ -33,7 +32,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
-	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
 	authclientfixtures "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	upstreamclientsrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/repo"
@@ -78,13 +76,11 @@ func newStaleChoiceGateway(t *testing.T, mode toolfilter.CatalogMode, discovery 
 	return ctx, &staleChoiceGateway{router: router, ti: ti, slug: slug, issuer: issuer.ID, client: client, gateway: gateway.ID, source: source, other: other, serverID: serverID, project: *auth.ProjectID, org: auth.ActiveOrganizationID, mode: mode, disc: discovery}
 }
 
-// requireUnconfiguredHeader changes the source in a way the caller cannot repair during consent.
-func (g *staleChoiceGateway) requireUnconfiguredHeader(t *testing.T, ctx context.Context) {
+// requireUnrecordedSignIn gives the source a sign-in no auth client records,
+// which the caller cannot repair during consent.
+func (g *staleChoiceGateway) requireUnrecordedSignIn(t *testing.T, ctx context.Context) {
 	t.Helper()
-	source, err := mcpserversrepo.New(g.ti.conn).GetMCPServerByIDAndProjectID(ctx, mcpserversrepo.GetMCPServerByIDAndProjectIDParams{ID: g.serverID, ProjectID: g.project})
-	require.NoError(t, err)
-	_, err = authclientfixtures.New(g.ti.conn).SeedRemoteHeaderFixture(ctx, authclientfixtures.SeedRemoteHeaderFixtureParams{RemoteMcpServerID: source.RemoteMcpServerID.UUID, Name: "X-Api-Key", IsSecret: true, Value: pgtype.Text{String: "sealed", Valid: true}})
-	require.NoError(t, err)
+	g.attachSignIn(t, ctx, false)
 }
 
 func (g *staleChoiceGateway) approve(t *testing.T, ctx context.Context) catalogConnection {
@@ -261,10 +257,6 @@ func TestStaleNoAuthChoiceConsentCannotFix(t *testing.T) {
 		"every typed client is denied": {arrange: func(t *testing.T, ctx context.Context, g *staleChoiceGateway) {
 			t.Helper()
 			g.attachTypedOnly(t, ctx)
-		}},
-		"pending on a secret header": {arrange: func(t *testing.T, ctx context.Context, g *staleChoiceGateway) {
-			t.Helper()
-			g.requireUnconfiguredHeader(t, ctx)
 		}},
 		"enforced with pending auth": {enforced: true, arrange: func(t *testing.T, ctx context.Context, g *staleChoiceGateway) {
 			t.Helper()
@@ -454,7 +446,7 @@ func TestStaleNoAuthCachedDescribeMatchesTheCall(t *testing.T) {
 	t.Parallel()
 	ctx, g := newStaleChoiceGateway(t, toolfilter.CatalogModeCached, metamcp.DiscoveryModeProgressive)
 	connection := g.approve(t, ctx)
-	g.requireUnconfiguredHeader(t, ctx)
+	g.requireUnrecordedSignIn(t, ctx)
 	before := g.source.requests.Load()
 	requireStaleError(t, g.post(t, connection.token, metamcp.ToolDescribeServer, map[string]any{"server": "source"}), staleAdminCopy)
 	described := g.post(t, connection.token, metamcp.ToolDescribeTools, map[string]any{"tools": []string{"source--tool_000"}})
@@ -483,7 +475,7 @@ func TestStaleNoAuthConnectionStatusMatchesTheCall(t *testing.T) {
 			if tc.bound {
 				g.attachPermittedSignIn(t, ctx)
 			} else {
-				g.requireUnconfiguredHeader(t, ctx)
+				g.requireUnrecordedSignIn(t, ctx)
 			}
 			w := g.post(t, connection.token, metamcp.ToolConnectionStatus, map[string]any{})
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -514,7 +506,7 @@ func TestStaleNoAuthCodeModeReachesTheProgram(t *testing.T) {
 				if tc.fixable {
 					g.attachPermittedSignIn(t, ctx)
 				} else {
-					g.requireUnconfiguredHeader(t, ctx)
+					g.requireUnrecordedSignIn(t, ctx)
 				}
 				requireRefusal := func(err error) {
 					t.Helper()
@@ -599,7 +591,7 @@ func TestStaleNoAuthCatalogRefusalRecordsSetupChanged(t *testing.T) {
 			if fixable {
 				g.attachPermittedSignIn(t, ctx)
 			} else {
-				g.requireUnconfiguredHeader(t, ctx)
+				g.requireUnrecordedSignIn(t, ctx)
 			}
 			rec := recordConnections(t, g.ti)
 			requireStaleError(t, g.call(t, connection.token, "source--tool_000"), map[bool]string{true: staleReconnectCopy, false: staleAdminCopy}[fixable])
@@ -624,7 +616,7 @@ func TestStaleNoAuthConnectRefusalBeatsAnEarlierLink(t *testing.T) {
 				first, err := host.Connect(runCtx, "source")
 				require.NoError(t, err)
 				require.NotEmpty(t, first.AuthorizationURL)
-				g.requireUnconfiguredHeader(t, ctx)
+				g.requireUnrecordedSignIn(t, ctx)
 				second, err := host.Connect(runCtx, "source")
 				require.Nil(t, second)
 				refused, ok := errors.AsType[*codemode.MemberRefusalError](err)

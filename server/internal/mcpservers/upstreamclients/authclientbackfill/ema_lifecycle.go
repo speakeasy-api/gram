@@ -6,15 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // SyncEMARegistrations reconciles only the old and new registrations touched
 // by a normal writer. Sibling bindings participate in ambiguity decisions;
 // unrelated registrations are never migrated. Callers acquire the complete
 // source/server scope before changing ownership or taking registration locks.
+// A server's own headers are never copied onto a client here, but a client an
+// earlier release derived from them is retired where EMA takes over.
 func SyncEMARegistrations(ctx context.Context, tx pgx.Tx, organizationID string, registrationIDs []uuid.UUID) error {
 	if organizationID == "" {
 		return errors.New("sync EMA registrations: missing organization")
@@ -25,7 +29,6 @@ func SyncEMARegistrations(ctx context.Context, tx pgx.Tx, organizationID string,
 	if len(registrationIDs) == 0 {
 		return nil
 	}
-	ctx = withAtomicHeaderSync(ctx)
 	q := New(tx)
 	if err := q.LockEMALifecycleRegistrations(ctx, LockEMALifecycleRegistrationsParams{OrganizationID: organizationID, RegistrationIds: registrationIDs}); err != nil {
 		return err
@@ -54,7 +57,7 @@ func SyncEMARegistrations(ctx context.Context, tx pgx.Tx, organizationID string,
 	if err != nil {
 		return err
 	}
-	opts := Options{OrganizationID: organizationID, Apply: true, PageSize: 0, TypedOnly: false}
+	opts := Options{OrganizationID: organizationID, Apply: true, PageSize: 0, TypedOnly: false, SkipServerHeaders: true}
 	report, want, plan := newReport(true), newExpected(), newEMAPlan()
 	if err := decideEMABindings(ctx, tx, q, opts, &report, want, plan, bindings); err != nil {
 		return err
@@ -62,9 +65,7 @@ func SyncEMARegistrations(ctx context.Context, tx pgx.Tx, organizationID string,
 	if report.Outcomes[OutcomeSkippedRace] > 0 {
 		return errors.New("EMA ownership changed concurrently; retry transaction")
 	}
-	servers := make([]uuid.UUID, 0, len(oldLinks))
 	for _, link := range oldLinks {
-		servers = append(servers, link.McpServerID)
 		if want.raced[link.AuthClientID] || want.links[linkKey{serverID: link.McpServerID, clientID: link.AuthClientID}] {
 			continue
 		}
@@ -80,35 +81,70 @@ func SyncEMARegistrations(ctx context.Context, tx pgx.Tx, organizationID string,
 			return err
 		}
 	}
-	reached, err := reachedServers(ctx, q, organizationID, bindings)
-	if err != nil {
-		return err
+	return retireHeaderClientsForEMA(ctx, tx, q, organizationID, plan)
+}
+
+// retireHeaderClientsForEMA stops the servers EMA serves on their direct route
+// from offering the clients an earlier release derived from their headers, and
+// retires each such client no live server offers any more. A server keeps its
+// derived client when it has an Authorization header, is reached only through
+// the gateways, or offers no live EMA client, as when its metadata refuses the
+// issuer or its bindings conflict. No client, link or header copy is created or
+// updated, so a client retired here does not return when EMA is removed.
+func retireHeaderClientsForEMA(ctx context.Context, tx pgx.Tx, q *Queries, organizationID string, plan *emaPlan) error {
+	var servers []uuid.UUID
+	for serverID := range plan.served {
+		if plan.reachesDirectly(serverID) {
+			servers = append(servers, serverID)
+		}
 	}
-	for _, server := range reached {
-		servers = append(servers, server.id)
+	if len(servers) == 0 {
+		return nil
 	}
+	// Hold each source, so its headers cannot change while they are read.
 	sources, err := q.ListServerCredentialSources(ctx, ListServerCredentialSourcesParams{OrganizationID: organizationID, McpServerIds: servers})
 	if err != nil {
-		return err
+		return fmt.Errorf("list sources of servers EMA serves: %w", err)
 	}
 	for _, source := range sources {
-		switch source.SourceKind {
-		case SourceKindRemote:
-			err = SyncRemoteSource(ctx, tx, organizationID, source.SourceID)
-		case SourceKindTunneled:
-			err = SyncTunneledSource(ctx, tx, organizationID, source.SourceID)
+		if source.SourceKind != SourceKindRemote && source.SourceKind != SourceKindTunneled {
+			continue
 		}
-		if err != nil {
+		if err := lockSource(ctx, tx, organizationID, source.SourceKind, source.SourceID); err != nil {
 			return err
 		}
 	}
-	// Include old servers even after all their EMA links retired, so stale copies
-	// cannot survive a retarget or an ownership loss.
-	if err := syncDerivedCopies(ctx, tx, q, opts, &report, servers); err != nil {
-		return err
+	links, err := q.ListHeaderClientLinksForEMA(ctx, ListHeaderClientLinksForEMAParams{OrganizationID: organizationID, McpServerIds: servers})
+	if err != nil {
+		return fmt.Errorf("list header-derived links EMA replaces: %w", err)
 	}
-	if report.Outcomes[OutcomeSkippedRace] > 0 {
-		return errors.New("EMA credential ownership changed concurrently; retry transaction")
+	if len(links) == 0 {
+		return nil
+	}
+	clients := make([]uuid.UUID, 0, len(links))
+	for _, link := range links {
+		clients = append(clients, link.AuthClientID)
+	}
+	// Clients before links, the order administrator writes take them in.
+	if err := q.LockEMALifecycleClients(ctx, LockEMALifecycleClientsParams{OrganizationID: organizationID, AuthClientIds: clients}); err != nil {
+		return fmt.Errorf("lock header-derived clients: %w", err)
+	}
+	for _, link := range links {
+		if _, err := q.RetireBackfillLink(ctx, RetireBackfillLinkParams{ID: link.ID, OrganizationID: organizationID}); err != nil {
+			return fmt.Errorf("retire header-derived link %s: %w", link.ID, err)
+		}
+	}
+	unlinked, err := q.ListUnlinkedAuthClients(ctx, ListUnlinkedAuthClientsParams{OrganizationID: organizationID, AuthClientIds: clients})
+	if err != nil {
+		return fmt.Errorf("list unlinked header-derived clients: %w", err)
+	}
+	// This reads and writes under the locks above, so the backfill's guard
+	// against evidence older than a concurrent change is waived.
+	always := pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Infinity, Valid: true}
+	for _, id := range unlinked {
+		if _, err := q.RetireBackfillClient(ctx, RetireBackfillClientParams{ID: id, OrganizationID: organizationID, ClientTypes: []string{TypeStaticCredential, TypePassThrough}, EvidenceSince: always}); err != nil {
+			return fmt.Errorf("retire header-derived client %s: %w", id, err)
+		}
 	}
 	return nil
 }

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -509,8 +508,8 @@ func (f *fakeUpstreamTokens) ResolveClientAccessTokens(_ context.Context, _ remo
 // unusedChainer fails a test that reaches identity chaining.
 type unusedChainer struct{ identityChainer }
 
-// A personal client on a compatibility path, for stale header copies or a
-// registration that may chain, was checked against the agent's attached
+// A personal client on a compatibility path, because its registration may
+// chain, was checked against the agent's attached
 // connection. If the binding moves to another lender's connection between
 // that check and the token read, neither the direct nor the gateway path
 // serves it; the checked connection still serves.
@@ -525,14 +524,6 @@ func TestLegacyHandbackServesOnlyTheCheckedAttachedConnection(t *testing.T) {
 		reason string
 		setup  func(t *testing.T, f *authClientFixture) uuid.UUID
 	}{
-		{"stale header copies", authClientReasonHeadersStale, func(t *testing.T, f *authClientFixture) uuid.UUID {
-			t.Helper()
-			headerID := f.sourceHeader("X-Upstream", false, pgtype.Text{}, text("X-Caller"))
-			client := f.oauthClient(authClientTypeRemoteSession)
-			f.copyHeader(client, "X-Upstream", false, false, pgtype.Text{}, text("X-Caller"))
-			f.requireSourceHeader(headerID)
-			return client
-		}},
 		{"identity chaining", authClientReasonLegacyMayChain, func(t *testing.T, f *authClientFixture) uuid.UUID {
 			t.Helper()
 			client := f.oauthClient(authClientTypeRemoteSession)

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/speakeasy-api/gram/server/internal/conv"
+	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	remotemcprepo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"strings"
 	"testing"
 
@@ -58,7 +61,7 @@ func requireReady(t *testing.T, ctx context.Context, ti *testInstance) {
 	require.Empty(t, dry.PhaseErrors)
 	require.Zero(t, dry.PendingClients, "a dry run still plans a client")
 	require.Zero(t, dry.PendingLinks, "a dry run still plans a link")
-	require.Zero(t, dry.PendingHeaders, "a dry run still plans a header copy")
+	require.Zero(t, dry.PendingHeaders, "a dry run plans no scope set")
 	require.Zero(t, dry.Gaps)
 	require.Zero(t, dry.PendingSelectionMappings, "a choice still needs its typed client named")
 }
@@ -93,8 +96,7 @@ func TestCommitServerIdentityConfigurationRecordsTheTypedClientAfterMigration(t 
 	ctx, ti := newTestService(t)
 	migrateOrganization(t, ctx, ti)
 	userIssuerID := createUserSessionIssuer(t, ctx, ti.conn, "typed-commit-issuer")
-	target, source := sourceBackedTarget(t, ctx, ti, "typed-commit-target", userIssuerID)
-	seedAuxiliaryHeader(t, ctx, ti, source, "X-Tenant-Key")
+	target, _ := sourceBackedTarget(t, ctx, ti, "typed-commit-target", userIssuerID)
 	providerID := createServerIdentityProvider(t, ctx, ti, "typed-commit-provider", "", false, []string{"none"})
 
 	// The ordinary setup: a new personal registration for the server.
@@ -104,8 +106,6 @@ func TestCommitServerIdentityConfigurationRecordsTheTypedClientAfterMigration(t 
 	require.NoError(t, err)
 
 	authClientID := requireTypedClient(t, ctx, ti, registration, target)
-	require.Equal(t, []string{"X-Tenant-Key"}, copiedHeaderNames(t, ctx, ti, authClientID),
-		"the source's credential header is not carried by the typed client")
 
 	require.Equal(t, uuid.NullUUID{UUID: authClientID, Valid: true}, recordSelectionFixture(t, ctx, ti, userIssuerID, target, registration, authClientID),
 		"the selection query records the choice without its typed client")
@@ -218,4 +218,35 @@ func TestExplicitCaptureRollsBackWhenTypedStateFails(t *testing.T) {
 			requireReady(t, ctx, ti)
 		})
 	}
+}
+
+// sourceBackedTarget creates a remote source with an MCP server in front of
+// it, the shape a server identity configuration is committed against, and
+// returns both ids.
+func sourceBackedTarget(t *testing.T, ctx context.Context, ti *testInstance, slug string, userIssuerID uuid.UUID) (serverID, sourceID uuid.UUID) {
+	t.Helper()
+
+	projectID := projectIDFromContext(t, ctx)
+	source, err := remotemcprepo.New(ti.conn).CreateServer(ctx, remotemcprepo.CreateServerParams{
+		ID:            uuid.New(),
+		ProjectID:     projectID,
+		Name:          conv.ToPGText(slug),
+		Slug:          conv.ToPGText(slug),
+		TransportType: "streamable-http",
+		Url:           "http://127.0.0.1:0/" + slug,
+	})
+	require.NoError(t, err)
+
+	server, err := mcpserversrepo.New(ti.conn).CreateMCPServer(ctx, mcpserversrepo.CreateMCPServerParams{
+		ID:                  uuid.New(),
+		ProjectID:           projectID,
+		Name:                conv.ToPGText(slug),
+		Slug:                conv.ToPGText(slug),
+		UserSessionIssuerID: conv.ToNullUUID(userIssuerID),
+		RemoteMcpServerID:   conv.ToNullUUID(source.ID),
+		Visibility:          "private",
+	})
+	require.NoError(t, err)
+
+	return server.ID, source.ID
 }

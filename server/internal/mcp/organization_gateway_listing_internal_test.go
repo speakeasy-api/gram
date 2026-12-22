@@ -43,11 +43,11 @@ func TestOrganizationGatewayListingMatchesServingGatewayForProxiedServers(t *tes
 	setVisibility(mcpservers.VisibilityPublic)
 	expected[f.serverID] = OrganizationGatewayListed
 
-	// A credential header on the source that no auth client records yet.
+	// A credential header on the source and no auth client: sent as it is.
 	f.serverID, f.remoteID = f.server()
 	setVisibility(mcpservers.VisibilityPublic)
 	f.sourceHeader("X-Api-Key", true, text("stored-secret"), pgtype.Text{})
-	expected[f.serverID] = OrganizationGatewayUpstreamSetupIncomplete
+	expected[f.serverID] = OrganizationGatewayListed
 
 	// A static credential whose only header comes from the caller.
 	f.serverID, f.remoteID = f.server()

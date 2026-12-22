@@ -11,7 +11,6 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
-	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -210,13 +209,6 @@ func (s *seeder) seedServers(ctx context.Context) error {
 			return fmt.Errorf("insert synthetic catalogue promotion %s: %w", candidate.status, err)
 		}
 	}
-	if err := s.q.ServersInsertSlackIdentityHeader(ctx, repo.ServersInsertSlackIdentityHeaderParams{
-		ID:                s.det("agent-identity-header-slack"),
-		RemoteMcpServerID: s.det("remotemcp-slack"),
-	}); err != nil {
-		return fmt.Errorf("insert demo slack identity header: %w", err)
-	}
-
 	if err := s.q.ServersInsertMetaMCPServer(ctx, repo.ServersInsertMetaMCPServerParams{
 		ID:                  s.det("metamcp-1"),
 		OrgID:               org,
@@ -538,10 +530,6 @@ func (s *seeder) seedServers(ctx context.Context) error {
 	return nil
 }
 
-func (s *seeder) sharedSourceAuthClient() uuid.UUID {
-	return authclientbackfill.HeaderClientID(s.orgID(), "remote", s.det("remotemcp-slack"), s.det("agent-identity-header-slack"), "static_credential")
-}
-
 func seedAuthClientEMA(ctx context.Context, q *repo.Queries, org string, projectID, authClientID, bindingID uuid.UUID) error {
 	n, err := q.ServersInsertAuthClientEMA(ctx, repo.ServersInsertAuthClientEMAParams{AuthClientID: authClientID, BindingID: bindingID, OrgID: org, ProjectID: projectID})
 	if err != nil {
@@ -555,7 +543,8 @@ func seedAuthClientEMA(ctx context.Context, q *repo.Queries, org string, project
 
 // seedAuthClients records the Example OAuth server's OAuth client as the
 // upstream OAuth migration derives it, under the MCP Fixture OAuth Authorization Server.
-// It also records a token an administrator created, which that server also
+// It also records two tokens an administrator created: the one the Example
+// Shared Credential server offers, and one the Example OAuth server also
 // offers, with who may use it, and the token chosen for an app that signs in
 // to the Example OAuth server without a browser.
 func (s *seeder) seedAuthClients(ctx context.Context) error {
@@ -563,7 +552,7 @@ func (s *seeder) seedAuthClients(ctx context.Context) error {
 	proj := s.projectID()
 
 	clients := []repo.ServersInsertAuthClientParams{
-		{ID: s.sharedSourceAuthClient(), OrgID: org, ProjectID: proj, ClientType: "static_credential", Source: "backfill", Name: "Static credential", RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}},
+		{ID: s.det("auth-client-slack"), OrgID: org, ProjectID: proj, ClientType: "static_credential", Source: "admin", Name: "Static credential", RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}},
 		{ID: s.det("auth-client-linear"), OrgID: org, ProjectID: proj, ClientType: "remote_session", Source: "backfill", Name: "Fixture OAuth client", RemoteSessionClientID: uuid.NullUUID{UUID: s.det("remote-identity-client-linear"), Valid: true}},
 		{ID: s.det("auth-client-ema-wiki"), OrgID: org, ProjectID: proj, ClientType: "ema", Source: "backfill", Name: "Acme Wiki", RemoteSessionClientID: uuid.NullUUID{UUID: s.det("ema-client-wiki"), Valid: true}},
 		{ID: s.det("auth-client-github-token"), OrgID: org, ProjectID: proj, ClientType: "static_credential", Source: "admin", Name: "Shared service token", RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}},
@@ -576,11 +565,14 @@ func (s *seeder) seedAuthClients(ctx context.Context) error {
 	if err := seedAuthClientEMA(ctx, s.q, org, proj, s.det("auth-client-ema-wiki"), s.det("ema-binding-wiki")); err != nil {
 		return err
 	}
-	if err := s.q.ServersInsertAuthClientHeader(ctx, repo.ServersInsertAuthClientHeaderParams{
-		ID: s.det("auth-client-github-token-header"), AuthClientID: s.det("auth-client-github-token"), OrgID: org,
-		Name: "Authorization", Value: "Bearer demo-placeholder",
-	}); err != nil {
-		return fmt.Errorf("insert demo auth client header: %w", err)
+	for _, client := range []string{"auth-client-slack", "auth-client-github-token"} {
+		header := repo.ServersInsertAuthClientHeaderParams{
+			ID: s.det(client + "-header"), AuthClientID: s.det(client), OrgID: org,
+			Name: "Authorization", Value: "Bearer demo-placeholder",
+		}
+		if err := s.q.ServersInsertAuthClientHeader(ctx, header); err != nil {
+			return fmt.Errorf("insert demo auth client header %s: %w", client, err)
+		}
 	}
 
 	associations := []struct{ key, server, client string }{
@@ -597,19 +589,9 @@ func (s *seeder) seedAuthClients(ctx context.Context) error {
 	}
 	if err := s.q.ServersInsertServerAuthClient(ctx, repo.ServersInsertServerAuthClientParams{
 		ID: s.det("auth-client-assoc-slack"), ProjectID: proj, OrgID: org,
-		McpServerID: s.det("mcpserver-slack"), AuthClientID: s.sharedSourceAuthClient(),
+		McpServerID: s.det("mcpserver-slack"), AuthClientID: s.det("auth-client-slack"),
 	}); err != nil {
 		return fmt.Errorf("offer demo static credential: %w", err)
-	}
-	n, err := s.q.ServersCopyStaticCredentialHeader(ctx, repo.ServersCopyStaticCredentialHeaderParams{
-		ID: s.det("auth-client-slack-header"), AuthClientID: s.sharedSourceAuthClient(),
-		OrgID: org, ProjectID: proj, HeaderID: s.det("agent-identity-header-slack"),
-	})
-	if err != nil {
-		return fmt.Errorf("copy demo static credential header: %w", err)
-	}
-	if n != 1 {
-		return fmt.Errorf("copy demo static credential header: expected 1 source row, found %d", n)
 	}
 	if err := s.q.ServersInsertAuthClientRoleGrants(ctx, repo.ServersInsertAuthClientRoleGrantsParams{
 		OrgID: org, AuthClientID: s.det("auth-client-github-token"),

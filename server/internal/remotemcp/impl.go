@@ -674,12 +674,8 @@ func (s *Service) DeleteServer(ctx context.Context, payload *gen.DeleteServerPay
 		return oops.E(oops.CodeUnexpected, err, "delete remote mcp server").LogError(ctx, logger)
 	}
 
-	// Retire the auth clients derived from the deleted source's headers.
 	if err := authclientbackfill.SyncEMASources(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{deleted.ID}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "sync EMA source reach").LogError(ctx, logger)
-	}
-	if err := authclientbackfill.SyncRemoteSource(ctx, dbtx, authCtx.ActiveOrganizationID, deleted.ID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "sync remote mcp server auth clients").LogError(ctx, logger)
 	}
 
 	// Deliberately no per-header audit event for the cascade. The parent's
@@ -857,9 +853,6 @@ func (s *Service) CreateServerHeader(ctx context.Context, payload *gen.CreateSer
 	if err := authclientbackfill.SyncEMASources(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{server.ID}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "sync EMA source reach").LogError(ctx, logger)
 	}
-	if err := authclientbackfill.SyncRemoteSource(ctx, dbtx, authCtx.ActiveOrganizationID, server.ID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "sync remote mcp server auth clients").LogError(ctx, logger)
-	}
 
 	if err := s.audit.LogRemoteMcpServerHeaderCreate(ctx, dbtx, audit.LogRemoteMcpServerHeaderCreateEvent{
 		OrganizationID:            authCtx.ActiveOrganizationID,
@@ -995,9 +988,6 @@ func (s *Service) UpdateServerHeader(ctx context.Context, payload *gen.UpdateSer
 	if err := authclientbackfill.SyncEMASources(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{server.ID}); err != nil {
 		return nil, oops.E(oops.CodeUnexpected, err, "sync EMA source reach").LogError(ctx, logger)
 	}
-	if err := authclientbackfill.SyncRemoteSource(ctx, dbtx, authCtx.ActiveOrganizationID, server.ID); err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "sync remote mcp server auth clients").LogError(ctx, logger)
-	}
 
 	afterView := mv.BuildRemoteMcpServerHeaderView(header)
 
@@ -1060,8 +1050,8 @@ func (s *Service) DeleteServerHeader(ctx context.Context, payload *gen.DeleteSer
 	txRepo := repo.New(dbtx)
 
 	// Lock the parent before the header, as the other header writers and the
-	// parent's own deletion do, so the auth client sync below sees every write
-	// and never waits on a lock in the opposite order. Read unredacted through
+	// parent's own deletion do, so this never waits on a lock in the opposite
+	// order. Read unredacted through
 	// the repo: only the parent's id is wanted, so no value is revealed.
 	located, err := txRepo.GetServerHeader(ctx, repo.GetServerHeaderParams{
 		ID:        headerID,
@@ -1107,9 +1097,6 @@ func (s *Service) DeleteServerHeader(ctx context.Context, payload *gen.DeleteSer
 
 	if err := authclientbackfill.SyncEMASources(ctx, dbtx, authCtx.ActiveOrganizationID, []uuid.UUID{server.ID}); err != nil {
 		return oops.E(oops.CodeUnexpected, err, "sync EMA source reach").LogError(ctx, logger)
-	}
-	if err := authclientbackfill.SyncRemoteSource(ctx, dbtx, authCtx.ActiveOrganizationID, server.ID); err != nil {
-		return oops.E(oops.CodeUnexpected, err, "sync remote mcp server auth clients").LogError(ctx, logger)
 	}
 
 	if err := s.audit.LogRemoteMcpServerHeaderDelete(ctx, dbtx, audit.LogRemoteMcpServerHeaderDeleteEvent{

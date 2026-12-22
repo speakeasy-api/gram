@@ -40,7 +40,9 @@ func TestStaleNoAuthClassification(t *testing.T) {
 	}
 	require.True(t, new(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.RequiresUpstreamAuth = true })).staleNoAuth(), "a client was added")
 	require.True(t, new(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.UpstreamAuthPending = true })).staleNoAuth(), "an association no auth client records yet")
-	require.True(t, new(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) { r.CredentialHeadersUncovered = true })).staleNoAuth(), "the message decides who can fix it")
+	require.True(t, new(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) {
+		r.ServerHasCredentialHeaders, r.ServerEverLinked = true, true
+	})).staleNoAuth(), "the message decides who can fix it")
 	require.False(t, new(noAuth(func(*upstreamclientsrepo.GetAuthClientSelectionRow) {})).staleNoAuth(), "a server that still needs no auth is served")
 
 	unnamedHeaders := decideUnnamedClient(noAuth(func(r *upstreamclientsrepo.GetAuthClientSelectionRow) {

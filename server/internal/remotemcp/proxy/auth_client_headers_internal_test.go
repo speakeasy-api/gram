@@ -40,6 +40,22 @@ func TestMergeAuthClientHeadersRemoteClientWins(t *testing.T) {
 	}, merged)
 }
 
+func TestMergeAuthClientHeadersKeepsAServerRequiredNameRequired(t *testing.T) {
+	t.Parallel()
+
+	server := []ConfiguredHeader{{Name: "X-Tenant", StaticValue: "server", IsRequired: true}}
+	client := []ConfiguredHeader{
+		{Name: "x_tenant", ValueFromRequestHeader: "X-Caller-Tenant"},
+		{Name: "X-Region", ValueFromRequestHeader: "X-Caller-Region"},
+	}
+	merged := MergeAuthClientHeaders(HeaderPolicyRemote, server, client)
+	require.Equal(t, []ConfiguredHeader{
+		{Name: "x_tenant", ValueFromRequestHeader: "X-Caller-Tenant", IsRequired: true},
+		{Name: "X-Region", ValueFromRequestHeader: "X-Caller-Region"},
+	}, merged)
+	require.False(t, client[0].IsRequired, "the client's own headers are not changed")
+}
+
 func TestMergeAuthClientHeadersTunneledRoutingWins(t *testing.T) {
 	t.Parallel()
 
@@ -86,7 +102,7 @@ func TestApplyRequestHeadersAuthClientOrder(t *testing.T) {
 		require.Equal(t, "Basic client-static", remoteReq.Header.Get("Authorization"))
 	})
 
-	t.Run("no-auth sends no auth material", func(t *testing.T) {
+	t.Run("no-auth sends only the server's headers", func(t *testing.T) {
 		t.Parallel()
 		remoteReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://upstream.test/mcp", nil)
 		// Only the Speakeasy session reaches this request: no client header
@@ -97,7 +113,7 @@ func TestApplyRequestHeadersAuthClientOrder(t *testing.T) {
 		require.NoError(t, p.applyRequestHeaders(t.Context(), sessionOnly, remoteReq))
 		require.Empty(t, remoteReq.Header.Get("Authorization"))
 		require.Empty(t, remoteReq.Header.Get("X-Api-Key"))
-		require.Equal(t, []string{"User-Agent", "X-Workspace"}, headerNames(remoteReq.Header), "only the server's non-credential header is added")
+		require.Equal(t, []string{"User-Agent", "X-Workspace"}, headerNames(remoteReq.Header), "only the server's header is added")
 		require.Equal(t, "server-ws", remoteReq.Header.Get("X-Workspace"))
 	})
 }

@@ -288,27 +288,6 @@ func (q *Queries) FixtureSetHeaderValue(ctx context.Context, arg FixtureSetHeade
 	return result.RowsAffected(), nil
 }
 
-const fixtureSetRemoteHeaderValue = `-- name: FixtureSetRemoteHeaderValue :execrows
-UPDATE remote_mcp_server_headers h SET value = $1::text, is_secret = FALSE, updated_at = clock_timestamp()
-FROM remote_mcp_servers r
-WHERE h.id = $2::uuid AND h.remote_mcp_server_id = r.id
-  AND r.project_id = $3::uuid AND h.deleted IS FALSE AND h.value IS NOT NULL
-`
-
-type FixtureSetRemoteHeaderValueParams struct {
-	Value     string
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-}
-
-func (q *Queries) FixtureSetRemoteHeaderValue(ctx context.Context, arg FixtureSetRemoteHeaderValueParams) (int64, error) {
-	result, err := q.db.Exec(ctx, fixtureSetRemoteHeaderValue, arg.Value, arg.ID, arg.ProjectID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const fixtureSetSessionTokenMetadata = `-- name: FixtureSetSessionTokenMetadata :one
 UPDATE remote_sessions
 SET access_expires_at = $1::timestamptz,

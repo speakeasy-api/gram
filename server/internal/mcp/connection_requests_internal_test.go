@@ -14,7 +14,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -37,7 +36,6 @@ import (
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp"
 	"github.com/speakeasy-api/gram/server/internal/remotemcp/proxy"
-	remotemcp_repo "github.com/speakeasy-api/gram/server/internal/remotemcp/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
 	"github.com/speakeasy-api/gram/server/internal/sessiontokens"
 	"github.com/speakeasy-api/gram/server/internal/testenv"
@@ -357,20 +355,6 @@ func TestMemberClientFailure_CarriesWhatHappened(t *testing.T) {
 	}
 }
 
-// A member's configured credential is what its build sends: the client's headers once selected.
-func TestMemberSendsConfiguredCredential(t *testing.T) {
-	t.Parallel()
-
-	serverKey := []remotemcp_repo.RemoteMcpServerHeader{{Name: "X-Api-Key", Value: pgtype.Text{String: "key", Valid: true}, IsSecret: true}}
-	clientKey := []proxy.ConfiguredHeader{{Name: "X-Client-Key", StaticValue: "key", IsSecret: true}}
-	plain := []proxy.ConfiguredHeader{{Name: "X-Region", StaticValue: "eu"}}
-
-	require.True(t, memberSendsConfiguredCredential(serverKey, nil, false))
-	require.True(t, memberSendsConfiguredCredential(nil, clientKey, true), "a legacy client that may chain still sends its own key")
-	require.False(t, memberSendsConfiguredCredential(serverKey, plain, true), "the server's key is dropped for the client's headers")
-	require.False(t, memberSendsConfiguredCredential(nil, plain, false))
-}
-
 // A caller that went away says nothing about the member.
 func TestMemberClientFailure_CanceledCallerHasNoCode(t *testing.T) {
 	t.Parallel()
@@ -630,29 +614,6 @@ func TestUserSessionAudiencesAccepted(t *testing.T) {
 	for _, audience := range [][]string{nil, {"urn:elsewhere"}, {audiences.Current, "urn:elsewhere"}, {""}} {
 		_, ok := audiences.accepted(audience)
 		require.False(t, ok, audience)
-	}
-}
-
-func TestServerHeadersHaveCredential(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name             string
-		secret           bool
-		value, forwarded string
-		want             bool
-	}{
-		{name: "X-Workspace", value: "workspace", want: false},
-		{name: "Authorization", value: "Bearer fixture", want: true},
-		{name: "X-API-Key", secret: true, value: "fixture", want: true},
-		{name: "X-Custom", secret: true, value: "fixture", want: true},
-		{name: "Authorization", value: "fixture", forwarded: "X-Caller-Token", want: false},
-		{name: "Authorization", want: false},
-	} {
-		t.Run(tc.name+tc.forwarded+tc.value, func(t *testing.T) {
-			t.Parallel()
-			got := serverHeadersHaveCredential([]remotemcp_repo.RemoteMcpServerHeader{{Name: tc.name, IsSecret: tc.secret, Value: pgtype.Text{String: tc.value, Valid: tc.value != ""}, ValueFromRequestHeader: pgtype.Text{String: tc.forwarded, Valid: tc.forwarded != ""}}})
-			require.Equal(t, tc.want, got)
-		})
 	}
 }
 

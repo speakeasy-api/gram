@@ -87,18 +87,16 @@ func (s *Service) gatewayAuthHeaderMetadata(ctx context.Context, organizationID 
 }
 
 type gatewayOfferMetadata struct {
-	headers       map[uuid.UUID][]proxy.ConfiguredHeader
-	source        map[uuid.UUID][]proxy.ConfiguredHeader
-	nonCredential map[uuid.UUID][]proxy.ConfiguredHeader
-	selections    map[[2]uuid.UUID]upstreamclientsrepo.GetAuthClientSelectionRow
+	headers    map[uuid.UUID][]proxy.ConfiguredHeader
+	source     map[uuid.UUID][]proxy.ConfiguredHeader
+	selections map[[2]uuid.UUID]upstreamclientsrepo.GetAuthClientSelectionRow
 }
 
 func (s *Service) loadGatewayOfferMetadata(ctx context.Context, organizationID string, members []metaMember, offers map[uuid.UUID]configuredAuthOffer) (gatewayOfferMetadata, error) {
 	metadata := gatewayOfferMetadata{
-		headers:       nil,
-		source:        make(map[uuid.UUID][]proxy.ConfiguredHeader),
-		nonCredential: make(map[uuid.UUID][]proxy.ConfiguredHeader),
-		selections:    make(map[[2]uuid.UUID]upstreamclientsrepo.GetAuthClientSelectionRow),
+		headers:    nil,
+		source:     make(map[uuid.UUID][]proxy.ConfiguredHeader),
+		selections: make(map[[2]uuid.UUID]upstreamclientsrepo.GetAuthClientSelectionRow),
 	}
 	var serverIDs, remoteIDs, clientIDs []uuid.UUID
 	for _, member := range members {
@@ -131,9 +129,6 @@ func (s *Service) loadGatewayOfferMetadata(ctx context.Context, organizationID s
 	for _, row := range rows {
 		header := gatewayHeaderMetadata(row.Name, row.IsRequired, row.IsSecret, row.HasStoredValue, row.ValueFromRequestHeader.String)
 		metadata.source[row.RemoteMcpServerID] = append(metadata.source[row.RemoteMcpServerID], header)
-		if !proxy.IsCredentialHeader(row.Name, row.IsSecret, row.ValueFromRequestHeader.String != "") {
-			metadata.nonCredential[row.RemoteMcpServerID] = append(metadata.nonCredential[row.RemoteMcpServerID], header)
-		}
 	}
 	// Decide offers from typed state, as the serving resolver does.
 	selections, err := upstreamclientsrepo.New(s.db).GetAuthClientSelection(ctx, upstreamclientsrepo.GetAuthClientSelectionParams{Proposed: true, ProposedNoAuth: false, ProposeAllClients: true, CredentialID: uuid.Nil, ProposedRegistrationID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, ProposedAuthClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, CredentialKind: upstreamclients.CredentialKindUserSession, McpServerIds: serverIDs, OrganizationID: organizationID, TypedOnly: true})
@@ -155,7 +150,6 @@ func gatewayOfferCapability(member metaMember, offer configuredAuthOffer, metada
 			continue
 		}
 		resolution := decideCompatibility(decideAuthClient(row))
-		headersOnly := isHeadersOnlyType(resolution.clientType)
 		switch resolution.outcome {
 		case authClientResolved, authClientLegacy:
 		case authClientGap, authClientNoAuth, authClientNoAccess:
@@ -164,11 +158,11 @@ func gatewayOfferCapability(member metaMember, offer configuredAuthOffer, metada
 		if !member.remoteServerID.Valid {
 			return true
 		}
-		effective := proxy.MergeAuthClientHeaders(proxy.HeaderPolicyRemote, metadata.nonCredential[member.remoteServerID.UUID], metadata.headers[client.AuthClientID.UUID])
-		if !resolution.sendsClientHeaders() {
-			effective = metadata.source[member.remoteServerID.UUID]
+		effective := metadata.source[member.remoteServerID.UUID]
+		if resolution.sendsClientHeaders() {
+			effective = proxy.MergeAuthClientHeaders(proxy.HeaderPolicyRemote, effective, metadata.headers[client.AuthClientID.UUID])
 		}
-		if supported, _ := remoteMemberAuth(effective, !headersOnly); supported {
+		if supported, _ := remoteMemberAuth(effective, !isHeadersOnlyType(resolution.clientType)); supported {
 			return true
 		}
 	}

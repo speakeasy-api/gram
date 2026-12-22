@@ -48,10 +48,9 @@ type proxyBuildOptions struct {
 	metaMCPServerID        string
 	headerPolicy           proxy.HeaderPolicy
 	anonymousCaller        bool
-	// authClientHeaders, when authClientSelected, are the resolved auth
-	// client's headers; the server's credential headers are not sent.
-	authClientHeaders  []proxy.ConfiguredHeader
-	authClientSelected bool
+	// authClientHeaders are the resolved auth client's headers, sent with the
+	// server's own.
+	authClientHeaders []proxy.ConfiguredHeader
 
 	// connections, when set, records refused and failed tools/call requests.
 	connections *ConnectionAttribution
@@ -61,7 +60,7 @@ type proxyBuildOptions struct {
 }
 
 func newProxyBuildOptions(buildOptions []BuildOption) proxyBuildOptions {
-	options := proxyBuildOptions{recordIdentityCoverage: true, metaMCPServerID: "", headerPolicy: proxy.HeaderPolicyRemote, authClientHeaders: nil, authClientSelected: false, anonymousCaller: false, connections: nil, owner: proxy.ServerOwner{OrganizationID: "", OrganizationSlug: "", ProjectID: "", ProjectSlug: "", McpServerSlug: ""}}
+	options := proxyBuildOptions{recordIdentityCoverage: true, metaMCPServerID: "", headerPolicy: proxy.HeaderPolicyRemote, authClientHeaders: nil, anonymousCaller: false, connections: nil, owner: proxy.ServerOwner{OrganizationID: "", OrganizationSlug: "", ProjectID: "", ProjectSlug: "", McpServerSlug: ""}}
 	for _, option := range buildOptions {
 		if option.apply != nil {
 			option.apply(&options)
@@ -111,13 +110,12 @@ func WithOwnerSlugs(ctx context.Context, organizationID string, projectID uuid.U
 	}}
 }
 
-// WithAuthClientHeaders sends a resolved auth client's headers in place of the
-// server's credential headers: the server's other headers first, then the
-// client's, then the resolved bearer.
+// WithAuthClientHeaders sends a resolved auth client's headers with the
+// server's: the server's headers first, then the client's, which win a shared
+// name, then the resolved bearer.
 func WithAuthClientHeaders(headers []proxy.ConfiguredHeader) BuildOption {
 	return BuildOption{apply: func(options *proxyBuildOptions) {
 		options.authClientHeaders = headers
-		options.authClientSelected = true
 	}}
 }
 
@@ -145,28 +143,20 @@ func WithAnonymousCaller() BuildOption {
 }
 
 // SentHeaders returns the configured headers a proxy that Build makes from a
-// remote server's headers and these options sends upstream: the server's
-// headers, less its credential headers when an auth client is selected, then
-// the client's. A resolved upstream token, when there is one, replaces any
-// Authorization among them.
+// remote server's headers and these options sends upstream: all of the
+// server's headers, whichever auth client is selected, except those whose name
+// the client also sets, then the client's. A resolved upstream token, when
+// there is one, replaces any Authorization among them.
 func SentHeaders(headers []remotemcprepo.RemoteMcpServerHeader, buildOptions ...BuildOption) []proxy.ConfiguredHeader {
 	options := newProxyBuildOptions(buildOptions)
-	configured := serverConfiguredHeaders(headers, options.authClientSelected)
-	if options.authClientSelected {
-		configured = proxy.MergeAuthClientHeaders(options.headerPolicy, configured, options.authClientHeaders)
-	}
-	return configured
+	return proxy.MergeAuthClientHeaders(options.headerPolicy, serverConfiguredHeaders(headers), options.authClientHeaders)
 }
 
 // serverConfiguredHeaders converts a remote server's headers to the proxy's
-// configured headers. A selected auth client supplies the credentials, so the
-// server's own credential headers are left out.
-func serverConfiguredHeaders(headers []remotemcprepo.RemoteMcpServerHeader, authClientSelected bool) []proxy.ConfiguredHeader {
+// configured headers.
+func serverConfiguredHeaders(headers []remotemcprepo.RemoteMcpServerHeader) []proxy.ConfiguredHeader {
 	configured := make([]proxy.ConfiguredHeader, 0, len(headers))
 	for _, h := range headers {
-		if authClientSelected && proxy.IsCredentialHeader(h.Name, h.IsSecret, h.ValueFromRequestHeader.String != "") {
-			continue
-		}
 		configured = append(configured, proxy.ConfiguredHeader{
 			Name:                   h.Name,
 			StaticValue:            h.Value.String,
@@ -355,7 +345,7 @@ func (f *ProxyManager) Build(
 	selection *toolfilter.SessionSelection,
 	options ...BuildOption,
 ) *proxy.Proxy {
-	configured := serverConfiguredHeaders(headers, newProxyBuildOptions(options).authClientSelected)
+	configured := serverConfiguredHeaders(headers)
 
 	p := f.BuildTarget(logger, proxy.ServerIdentity{
 		RemoteMCPServerID:   server.ID.String(),
@@ -389,9 +379,7 @@ func (f *ProxyManager) BuildTarget(
 	buildOptions ...BuildOption,
 ) *proxy.Proxy {
 	options := newProxyBuildOptions(buildOptions)
-	if options.authClientSelected {
-		headers = proxy.MergeAuthClientHeaders(options.headerPolicy, headers, options.authClientHeaders)
-	}
+	headers = proxy.MergeAuthClientHeaders(options.headerPolicy, headers, options.authClientHeaders)
 	if options.metaMCPServerID != "" {
 		identity.MetaMCPServerID = options.metaMCPServerID
 	}
