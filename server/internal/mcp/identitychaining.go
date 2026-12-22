@@ -203,8 +203,8 @@ func (s *Service) resolveDirectUpstreamToken(ctx context.Context, w http.Respons
 // followed by routing, the behavior without identity chaining.
 //
 // backendIssuerID is the server's column value, or the issuer of the
-// credential's own choice when choiceGoverns. The organization's outbound
-// issuer flag decides whether the column or the server's associations route.
+// credential's own choice when choiceGoverns, which then routes. Otherwise the
+// server's associations route when the request read them.
 func (s *Service) resolveStrictUpstreamToken(ctx context.Context, w http.ResponseWriter, logger *slog.Logger, authentication *issuerGateAuthentication, upstreamResource string, tunneled bool, backendIssuerID uuid.NullUUID, choiceGoverns bool) (remotesessions.UpstreamToken, uuid.NullUUID, error) {
 	var none remotesessions.UpstreamToken
 	var noIssuer uuid.NullUUID
@@ -212,18 +212,22 @@ func (s *Service) resolveStrictUpstreamToken(ctx context.Context, w http.Respons
 	if err != nil {
 		return none, noIssuer, fmt.Errorf("resolve issuer-gated outbound tokens: %w", err)
 	}
-	backendIssuerID = s.directUpstreamIssuer(ctx, logger, directUpstreamIssuerInput{
-		organizationID:   authentication.endpoint.OrganizationID,
-		serverID:         authentication.endpoint.proxiedServerID().UUID,
-		site:             upstreamIssuerSiteRoute,
-		tokens:           tokens,
-		upstreamResource: upstreamResource,
-		tunneled:         tunneled,
-		backendIssuerID:  backendIssuerID,
-		choiceGoverns:    choiceGoverns,
-		association:      authentication.serverAssociation,
-	})
+	if !choiceGoverns {
+		backendIssuerID = directUpstreamIssuer(backendIssuerID, authentication.serverAssociation)
+	}
 	return s.routeDirectUpstreamToken(ctx, w, logger, authentication, tokens, upstreamResource, tunneled, backendIssuerID)
+}
+
+// directUpstreamIssuer is the outbound issuer a direct request routes by when
+// no credential choice governs: what the server's associations give, or column
+// (mcp_servers.remote_session_issuer_id) for a request that resolved its
+// tokens without reading them, such as through a typed auth client or an
+// inbound session issuer that binds no client.
+func directUpstreamIssuer(column uuid.NullUUID, association *remotesessions.ServerAssociationIssuer) uuid.NullUUID {
+	if association == nil || !association.Known {
+		return column
+	}
+	return association.Provider
 }
 
 // routeDirectUpstreamToken routes tokens to the backend, mapping a fail-closed

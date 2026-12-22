@@ -20,11 +20,10 @@ WHERE p.id = ANY(@project_ids::uuid[])
     AND p.deleted IS FALSE;
 
 -- name: ListServerSignInProviders :many
--- The sign-in provider column of the live MCP servers among the ids, in the project, with the
--- distinct live providers their live client associations name.
+-- The distinct live providers that the live client associations of the live MCP servers among the
+-- ids, in the project, name.
 SELECT
     m.id AS server_id,
-    m.remote_session_issuer_id,
     ARRAY(
         SELECT DISTINCT c.remote_session_issuer_id
         FROM mcp_server_remote_session_clients AS a

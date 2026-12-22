@@ -276,7 +276,7 @@ func (s *Service) enumerateGatewayConsentInventory(r *http.Request, endpoint *Re
 	for _, member := range members {
 		ids = append(ids, member.serverID)
 	}
-	backendHashes, _, err := s.catalogMemberConfigurations(ctx, endpoint.OrganizationID, ids)
+	backendHashes, err := s.catalogMemberConfigurations(ctx, endpoint.OrganizationID, ids)
 	if err != nil {
 		return nil, nil, nil, err
 	}

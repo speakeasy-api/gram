@@ -1035,7 +1035,7 @@ func (q *Queries) ListMCPServerAssociationProviders(ctx context.Context, arg Lis
 
 const listMCPServerConsentConfigurations = `-- name: ListMCPServerConsentConfigurations :many
 WITH servers AS (
-    SELECT m.id, m.project_id, m.toolset_id, m.remote_session_issuer_id,
+    SELECT m.id, m.project_id, m.toolset_id,
            jsonb_build_object(
                'remote', m.remote_mcp_server_id, 'url', r.url,
                'transport', r.transport_type,
@@ -1079,17 +1079,12 @@ WITH servers AS (
 )
 SELECT id, project_id,
        encode(sha256(convert_to(
-           (base || jsonb_build_object('issuer', remote_session_issuer_id))::text, 'UTF8')), 'hex')::text AS configuration_hash,
-       encode(sha256(convert_to(
            (base || jsonb_build_object('issuer',
-               CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END))::text, 'UTF8')), 'hex')::text AS association_configuration_hash,
-       encode(sha256(convert_to(
-           (CASE WHEN toolset_id IS NULL THEN base
-                 ELSE base || jsonb_build_object('issuer', remote_session_issuer_id) END)::text, 'UTF8')), 'hex')::text AS typed_configuration_hash,
+               CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END))::text, 'UTF8')), 'hex')::text AS configuration_hash,
        encode(sha256(convert_to(
            (CASE WHEN toolset_id IS NULL THEN base
                  ELSE base || jsonb_build_object('issuer',
-                     CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END) END)::text, 'UTF8')), 'hex')::text AS typed_association_configuration_hash
+                     CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END) END)::text, 'UTF8')), 'hex')::text AS typed_configuration_hash
 FROM servers
 `
 
@@ -1099,28 +1094,25 @@ type ListMCPServerConsentConfigurationsParams struct {
 }
 
 type ListMCPServerConsentConfigurationsRow struct {
-	ID                                uuid.UUID
-	ProjectID                         uuid.UUID
-	ConfigurationHash                 string
-	AssociationConfigurationHash      string
-	TypedConfigurationHash            string
-	TypedAssociationConfigurationHash string
+	ID                     uuid.UUID
+	ProjectID              uuid.UUID
+	ConfigurationHash      string
+	TypedConfigurationHash string
 }
 
 // Hash stored routing configuration in one tenant-scoped read. Header secrets
 // remain ciphertext; tool definitions are deliberately outside this boundary.
 //
-// configuration_hash takes the outbound issuer from the column and
-// association_configuration_hash from the server's associations: their one
-// provider, or null with several or none. jsonb stores its keys sorted, so
-// adding the issuer to the rest renders the same text as building every key
-// at once.
+// configuration_hash takes the outbound issuer from the server's associations:
+// their one provider, or null with several or none. jsonb stores its keys
+// sorted, so adding the issuer to the rest renders the same text as building
+// every key at once.
 //
-// The typed hashes are what an approval is compared on where typed auth
-// clients choose upstream authentication: they leave out a proxied server's
+// The typed hash is what an approval is compared on where typed auth
+// clients choose upstream authentication: it leaves out a proxied server's
 // outbound issuer, which decides nothing there, so resynchronizing it changes
 // nothing an approval covers. A hosted server is still routed by that issuer,
-// so its typed hashes cover it.
+// so its typed hash covers it.
 func (q *Queries) ListMCPServerConsentConfigurations(ctx context.Context, arg ListMCPServerConsentConfigurationsParams) ([]ListMCPServerConsentConfigurationsRow, error) {
 	rows, err := q.db.Query(ctx, listMCPServerConsentConfigurations, arg.OrganizationID, arg.McpServerIds)
 	if err != nil {
@@ -1134,9 +1126,7 @@ func (q *Queries) ListMCPServerConsentConfigurations(ctx context.Context, arg Li
 			&i.ID,
 			&i.ProjectID,
 			&i.ConfigurationHash,
-			&i.AssociationConfigurationHash,
 			&i.TypedConfigurationHash,
-			&i.TypedAssociationConfigurationHash,
 		); err != nil {
 			return nil, err
 		}
@@ -1886,7 +1876,6 @@ SELECT
     s.unproxied_mcp_server_id AS mcp_server_unproxied_mcp_server_id,
     s.environment_id AS mcp_server_environment_id,
     s.tool_variations_group_id AS mcp_server_tool_variations_group_id,
-    s.remote_session_issuer_id AS mcp_server_remote_session_issuer_id,
     EXISTS (
         SELECT 1
         FROM mcp_server_feedback_configs AS feedback
@@ -1953,7 +1942,6 @@ type ListServableMCPServersByOrganizationIDRow struct {
 	McpServerUnproxiedMcpServerID   uuid.NullUUID
 	McpServerEnvironmentID          uuid.NullUUID
 	McpServerToolVariationsGroupID  uuid.NullUUID
-	McpServerRemoteSessionIssuerID  uuid.NullUUID
 	McpServerFeedbackToolEnabled    bool
 	McpServerAssociationProviderIds []uuid.UUID
 	TunneledResourceIdentifier      string
@@ -2009,7 +1997,6 @@ func (q *Queries) ListServableMCPServersByOrganizationID(ctx context.Context, or
 			&i.McpServerUnproxiedMcpServerID,
 			&i.McpServerEnvironmentID,
 			&i.McpServerToolVariationsGroupID,
-			&i.McpServerRemoteSessionIssuerID,
 			&i.McpServerFeedbackToolEnabled,
 			&i.McpServerAssociationProviderIds,
 			&i.TunneledResourceIdentifier,

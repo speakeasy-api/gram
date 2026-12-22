@@ -112,7 +112,7 @@ func (f *fixture) served(org string, project, server uuid.UUID, p urn.SessionSub
 func (f *fixture) run(at time.Time, logsEnabled func(context.Context, string) (bool, error)) problemalerts.Result {
 	f.t.Helper()
 	logger := slog.New(slog.NewJSONHandler(f.out, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	res, err := problemalerts.NewReader(logger, f.ch, f.db, logsEnabled).Run(f.t.Context(), at, nil)
+	res, err := problemalerts.NewReader(logger, f.ch, f.db, logsEnabled).Run(f.t.Context(), at)
 	require.NoError(f.t, err)
 	return res
 }

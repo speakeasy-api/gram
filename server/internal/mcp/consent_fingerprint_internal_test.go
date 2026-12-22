@@ -25,23 +25,29 @@ func (f *authClientFixture) hosted() uuid.UUID {
 	return id
 }
 
+// associate gives the server a live association with the fixture's registration.
+func (f *authClientFixture) associate(serverID uuid.UUID) {
+	f.t.Helper()
+	_, err := f.q.SeedAssociationFixture(f.t.Context(), authclientbackfill.SeedAssociationFixtureParams{ProjectID: f.projectID, OrganizationID: f.orgID, McpServerID: serverID, RemoteSessionClientID: f.registration})
+	require.NoError(f.t, err)
+}
+
 func TestCatalogMemberConfigurationsTypedHashIgnoresDerivedIssuer(t *testing.T) {
 	t.Parallel()
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_consent_fingerprint_catalog")
 	require.NoError(t, err)
 
-	// Stamping the issuer stands in for the binding resync.
 	f := newAuthClientFixture(t, pool)
 	hosted := f.hosted()
 	ids := []uuid.UUID{f.serverID, hosted}
-	before, _, err := f.service.catalogMemberConfigurations(t.Context(), f.orgID, ids)
+	before, err := f.service.catalogMemberConfigurations(t.Context(), f.orgID, ids)
 	require.NoError(t, err)
 	require.NotEmpty(t, before[f.serverID].hash)
 	require.NotEmpty(t, before[f.serverID].typedHash)
 
-	require.NoError(t, f.q.SetServerRemoteSessionIssuerFixture(t.Context(), authclientbackfill.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: validUUID(f.issuerID), ID: f.serverID}))
-	require.NoError(t, f.q.SetServerRemoteSessionIssuerFixture(t.Context(), authclientbackfill.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: validUUID(f.issuerID), ID: hosted}))
-	after, _, err := f.service.catalogMemberConfigurations(t.Context(), f.orgID, ids)
+	f.associate(f.serverID)
+	f.associate(hosted)
+	after, err := f.service.catalogMemberConfigurations(t.Context(), f.orgID, ids)
 	require.NoError(t, err)
 
 	require.NotEqual(t, before[f.serverID].hash, after[f.serverID].hash, "the full fingerprint covers the derived authorization server")
@@ -52,7 +58,7 @@ func TestCatalogMemberConfigurationsTypedHashIgnoresDerivedIssuer(t *testing.T) 
 	require.Equal(t, after[hosted].hash, after[hosted].typedHash)
 }
 
-func TestConsentBackendFingerprintUsesTypedEvidence(t *testing.T) {
+func TestConsentBackendConfigurationUsesTypedEvidence(t *testing.T) {
 	t.Parallel()
 	pool, err := TestInfra.CloneTestDatabase(t, "mcp_consent_fingerprint_reuse")
 	require.NoError(t, err)
@@ -62,15 +68,15 @@ func TestConsentBackendFingerprintUsesTypedEvidence(t *testing.T) {
 		t.Parallel()
 		f := newAuthClientFixture(t, pool)
 		endpoint := &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, McpServerID: validUUID(f.serverID)}
-		before, err := f.service.consentBackendFingerprint(ctx, endpoint)
+		before, err := f.service.consentBackendConfiguration(ctx, endpoint)
 		require.NoError(t, err)
-		require.NotEqual(t, before.decided, before.otherMode)
+		require.NotEqual(t, before.typedHash, before.hash)
 
-		require.NoError(t, f.q.SetServerRemoteSessionIssuerFixture(ctx, authclientbackfill.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: validUUID(f.issuerID), ID: f.serverID}))
-		after, err := f.service.consentBackendFingerprint(ctx, endpoint)
+		f.associate(f.serverID)
+		after, err := f.service.consentBackendConfiguration(ctx, endpoint)
 		require.NoError(t, err)
-		require.Equal(t, before.decided, after.decided)
-		require.NotEqual(t, before.otherMode, after.otherMode)
+		require.Equal(t, before.typedHash, after.typedHash)
+		require.NotEqual(t, before.hash, after.hash)
 	})
 
 	t.Run("typed auth clients still cover a hosted server's derived issuer", func(t *testing.T) {
@@ -78,12 +84,12 @@ func TestConsentBackendFingerprintUsesTypedEvidence(t *testing.T) {
 		f := newAuthClientFixture(t, pool)
 		hosted := f.hosted()
 		endpoint := &ResolvedMcpEndpoint{OrganizationID: f.orgID, ProjectID: f.projectID, McpServerID: validUUID(hosted)}
-		before, err := f.service.consentBackendFingerprint(ctx, endpoint)
+		before, err := f.service.consentBackendConfiguration(ctx, endpoint)
 		require.NoError(t, err)
-		require.NoError(t, f.q.SetServerRemoteSessionIssuerFixture(t.Context(), authclientbackfill.SetServerRemoteSessionIssuerFixtureParams{RemoteSessionIssuerID: validUUID(f.issuerID), ID: hosted}))
-		after, err := f.service.consentBackendFingerprint(ctx, endpoint)
+		f.associate(hosted)
+		after, err := f.service.consentBackendConfiguration(ctx, endpoint)
 		require.NoError(t, err)
-		require.NotEqual(t, before.decided, after.decided)
+		require.NotEqual(t, before.typedHash, after.typedHash)
 	})
 }
 

@@ -53,7 +53,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	customdomainsrepo "github.com/speakeasy-api/gram/server/internal/customdomains/repo"
 	"github.com/speakeasy-api/gram/server/internal/encryption"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/guardian"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcproute"
 	"github.com/speakeasy-api/gram/server/internal/mcp/tunnelrouting"
@@ -376,11 +375,6 @@ type ChallengeManager struct {
 	// clientCredentialBuilder builds clientCredentials once the manager is
 	// constructed; nil leaves self clients unsupported.
 	clientCredentialBuilder func(*ChallengeManager) ClientCredentialSource
-
-	// features decides per organization whether a client's MCP servers are
-	// the ones it is associated with when its resource is derived; nil keeps
-	// its issuer bindings.
-	features feature.Provider
 
 	// beforeResolvedRecheck runs, when set by a test, between resolving a
 	// user's own grant and rechecking it, so the test can change the row in
@@ -791,12 +785,6 @@ func WithProtectedResourceProber(prober *protectedresource.Prober) ChallengeMana
 	return func(m *ChallengeManager) { m.protectedResources = prober }
 }
 
-// WithFeatureFlags evaluates the per-organization rollout flags that decide
-// which MCP servers a client is attached to when its resource is derived.
-func WithFeatureFlags(flags feature.Provider) ChallengeManagerOption {
-	return func(m *ChallengeManager) { m.features = flags }
-}
-
 func NewChallengeManager(
 	logger *slog.Logger,
 	tracerProvider trace.TracerProvider,
@@ -846,7 +834,6 @@ func NewChallengeManager(
 		assertions:                  unavailableTokenEndpointAssertionSigner{},
 		clientCredentials:           unconfiguredClientCredentialSource{},
 		clientCredentialBuilder:     nil,
-		features:                    nil,
 		beforeResolvedRecheck:       nil,
 	}
 	for _, option := range options {
@@ -865,7 +852,7 @@ func NewChallengeManager(
 		manager.enricher = NewSessionEnricher(logger, enc, policy, nil, nil, tunnels, manager.issuerMetadata)
 	}
 	// The manager's own refreshes restate identity with the same verifier.
-	manager.refresher = NewRefreshService(logger, meterProvider, db, enc, policy, tunnels, cacheImpl, WithRefreshClientSecrets(manager.secrets), WithRefreshUpstreamTokens(manager.tokens), WithRefreshIDTokenVerifier(manager.idTokens), WithRefreshIssuerMetadataRefresher(manager.issuerMetadata), WithRefreshSessionEnricher(manager.enricher), WithRefreshTokenEndpointAssertionSigner(manager.assertions), WithRefreshConnectionRecorder(manager.connections), WithRefreshFeatureFlags(manager.features))
+	manager.refresher = NewRefreshService(logger, meterProvider, db, enc, policy, tunnels, cacheImpl, WithRefreshClientSecrets(manager.secrets), WithRefreshUpstreamTokens(manager.tokens), WithRefreshIDTokenVerifier(manager.idTokens), WithRefreshIssuerMetadataRefresher(manager.issuerMetadata), WithRefreshSessionEnricher(manager.enricher), WithRefreshTokenEndpointAssertionSigner(manager.assertions), WithRefreshConnectionRecorder(manager.connections))
 	manager.rotator = NewClientRotator(logger, db, enc, manager.secrets, policy, tunnels, cacheImpl, serverURL, manager.revoker, manager.auditLogger, manager.registrationTelemetry)
 	manager.rotator.origins = manager.origins
 	if manager.clientCredentialBuilder != nil {

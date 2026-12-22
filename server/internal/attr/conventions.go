@@ -90,27 +90,6 @@ const (
 	// AuthClientReasonKey is why resolving a request's typed auth client did not succeed.
 	AuthClientReasonKey = attribute.Key("gram.auth_client.reason")
 
-	// UpstreamIssuerSurfaceKey is the serving surface an outbound issuer comparison ran on.
-	UpstreamIssuerSurfaceKey = attribute.Key("gram.upstream_issuer.surface")
-
-	// UpstreamIssuerSiteKey is the code site an outbound issuer comparison or re-consent forecast ran at.
-	UpstreamIssuerSiteKey = attribute.Key("gram.upstream_issuer.site")
-
-	// UpstreamIssuerOutcomeKey is how the server's column and association outbound issuers compared at a site.
-	UpstreamIssuerOutcomeKey = attribute.Key("gram.upstream_issuer.outcome")
-
-	// UpstreamIssuerSourceKey is which outbound issuer was authoritative: the column or the associations.
-	UpstreamIssuerSourceKey = attribute.Key("gram.upstream_issuer.source")
-
-	// UpstreamIssuerAssociationProviderKey is the one outbound session issuer an MCP server's client associations name, if any.
-	UpstreamIssuerAssociationProviderKey = attribute.Key("gram.upstream_issuer.association_provider")
-
-	// UpstreamIssuerAssociationProvidersKey is how many distinct outbound session issuers an MCP server's client associations name.
-	UpstreamIssuerAssociationProvidersKey = attribute.Key("gram.upstream_issuer.association_providers")
-
-	// UpstreamIssuerConsenterKey identifies whose consent a re-consent forecast is about, such as a user session.
-	UpstreamIssuerConsenterKey = attribute.Key("gram.upstream_issuer.consenter")
-
 	// MandatoryAuthzSurfaceKey is where a shadowed mandatory check ran: hosted_connect, proxied_connect, gateway_member, auth_client, token_issuance, or consent.
 	MandatoryAuthzSurfaceKey = attribute.Key("gram.authz.mandatory.surface")
 	// MandatoryAuthzCallerKey classifies the caller: anonymous, unrepresented, represented, or cross_org.
@@ -1743,42 +1722,6 @@ func AuthClientReason(v string) attribute.KeyValue { return AuthClientReasonKey.
 
 // SlogAuthClientReason is why resolving a typed auth client did not succeed.
 func SlogAuthClientReason(v string) slog.Attr { return slog.String(string(AuthClientReasonKey), v) }
-
-func UpstreamIssuerSurface(v string) attribute.KeyValue { return UpstreamIssuerSurfaceKey.String(v) }
-
-// SlogUpstreamIssuerSurface is the serving surface of an outbound issuer comparison.
-func SlogUpstreamIssuerSurface(v string) slog.Attr {
-	return slog.String(string(UpstreamIssuerSurfaceKey), v)
-}
-
-func UpstreamIssuerSite(v string) attribute.KeyValue { return UpstreamIssuerSiteKey.String(v) }
-
-// SlogUpstreamIssuerSite is the code site of an outbound issuer comparison.
-func SlogUpstreamIssuerSite(v string) slog.Attr { return slog.String(string(UpstreamIssuerSiteKey), v) }
-
-func UpstreamIssuerOutcome(v string) attribute.KeyValue { return UpstreamIssuerOutcomeKey.String(v) }
-
-// SlogUpstreamIssuerOutcome is how an outbound issuer comparison came out.
-func SlogUpstreamIssuerOutcome(v string) slog.Attr {
-	return slog.String(string(UpstreamIssuerOutcomeKey), v)
-}
-
-func UpstreamIssuerSource(v string) attribute.KeyValue { return UpstreamIssuerSourceKey.String(v) }
-
-// SlogUpstreamIssuerAssociationProvider is the one provider an MCP server's associations name.
-func SlogUpstreamIssuerAssociationProvider(v string) slog.Attr {
-	return slog.String(string(UpstreamIssuerAssociationProviderKey), v)
-}
-
-// SlogUpstreamIssuerAssociationProviders is how many providers an MCP server's associations name.
-func SlogUpstreamIssuerAssociationProviders(v int64) slog.Attr {
-	return slog.Int64(string(UpstreamIssuerAssociationProvidersKey), v)
-}
-
-// SlogUpstreamIssuerConsenter identifies whose consent a re-consent forecast is about.
-func SlogUpstreamIssuerConsenter(v string) slog.Attr {
-	return slog.String(string(UpstreamIssuerConsenterKey), v)
-}
 
 func MandatoryAuthzSurface(v string) attribute.KeyValue { return MandatoryAuthzSurfaceKey.String(v) }
 func SlogMandatoryAuthzSurface(v string) slog.Attr {

@@ -14,7 +14,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
@@ -27,11 +26,9 @@ import (
 )
 
 // A tunneled gateway member whose column is cleared while it stays associated
-// with its provider's client: the configuration hash consent stores differs
-// by source, and the member keeps receiving its own token under either
-// setting of the organization's flag, because the session's recorded client
-// choice routes it.
-func TestUpstreamIssuerFlag_TunneledGatewayMemberUnderEitherSource(t *testing.T) {
+// with its provider's client: the configuration hashes consent stores do not
+// change, and the member keeps receiving its own token.
+func TestUpstreamIssuer_TunneledGatewayMemberIgnoresItsColumn(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestMCPService(t)
@@ -63,8 +60,7 @@ func TestUpstreamIssuerFlag_TunneledGatewayMemberUnderEitherSource(t *testing.T)
 	require.NoError(t, err)
 	require.Len(t, members, 1)
 	member := members[0]
-	require.True(t, member.McpServerRemoteSessionIssuerID.Valid, "the resync stamps the member's provider")
-	require.Equal(t, []uuid.UUID{member.McpServerRemoteSessionIssuerID.UUID}, member.McpServerAssociationProviderIds, "the member is associated with that provider's client alone")
+	require.Equal(t, []uuid.UUID{clientRemoteIssuerID(t, ctx, ti.conn, projectID, orgID, client)}, member.McpServerAssociationProviderIds, "the member is associated with that provider's client alone")
 
 	hashesOf := func() mcpserversrepo.ListMCPServerConsentConfigurationsRow {
 		t.Helper()
@@ -73,8 +69,7 @@ func TestUpstreamIssuerFlag_TunneledGatewayMemberUnderEitherSource(t *testing.T)
 		require.Len(t, rows, 1)
 		return rows[0]
 	}
-	agreeing := hashesOf()
-	require.Equal(t, agreeing.ConfigurationHash, agreeing.AssociationConfigurationHash, "both sources hash alike while they agree")
+	before := hashesOf()
 
 	cleared, err := testrepo.New(ti.conn).SetMCPServerRemoteSessionIssuerFixture(ctx, testrepo.SetMCPServerRemoteSessionIssuerFixtureParams{
 		RemoteSessionIssuerID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
@@ -84,9 +79,7 @@ func TestUpstreamIssuerFlag_TunneledGatewayMemberUnderEitherSource(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cleared)
 
-	disagreeing := hashesOf()
-	require.NotEqual(t, disagreeing.ConfigurationHash, disagreeing.AssociationConfigurationHash)
-	require.Equal(t, agreeing.AssociationConfigurationHash, disagreeing.AssociationConfigurationHash, "clearing the column leaves the association hash alone")
+	require.Equal(t, before, hashesOf(), "clearing the column leaves the hashes alone")
 
 	_, err = organizationsrepo.New(ti.conn).UpsertOrganizationUserRelationship(ctx, organizationsrepo.UpsertOrganizationUserRelationshipParams{OrganizationID: orgID, UserID: conv.ToPGText(subject.ID)})
 	require.NoError(t, err)
@@ -96,20 +89,11 @@ func TestUpstreamIssuerFlag_TunneledGatewayMemberUnderEitherSource(t *testing.T)
 	rpc := executeMetaTool(t, ti, metaSlug, bearer, "member-tunnel--ping")
 	text, isError := metaToolResultText(t, rpc)
 	require.False(t, isError, "the member call must succeed: %s", text)
-	require.Equal(t, "Bearer token-member", gateway.forwardFor(`"tools/call"`).Get("Authorization"),
-		"off, the session's client choice routes the member's own token")
-
-	ti.features.SetFlag(feature.FlagUpstreamIssuerFromAssociations, orgID, true)
-
-	rpc = executeMetaTool(t, ti, metaSlug, bearer, "member-tunnel--ping")
-	text, isError = metaToolResultText(t, rpc)
-	require.False(t, isError, "the member call must succeed: %s", text)
-	require.Equal(t, "Bearer token-member", gateway.forwardFor(`"tools/call"`).Get("Authorization"),
-		"on, the member still receives its own token")
+	require.Equal(t, "Bearer token-member", gateway.forwardFor(`"tools/call"`).Get("Authorization"))
 }
 
-// A hosted member always uses its exact registration, independently of the issuer-source flag.
-func TestUpstreamIssuerFlag_HostedGatewayAlwaysUsesItsAssignment(t *testing.T) {
+// A hosted member always uses its exact registration, whatever its column names.
+func TestUpstreamIssuer_HostedGatewayAlwaysUsesItsAssignment(t *testing.T) {
 	t.Parallel()
 
 	ctx, ti := newTestMCPService(t)
@@ -146,26 +130,18 @@ func TestUpstreamIssuerFlag_HostedGatewayAlwaysUsesItsAssignment(t *testing.T) {
 	members, err := metamcprepo.New(ti.conn).ListServableMetaMCPMembers(ctx, metamcprepo.ListServableMetaMCPMembersParams{MetaMcpServerID: meta.ID, ProjectID: projectID})
 	require.NoError(t, err)
 	require.Len(t, members, 1)
-	require.Equal(t, uuid.NullUUID{UUID: columnProvider, Valid: true}, members[0].McpServerRemoteSessionIssuerID)
 	require.Equal(t, []uuid.UUID{associationProvider}, members[0].McpServerAssociationProviderIds)
 
 	subject := createTestUser(t, ctx, ti, "hosted-source-user-"+uuid.NewString())
 	insertQualifiedRemoteSessionToken(t, ctx, ti, sharedIssuerID, columnClient, subject, "token-column", "")
 	bearer := mintMetaIssuerBearer(t, ti, metaSlug, sharedIssuerID, subject)
 
-	for _, enabled := range []bool{false, true} {
-		ti.features.SetFlag(feature.FlagUpstreamIssuerFromAssociations, orgID, enabled)
-		require.Equal(t, metamcp.SignInNotConnected, callConnectionStatus(t, ti, context.Background(), metaSlug, bearer).statuses[hosted.slug],
-			"the unrelated registration must not connect the member, regardless of the issuer flag")
-	}
+	require.Equal(t, metamcp.SignInNotConnected, callConnectionStatus(t, ti, context.Background(), metaSlug, bearer).statuses[hosted.slug],
+		"the unrelated registration must not connect the member")
 	insertQualifiedRemoteSessionToken(t, ctx, ti, sharedIssuerID, associationClient, subject, "token-association", "")
-	for _, enabled := range []bool{false, true} {
-		ti.features.SetFlag(feature.FlagUpstreamIssuerFromAssociations, orgID, enabled)
-		require.Equal(t, metamcp.SignInConnected, callConnectionStatus(t, ti, context.Background(), metaSlug, bearer).statuses[hosted.slug])
-		forwarded.Store("")
-		text, isError := metaToolResultText(t, executeMetaTool(t, ti, metaSlug, bearer, hosted.slug+"--"+toolName))
-		require.False(t, isError, "%s", text)
-		require.Equal(t, "Bearer token-association", forwarded.Load())
-	}
-
+	require.Equal(t, metamcp.SignInConnected, callConnectionStatus(t, ti, context.Background(), metaSlug, bearer).statuses[hosted.slug])
+	forwarded.Store("")
+	text, isError := metaToolResultText(t, executeMetaTool(t, ti, metaSlug, bearer, hosted.slug+"--"+toolName))
+	require.False(t, isError, "%s", text)
+	require.Equal(t, "Bearer token-association", forwarded.Load())
 }

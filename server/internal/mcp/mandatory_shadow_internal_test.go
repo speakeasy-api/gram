@@ -223,7 +223,7 @@ func TestAdmitMetaMembersShadowLeavesAdmissionUnchanged(t *testing.T) {
 			serverID: id, projectID: project, projectSlug: "p", slug: "s-" + id.String()[:8], name: "s", sortOrder: 0,
 			visibility: visibility, toolsetID: uuid.NullUUID{}, remoteServerID: uuid.NullUUID{UUID: id, Valid: true},
 			tunneledServerID: uuid.NullUUID{}, environmentID: uuid.NullUUID{}, toolVariationsGroupID: uuid.NullUUID{},
-			upstreamIssuer: upstreamIssuerKeys{}, tunneledResourceIdentifier: "",
+			remoteSessionIssuerID: uuid.NullUUID{}, tunneledResourceIdentifier: "",
 		}
 	}
 	public, granted, denied := candidate("public"), candidate("private"), candidate("private")

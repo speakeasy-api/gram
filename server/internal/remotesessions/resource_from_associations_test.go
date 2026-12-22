@@ -7,10 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
-	"github.com/speakeasy-api/gram/server/internal/feature"
-	"github.com/speakeasy-api/gram/server/internal/guardian"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions"
@@ -61,42 +58,10 @@ func seedSharedIssuerFixture(t *testing.T, slug string) (context.Context, shared
 	return ctx, fx
 }
 
-func newFlaggedResolveManager(t *testing.T, fx sharedIssuerFixture, enabled bool) *remotesessions.ChallengeManager {
-	t.Helper()
-
-	flags := &feature.InMemory{}
-	flags.SetFlag(feature.FlagUpstreamIssuerFromAssociations, fx.organizationID, enabled)
-	policy, err := guardian.NewUnsafePolicy(testenv.NewTracerProvider(t), []string{})
-	require.NoError(t, err)
-	return newChallengeManager(t,
-		testenv.NewLogger(t),
-		testenv.NewTracerProvider(t),
-		testenv.NewMeterProvider(t),
-		fx.ti.conn,
-		testenv.NewEncryptionClient(t),
-		policy,
-		nil,
-		cache.NoopCache,
-		mustURL(t, "http://localhost"),
-		remotesessions.WithFeatureFlags(flags),
-	)
-}
-
-func TestFallbackResourceForClient_SharedIssuerUsesAssociationsWithoutFlag(t *testing.T) {
-	t.Parallel()
-
-	ctx, fx := seedSharedIssuerFixture(t, "fallback-bindings")
-	mgr := newFlaggedResolveManager(t, fx, false)
-
-	resource, err := mgr.FallbackResourceForClient(ctx, fx.organizationID, fx.clientID)
-	require.NoError(t, err)
-	require.Equal(t, fx.ownURL, resource, "only the explicitly associated server counts")
-}
-
 func TestFallbackResourceForClient_DoesNotInferTenantFromPlacement(t *testing.T) {
 	t.Parallel()
 	ctx, fx := seedSharedIssuerFixture(t, "fallback-missing-tenant")
-	mgr := newFlaggedResolveManager(t, fx, true)
+	mgr := newResolveManager(t, fx.ti.conn, testenv.NewEncryptionClient(t))
 	resource, err := mgr.FallbackResourceForClient(ctx, "", fx.clientID)
 	require.NoError(t, err)
 	require.Empty(t, resource, "placements must not supply a resource without a trusted tenant")
@@ -106,7 +71,7 @@ func TestFallbackResourceForClient_SharedIssuerFromAssociations(t *testing.T) {
 	t.Parallel()
 
 	ctx, fx := seedSharedIssuerFixture(t, "fallback-associations")
-	mgr := newFlaggedResolveManager(t, fx, true)
+	mgr := newResolveManager(t, fx.ti.conn, testenv.NewEncryptionClient(t))
 
 	resource, err := mgr.FallbackResourceForClient(ctx, fx.organizationID, fx.clientID)
 	require.NoError(t, err)
@@ -117,7 +82,7 @@ func TestResourceForClientAtUpstream_SharedIssuerFromAssociations(t *testing.T) 
 	t.Parallel()
 
 	ctx, fx := seedSharedIssuerFixture(t, "upstream-associations")
-	mgr := newFlaggedResolveManager(t, fx, true)
+	mgr := newResolveManager(t, fx.ti.conn, testenv.NewEncryptionClient(t))
 
 	resource, err := mgr.ResourceForClientAtUpstream(ctx, fx.organizationID, fx.clientID, []uuid.UUID{fx.siblingID}, fx.ownURL)
 	require.NoError(t, err)
@@ -129,27 +94,16 @@ func TestResourceForClientAtUpstream_SharedIssuerFromAssociations(t *testing.T) 
 	require.False(t, applies[fx.siblingID], "the sibling is associated with the other server")
 }
 
-func TestResourceForClientAtUpstream_SharedIssuerUnqualifiedFromBindings(t *testing.T) {
-	t.Parallel()
-
-	ctx, fx := seedSharedIssuerFixture(t, "upstream-bindings")
-	mgr := newFlaggedResolveManager(t, fx, false)
-
-	resource, err := mgr.ResourceForClientAtUpstream(ctx, fx.organizationID, fx.clientID, []uuid.UUID{fx.siblingID}, fx.ownURL)
-	require.NoError(t, err)
-	require.Equal(t, fx.ownURL, resource, "sharing an issuer does not make the sibling serve this upstream")
-}
-
 func TestResourceOwnersAmong_SharedIssuerFromAssociations(t *testing.T) {
 	t.Parallel()
 
 	ctx, fx := seedSharedIssuerFixture(t, "owners-associations")
 
-	owners, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, fx.ownURL, true)
+	owners, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, fx.ownURL)
 	require.NoError(t, err)
 	require.Equal(t, map[uuid.UUID]bool{fx.clientID: true, fx.siblingID: false}, owners)
 
-	foreign, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, "org-not-"+fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, fx.ownURL, true)
+	foreign, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, "org-not-"+fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, fx.ownURL)
 	require.NoError(t, err)
 	require.Equal(t, map[uuid.UUID]bool{fx.clientID: false, fx.siblingID: false}, foreign, "another organization's caller sees no associations")
 }
@@ -160,13 +114,13 @@ func TestFallbackResourceForClient_IgnoresDeletedAssociatedServer(t *testing.T) 
 	ctx, fx := seedSharedIssuerFixture(t, "deleted-server")
 	_, err := mcpserversrepo.New(fx.ti.conn).DeleteMCPServer(ctx, mcpserversrepo.DeleteMCPServerParams{ID: fx.ownServerID, ProjectID: fx.projectID})
 	require.NoError(t, err)
-	mgr := newFlaggedResolveManager(t, fx, true)
+	mgr := newResolveManager(t, fx.ti.conn, testenv.NewEncryptionClient(t))
 
 	resource, err := mgr.FallbackResourceForClient(ctx, fx.organizationID, fx.clientID)
 	require.NoError(t, err)
 	require.Empty(t, resource, "the client's only associated server is deleted")
 
-	owners, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, fx.ownURL, true)
+	owners, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, fx.ownURL)
 	require.NoError(t, err)
 	require.Equal(t, map[uuid.UUID]bool{fx.clientID: false, fx.siblingID: false}, owners)
 }
@@ -200,7 +154,7 @@ func TestResourceForClientAtUpstream_AssociationsPreserveOfferPrecedence(t *test
 	const offeredURL = "https://offered.example.com/mcp"
 	serverID := seedRemoteMCPServerForIssuer(t, ctx, fx.ti, fx.userIssuerID, "association-offered", offeredURL)
 	offerRegistration(t, ctx, fx.ti.conn, fx.organizationID, fx.projectID, serverID, fx.clientID)
-	mgr := newFlaggedResolveManager(t, fx, true)
+	mgr := newResolveManager(t, fx.ti.conn, testenv.NewEncryptionClient(t))
 	resource, err := mgr.ResourceForClientAtUpstream(ctx, fx.organizationID, fx.clientID, []uuid.UUID{fx.siblingID}, offeredURL)
 	require.NoError(t, err)
 	require.Equal(t, offeredURL, resource)
@@ -209,7 +163,7 @@ func TestResourceForClientAtUpstream_AssociationsPreserveOfferPrecedence(t *test
 	require.NoError(t, err)
 	require.Equal(t, offeredURL, resource)
 
-	owners, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, offeredURL, true)
+	owners, err := remotesessions.ResourceOwnersAmong(ctx, fx.ti.conn, fx.organizationID, []uuid.UUID{fx.clientID, fx.siblingID}, offeredURL)
 	require.NoError(t, err)
 	require.Equal(t, map[uuid.UUID]bool{fx.clientID: true, fx.siblingID: false}, owners)
 }

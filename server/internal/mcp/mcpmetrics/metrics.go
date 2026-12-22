@@ -210,13 +210,6 @@ type Metrics struct {
 	mcpGatewayAdmissionCounter    metric.Int64Counter
 	mcpAgentGatewayRequestCounter metric.Int64Counter
 
-	// upstreamIssuerParityCounter counts comparisons of a server's column
-	// outbound issuer against the one its client associations give, by
-	// surface, site, outcome, and authoritative source.
-	upstreamIssuerParityCounter metric.Int64Counter
-	// upstreamIssuerReconsentCounter counts consent checks by whether taking
-	// the outbound issuer from the other source would have forced a new consent.
-	upstreamIssuerReconsentCounter metric.Int64Counter
 	// metaStaleChoiceRefusalCounter counts gateway member calls and describes refused for a stale choice, by reason.
 	metaStaleChoiceRefusalCounter metric.Int64Counter
 	// mandatoryAuthzShadowCounter counts shadowed mandatory checks.
@@ -474,24 +467,6 @@ func NewMetrics(meter metric.Meter, logger *slog.Logger) *Metrics {
 		logger.ErrorContext(context.Background(), "failed to create metric", attr.SlogMetricName(InstrumentMCPSkillRead), attr.SlogError(err))
 	}
 
-	upstreamIssuerParityCounter, err := meter.Int64Counter(
-		"mcp.upstream_issuer.parity",
-		metric.WithDescription("Comparisons of an MCP server's column outbound issuer against its client associations' provider, by surface, site, outcome, and authoritative source"),
-		metric.WithUnit("{comparison}"),
-	)
-	if err != nil {
-		logger.ErrorContext(context.Background(), "failed to create outbound issuer parity counter", attr.SlogError(err))
-	}
-
-	upstreamIssuerReconsentCounter, err := meter.Int64Counter(
-		"mcp.upstream_issuer.reconsent_forecast",
-		metric.WithDescription("Consent checks by whether taking the outbound issuer from the other source would force a new consent, by site and outcome"),
-		metric.WithUnit("{check}"),
-	)
-	if err != nil {
-		logger.ErrorContext(context.Background(), "failed to create outbound issuer re-consent forecast counter", attr.SlogError(err))
-	}
-
 	metaStaleChoiceRefusalCounter, err := meter.Int64Counter(
 		"mcp.meta.stale_choice_refusal",
 		metric.WithDescription("Calls and describes on a gateway member refused because its stored connection choice is stale, by reason"),
@@ -536,8 +511,6 @@ func NewMetrics(meter metric.Meter, logger *slog.Logger) *Metrics {
 		mcpRequestRejectedCounter:            mcpRequestRejectedCounter,
 		mcpGatewayAdmissionCounter:           mcpGatewayAdmissionCounter,
 		mcpAgentGatewayRequestCounter:        mcpAgentGatewayRequestCounter,
-		upstreamIssuerParityCounter:          upstreamIssuerParityCounter,
-		upstreamIssuerReconsentCounter:       upstreamIssuerReconsentCounter,
 		metaStaleChoiceRefusalCounter:        metaStaleChoiceRefusalCounter,
 		mandatoryAuthzShadowCounter:          mandatoryAuthzShadowCounter,
 		mcpProtocolVersionRejectedCounter:    mcpProtocolVersionRejectedCounter,
@@ -743,48 +716,6 @@ func (m *Metrics) RecordMCPProtocolVersionRejected(ctx context.Context, protocol
 		attr.McpMethod(mcprequests.ClampMethod(method)),
 		attr.McpSurface(string(surface)),
 		attr.NetworkSurface(NetworkSurfaceFromContext(ctx)),
-	))
-}
-
-// UpstreamIssuerParity is one comparison of a server's column outbound issuer
-// against its associations' provider. Every field is a closed set; there is
-// no organization label because every organization reports.
-type UpstreamIssuerParity struct {
-	// Surface is the serving surface the comparison ran on.
-	Surface string
-
-	// Site is the code site within the surface.
-	Site string
-
-	// Outcome is how the two sources compared.
-	Outcome string
-
-	// Source is which outbound issuer was authoritative: column or associations.
-	Source string
-}
-
-// RecordUpstreamIssuerParity counts one outbound issuer comparison.
-func (m *Metrics) RecordUpstreamIssuerParity(ctx context.Context, p UpstreamIssuerParity) {
-	if m == nil || m.upstreamIssuerParityCounter == nil {
-		return
-	}
-	m.upstreamIssuerParityCounter.Add(ctx, 1, metric.WithAttributes(
-		attr.UpstreamIssuerSurface(p.Surface),
-		attr.UpstreamIssuerSite(p.Site),
-		attr.UpstreamIssuerOutcome(p.Outcome),
-		attr.UpstreamIssuerSource(p.Source),
-	))
-}
-
-// RecordUpstreamIssuerReconsent counts one consent check of the re-consent
-// forecast. Sites and outcomes are closed sets.
-func (m *Metrics) RecordUpstreamIssuerReconsent(ctx context.Context, site, outcome string) {
-	if m == nil || m.upstreamIssuerReconsentCounter == nil {
-		return
-	}
-	m.upstreamIssuerReconsentCounter.Add(ctx, 1, metric.WithAttributes(
-		attr.UpstreamIssuerSite(site),
-		attr.UpstreamIssuerOutcome(outcome),
 	))
 }
 

@@ -41,7 +41,7 @@ func newProblemsFixture(t *testing.T) *problemsFixture {
 	_, svc, _ := newTestAdminService(t)
 	ch, err := infra.NewClickhouseClient(t)
 	require.NoError(t, err)
-	svc.SetConnectionProblems(problemalerts.NewReader(svc.logger, ch, svc.db, mcpconnectionattemptstest.LogsOn), nil)
+	svc.SetConnectionProblems(problemalerts.NewReader(svc.logger, ch, svc.db, mcpconnectionattemptstest.LogsOn))
 	return &problemsFixture{t: t, svc: svc, at: time.Now().UTC()}
 }
 
@@ -243,7 +243,7 @@ func TestEnterpriseProblems_LinksOnlyAGlobalSignInProviderEveryServerShares(t *t
 	tenant, err := queries.AdminInsertSignInProviderFixture(t.Context(), repo.AdminInsertSignInProviderFixtureParams{Slug: "tenant", Issuer: "https://tenant.example.com", ProjectID: uuid.NullUUID{UUID: project, Valid: true}})
 	require.NoError(t, err)
 	for server, issuer := range map[uuid.UUID]uuid.UUID{globalServer: global, tenantServer: tenant} {
-		require.NoError(t, queries.AdminSetServerSignInProviderFixture(t.Context(), repo.AdminSetServerSignInProviderFixtureParams{RemoteSessionIssuerID: uuid.NullUUID{UUID: issuer, Valid: true}, ID: server}))
+		associate(t, f.svc.db, org, project, server, issuer)
 	}
 
 	listed, err := enterpriseProblems(t.Context(), f.svc.logger, f.svc.db, problemalerts.Project{OrganizationID: org, ProjectID: project, AccountType: "enterprise", Grouped: problems.Grouped{Problems: nil}, Problems: []problems.Problem{
@@ -251,7 +251,7 @@ func TestEnterpriseProblems_LinksOnlyAGlobalSignInProviderEveryServerShares(t *t
 		problemOn(mcpconnectionattempts.PartServiceSignIn, tenantServer),
 		problemOn(mcpconnectionattempts.PartServiceSignIn, globalServer, tenantServer),
 		problemOn(mcpconnectionattempts.PartServer, globalServer),
-	}}, false)
+	}})
 	require.NoError(t, err)
 	require.Len(t, listed, 4)
 	require.NotNil(t, listed[0].problem.SignInProvider)
@@ -270,7 +270,7 @@ func TestEnterpriseProblems_KeepsProblemsWhenNamesCannotBeRead(t *testing.T) {
 
 	listed, err := enterpriseProblems(ctx, f.svc.logger, f.svc.db, problemalerts.Project{OrganizationID: org, ProjectID: project, AccountType: "enterprise", Grouped: problems.Grouped{Problems: nil}, Problems: []problems.Problem{
 		problemOn(mcpconnectionattempts.PartServiceSignIn, server),
-	}}, false)
+	}})
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	require.NotEmpty(t, listed[0].problem.Headline)
@@ -302,7 +302,7 @@ func globalProvider(t *testing.T, db *pgxpool.Pool, name string) uuid.UUID {
 	return id
 }
 
-func TestEnterpriseProblems_TakesTheSignInProviderFromAssociationsWhenTheOrganizationDoes(t *testing.T) {
+func TestEnterpriseProblems_TakesTheSignInProviderFromAssociations(t *testing.T) {
 	t.Parallel()
 	f := newProblemsFixture(t)
 	org, project, server := f.project("associated", "enterprise")
@@ -310,14 +310,12 @@ func TestEnterpriseProblems_TakesTheSignInProviderFromAssociationsWhenTheOrganiz
 	require.NoError(t, repo.New(f.svc.db).AdminSetServerSignInProviderFixture(t.Context(), repo.AdminSetServerSignInProviderFixtureParams{RemoteSessionIssuerID: uuid.NullUUID{UUID: column, Valid: true}, ID: server}))
 	associate(t, f.svc.db, org, project, server, associated)
 
-	for fromAssociations, want := range map[bool]uuid.UUID{true: associated, false: column} {
-		listed, err := enterpriseProblems(t.Context(), f.svc.logger, f.svc.db, problemalerts.Project{OrganizationID: org, ProjectID: project, AccountType: "enterprise", Grouped: problems.Grouped{Problems: nil}, Problems: []problems.Problem{
-			problemOn(mcpconnectionattempts.PartServiceSignIn, server),
-		}}, fromAssociations)
-		require.NoError(t, err)
-		require.NotNil(t, listed[0].problem.SignInProvider)
-		require.Equal(t, want.String(), listed[0].problem.SignInProvider.ID, "from associations: %v", fromAssociations)
-	}
+	listed, err := enterpriseProblems(t.Context(), f.svc.logger, f.svc.db, problemalerts.Project{OrganizationID: org, ProjectID: project, AccountType: "enterprise", Grouped: problems.Grouped{Problems: nil}, Problems: []problems.Problem{
+		problemOn(mcpconnectionattempts.PartServiceSignIn, server),
+	}})
+	require.NoError(t, err)
+	require.NotNil(t, listed[0].problem.SignInProvider)
+	require.Equal(t, associated.String(), listed[0].problem.SignInProvider.ID)
 }
 
 func TestEnterpriseProblems_NoSignInProviderWhenFailuresCannotBeAttributed(t *testing.T) {
@@ -338,12 +336,12 @@ func TestEnterpriseProblems_NoSignInProviderWhenFailuresCannotBeAttributed(t *te
 	listed, err := enterpriseProblems(t.Context(), f.svc.logger, f.svc.db, problemalerts.Project{OrganizationID: org, ProjectID: project, AccountType: "enterprise", Grouped: problems.Grouped{Problems: nil}, Problems: []problems.Problem{
 		problemOn(mcpconnectionattempts.PartServiceSignIn, unassociated),
 		problemOn(mcpconnectionattempts.PartServiceSignIn, several),
-	}}, true)
+	}})
 	require.NoError(t, err)
 	require.Nil(t, listed[0].problem.SignInProvider, "serving takes no provider from a server with no association")
 	require.Nil(t, listed[1].problem.SignInProvider, "the associations name several providers")
 
-	listed, err = enterpriseProblems(t.Context(), f.svc.logger, f.svc.db, problemalerts.Project{OrganizationID: org, ProjectID: project, AccountType: "enterprise", Grouped: problems.Grouped{Problems: nil}, Problems: []problems.Problem{noServer}}, false)
+	listed, err = enterpriseProblems(t.Context(), f.svc.logger, f.svc.db, problemalerts.Project{OrganizationID: org, ProjectID: project, AccountType: "enterprise", Grouped: problems.Grouped{Problems: nil}, Problems: []problems.Problem{noServer}})
 	require.NoError(t, err)
 	require.Nil(t, listed[0].problem.SignInProvider, "a failure on no known server")
 	require.False(t, listed[0].problem.OpensInOverview)

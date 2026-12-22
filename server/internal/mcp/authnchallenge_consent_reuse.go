@@ -17,7 +17,6 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/consentpage"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	mcpservers_repo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
@@ -160,9 +159,9 @@ func (s *Service) beginConsentApproval(ctx context.Context, endpoint *ResolvedMc
 	// Compute the historical evidence before taking the consent client lock.
 	// Its old backend shape never compensates for a missing typed choice in
 	// the saved approval; the choice and remote set are compared separately.
-	var others reuseInventoryFingerprints
+	untypedInventoryHash := ""
 	if reuse {
-		others = s.reuseInventoryFingerprints(ctx, endpoint, inventory)
+		untypedInventoryHash = s.untypedInventoryFingerprint(ctx, endpoint, inventory)
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -196,14 +195,7 @@ func (s *Service) beginConsentApproval(ctx context.Context, endpoint *ResolvedMc
 		if err != nil {
 			return nil, fmt.Errorf("read resource approval: %w", err)
 		}
-		s.recordUpstreamIssuerReconsent(ctx, s.logger, upstreamIssuerReconsentCheck{
-			organizationID: endpoint.OrganizationID,
-			serverID:       endpoint.McpServerID.UUID,
-			site:           upstreamIssuerReconsentSiteReuseResource,
-			consenter:      reconsentConsenter(state),
-			outcome:        upstreamIssuerReconsent(saved.InventoryHash, inventoryHash, others.otherSource, others.otherSourceErr),
-		})
-		if (saved.InventoryHash != inventoryHash && saved.InventoryHash != others.otherMode) || saved.RemoteSetHash != remoteHash || saved.SessionDurationHours <= 0 {
+		if (saved.InventoryHash != inventoryHash && saved.InventoryHash != untypedInventoryHash) || saved.RemoteSetHash != remoteHash || saved.SessionDurationHours <= 0 {
 			return nil, nil
 		}
 		selection, err = toolfilter.ParseSessionSelection(saved.ToolSelection)
@@ -306,18 +298,11 @@ func (s *Service) consentReuseInventory(ctx context.Context, endpoint *ResolvedM
 	if inventory.CompletedAt.IsZero() || time.Since(inventory.CompletedAt) > time.Minute {
 		return nil, nil
 	}
-	backendHashes, err := s.consentBackendFingerprint(ctx, endpoint)
+	backend, err := s.consentBackendConfiguration(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
-	s.recordUpstreamIssuerReconsent(ctx, s.logger, upstreamIssuerReconsentCheck{
-		organizationID: endpoint.OrganizationID,
-		serverID:       endpoint.McpServerID.UUID,
-		site:           upstreamIssuerReconsentSiteReuseInventory,
-		consenter:      reconsentConsenter(state),
-		outcome:        upstreamIssuerReconsent(inventory.BackendHash, backendHashes.decided, backendHashes.other, backendHashes.otherErr),
-	})
-	if inventory.BackendHash != backendHashes.decided {
+	if inventory.BackendHash != backend.typedHash {
 		return nil, nil
 	}
 	if endpoint.ToolsetID.Valid {
@@ -338,67 +323,34 @@ func (s *Service) consentReuseInventory(ctx context.Context, endpoint *ResolvedM
 	return &inventory, nil
 }
 
-// consentBackendHashes holds the typed evidence and the historical
-// issuer-inclusive evidence for the authorization server sources.
-type consentBackendHashes struct {
-	// decided is the fingerprint from the source the organization's flag
-	// makes authoritative. It is the one stored and checked.
-	decided string
-
-	// other is the fingerprint from the other source, for the re-consent
-	// forecast.
-	other string
-
-	// otherErr is why other could not be computed.
-	otherErr error
-
-	// otherMode is the issuer-inclusive legacy fingerprint. Reading it does
-	// not allow a pre-choice approval to authorize a typed credential.
-	otherMode string
-}
-
-// consentBackendFingerprint binds discovery to access-relevant configuration.
-// Display names and update timestamps do not change the authorization surface.
-// A proxied server's typed offers do not depend on its derived outbound
-// issuer. Keep the issuer-inclusive form only for legacy evidence comparisons.
-func (s *Service) consentBackendFingerprint(ctx context.Context, endpoint *ResolvedMcpEndpoint) (consentBackendHashes, error) {
-	evidence, err := s.consentBackendEvidence(ctx, endpoint)
+// untypedInventoryFingerprint is the inventory's reuse fingerprint with the
+// endpoint's current untyped backend hash, which an approval saved before
+// typed fingerprints were recorded still holds. A reuse only gets this far
+// with a complete inventory, so inventory is not nil. It is empty when the
+// configuration cannot be read, which only the typed fingerprint can then match.
+func (s *Service) untypedInventoryFingerprint(ctx context.Context, endpoint *ResolvedMcpEndpoint, inventory *consentToolInventory) string {
+	backend, err := s.consentBackendConfiguration(ctx, endpoint)
 	if err != nil {
-		return consentBackendHashes{}, err
+		return ""
 	}
-	return consentBackendHashes{
-		decided:   evidence.decided.forMode(true),
-		other:     evidence.other.forMode(true),
-		otherErr:  evidence.otherErr,
-		otherMode: evidence.decided.forMode(false),
-	}, nil
+	form := *inventory
+	form.BackendHash = backend.hash
+	return consentInventoryFingerprint(&form)
 }
 
-// consentBackendConfigurations are an endpoint's consent backend fingerprints,
-// typed and untyped, with the outbound issuer from each source.
-type consentBackendConfigurations struct {
-	// decided takes the outbound issuer from the source the organization's
-	// flag makes authoritative.
-	decided memberConfiguration
-
-	// other takes it from the other source.
-	other memberConfiguration
-
-	// otherErr is why other could not be computed.
-	otherErr error
-}
-
-// consentBackendEvidence fingerprints the endpoint's access-relevant
-// configuration in both modes and from both outbound issuer sources, from the
-// same reads. The typed form omits a proxied server's outbound issuer. A
-// hosted server is routed by that issuer, so both forms cover it.
-func (s *Service) consentBackendEvidence(ctx context.Context, endpoint *ResolvedMcpEndpoint) (consentBackendConfigurations, error) {
-	var none consentBackendConfigurations
+// consentBackendConfiguration fingerprints the endpoint's access-relevant
+// configuration, binding discovery to it. Display names and update timestamps
+// do not change the authorization surface. The typed form is the one stored
+// and checked; it omits a proxied server's outbound issuer, which its typed
+// offers do not depend on. A hosted server is routed by that issuer, so both
+// forms cover it. The outbound issuer is the one provider the server's live
+// client associations name.
+func (s *Service) consentBackendConfiguration(ctx context.Context, endpoint *ResolvedMcpEndpoint) (memberConfiguration, error) {
+	var none memberConfiguration
 	evidence := map[string]any{"resource": endpoint.UpstreamResource, "toolset": endpoint.ToolsetID}
 	if !endpoint.McpServerID.Valid {
 		hash := consentEvidenceHash(evidence)
-		same := memberConfiguration{hash: hash, typedHash: hash}
-		return consentBackendConfigurations{decided: same, other: same, otherErr: nil}, nil
+		return memberConfiguration{hash: hash, typedHash: hash}, nil
 	}
 	server, err := mcpservers_repo.New(s.db).GetMCPServerByIDAndProjectID(ctx, mcpservers_repo.GetMCPServerByIDAndProjectIDParams{
 		ID: endpoint.McpServerID.UUID, ProjectID: endpoint.ProjectID,
@@ -427,28 +379,18 @@ func (s *Service) consentBackendEvidence(ctx context.Context, endpoint *Resolved
 		evidence["url"] = remote.Url
 		evidence["headers"] = headerFingerprint
 	}
-	providerIDs, associationErr := mcpservers_repo.New(s.db).ListMCPServerAssociationProviders(ctx, mcpservers_repo.ListMCPServerAssociationProvidersParams{
+	providerIDs, err := mcpservers_repo.New(s.db).ListMCPServerAssociationProviders(ctx, mcpservers_repo.ListMCPServerAssociationProvidersParams{
 		ID: server.ID, ProjectID: endpoint.ProjectID,
 	})
-	typedHash := ""
-	if !server.ToolsetID.Valid {
-		typedHash = consentEvidenceHash(evidence)
+	if err != nil {
+		return none, fmt.Errorf("read consent backend associations: %w", err)
 	}
-	withIssuer := func(issuer uuid.NullUUID) memberConfiguration {
-		evidence["issuer"] = issuer
-		hash := consentEvidenceHash(evidence)
-		if server.ToolsetID.Valid {
-			return memberConfiguration{hash: hash, typedHash: hash}
-		}
-		return memberConfiguration{hash: hash, typedHash: typedHash}
+
+	withoutIssuer := consentEvidenceHash(evidence)
+	evidence["issuer"] = remotesessions.AssociationIssuerFromProviders(providerIDs).Provider
+	withIssuer := consentEvidenceHash(evidence)
+	if server.ToolsetID.Valid {
+		return memberConfiguration{hash: withIssuer, typedHash: withIssuer}, nil
 	}
-	column := withIssuer(server.RemoteSessionIssuerID)
-	association := withIssuer(remotesessions.AssociationIssuerFromProviders(providerIDs).Provider)
-	if feature.UpstreamIssuerFromAssociations(ctx, s.features, endpoint.OrganizationID) {
-		if associationErr != nil {
-			return none, fmt.Errorf("read consent backend associations: %w", associationErr)
-		}
-		return consentBackendConfigurations{decided: association, other: column, otherErr: nil}, nil
-	}
-	return consentBackendConfigurations{decided: column, other: association, otherErr: associationErr}, nil
+	return memberConfiguration{hash: withIssuer, typedHash: withoutIssuer}, nil
 }

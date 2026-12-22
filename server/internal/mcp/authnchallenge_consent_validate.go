@@ -952,7 +952,7 @@ func (s *Service) metaValidationTarget(
 	}
 	ctx = s.memberAttributionContext(ctx, logger, &gate)
 	// routeMetaMember, not dialMetaMember: a probe is not a dispatch to count.
-	dial, _, err := s.routeMetaMember(ctx, logger, gate, member, gate.callerIdentity(), false)
+	dial, _, err := s.routeMetaMember(ctx, logger, gate, member, gate.callerIdentity())
 	if err != nil {
 		if errors.Is(err, errAmbiguousMemberCredential) {
 			return ctx, none, fmt.Errorf("%w: %w", errRemoteSessionUnroutable, err)

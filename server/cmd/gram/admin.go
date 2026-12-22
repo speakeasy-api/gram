@@ -596,7 +596,7 @@ func newAdminCommand() *cli.Command {
 			publicationRequests := plugins.PublicationRequests{Enabled: c.Bool(pluginPublicationEmitFlagName)}
 			adminService.SetPublicationRequests(publicationRequests)
 			adminService.SetProviderHealth(mcpconnectionattempts.NewProviderHealth(logger, chDB, staffOrg))
-			adminService.SetConnectionProblems(problemalerts.NewReader(logger.With(attr.SlogComponent("admin_connection_problems")), chReadDB, db, newFeatureChecker(logger, productFeatures, productfeatures.FeatureLogs)), newFeatureFlags(ctx, c, logger, posthogClient))
+			adminService.SetConnectionProblems(problemalerts.NewReader(logger.With(attr.SlogComponent("admin_connection_problems")), chReadDB, db, newFeatureChecker(logger, productFeatures, productfeatures.FeatureLogs)))
 			adminService.SetOrganizationGroupIdentifier(posthogClient)
 			// Staff preview and run the idle API key revocation with the job the
 			// daily run uses: the same flag provider and audit log.

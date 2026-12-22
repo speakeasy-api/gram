@@ -18,11 +18,14 @@ import (
 
 	adminrepo "github.com/speakeasy-api/gram/server/internal/admin/repo"
 	"github.com/speakeasy-api/gram/server/internal/attr"
+	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/mcpconnectionattemptstest"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problemalerts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
+	remotesessionsrepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
+	"github.com/speakeasy-api/gram/server/internal/testenv/testrepo"
 	toolsetsrepo "github.com/speakeasy-api/gram/server/internal/toolsets/repo"
 )
 
@@ -42,7 +45,13 @@ func (f *fixture) liveServer(org string, project uuid.UUID, slug, name string) (
 	q := adminrepo.New(f.db)
 	provider, err := q.AdminInsertSignInProviderFixture(f.t.Context(), adminrepo.AdminInsertSignInProviderFixtureParams{Slug: providerSlug, Issuer: "https://login.example.com", ProjectID: uuid.NullUUID{}})
 	require.NoError(f.t, err)
-	require.NoError(f.t, q.AdminSetServerSignInProviderFixture(f.t.Context(), adminrepo.AdminSetServerSignInProviderFixtureParams{RemoteSessionIssuerID: uuid.NullUUID{UUID: provider, Valid: true}, ID: server.ID}))
+	client, err := remotesessionsrepo.New(f.db).CreateRemoteSessionClient(f.t.Context(), remotesessionsrepo.CreateRemoteSessionClientParams{
+		OrganizationID: conv.ToPGText(org), RemoteSessionIssuerID: provider, ClientID: "client-" + uuid.NewString()[:8], ClientIDIssuedAt: conv.ToPGTimestamptz(time.Now()),
+	})
+	require.NoError(f.t, err)
+	require.NoError(f.t, testrepo.New(f.db).InsertMCPServerRemoteSessionClientFixture(f.t.Context(), testrepo.InsertMCPServerRemoteSessionClientFixtureParams{
+		ProjectID: project, OrganizationID: org, McpServerID: server.ID, RemoteSessionClientID: client.ID,
+	}))
 	return server.ID, providerSlug
 }
 
@@ -67,7 +76,7 @@ func signInProblem(server uuid.UUID, since, last, answered time.Time, families .
 func (f *fixture) logProject(ctx context.Context, p problemalerts.Project) {
 	f.t.Helper()
 	logger := slog.New(slog.NewJSONHandler(f.out, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	problemalerts.NewReader(logger, f.ch, f.db, mcpconnectionattemptstest.LogsOn).LogProject(ctx, p, false, f.at)
+	problemalerts.NewReader(logger, f.ch, f.db, mcpconnectionattemptstest.LogsOn).LogProject(ctx, p, f.at)
 }
 
 // A line on one live server names it, its provider, its apps and its last success by name, never by person.
@@ -272,23 +281,15 @@ func TestSignInProviders_ReadsEveryServerInOneQuery(t *testing.T) {
 	}
 	problemsOn = append(problemsOn, signInProblem(uuid.New(), f.at.Add(-2*time.Hour), f.at.Add(-time.Hour), time.Time{}, mcpconnectionattempts.FamilyClaudeCode))
 
-	for _, fromAssociations := range []bool{false, true} {
-		db := &countingDB{Pool: f.db}
-		got, err := problemalerts.SignInProviders(t.Context(), db, problemalerts.Project{
-			OrganizationID: org, OrganizationSlug: "", ProjectID: project, ProjectSlug: "", AccountType: "enterprise",
-			Problems: problemsOn, Grouped: problems.Grouped{Problems: nil},
-		}, fromAssociations)
-		require.NoError(t, err)
-		require.Equal(t, int32(2), db.queries.Load(), "servers, then the global providers")
-		if fromAssociations {
-			for i := range want {
-				require.Empty(t, got[i].Slug, "no association names a provider")
-			}
-			continue
-		}
-		for i, provider := range want {
-			require.Equal(t, provider, got[i].Slug)
-		}
-		require.Empty(t, got[len(want)].Slug, "a server that is gone")
+	db := &countingDB{Pool: f.db}
+	got, err := problemalerts.SignInProviders(t.Context(), db, problemalerts.Project{
+		OrganizationID: org, OrganizationSlug: "", ProjectID: project, ProjectSlug: "", AccountType: "enterprise",
+		Problems: problemsOn, Grouped: problems.Grouped{Problems: nil},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int32(2), db.queries.Load(), "servers, then the global providers")
+	for i, provider := range want {
+		require.Equal(t, provider, got[i].Slug)
 	}
+	require.Empty(t, got[len(want)].Slug, "a server that is gone")
 }

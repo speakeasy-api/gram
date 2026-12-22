@@ -15,7 +15,7 @@ import (
 // transition that accepts the previous hash, not just a new golden value.
 //
 // The query builds every key but the outbound issuer once and merges the
-// issuer in for each source. jsonb stores keys sorted, so the merged object
+// issuer in. jsonb stores keys sorted, so the merged object
 // renders exactly as building all the keys together did.
 func TestConsentConfigurationHashCompositionIsPinned(t *testing.T) {
 	t.Parallel()
@@ -29,10 +29,11 @@ func TestConsentConfigurationHashCompositionIsPinned(t *testing.T) {
 	require.GreaterOrEqual(t, end, 0)
 	query = query[:end]
 
-	require.Contains(t, query, "(base || jsonb_build_object('issuer', remote_session_issuer_id))::text, 'UTF8')), 'hex')::text AS configuration_hash",
-		"the stored hash takes the issuer from the column")
-	require.Contains(t, query, "CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END))::text, 'UTF8')), 'hex')::text AS association_configuration_hash",
-		"the association hash differs only in the issuer")
+	const associationIssuer = "CASE WHEN cardinality(association_provider_ids) = 1 THEN association_provider_ids[1] END"
+	require.Contains(t, query, "(base || jsonb_build_object('issuer',\n               "+associationIssuer+"))::text, 'UTF8')), 'hex')::text AS configuration_hash",
+		"the hash takes the issuer from the server's associations")
+	require.Contains(t, query, "(CASE WHEN toolset_id IS NULL THEN base\n                 ELSE base || jsonb_build_object('issuer',\n                     "+associationIssuer+") END)::text, 'UTF8')), 'hex')::text AS typed_configuration_hash",
+		"the typed hash covers the issuer only for a hosted server")
 
 	baseStart := strings.Index(query, "jsonb_build_object(\n")
 	require.GreaterOrEqual(t, baseStart, 0)

@@ -17,7 +17,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/conv"
 	"github.com/speakeasy-api/gram/server/internal/customdomains"
 	"github.com/speakeasy-api/gram/server/internal/environments"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/k8s"
 	"github.com/speakeasy-api/gram/server/internal/mcp/mcpversions"
 	"github.com/speakeasy-api/gram/server/internal/mcpendpoints"
@@ -466,7 +465,6 @@ func (s *Service) storedGatewayMembers(ctx context.Context, organizationID strin
 	if err != nil {
 		return nil, fmt.Errorf("list gateway members: %w", err)
 	}
-	fromAssociations := feature.UpstreamIssuerFromAssociations(ctx, s.features, organizationID)
 	members := make(map[uuid.UUID]metaMember, len(rows))
 	for _, row := range rows {
 		candidate := storedMemberCandidate(row, projectID)
@@ -474,7 +472,7 @@ func (s *Service) storedGatewayMembers(ctx context.Context, organizationID strin
 		if !dispatchable {
 			continue
 		}
-		members[candidate.serverID] = newMetaMember(candidate, backend, fromAssociations)
+		members[candidate.serverID] = newMetaMember(candidate, backend)
 	}
 	return members, nil
 }

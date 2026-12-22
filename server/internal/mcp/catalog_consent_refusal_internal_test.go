@@ -13,13 +13,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/stretchr/testify/require"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
-	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/speakeasy-api/gram/server/internal/aivendors/aivendorstest"
 	"github.com/speakeasy-api/gram/server/internal/codemode"
 	"github.com/speakeasy-api/gram/server/internal/feature"
-	"github.com/speakeasy-api/gram/server/internal/mcp/mcpmetrics"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
@@ -315,34 +312,13 @@ func TestCatalogConsentNoSignInMemberReconnectsUnderEnforcement(t *testing.T) {
 	require.Equal(t, string(mcpconnectionattempts.WhoPerson), row.WhoFixes)
 }
 
-func reconsentForecastTotal(t *testing.T, reader *sdkmetric.ManualReader) int64 {
-	t.Helper()
-	var collected metricdata.ResourceMetrics
-	require.NoError(t, reader.Collect(t.Context(), &collected))
-	total := int64(0)
-	for _, scope := range collected.ScopeMetrics {
-		for _, m := range scope.Metrics {
-			if m.Name != "mcp.upstream_issuer.reconsent_forecast" {
-				continue
-			}
-			sum, ok := m.Data.(metricdata.Sum[int64])
-			require.True(t, ok)
-			for _, point := range sum.DataPoints {
-				total += point.Value
-			}
-		}
-	}
-	return total
-}
-
-// Reading a member's status counts nothing toward the re-consent forecast and writes no diagnostic; a real check does both once.
+// Reading a member's status writes no diagnostic; a real check writes one.
 func TestCatalogConsentStatusReadsRecordNothing(t *testing.T) {
 	t.Parallel()
 	const diagnostic = "gateway consent validation failed"
-	reader := sdkmetric.NewManualReader()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	s := &Service{aiCatalog: aivendorstest.NewStore(), logger: logger, staleNoAuthLog: newOnceLog(), upstreamIssuerParityLog: newOnceLog(), metrics: mcpmetrics.NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), logger)}
+	s := &Service{aiCatalog: aivendorstest.NewStore(), logger: logger, staleNoAuthLog: newOnceLog()}
 	serverID := uuid.New()
 	member := changedMember(serverID, false)
 	gate := staleChoiceRemedyGate(s, map[uuid.UUID]bool{serverID: true})
@@ -354,10 +330,8 @@ func TestCatalogConsentStatusReadsRecordNothing(t *testing.T) {
 	require.Equal(t, "required", backend.knownConnectionState(t.Context(), gate, member, nil).Consent)
 	_, err := backend.connectRefusal(t.Context(), gate, member)
 	require.NoError(t, err)
-	require.Zero(t, reconsentForecastTotal(t, reader))
 	require.NotContains(t, logs.String(), diagnostic)
 
 	require.Error(t, s.validateCatalogMember(t.Context(), gate, member, catalogCheckRecorded))
-	require.Equal(t, int64(1), reconsentForecastTotal(t, reader))
 	require.Equal(t, 1, strings.Count(logs.String(), diagnostic))
 }

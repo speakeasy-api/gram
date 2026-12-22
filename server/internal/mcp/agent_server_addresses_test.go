@@ -585,7 +585,7 @@ func (f addressFixture) remoteMember(t *testing.T, ctx context.Context, headers 
 	t.Helper()
 	server := f.server(t, "remote-"+uuid.NewString()[:8], mcpservers.VisibilityPublic, networkaccess.ModePublicOnly)
 	client := createConsentRemoteClient(t, ctx, f.ti.conn, f.projectID, f.organizationID, "addr-"+uuid.NewString()[:8], "")
-	stampRemoteSessionIssuer(t, ctx, f.ti.conn, f.projectID, server.ID, conv.ToNullUUID(clientRemoteIssuerID(t, ctx, f.ti.conn, f.projectID, f.organizationID, client)))
+	associateServerRegistration(t, ctx, f.ti.conn, f.organizationID, f.projectID, server.ID, client)
 	for _, header := range headers {
 		_, err := remotemcp.NewHeaders(f.ti.logger, f.ti.conn, f.ti.enc).CreateServerHeader(ctx, remotemcprepo.CreateServerHeaderParams{
 			RemoteMcpServerID:      server.RemoteMcpServerID.UUID,

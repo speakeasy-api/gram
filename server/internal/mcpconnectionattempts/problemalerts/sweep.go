@@ -17,7 +17,6 @@ import (
 	"unicode"
 
 	"github.com/speakeasy-api/gram/server/internal/attr"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/attemptlog"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
@@ -42,10 +41,9 @@ const (
 )
 
 // Run logs every problem listed at now, in every tier. A repeated run only logs the same problems again.
-// flags choose where each server's sign-in provider is taken from, as serving takes it.
-func (r *Reader) Run(ctx context.Context, now time.Time, flags feature.Provider) (Result, error) {
+func (r *Reader) Run(ctx context.Context, now time.Time) (Result, error) {
 	res, err := r.Read(ctx, now, Scan{Tier: "", Budget: Budget, StartBy: time.Time{}}, func(ctx context.Context, p Project) error {
-		r.log(ctx, p, feature.UpstreamIssuerFromAssociations(ctx, flags, p.OrganizationID), now)
+		r.log(ctx, p, now)
 		return nil
 	})
 	if err != nil {
@@ -72,7 +70,7 @@ func (r *Reader) Run(ctx context.Context, now time.Time, flags feature.Provider)
 // log writes one line per problem the project lists. What cannot be read is left off the
 // line, never the line: a missing slug is written as its id, so every line groups.
 // now is the run's time, which the alert's duration counts to.
-func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool, now time.Time) {
+func (r *Reader) log(ctx context.Context, p Project, now time.Time) {
 	if len(p.Problems) == 0 {
 		return
 	}
@@ -87,7 +85,7 @@ func (r *Reader) log(ctx context.Context, p Project, fromAssociations bool, now 
 	if err != nil {
 		r.logger.WarnContext(ctx, "name what connection problems are about", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
 	}
-	providers, err := SignInProviders(naming, r.db, p, fromAssociations)
+	providers, err := SignInProviders(naming, r.db, p)
 	if err != nil {
 		r.logger.WarnContext(ctx, "read sign-in providers of connection problems", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
 	}

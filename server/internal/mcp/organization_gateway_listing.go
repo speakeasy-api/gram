@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	mcpserversrepo "github.com/speakeasy-api/gram/server/internal/mcpservers/repo"
 	"github.com/speakeasy-api/gram/server/internal/networkaccess"
 )
@@ -118,7 +117,7 @@ func (s *Service) organizationGatewayListingReason(ctx context.Context, organiza
 	if !recognizedMemberVisibility(candidate.visibility) {
 		return OrganizationGatewayUnrecognizedVisibility, nil
 	}
-	member := newMetaMember(candidate, backend, feature.UpstreamIssuerFromAssociations(ctx, s.features, organizationID))
+	member := newMetaMember(candidate, backend)
 
 	if backend == metaMemberBackendHosted {
 		return s.hostedListingReason(ctx, organizationID, member)

@@ -244,18 +244,6 @@ const (
 	// Use a person-aggregated PostHog flag matching distinct_id to the organization ID.
 	FlagMandatoryAuthzShadow Flag = "mandatory-authz-shadow"
 
-	// FlagUpstreamIssuerFromAssociations makes an MCP server's upstream
-	// clients the source of its outbound issuer for an organization: the one
-	// provider among the server's live client associations routes its
-	// credentials and is hashed into its consent evidence, in place of the
-	// denormalized mcp_servers.remote_session_issuer_id. Off, the column
-	// keeps serving and is the rollback. Either way both values are compared
-	// wherever a request reads the server's associations and no credential
-	// choice governs; elsewhere the request is recorded as a governing choice
-	// or as not having read the associations, and keeps the column.
-	// Use a person-aggregated PostHog flag matching distinct_id to the organization ID.
-	FlagUpstreamIssuerFromAssociations Flag = "upstream-issuer-from-associations"
-
 	// FlagAuthClientUpstreamSelectorWrites lets an organization write grants
 	// whose selector names upstream_client: such grants, connection owner
 	// blocks, agent keys copying them and the attachment backfill. Replicas

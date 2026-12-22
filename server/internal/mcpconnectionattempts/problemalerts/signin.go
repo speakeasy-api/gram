@@ -21,9 +21,9 @@ type SignInProvider struct {
 
 // SignInProviders is, for each problem signing in to the service, the global sign-in provider every
 // failure goes through, zero when there is none, more than one, or a failure that cannot be attributed.
-// Each server's provider is chosen as serving chooses it (see consentBackendConfigurations in the mcp
-// package): with fromAssociations, the one provider of its live client associations, else its column.
-func SignInProviders(ctx context.Context, db repo.DBTX, p Project, fromAssociations bool) ([]SignInProvider, error) {
+// Each server's provider is chosen as serving chooses it (as consentBackendConfiguration does in the mcp
+// package): the one provider of its live client associations.
+func SignInProviders(ctx context.Context, db repo.DBTX, p Project) ([]SignInProvider, error) {
 	out := make([]SignInProvider, len(p.Problems))
 	servers := map[uuid.UUID]bool{}
 	for _, problem := range p.Problems {
@@ -45,10 +45,7 @@ func SignInProviders(ctx context.Context, db repo.DBTX, p Project, fromAssociati
 	}
 	issuers := make(map[string]uuid.UUID, len(rows))
 	for _, row := range rows {
-		issuer := row.RemoteSessionIssuerID
-		if fromAssociations {
-			issuer = remotesessions.AssociationIssuerFromProviders(row.AssociationProviderIds).Provider
-		}
+		issuer := remotesessions.AssociationIssuerFromProviders(row.AssociationProviderIds).Provider
 		if issuer.Valid {
 			issuers[row.ServerID.String()] = issuer.UUID
 		}

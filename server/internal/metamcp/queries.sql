@@ -278,7 +278,6 @@ SELECT
     s.unproxied_mcp_server_id AS mcp_server_unproxied_mcp_server_id,
     s.environment_id AS mcp_server_environment_id,
     s.tool_variations_group_id AS mcp_server_tool_variations_group_id,
-    s.remote_session_issuer_id AS mcp_server_remote_session_issuer_id,
     EXISTS (
         SELECT 1
         FROM mcp_server_feedback_configs AS feedback

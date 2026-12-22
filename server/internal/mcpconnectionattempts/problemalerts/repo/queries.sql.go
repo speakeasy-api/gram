@@ -114,7 +114,6 @@ func (q *Queries) ListLiveProjects(ctx context.Context, arg ListLiveProjectsPara
 const listServerSignInProviders = `-- name: ListServerSignInProviders :many
 SELECT
     m.id AS server_id,
-    m.remote_session_issuer_id,
     ARRAY(
         SELECT DISTINCT c.remote_session_issuer_id
         FROM mcp_server_remote_session_clients AS a
@@ -145,12 +144,11 @@ type ListServerSignInProvidersParams struct {
 
 type ListServerSignInProvidersRow struct {
 	ServerID               uuid.UUID
-	RemoteSessionIssuerID  uuid.NullUUID
 	AssociationProviderIds []uuid.UUID
 }
 
-// The sign-in provider column of the live MCP servers among the ids, in the project, with the
-// distinct live providers their live client associations name.
+// The distinct live providers that the live client associations of the live MCP servers among the
+// ids, in the project, name.
 func (q *Queries) ListServerSignInProviders(ctx context.Context, arg ListServerSignInProvidersParams) ([]ListServerSignInProvidersRow, error) {
 	rows, err := q.db.Query(ctx, listServerSignInProviders, arg.ServerIds, arg.ProjectID)
 	if err != nil {
@@ -160,7 +158,7 @@ func (q *Queries) ListServerSignInProviders(ctx context.Context, arg ListServerS
 	var items []ListServerSignInProvidersRow
 	for rows.Next() {
 		var i ListServerSignInProvidersRow
-		if err := rows.Scan(&i.ServerID, &i.RemoteSessionIssuerID, &i.AssociationProviderIds); err != nil {
+		if err := rows.Scan(&i.ServerID, &i.AssociationProviderIds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

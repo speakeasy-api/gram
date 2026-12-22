@@ -20,7 +20,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/cache"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts"
@@ -303,7 +302,7 @@ func (s *Service) freezeConnectionCatalog(ctx context.Context, endpoint *Resolve
 		seen[member.ServerID] = true
 		ids = append(ids, member.ServerID)
 	}
-	hashes, otherHashes, err := s.catalogMemberConfigurations(ctx, endpoint.OrganizationID, ids)
+	hashes, err := s.catalogMemberConfigurations(ctx, endpoint.OrganizationID, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -316,16 +315,6 @@ func (s *Service) freezeConnectionCatalog(ctx context.Context, endpoint *Resolve
 	subjectCtx = withMandatoryAdmission(subjectCtx)
 	members := make(map[string]connectionCatalogMember, len(inventory.MemberBindings))
 	for slug, member := range inventory.MemberBindings {
-		if member.ServerID != uuid.Nil {
-			typedCompared := member.typedCompared()
-			s.recordUpstreamIssuerReconsent(ctx, s.logger, upstreamIssuerReconsentCheck{
-				organizationID: endpoint.OrganizationID,
-				serverID:       member.ServerID,
-				site:           upstreamIssuerReconsentSiteCatalogFreeze,
-				consenter:      state.Subject.String(),
-				outcome:        upstreamIssuerReconsent(member.approvedHash(), hashes[member.ServerID].forMode(typedCompared), otherHashes[member.ServerID].forMode(typedCompared), nil),
-			})
-		}
 		if member.ServerID == uuid.Nil || member.configurationChanged(hashes[member.ServerID]) {
 			return nil, fmt.Errorf("gateway member configuration changed: %w", errConsentConfigurationChanged)
 		}
@@ -551,7 +540,7 @@ func (c *connectionCatalog) notApprovedMessage(serverID uuid.UUID) string {
 	}
 }
 
-// catalogCheckRecording says whether a member check counts toward the re-consent forecast and writes diagnostics.
+// catalogCheckRecording says whether a member check writes diagnostics.
 type catalogCheckRecording string
 
 const (
@@ -586,15 +575,6 @@ func (s *Service) validateCatalogMember(ctx context.Context, gate *metaGateConte
 		}
 	}
 	typedCompared := approved.typedCompared()
-	if recording == catalogCheckRecorded {
-		s.recordUpstreamIssuerReconsent(ctx, s.logger, upstreamIssuerReconsentCheck{
-			organizationID: gate.organizationID,
-			serverID:       member.serverID,
-			site:           upstreamIssuerReconsentSiteCatalogMember,
-			consenter:      gate.userID,
-			outcome:        upstreamIssuerReconsent(approved.approvedHash(), member.configuration.forMode(typedCompared), member.otherConfiguration.forMode(typedCompared), nil),
-		})
-	}
 	if approved.configurationChanged(member.configuration) {
 		return s.rejectCatalogMember(ctx, gate, member, recording, consentRejectionConfigurationChanged, "This server's configuration changed. Reconnect this gateway in your AI app to approve it.",
 			map[string]bool{"configuration_hash_present": member.configuration.hash != "", "approved_hash_recorded": approved.BackendHash != "", "typed_compared": typedCompared})
@@ -768,29 +748,20 @@ func (c memberConfiguration) forMode(typed bool) string {
 }
 
 // catalogMemberConfigurations returns each server's consent configuration
-// fingerprints with its outbound issuer from the source the organization's
-// flag makes authoritative, and the fingerprints from the other source for the
-// re-consent forecast.
-func (s *Service) catalogMemberConfigurations(ctx context.Context, organizationID string, ids []uuid.UUID) (map[uuid.UUID]memberConfiguration, map[uuid.UUID]memberConfiguration, error) {
+// fingerprints, with its outbound issuer from its client associations.
+func (s *Service) catalogMemberConfigurations(ctx context.Context, organizationID string, ids []uuid.UUID) (map[uuid.UUID]memberConfiguration, error) {
 	hashes := make(map[uuid.UUID]memberConfiguration, len(ids))
-	others := make(map[uuid.UUID]memberConfiguration, len(ids))
 	if len(ids) == 0 {
-		return hashes, others, nil
+		return hashes, nil
 	}
 	rows, err := mcpserversrepo.New(s.db).ListMCPServerConsentConfigurations(ctx, mcpserversrepo.ListMCPServerConsentConfigurationsParams{OrganizationID: organizationID, McpServerIds: ids})
 	if err != nil {
-		return nil, nil, fmt.Errorf("read approved server configurations: %w", err)
+		return nil, fmt.Errorf("read approved server configurations: %w", err)
 	}
-	fromAssociations := feature.UpstreamIssuerFromAssociations(ctx, s.features, organizationID)
 	for _, row := range rows {
-		column := memberConfiguration{hash: row.ConfigurationHash, typedHash: row.TypedConfigurationHash}
-		association := memberConfiguration{hash: row.AssociationConfigurationHash, typedHash: row.TypedAssociationConfigurationHash}
-		hashes[row.ID], others[row.ID] = column, association
-		if fromAssociations {
-			hashes[row.ID], others[row.ID] = association, column
-		}
+		hashes[row.ID] = memberConfiguration{hash: row.ConfigurationHash, typedHash: row.TypedConfigurationHash}
 	}
-	return hashes, others, nil
+	return hashes, nil
 }
 
 // validateCatalogMemberAuth rechecks the exact captured option; a registration

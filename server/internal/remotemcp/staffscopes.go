@@ -109,7 +109,6 @@ func (s *StaffScopes) SetPin(ctx context.Context, pin StaffScopePin) (*gen.Remot
 		target:           server,
 		authorized:       sharing,
 		scopes:           scopes,
-		fromAssociations: false,
 		staffOffers:      true,
 	})
 }

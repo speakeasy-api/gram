@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/mcpconnectionattempts/problems"
 	"log/slog"
 	"slices"
@@ -41,16 +40,14 @@ const (
 // enterpriseProblemsReader reads the enterprise problems once for every concurrent caller.
 type enterpriseProblemsReader struct {
 	reader   *problemalerts.Reader
-	flags    feature.Provider
 	deadline time.Duration
 	budget   time.Duration
 	flight   singleflight.Group
 }
 
-// SetConnectionProblems installs the cross-organization suspected problem reader, with the
-// flags that choose where serving takes each server's sign-in provider from.
-func (s *Service) SetConnectionProblems(reader *problemalerts.Reader, flags feature.Provider) {
-	s.connectionProblems = &enterpriseProblemsReader{reader: reader, flags: flags, deadline: enterpriseProblemsDeadline, budget: enterpriseProblemsStartBudget, flight: singleflight.Group{}}
+// SetConnectionProblems installs the cross-organization suspected problem reader.
+func (s *Service) SetConnectionProblems(reader *problemalerts.Reader) {
+	s.connectionProblems = &enterpriseProblemsReader{reader: reader, deadline: enterpriseProblemsDeadline, budget: enterpriseProblemsStartBudget, flight: singleflight.Group{}}
 }
 
 // enterpriseProblem is one problem read, before its organization and project are named.
@@ -99,7 +96,7 @@ func (s *Service) readEnterpriseProblems(ctx context.Context) (*gen.AdminEnterpr
 	var found []enterpriseProblem
 	scan := problemalerts.Scan{Tier: problemalerts.EnterpriseTier, Budget: 0, StartBy: started.Add(s.connectionProblems.budget)}
 	res, err := s.connectionProblems.reader.Read(readCtx, now, scan, func(ctx context.Context, p problemalerts.Project) error {
-		listed, err := enterpriseProblems(ctx, s.logger, s.db, p, feature.UpstreamIssuerFromAssociations(ctx, s.connectionProblems.flags, p.OrganizationID))
+		listed, err := enterpriseProblems(ctx, s.logger, s.db, p)
 		if err != nil {
 			return err
 		}
@@ -168,8 +165,7 @@ func (s *Service) readEnterpriseProblems(ctx context.Context) (*gen.AdminEnterpr
 
 // enterpriseProblems words one project's problems as its dashboard does, with people counted only.
 // Names that cannot be read leave generic words and no links to what they name: the problems still show.
-// fromAssociations is the organization's upstream-issuer-from-associations flag.
-func enterpriseProblems(ctx context.Context, logger *slog.Logger, db repo.DBTX, p problemalerts.Project, fromAssociations bool) ([]enterpriseProblem, error) {
+func enterpriseProblems(ctx context.Context, logger *slog.Logger, db repo.DBTX, p problemalerts.Project) ([]enterpriseProblem, error) {
 	if len(p.Problems) == 0 {
 		return nil, nil
 	}
@@ -181,7 +177,7 @@ func enterpriseProblems(ctx context.Context, logger *slog.Logger, db repo.DBTX, 
 	if err != nil {
 		logger.WarnContext(ctx, "name what connection problems are about", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
 	}
-	providers, err := problemalerts.SignInProviders(ctx, db, p, fromAssociations)
+	providers, err := problemalerts.SignInProviders(ctx, db, p)
 	if err != nil {
 		logger.WarnContext(ctx, "read sign-in providers of connection problems", attr.SlogError(err), attr.SlogOrganizationID(p.OrganizationID), attr.SlogProjectID(p.ProjectID.String()))
 	}

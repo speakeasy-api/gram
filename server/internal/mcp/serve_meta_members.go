@@ -18,7 +18,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/authz"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/conv"
-	"github.com/speakeasy-api/gram/server/internal/feature"
 	"github.com/speakeasy-api/gram/server/internal/hiddenmcpservers"
 	"github.com/speakeasy-api/gram/server/internal/mcp/metamcp"
 	"github.com/speakeasy-api/gram/server/internal/mcp/toolfilter"
@@ -50,9 +49,6 @@ type metaMember struct {
 	// configuration is loaded with the request's approved member set.
 	configuration memberConfiguration
 
-	// otherConfiguration is configuration with the outbound issuer from the
-	// source the organization's flag does not make authoritative.
-	otherConfiguration memberConfiguration
 	// The member's own project. A stored gateway's members all share the
 	// gateway's project, but an agent gateway's can span several, so member
 	// dispatch keys on this rather than on the request's project.
@@ -69,20 +65,10 @@ type metaMember struct {
 	visibility            string
 	environmentID         uuid.NullUUID
 	toolVariationsGroupID uuid.NullUUID
-	// The member server's own derived provider issuer (see
-	// mcpserverissuersync.go). Token routing for tunneled members keys on it,
-	// so NULL or stale degrades to an anonymous call, never a wrong bearer.
+	// The one provider the member server's client associations name, until a
+	// credential choice replaces it. Token routing for tunneled members keys
+	// on it, so NULL degrades to an anonymous call, never a wrong bearer.
 	remoteSessionIssuerID uuid.NullUUID
-
-	// upstreamIssuer holds both of the member server's outbound issuer
-	// sources, its column and its client associations, as listed. It does not
-	// change when a choice replaces remoteSessionIssuerID.
-	upstreamIssuer upstreamIssuerKeys
-
-	// upstreamIssuerFromAssociations is the organization's outbound issuer
-	// flag: remoteSessionIssuerID starts as the associations' provider when
-	// set, and as the column otherwise.
-	upstreamIssuerFromAssociations bool
 
 	// A tunneled member's recorded RFC 8707 resource identifier, empty when it
 	// records none. Routing accepts a grant qualified to this value; it never
@@ -154,33 +140,26 @@ func (s *Service) memberStatus(ctx context.Context, member metaMember) string {
 // agent gateway enumerates the servers its delegated policy names. Admission
 // is the same for both, so it must not be reimplemented per source.
 type metaMemberCandidate struct {
-	serverID                   uuid.UUID
-	projectID                  uuid.UUID
-	projectSlug                string
-	slug                       string
-	name                       string
-	sortOrder                  int32
-	visibility                 string
-	toolsetID                  uuid.NullUUID
-	remoteServerID             uuid.NullUUID
-	tunneledServerID           uuid.NullUUID
-	platformToolsetSlug        string
-	environmentID              uuid.NullUUID
-	toolVariationsGroupID      uuid.NullUUID
-	upstreamIssuer             upstreamIssuerKeys
+	serverID              uuid.UUID
+	projectID             uuid.UUID
+	projectSlug           string
+	slug                  string
+	name                  string
+	sortOrder             int32
+	visibility            string
+	toolsetID             uuid.NullUUID
+	remoteServerID        uuid.NullUUID
+	tunneledServerID      uuid.NullUUID
+	platformToolsetSlug   string
+	environmentID         uuid.NullUUID
+	toolVariationsGroupID uuid.NullUUID
+
+	// remoteSessionIssuerID is the one provider the server's live client
+	// associations name, unset when they name several or none.
+	remoteSessionIssuerID uuid.NullUUID
+
 	tunneledResourceIdentifier string
 	feedbackToolEnabled        bool
-}
-
-// memberUpstreamIssuer is a listed member's two outbound issuer sources: its
-// column, and the providers its live client associations name.
-func memberUpstreamIssuer(column uuid.NullUUID, associationProviderIDs []uuid.UUID) upstreamIssuerKeys {
-	association := remotesessions.AssociationIssuerFromProviders(associationProviderIDs)
-	return upstreamIssuerKeys{
-		column:      column,
-		association: associationUpstreamIssuer{Provider: association.Provider, Providers: association.Providers},
-		known:       true,
-	}
 }
 
 // resolveMetaMemberSnapshot loads a stored meta server's servable members and
@@ -238,7 +217,7 @@ func storedMemberCandidate(row metamcprepo.ListServableMetaMCPMembersRow, projec
 		platformToolsetSlug:        "",
 		environmentID:              row.McpServerEnvironmentID,
 		toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
-		upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
+		remoteSessionIssuerID:      remotesessions.AssociationIssuerFromProviders(row.McpServerAssociationProviderIds).Provider,
 		tunneledResourceIdentifier: row.TunneledResourceIdentifier,
 		feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
 	}
@@ -316,13 +295,12 @@ func (s *Service) resolveGateMemberSnapshot(ctx context.Context, logger *slog.Lo
 			}
 			ids = append(ids, member.serverID)
 		}
-		hashes, otherHashes, hashErr := s.catalogMemberConfigurations(ctx, gate.organizationID, ids)
+		hashes, hashErr := s.catalogMemberConfigurations(ctx, gate.organizationID, ids)
 		if hashErr != nil {
 			return ctx, nil, hashErr
 		}
 		for i := range members {
 			members[i].configuration = hashes[members[i].serverID]
-			members[i].otherConfiguration = otherHashes[members[i].serverID]
 		}
 	}
 	if err == nil && gate.memberChoices != nil {
@@ -551,7 +529,7 @@ func derivedMemberCandidate(row mcpserversrepo.ListServableMCPServersByOrganizat
 		platformToolsetSlug:        "",
 		environmentID:              row.McpServerEnvironmentID,
 		toolVariationsGroupID:      row.McpServerToolVariationsGroupID,
-		upstreamIssuer:             memberUpstreamIssuer(row.McpServerRemoteSessionIssuerID, row.McpServerAssociationProviderIds),
+		remoteSessionIssuerID:      remotesessions.AssociationIssuerFromProviders(row.McpServerAssociationProviderIds).Provider,
 		tunneledResourceIdentifier: row.TunneledResourceIdentifier,
 		feedbackToolEnabled:        row.McpServerFeedbackToolEnabled,
 	}
@@ -608,7 +586,6 @@ func (s *Service) admitMetaMembers(
 	candidates []metaMemberCandidate,
 ) (context.Context, []metaMember, []metaMember, error) {
 	shadow := s.newMandatoryShadow(ctx, organizationID)
-	fromAssociations := feature.UpstreamIssuerFromAssociations(ctx, s.features, organizationID)
 	members := make([]metaMember, 0, len(candidates))
 	var denied []metaMember
 	for _, candidate := range candidates {
@@ -635,13 +612,10 @@ func (s *Service) admitMetaMembers(
 			return ctx, nil, nil, oops.E(oops.CodeUnexpected, err, "check member authz").LogError(ctx, logger)
 		}
 
-		member := newMetaMember(candidate, backend, fromAssociations)
+		member := newMetaMember(candidate, backend)
 		switch {
 		case refusal == nil:
 			members = append(members, member)
-			if member.backend != metaMemberBackendPlatform {
-				s.recordMemberIssuerParity(ctx, logger, organizationID, member)
-			}
 		case candidate.visibility == mcpservers.VisibilityPrivate:
 			// Kept aside so a call that names it records its denied check.
 			// Any other visibility (malformed or future) is simply dropped.
@@ -695,35 +669,32 @@ func candidateBackend(candidate metaMemberCandidate) (metaMemberBackend, bool) {
 
 // newMetaMember is candidate as an admitted member, before any credential
 // choice or sign-in placement is applied.
-func newMetaMember(candidate metaMemberCandidate, backend metaMemberBackend, fromAssociations bool) metaMember {
+func newMetaMember(candidate metaMemberCandidate, backend metaMemberBackend) metaMember {
 	return metaMember{
-		serverID:                       candidate.serverID,
-		configuration:                  memberConfiguration{hash: "", typedHash: ""},
-		otherConfiguration:             memberConfiguration{hash: "", typedHash: ""},
-		authClient:                     nil,
-		projectID:                      candidate.projectID,
-		projectSlug:                    candidate.projectSlug,
-		slug:                           candidate.slug,
-		name:                           candidate.name,
-		sortOrder:                      candidate.sortOrder,
-		backend:                        backend,
-		toolsetID:                      candidate.toolsetID,
-		remoteServerID:                 candidate.remoteServerID,
-		tunneledServerID:               candidate.tunneledServerID,
-		platformToolsetSlug:            candidate.platformToolsetSlug,
-		visibility:                     candidate.visibility,
-		environmentID:                  candidate.environmentID,
-		toolVariationsGroupID:          candidate.toolVariationsGroupID,
-		remoteSessionIssuerID:          candidate.upstreamIssuer.authoritative(fromAssociations),
-		upstreamIssuer:                 candidate.upstreamIssuer,
-		upstreamIssuerFromAssociations: fromAssociations,
-		tunneledResourceIdentifier:     candidate.tunneledResourceIdentifier,
-		feedbackToolEnabled:            candidate.feedbackToolEnabled,
-		chosenClientID:                 uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-		upstreamNoAuth:                 false,
-		upstreamUnavailable:            nil,
-		associatedClients:              nil,
-		typedRegistrations:             false,
+		serverID:                   candidate.serverID,
+		configuration:              memberConfiguration{hash: "", typedHash: ""},
+		authClient:                 nil,
+		projectID:                  candidate.projectID,
+		projectSlug:                candidate.projectSlug,
+		slug:                       candidate.slug,
+		name:                       candidate.name,
+		sortOrder:                  candidate.sortOrder,
+		backend:                    backend,
+		toolsetID:                  candidate.toolsetID,
+		remoteServerID:             candidate.remoteServerID,
+		tunneledServerID:           candidate.tunneledServerID,
+		platformToolsetSlug:        candidate.platformToolsetSlug,
+		visibility:                 candidate.visibility,
+		environmentID:              candidate.environmentID,
+		toolVariationsGroupID:      candidate.toolVariationsGroupID,
+		remoteSessionIssuerID:      candidate.remoteSessionIssuerID,
+		tunneledResourceIdentifier: candidate.tunneledResourceIdentifier,
+		feedbackToolEnabled:        candidate.feedbackToolEnabled,
+		chosenClientID:             uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+		upstreamNoAuth:             false,
+		upstreamUnavailable:        nil,
+		associatedClients:          nil,
+		typedRegistrations:         false,
 	}
 }
 

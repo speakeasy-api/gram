@@ -74,7 +74,7 @@ func (s *Service) platformGatewayCandidates(ctx context.Context, projectID uuid.
 			platformToolsetSlug:        slug,
 			environmentID:              uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 			toolVariationsGroupID:      uuid.NullUUID{UUID: uuid.Nil, Valid: false},
-			upstreamIssuer:             upstreamIssuerKeys{column: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, association: associationUpstreamIssuer{Provider: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, Providers: 0}, known: false},
+			remoteSessionIssuerID:      uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 			tunneledResourceIdentifier: "",
 			feedbackToolEnabled:        false,
 		})

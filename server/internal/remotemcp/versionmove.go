@@ -62,7 +62,6 @@ func NewStaffService(logger *slog.Logger, db *pgxpool.Pool, policy *guardian.Pol
 		audit:                 auditLogger,
 		provisioning:          nil,
 		distributionAdmission: admission.NewGuard(),
-		features:              nil,
 		serverURL:             nil,
 		beforeClaim:           nil,
 		beforeScopePinLock:    nil,

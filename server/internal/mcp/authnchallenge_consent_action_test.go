@@ -854,7 +854,7 @@ func TestResourceOwners_MatchesConnectOwnership(t *testing.T) {
 		McpServerID: fx.endpoint.McpServerID.UUID, RemoteSessionClientID: owner,
 	})
 	require.NoError(t, err)
-	owners, err := remotesessions.ResourceOwners(ctx, fx.ti.conn, fx.projectID, fx.orgID, fx.shared, consentUpstreamA, false)
+	owners, err := remotesessions.ResourceOwners(ctx, fx.ti.conn, fx.projectID, fx.orgID, fx.shared, consentUpstreamA)
 	require.NoError(t, err)
 	require.True(t, owners[owner])
 	require.NotContains(t, owners, shared, "a junction-only registration is not a candidate")
@@ -865,13 +865,13 @@ func TestResourceOwners_MatchesConnectOwnership(t *testing.T) {
 	batch, err := remotesessions.ResourceOwnersForServers(ctx, fx.ti.conn, fx.orgID, []remotesessions.ResourceOwnerQuery{
 		{ServerID: here, ProjectID: fx.projectID, UserSessionIssuerID: fx.shared, Upstream: consentUpstreamA},
 		{ServerID: elsewhere, ProjectID: fx.projectID, UserSessionIssuerID: fx.shared, Upstream: consentUpstreamA},
-	}, false)
+	})
 	require.NoError(t, err)
 	require.Equal(t, owners, batch[here])
 	require.Equal(t, owners, batch[elsewhere])
 	foreign, err := remotesessions.ResourceOwnersForServers(ctx, fx.ti.conn, "org-not-"+fx.orgID, []remotesessions.ResourceOwnerQuery{
 		{ServerID: here, ProjectID: fx.projectID, UserSessionIssuerID: fx.shared, Upstream: consentUpstreamA},
-	}, false)
+	})
 	require.NoError(t, err)
 	require.Empty(t, foreign[here], "another organization's caller sees no clients")
 }
