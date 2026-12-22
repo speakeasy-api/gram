@@ -30,10 +30,39 @@ import (
 func TestSeededConnectionHealthListsTheIntendedProblems(t *testing.T) {
 	t.Parallel()
 	// On this Monday the baseline served a Felix/Notion request after his scripted failure.
+	// The draws depend on the date, so it stays fixed, and only the generated rows are
+	// checked: stored ones would outlive the table's retention and be dropped.
 	t.Run("weekday traffic does not heal Cursor's Notion failure", func(t *testing.T) {
 		t.Parallel()
 		seeded := time.Date(2026, 11, 23, 11, 46, 0, 0, time.Local).UTC()
-		seededProblems(t, seeded, seeded.Add(time.Minute))
+		s := &seeder{spec: DefaultSpec(), catalog: aivendors.CompiledSnapshot(), now: seeded}
+		rows, served, err := s.connectionHealthRows()
+		require.NoError(t, err)
+		i := slices.IndexFunc(healthPeople, func(p healthPerson) bool { return p.key == "felix" })
+		require.GreaterOrEqual(t, i, 0)
+		felix := urn.NewUserSubject(s.userID(healthPeople[i].handle())).String()
+		notion := s.healthServerID("notion").String()
+
+		var failedAt time.Time
+		for _, r := range rows {
+			if r.SubjectURN == felix && r.ServerID == notion && r.Outcome == string(mcpconnectionattempts.OutcomeFailed) && r.EventTime.After(failedAt) {
+				failedAt = r.EventTime
+			}
+		}
+		require.WithinDuration(t, newHealthClock(seeded).cursorNotionFailure().Add(healthRenewalTokenDelay), failedAt, 0, "his last failure is the scripted one")
+		for _, r := range rows {
+			if r.SubjectURN == felix && r.ServerID == notion && r.Outcome == string(mcpconnectionattempts.OutcomeConnected) {
+				require.False(t, r.EventTime.After(failedAt), "a sign-in or renewal after the failure ends it")
+			}
+		}
+		answered := 0
+		for _, r := range served {
+			if r.SubjectURN == felix && r.ServerID == notion {
+				answered++
+				require.False(t, r.ServedAt.After(failedAt), "an answered request after the failure ends it")
+			}
+		}
+		require.Positive(t, answered)
 	})
 	for daysAgo := 2; daysAgo < 9; daysAgo++ {
 		local := time.Now().AddDate(0, 0, -daysAgo)
