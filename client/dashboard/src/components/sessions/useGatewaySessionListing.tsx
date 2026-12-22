@@ -22,7 +22,7 @@ import { useSessionDateRange } from "@/hooks/useSessionDateRange";
 const GATEWAY_SESSION_FILTERS = defineFilters([
   {
     id: "server",
-    label: "Server association",
+    label: "Server",
     kind: "select",
     pinned: true,
     description:

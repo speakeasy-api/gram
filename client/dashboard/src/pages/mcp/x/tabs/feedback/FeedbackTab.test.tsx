@@ -312,16 +312,15 @@ describe("a server with feedback on", () => {
     renderTab();
 
     expect(screen.getByText("Last 30 days")).toBeTruthy();
-    expect(screen.getByText("Agent Feedback")).toBeTruthy();
+    // The total's tile and the list's heading.
+    expect(screen.getAllByText("Reports")).toHaveLength(2);
     expect(within(tile("Reports")).getByText("3")).toBeTruthy();
     expect(within(tile("Blocked")).getByText("1")).toBeTruthy();
     // Severity is optional, so the total says where the rest of it went.
     expect(
       within(tile("Reports")).getByText("1 of them gave no severity"),
     ).toBeTruthy();
-    const ranking = screen
-      .getByText("Tools agents reported most")
-      .closest("div");
+    const ranking = screen.getByText("Most reported tools").closest("div");
     if (!ranking) throw new Error("ranking card not found");
     expect(within(ranking).getByTitle("1 blocked")).toBeTruthy();
 
@@ -356,9 +355,7 @@ describe("a server with feedback on", () => {
       toolName: undefined,
     });
 
-    const ranking = screen
-      .getByText("Tools agents reported most")
-      .closest("div");
+    const ranking = screen.getByText("Most reported tools").closest("div");
     if (!ranking) throw new Error("ranking card not found");
     fireEvent.click(
       within(ranking).getByRole("button", { name: "search_logs" }),
@@ -488,7 +485,7 @@ describe("a server with feedback switched off", () => {
     expect(
       screen.getByRole("heading", { name: "Feedback is off" }),
     ).toBeTruthy();
-    expect(screen.getByText("Tools agents reported most")).toBeTruthy();
+    expect(screen.getByText("Most reported tools")).toBeTruthy();
     // Nothing new will arrive, so there is nowhere new to send it.
     expect(
       screen.queryByRole("link", { name: "your observability stack" }),

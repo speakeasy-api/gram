@@ -547,7 +547,7 @@ function ToolRow({
                   />
                 </div>
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">Behavior Hints</Label>
+                  <Label className="text-sm font-medium">Behavior hints</Label>
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <div>
@@ -653,7 +653,7 @@ function ToolRow({
                           size="small"
                           className="text-muted-foreground/70 inline align-text-bottom"
                         />{" "}
-                        Original Description
+                        Original description
                       </Text>
                       <Text small muted>
                         {tool.canonical?.description}

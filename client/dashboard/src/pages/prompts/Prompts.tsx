@@ -41,7 +41,7 @@ function PromptsInner() {
   return (
     <ResourceListPage
       scope={["project:read", "project:write"]}
-      title="Prompt Templates"
+      title="Prompt templates"
       description="Provide your users with MCP-native prompt templates"
       primaryAction={isEmpty ? undefined : newPromptButton}
       isEmpty={isEmpty}

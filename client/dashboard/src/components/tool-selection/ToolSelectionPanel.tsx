@@ -429,7 +429,7 @@ export function ToolSelectionPanel({
             {(!flat || !!q) && selectedToolRows.length > 0 && (
               <div className="border-border mx-3 mb-3 border">
                 <div className="bg-muted/40 text-muted-foreground text-eyebrow border-border border-b px-3 py-1.5">
-                  Selected ({selectedToolRows.length})
+                  Selected tools ({selectedToolRows.length})
                 </div>
                 {selectedToolRows.map((row) => (
                   <button

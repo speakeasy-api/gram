@@ -46,7 +46,7 @@ function WorkloadTooltip({
       <dd className="break-all">{workload.externalSubject}</dd>
       <dt className="text-muted-foreground">Authority</dt>
       <dd>{workloadAgentLabel(workload)}</dd>
-      <dt className="text-muted-foreground">Admitted by</dt>
+      <dt className="text-muted-foreground">Admissions</dt>
       <dd>{workloadAdmissionsLabel(workload)}</dd>
     </dl>
   );
@@ -179,7 +179,7 @@ export function WorkloadRevocationLadder({
 }): JSX.Element {
   return (
     <div className="space-y-2">
-      <p className="text-eyebrow">Stopping a workload, narrowest first</p>
+      <p className="text-eyebrow">Stop controls</p>
       <ol className="border-border divide-border divide-y border">
         {ladderSteps(workload, sessionCount).map((step, index) => (
           <li key={step.title} className="flex gap-3 px-3 py-2 text-xs">

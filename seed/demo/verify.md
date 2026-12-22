@@ -33,10 +33,10 @@ Open the OpenAPI Server under **MCP** and choose **Agent Feedback**. Confirm
 **Last 30 days** tiles read 20 reports, 6 blocked, 7 degraded and 5 cosmetic,
 with the total's caption saying 2 gave no severity, and the ranking lists five
 tools with `process_refund` first and its blocked share in red. The report list
-holds 21 rows, newest first. Open a report and confirm what the agent was
-trying to do, what it did instead, who sent it and the model read in full, and
-that **Technical details** stays closed until opened. Choose a tool in the
-ranking and confirm the list narrows to it and scrolls into view, then clear
+holds 21 rows, newest first. Open a report and confirm its
+**Goal**, **Workaround**, **Reporter** and **Agent-reported model** read in
+full, and that **Technical details** stays closed until opened. Choose a tool in
+the ranking and confirm the list narrows to it and scrolls into view, then clear
 the filter. Open Example OAuth and Example Shared Credential and confirm
 neither has an **Agent Feedback** tab: both belong to third parties, and only
 servers built from an API or functions offer the feedback tool. Turn feedback
@@ -149,7 +149,7 @@ remains hidden and the PAGES.md row stays `[~]`, not UI-verified.
     `Acme CI · Agent …`. One names the active managed agent, the other the
     suspended one, which the badge says in parentheses. Hovering a badge shows
     the issuer URL on `ci-identity.example.com`, the full `repo:acme/…` subject,
-    and an **Admitted by** line: the payments workload lists two admissions
+    and an **Admissions** line: the payments workload lists two admissions
     (this project and the organization), the docs workload one. Opening a row's
     **Revoke** dialog lists the stop controls narrowest first, marks
     **Withdraw the admission** and **Delete the issuer** as the two that stop

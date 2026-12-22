@@ -81,7 +81,7 @@ export function ServerGuardrailsForm({
     <div className="space-y-6">
       <section className="space-y-3">
         <div>
-          <h3 className="text-sm font-medium">Detect</h3>
+          <h3 className="text-sm font-medium">Detectors</h3>
           <Text small muted>
             What to look for in traffic through {serverName}.
           </Text>
@@ -109,7 +109,7 @@ export function ServerGuardrailsForm({
       />
 
       <section className="space-y-1">
-        <h3 className="text-sm font-medium">Inspects</h3>
+        <h3 className="text-sm font-medium">Tool traffic</h3>
         <Text small muted>
           Server guardrails always scan both directions of tool traffic. User
           prompts and assistant messages are covered by org-wide policies.

@@ -969,9 +969,10 @@ export function ConnectionsList({
         />
       ) : inactive.length > 0 ? (
         <div className="space-y-2 opacity-70">
-          <p className="text-eyebrow px-2">
-            Inactive · unused for over a week, or no longer usable
-          </p>
+          <InactiveHeading
+            title="Inactive"
+            description="Unused for over a week, or no longer usable."
+          />
           {/* No column header of its own — the labels above still apply, and
               repeating them would make this read as a second table rather than
               the tail of the first. */}
@@ -979,6 +980,26 @@ export function ConnectionsList({
             {rows(inactive)}
           </div>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Titles a group of unused rows, with what puts a row there beneath it. */
+function InactiveHeading({
+  title,
+  description,
+}: {
+  title: string;
+  description?: string;
+}): JSX.Element {
+  return (
+    <div className="space-y-1 px-2">
+      <p className="text-eyebrow">{title}</p>
+      {description ? (
+        <Text small muted className="block">
+          {description}
+        </Text>
       ) : null}
     </div>
   );
@@ -1020,11 +1041,10 @@ function InactiveSplit({
     <>
       {needsReauth.length > 0 ? (
         <div className="space-y-2">
-          <p className="text-eyebrow px-2">
-            {anyCounted
-              ? "Needs re-auth"
-              : "Needs re-auth · not counted as active"}
-          </p>
+          <InactiveHeading
+            title="Needs re-auth"
+            description={anyCounted ? undefined : "Not counted as active."}
+          />
           <div className={cn(bordered && "border-border border")}>
             {rows(needsReauth)}
           </div>
@@ -1032,11 +1052,14 @@ function InactiveSplit({
       ) : null}
       {rest.length > 0 ? (
         <div className="space-y-2 opacity-70">
-          <p className="text-eyebrow px-2">
-            {anyRevoked
-              ? "Not used in the last week, or revoked"
-              : "Not used in the last week"}
-          </p>
+          <InactiveHeading
+            title="Inactive"
+            description={
+              anyRevoked
+                ? "Not used in the last week, or revoked."
+                : "Not used in the last week."
+            }
+          />
           <div className={cn(bordered && "border-border border")}>
             {rows(rest)}
           </div>

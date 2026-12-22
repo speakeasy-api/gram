@@ -264,14 +264,14 @@ export function PromptEditor({
       </form>
       <aside className="bg-secondary sticky top-[calc(var(--page-sticky-top,0px)+2rem)] w-80 flex-shrink-0 space-y-6 p-6">
         <div>
-          <h3 className="mb-2 text-sm font-medium">Prompt Templates</h3>
+          <h3 className="mb-2 text-sm font-medium">Prompt templates</h3>
           <p className="text-muted-foreground text-sm">
             Create reusable prompts with dynamic variables using the Mustache
             syntax.
           </p>
         </div>
         <div>
-          <h3 className="mb-2 text-sm font-medium">Using Variables</h3>
+          <h3 className="mb-2 text-sm font-medium">Variables</h3>
           <p className="text-muted-foreground mb-2 text-sm">
             Add variables to your prompt using double curly braces:
           </p>

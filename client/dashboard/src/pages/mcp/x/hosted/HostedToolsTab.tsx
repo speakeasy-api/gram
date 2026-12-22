@@ -250,7 +250,7 @@ export function HostedToolsTab({
           <div className="max-w-md text-center">
             <AlertTriangle className="text-warning mx-auto mb-4 h-12 w-12" />
             <Heading variant="h3" className="mb-2">
-              Tool Source Deleted
+              Tool source deleted
             </Heading>
             <Text muted>
               This MCP server has tool references, but the underlying source has

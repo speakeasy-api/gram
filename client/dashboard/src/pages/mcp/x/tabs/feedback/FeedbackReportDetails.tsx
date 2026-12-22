@@ -25,25 +25,23 @@ export function FeedbackReportDetails({
     <div className="bg-muted/20 space-y-4 border-t px-6 py-5">
       {/* The row above shortens what does not fit; here it is all in full. */}
       <dl className="grid max-w-4xl grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-        <Detail label="What the agent reported">{report.content}</Detail>
+        <Detail label="Report">{report.content}</Detail>
         {report.toolName && (
           <Detail label="Tool">
             <span className="font-mono">{report.toolName}</span>
           </Detail>
         )}
-        {report.intention && (
-          <Detail label="What it was trying to do">{report.intention}</Detail>
-        )}
+        {report.intention && <Detail label="Goal">{report.intention}</Detail>}
         {report.workaround && (
-          <Detail label="What it did instead">{report.workaround}</Detail>
+          <Detail label="Workaround">{report.workaround}</Detail>
         )}
-        <Detail label="From">
+        <Detail label="Reporter">
           {agent
             ? `${reporterName(report)}, through ${agent}`
             : reporterName(report)}
         </Detail>
         {report.model && (
-          <Detail label="Model reported by the agent">{report.model}</Detail>
+          <Detail label="Agent-reported model">{report.model}</Detail>
         )}
       </dl>
 
@@ -60,7 +58,7 @@ export function FeedbackReportDetails({
             <Identifier label="Report ID" value={report.id} />
             {report.externalUserId && (
               <Identifier
-                label="User in your identity provider"
+                label="Identity provider user ID"
                 value={report.externalUserId}
               />
             )}

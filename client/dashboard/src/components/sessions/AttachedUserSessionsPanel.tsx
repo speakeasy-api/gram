@@ -37,7 +37,7 @@ export function AttachedUserSessionsPanel(
   return (
     <Stack gap={3} className="rounded-lg border p-4">
       <Stack gap={1}>
-        <Text variant="subheading">Your accounts for agents</Text>
+        <Text variant="subheading">Your accounts</Text>
         <Text small muted>
           Connect your account on this server, then pick which of your agents
           can use it.
@@ -161,7 +161,7 @@ function SessionAgents({
         </Text>
       )}
       <fieldset disabled={pending} className="space-y-2">
-        <legend className="mb-2 text-sm font-medium">Attached agents</legend>
+        <legend className="mb-2 text-sm font-medium">Agents</legend>
         {selectable.length === 0 && (
           <Text small muted>
             No eligible agents. You must own an active agent to attach a

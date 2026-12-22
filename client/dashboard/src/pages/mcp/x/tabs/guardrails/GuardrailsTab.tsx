@@ -126,7 +126,7 @@ function PoliciesView({ mcpServer }: { mcpServer: McpServer }): JSX.Element {
     <Stack gap={6}>
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-eyebrow">This server</h3>
+          <h3 className="text-eyebrow">Server guardrails</h3>
           {/* The empty state carries the add action, so only one shows. */}
           {scoped.length > 0 && (
             <RequireScope scope="org:admin" level="component">
@@ -182,7 +182,7 @@ function PoliciesView({ mcpServer }: { mcpServer: McpServer }): JSX.Element {
       </section>
       <section className="space-y-3">
         <div>
-          <h3 className="text-eyebrow">All servers</h3>
+          <h3 className="text-eyebrow">Inherited guardrails</h3>
           <Text small muted>
             Guardrails that apply to every MCP server. Manage them under{" "}
             <Link

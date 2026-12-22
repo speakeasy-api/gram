@@ -73,7 +73,7 @@ export function TagsVariationEditor({
       />
       {baseTags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-muted-foreground text-xs">From source:</span>
+          <span className="text-muted-foreground text-xs">Source tags:</span>
           {baseTags.map((tag) => {
             // Disabled when not in override mode (source tags are already
             // effective; nothing to "add") or when already present in the

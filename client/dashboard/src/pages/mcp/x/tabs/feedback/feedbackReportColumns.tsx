@@ -33,7 +33,7 @@ export function feedbackReportColumns(
     },
     {
       key: "userEmail",
-      header: "From",
+      header: "Reporter",
       width: "200px",
       render: (report) => <ReportSenderCell report={report} />,
     },

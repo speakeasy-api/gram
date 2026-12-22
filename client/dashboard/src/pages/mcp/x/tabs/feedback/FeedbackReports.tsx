@@ -155,7 +155,7 @@ export function FeedbackReports({
       <div ref={reportList} className="scroll-mt-6">
         <Stack gap={3}>
           <Stack gap={1}>
-            <Text variant="subheading">Agent Feedback</Text>
+            <Text variant="subheading">Reports</Text>
             <Text small muted>
               Newest first. Detected secrets and personal data were masked
               before each report was stored, on a best-effort basis.{" "}
@@ -288,7 +288,7 @@ function FeedbackSummary({
       {/* Reports that name no tool leave nothing to rank. */}
       {(tools === undefined || tools.length > 0) && (
         <div className="bg-card border p-5">
-          <h3 className="text-eyebrow mb-3">Tools agents reported most</h3>
+          <h3 className="text-eyebrow mb-3">Most reported tools</h3>
           {tools ? (
             // The red share of each bar is the reports that blocked an agent.
             <SplitRankedBarList
