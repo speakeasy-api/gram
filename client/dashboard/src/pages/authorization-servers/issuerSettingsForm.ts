@@ -1,4 +1,5 @@
 import type { CreateRemoteSessionIssuerForm } from "@gram/client/models/components/createremotesessionissuerform.js";
+import type { UpdateIssuerRequestBody } from "@gram/client/models/components/updateissuerrequestbody.js";
 import type { UpdateRemoteSessionIssuerForm } from "@gram/client/models/components/updateremotesessionissuerform.js";
 import type { DiscoveredEndpoints } from "../mcp/x/tabs/settings/sections/authentication/issuerFormUtils";
 
@@ -37,8 +38,8 @@ export type IssuerSettingsFormState = {
 // It lives here rather than in either tab because the two tiers differ only in
 // which endpoint they post to: the tenant tab calls
 // organizationRemoteSessionIssuers.update and the platform catalog calls
-// adminRemoteSessions.updateGlobalIssuer, but both take
-// UpdateRemoteSessionIssuerForm. Keeping one builder means a new RFC 8414 field
+// adminRemoteSessions.updateGlobalIssuer. The result must satisfy both SDK
+// request types. Keeping one builder means a new RFC 8414 field
 // or a changed narg semantic cannot be applied to one tier and silently missed
 // on the other, which nothing would type-check or test.
 //
@@ -51,7 +52,7 @@ export type IssuerSettingsFormState = {
 //     snapshot would overwrite discovered metadata with another issuer's.
 export function buildUpdateIssuerForm(
   state: IssuerSettingsFormState,
-): UpdateRemoteSessionIssuerForm {
+): UpdateRemoteSessionIssuerForm & UpdateIssuerRequestBody {
   const issuer = state.issuerUrl.trim();
   const snapshot = state.discoveredSnapshot;
   const fromDiscovery = snapshot && snapshot.url === issuer ? snapshot : null;

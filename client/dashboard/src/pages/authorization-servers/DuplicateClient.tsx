@@ -16,6 +16,7 @@ import { useFetcher } from "@/contexts/Fetcher";
 import { useSdkClient } from "@/contexts/Sdk";
 import { handleError } from "@/lib/errors";
 import {
+  directRegistrationIssuerId,
   proxyRegisterOutboundClient,
   registrationProvenance,
   type ProxyRegisteredClient,
@@ -208,6 +209,11 @@ function DuplicateClientDialog({
             ),
             tunneledMcpServerId: issuer?.tunneledMcpServerId,
             projectSlug: issuerProjectSlug,
+            // A project issuer resolves only in its own project.
+            remoteSessionIssuerId:
+              issuerProjectSlug || !issuer?.projectId
+                ? directRegistrationIssuerId(issuer)
+                : undefined,
           }));
         registeredRef.current = registered;
         const registeredMethod =

@@ -3,26 +3,40 @@
  */
 
 import * as z from "zod/v4-mini";
+import { remap as remap$ } from "../../lib/primitives.js";
 
 export type FetchIssuerMetadataRequestBody = {
   /**
    * Issuer URL to fetch metadata for (e.g. https://login.linear.com).
    */
   issuer: string;
+  /**
+   * Static secret headers sent only to the issuer's HTTPS origin during discovery. They are not saved.
+   */
+  staticHeaders?: { [k: string]: string } | undefined;
 };
 
 /** @internal */
 export type FetchIssuerMetadataRequestBody$Outbound = {
   issuer: string;
+  static_headers?: { [k: string]: string } | undefined;
 };
 
 /** @internal */
 export const FetchIssuerMetadataRequestBody$outboundSchema: z.ZodMiniType<
   FetchIssuerMetadataRequestBody$Outbound,
   FetchIssuerMetadataRequestBody
-> = z.object({
-  issuer: z.string(),
-});
+> = z.pipe(
+  z.object({
+    issuer: z.string(),
+    staticHeaders: z.optional(z.record(z.string(), z.string())),
+  }),
+  z.transform((v) => {
+    return remap$(v, {
+      staticHeaders: "static_headers",
+    });
+  }),
+);
 
 export function fetchIssuerMetadataRequestBodyToJSON(
   fetchIssuerMetadataRequestBody: FetchIssuerMetadataRequestBody,

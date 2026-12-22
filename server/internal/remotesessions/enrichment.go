@@ -139,6 +139,7 @@ func retainMembers(claims map[string]json.RawMessage, names []string) map[string
 
 // enrichmentTarget is what one issuer and client registration contribute to an enrichment call.
 type enrichmentTarget struct {
+	directKeys            directKeySetClient
 	issuerID              uuid.UUID
 	issuerURL             string
 	organizationID        string
@@ -173,6 +174,7 @@ func enrichmentTargetFromClient(row remotesessions_repo.GetRemoteSessionClientWi
 	stored := clientsecrets.Stored(row.ClientSecretEncrypted, row.ClientSecretOrgEncrypted)
 	owner := clientsecrets.OwnerOf(row.ClientOrganizationID, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
 	return enrichmentTarget{
+		directKeys:                   directKeySetClient{db: nil, secrets: nil, issuerID: uuid.Nil, policy: nil},
 		issuerID:                     row.RemoteSessionIssuerID,
 		issuerURL:                    row.IssuerUrl,
 		organizationID:               organizationID,
@@ -321,6 +323,43 @@ func noRedirectClient(base *guardian.HTTPClient) *guardian.HTTPClient {
 	return &client
 }
 
+// issuerJWKSClient forbids redirects whether or not the issuer has headers.
+func issuerJWKSClient(client *guardian.HTTPClient, headers issuerHeaders) (httpDoer, error) {
+	return headers.wrap(noRedirectClient(client))
+}
+
+// Load credentials only when the issuer-scoped resolver actually fetches keys.
+// A warm verification does not read or decrypt headers.
+type directKeySetClient struct {
+	db       remotesessions_repo.DBTX
+	secrets  *clientsecrets.Secrets
+	issuerID uuid.UUID
+	policy   *guardian.Policy
+}
+
+func (c directKeySetClient) Do(req *http.Request) (*http.Response, error) {
+	headers, err := loadIssuerHeaders(req.Context(), c.db, c.secrets, c.issuerID)
+	if err != nil {
+		return nil, fmt.Errorf("load key set headers: %w", err)
+	}
+	client, err := issuerJWKSClient(c.policy.Client(), headers)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return resp, fmt.Errorf("fetch issuer key set: %w", err)
+	}
+	return resp, nil
+}
+
+func (direct directKeySetClient) transport(tunnels *tunnelrouting.HTTPClient, tunnelID uuid.NullUUID) (httpDoer, error) {
+	if tunnelID.Valid || direct.policy == nil {
+		return issuerTunnelTransport(tunnels, tunnelID)
+	}
+	return direct, nil
+}
+
 // introspectionAuthMethod picks how to authenticate at the introspection
 // endpoint: the first advertised method the held credentials satisfy, else
 // the token endpoint's own method, which is what providers that only accept
@@ -377,7 +416,18 @@ func (e *SessionEnricher) run(ctx context.Context, target enrichmentTarget, name
 	ctx, cancel := context.WithTimeout(ctx, enrichmentInterfaceBudget)
 	defer cancel()
 
-	doer, err := upstreamHTTPDoer(e.client, e.tunnels, target.tunneledMcpServerID)
+	var headers issuerHeaders
+	if target.directKeys.db != nil {
+		var err error
+		headers, err = directIssuerHeaders(ctx, target.directKeys.db, target.directKeys.secrets, target.issuerID, target.tunneledMcpServerID)
+		if err != nil {
+			logger.WarnContext(ctx, "enrichment issuer headers unavailable", attr.SlogError(err))
+			res.fail("issuer headers unavailable")
+			return none, res
+		}
+	}
+
+	doer, err := upstreamHTTPDoer(e.client, e.tunnels, target.tunneledMcpServerID, headers)
 	if err != nil {
 		logger.WarnContext(ctx, "enrichment transport unavailable", attr.SlogError(err))
 		res.fail("transport unavailable")
@@ -478,7 +528,7 @@ func (e *SessionEnricher) jwtAccessToken(ctx context.Context, target enrichmentT
 	}
 	ctx, cancel := context.WithTimeout(ctx, idTokenVerifyBudget)
 	defer cancel()
-	transport, err := issuerTunnelTransport(e.tunnels, target.tunneledMcpServerID)
+	transport, err := target.directKeys.transport(e.tunnels, target.tunneledMcpServerID)
 	if err != nil {
 		return out
 	}
@@ -708,7 +758,7 @@ func (e *SessionEnricher) decodeIntrospection(ctx context.Context, target enrich
 	if e.keys == nil || target.jwksURI == "" {
 		return nil, errors.New("signed introspection response cannot be verified without the issuer's key set")
 	}
-	transport, err := issuerTunnelTransport(e.tunnels, target.tunneledMcpServerID)
+	transport, err := target.directKeys.transport(e.tunnels, target.tunneledMcpServerID)
 	if err != nil {
 		return nil, fmt.Errorf("select introspection key set transport: %w", err)
 	}
@@ -803,6 +853,10 @@ func (m *ChallengeManager) EnrichRemoteSession(ctx context.Context, ref RemoteSe
 		return none, fmt.Errorf("load issuer for enrichment: %w", err)
 	}
 	target := enrichmentTargetFromClient(client, ref.OrganizationID, m.secrets)
+	target.directKeys = directKeySetClient{
+		db: m.db, secrets: m.secrets, policy: m.policy,
+		issuerID: client.RemoteSessionIssuerID,
+	}
 	target.resource = conv.FromPGTextOrEmpty[string](sess.Resource)
 	if sess.IdentitySource.Valid && !slices.Contains(overwritableIdentitySources(IdentitySourceUserinfo), sess.IdentitySource.String) {
 		target.userinfoEndpoint = ""

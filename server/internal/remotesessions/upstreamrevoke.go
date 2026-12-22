@@ -829,7 +829,23 @@ func (r *UpstreamRevoker) revokeOnce(ctx context.Context, clientID uuid.UUID, is
 		return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal, !clientAssertionUnconfigured(err)
 	}
 
-	doer, err := upstreamHTTPDoer(r.client, r.tunnels, client.TunneledMcpServerID)
+	var headers issuerHeaders
+	if !client.TunneledMcpServerID.Valid {
+		headers, err = loadRevocationHeaders(ctx, r.db, r.secrets, client.RemoteSessionIssuerID)
+		if err != nil {
+			// Without its headers the provider would refuse the request for
+			// good, so it is never sent without them. A key that cannot open
+			// them right now is retried like one that cannot open the secret.
+			if !orgencryption.IsUnreadable(err) && orgencryption.IsKeyProblem(err) {
+				logger.ErrorContext(ctx, "upstream revoke: organization key could not open the issuer headers right now; the outbound grant stays live until a retry revokes it or it expires", attr.SlogError(err))
+				return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeKeyUnavailable, true
+			}
+			logger.WarnContext(ctx, "upstream revoke: could not load issuer headers", attr.SlogError(err))
+			return client.IssuerUrl, remotesessionmetrics.RevokeOutcomeInternal, !orgencryption.IsUnreadable(err)
+		}
+	}
+
+	doer, err := upstreamHTTPDoer(r.client, r.tunnels, client.TunneledMcpServerID, headers)
 	if err != nil {
 		// Only a deployment with no tunnel transport fails here. A tunnel that
 		// is down fails the request below instead, and is retried.

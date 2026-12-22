@@ -18,6 +18,9 @@
 // sealed again. Anything that needs to know the secret changed reads it
 // instead of comparing ciphertexts, which change on every seal.
 //
+// Secrets also seals and opens the static header values of authorization
+// servers (issuerheaders.go), only ever under the organization's key.
+//
 // In a process with organization encryption, RequireUsable and Set create the
 // organization's key and data key before its first write
 // (orgencryption.FirstWriteProvisioner), and fail when they cannot rather
@@ -155,7 +158,7 @@ func (s *Secrets) Open(ctx context.Context, db repo.DBTX, owner Owner, stored or
 		return "", ErrUnattributed
 	}
 
-	decision, err := s.decide(ctx, db, owner)
+	decision, err := s.decide(ctx, db, owner.OrganizationID.String)
 	if err != nil {
 		return "", err
 	}
@@ -181,7 +184,7 @@ func (s *Secrets) RequireUsable(ctx context.Context, db repo.DBTX, owner Owner) 
 		return ErrUnattributed
 	}
 
-	decision, err := s.decideToWrite(ctx, db, owner)
+	decision, err := s.decideToWrite(ctx, db, owner.OrganizationID.String)
 	if err != nil {
 		return err
 	}
@@ -193,15 +196,15 @@ func (s *Secrets) RequireUsable(ctx context.Context, db repo.DBTX, owner Owner) 
 	return nil
 }
 
-// decide returns the decision for the owner's organization, reading through
+// decide returns the decision for the organization, reading through
 // db on a cache miss, or through the process's pool when db is nil.
-func (s *Secrets) decide(ctx context.Context, db repo.DBTX, owner Owner) (orgencryption.Decision, error) {
+func (s *Secrets) decide(ctx context.Context, db repo.DBTX, organizationID string) (orgencryption.Decision, error) {
 	var decision orgencryption.Decision
 	var err error
 	if db == nil {
-		decision, err = s.cipher.Decide(ctx, owner.OrganizationID.String, orgencryption.UseCaseOAuthClientSecrets)
+		decision, err = s.cipher.Decide(ctx, organizationID, orgencryption.UseCaseOAuthClientSecrets)
 	} else {
-		decision, err = s.cipher.DecideIn(ctx, db, owner.OrganizationID.String, orgencryption.UseCaseOAuthClientSecrets)
+		decision, err = s.cipher.DecideIn(ctx, db, organizationID, orgencryption.UseCaseOAuthClientSecrets)
 	}
 	if err != nil {
 		return orgencryption.Decision{}, fmt.Errorf("decide client secret state: %w", err)
@@ -210,15 +213,15 @@ func (s *Secrets) decide(ctx context.Context, db repo.DBTX, owner Owner) (orgenc
 	return decision, nil
 }
 
-// decideToWrite is decide for a writer: it creates the owner's organization
+// decideToWrite is decide for a writer: it creates the organization's
 // key first when this is its first write.
-func (s *Secrets) decideToWrite(ctx context.Context, db repo.DBTX, owner Owner) (orgencryption.Decision, error) {
+func (s *Secrets) decideToWrite(ctx context.Context, db repo.DBTX, organizationID string) (orgencryption.Decision, error) {
 	var decision orgencryption.Decision
 	var err error
 	if db == nil {
-		decision, err = s.cipher.DecideToWrite(ctx, owner.OrganizationID.String, orgencryption.UseCaseOAuthClientSecrets)
+		decision, err = s.cipher.DecideToWrite(ctx, organizationID, orgencryption.UseCaseOAuthClientSecrets)
 	} else {
-		decision, err = s.cipher.DecideToWriteIn(ctx, db, owner.OrganizationID.String, orgencryption.UseCaseOAuthClientSecrets)
+		decision, err = s.cipher.DecideToWriteIn(ctx, db, organizationID, orgencryption.UseCaseOAuthClientSecrets)
 	}
 	if err != nil {
 		return orgencryption.Decision{}, fmt.Errorf("decide client secret state: %w", err)
@@ -245,7 +248,7 @@ func (s *Secrets) Set(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, o
 	case owner.unattributed():
 		return repo.RemoteSessionClient{}, ErrUnattributed
 	default:
-		sealed, err := s.sealOrg(ctx, dbtx, owner, plaintext)
+		sealed, err := s.sealOrg(ctx, dbtx, owner.OrganizationID.String, Columns, plaintext)
 		if err != nil {
 			return repo.RemoteSessionClient{}, err
 		}
@@ -270,24 +273,24 @@ func (s *Secrets) Set(ctx context.Context, dbtx repo.DBTX, clientID uuid.UUID, o
 	return row, nil
 }
 
-// sealOrg seals plaintext under the owner's organization key. It refuses a
+// sealOrg seals plaintext for columns under the organization's key. It refuses a
 // sealed result carrying a platform-key copy, so an organization's secret is
 // never stored under the platform key.
-func (s *Secrets) sealOrg(ctx context.Context, dbtx repo.DBTX, owner Owner, plaintext []byte) (pgtype.Text, error) {
+func (s *Secrets) sealOrg(ctx context.Context, dbtx repo.DBTX, organizationID string, columns orgencryption.CopyColumns, plaintext []byte) (pgtype.Text, error) {
 	none := pgtype.Text{String: "", Valid: false}
 
-	decision, err := s.decideToWrite(ctx, dbtx, owner)
+	decision, err := s.decideToWrite(ctx, dbtx, organizationID)
 	if err != nil {
 		return none, err
 	}
 
-	copies, err := s.cipher.Seal(ctx, decision, Columns, plaintext)
+	copies, err := s.cipher.Seal(ctx, decision, columns, plaintext)
 	if errors.Is(err, orgencryption.ErrDecisionExpired) {
 		decision, err = s.cipher.RedecideIn(ctx, dbtx, decision)
 		if err != nil {
 			return none, fmt.Errorf("decide client secret state again: %w", err)
 		}
-		copies, err = s.cipher.Seal(ctx, decision, Columns, plaintext)
+		copies, err = s.cipher.Seal(ctx, decision, columns, plaintext)
 	}
 	if err != nil {
 		return none, fmt.Errorf("seal client secret: %w", err)

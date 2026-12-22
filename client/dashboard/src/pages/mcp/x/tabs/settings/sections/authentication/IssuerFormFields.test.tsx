@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ClientCredentialsFields,
   ClientAssertionAudienceField,
+  EndpointsFields,
 } from "./IssuerFormFields";
 
 vi.mock(
@@ -108,4 +109,48 @@ it("shows an unsupported method instead of the default in credential fields", ()
   expect(screen.getByText("Unsupported authentication method")).toBeTruthy();
   expect(screen.queryByText("client_secret_basic (default)")).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+describe("EndpointsFields", () => {
+  function renderEndpoints(
+    state: Partial<Parameters<typeof EndpointsFields>[0]>,
+  ) {
+    render(
+      <EndpointsFields
+        authorizationEndpoint="https://idp.example.com/authorize"
+        tokenEndpoint="https://idp.example.com/token"
+        registrationEndpoint=""
+        jwksUri=""
+        checking={false}
+        fromMetadata={false}
+        problem={null}
+        onAuthorizationEndpointChange={vi.fn<(value: string) => void>()}
+        onTokenEndpointChange={vi.fn<(value: string) => void>()}
+        onRegistrationEndpointChange={vi.fn<(value: string) => void>()}
+        onJwksUriChange={vi.fn<(value: string) => void>()}
+        {...state}
+      />,
+    );
+  }
+
+  it("is disabled when the endpoints come from the issuer", () => {
+    renderEndpoints({ fromMetadata: true });
+    expect(screen.getByLabelText("Token endpoint")).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByText(/kept up to date automatically/)).toBeTruthy();
+  });
+
+  it("is editable and says why when they could not be read", () => {
+    const onRetry = vi.fn<() => void>();
+    renderEndpoints({ problem: "Not found.", onRetry });
+    expect(screen.getByLabelText("Token endpoint")).toHaveProperty(
+      "disabled",
+      false,
+    );
+    expect(screen.getByText("Not found.")).toBeTruthy();
+    screen.getByRole("button", { name: "Try again" }).click();
+    expect(onRetry).toHaveBeenCalled();
+  });
 });

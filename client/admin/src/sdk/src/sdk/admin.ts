@@ -276,7 +276,7 @@ import { DisableOrganizationRequestBody } from "../models/components/disableorga
 import { EnableOrganizationRequestBody } from "../models/components/enableorganizationrequestbody.js";
 import { EnrollOrganizationEncryptionRequestBody } from "../models/components/enrollorganizationencryptionrequestbody.js";
 import { ExtendTrialRequestBody } from "../models/components/extendtrialrequestbody.js";
-import { FetchIssuerMetadataRequestBody } from "../models/components/fetchissuermetadatarequestbody.js";
+import { FetchGlobalIssuerMetadataRequestBody } from "../models/components/fetchglobalissuermetadatarequestbody.js";
 import { FinalizeOrganizationEncryptionRequestBody } from "../models/components/finalizeorganizationencryptionrequestbody.js";
 import { GcpIamCredential } from "../models/components/gcpiamcredential.js";
 import { GetRegistryPromotionCandidateRequestBody } from "../models/components/getregistrypromotioncandidaterequestbody.js";
@@ -2700,7 +2700,7 @@ export class Admin extends ClientSDK {
    * Hit an Authorization Server's RFC 8414 .well-known/oauth-authorization-server document and return a draft suitable for createGlobalIssuer. Keyed by issuer URL; no record need exist and nothing is persisted. Requires platform admin.
    */
   async fetchGlobalIssuerMetadata(
-    request: FetchIssuerMetadataRequestBody,
+    request: FetchGlobalIssuerMetadataRequestBody,
     options?: RequestOptions,
   ): Promise<RemoteSessionIssuerDraft> {
     return unwrapAsync(adminFetchGlobalIssuerMetadata(

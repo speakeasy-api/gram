@@ -135,143 +135,145 @@ export function IssuerUrlField({
   );
 }
 
-// EndpointsFields renders the Endpoints section: Discover/Reset slot, the
-// four RFC 8414 endpoint inputs, and any discovery warnings. Pure
-// presentation — discovery state and handlers stay in the parent sheet.
+/**
+ * The issuer's endpoints. Disabled while they come from its metadata, because
+ * a refresh replaces anything typed over them; editable when none can be read.
+ */
 export function EndpointsFields({
-  issuerUrl,
   authorizationEndpoint,
   tokenEndpoint,
   registrationEndpoint,
   jwksUri,
-  endpointWarnings,
-  discoverPending,
-  discoverError,
-  showDiscoverControls,
-  showResetControls,
+  checking,
+  fromMetadata,
+  problem,
+  onRetry,
   onAuthorizationEndpointChange,
   onTokenEndpointChange,
   onRegistrationEndpointChange,
   onJwksUriChange,
-  onDiscover,
-  onResetEndpoints,
 }: {
-  issuerUrl: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint: string;
   jwksUri: string;
-  endpointWarnings: string[];
-  discoverPending: boolean;
-  discoverError: string | null;
-  showDiscoverControls: boolean;
-  showResetControls: boolean;
+  checking: boolean;
+  fromMetadata: boolean;
+  /** Why the metadata could not be used, once that is known. */
+  problem: string | null;
+  onRetry?: () => void;
   onAuthorizationEndpointChange: (value: string) => void;
   onTokenEndpointChange: (value: string) => void;
   onRegistrationEndpointChange: (value: string) => void;
   onJwksUriChange: (value: string) => void;
-  onDiscover: () => void;
-  onResetEndpoints: () => void;
 }): JSX.Element {
+  const disabled = checking || fromMetadata;
+  const showProblem = !disabled && !!problem;
+
   return (
     <Stack gap={3} className="border-t pt-6">
       <Stack gap={1}>
-        <Label className="text-sm font-medium">Endpoints</Label>
-        {showDiscoverControls && (
-          <Text muted small>
-            Discover fetches the issuer's RFC 8414 metadata and fills these
-            fields in. Edit anything that needs to be overridden.
+        <Text className="text-sm font-medium">Endpoints</Text>
+        {!showProblem && (
+          <Text muted small role="status">
+            {checking
+              ? "Looking up this issuer's endpoints…"
+              : fromMetadata
+                ? "Read from the issuer and kept up to date automatically."
+                : "Filled in automatically when the issuer publishes them."}
           </Text>
         )}
-        {showResetControls && (
-          <Text muted small>
-            Restore discovered values for modified endpoints.
-          </Text>
-        )}
       </Stack>
 
-      {showDiscoverControls && (
-        <div>
-          <Button
-            variant="secondary"
-            disabled={!issuerUrl.trim() || discoverPending}
-            onClick={onDiscover}
-          >
-            <Button.Text>
-              {discoverPending ? "Discovering…" : "Discover"}
-            </Button.Text>
-          </Button>
-        </div>
-      )}
-
-      {showResetControls && (
-        <div>
-          <Button variant="secondary" onClick={onResetEndpoints}>
-            <Button.Text>Reset to Discovered Values</Button.Text>
-          </Button>
-        </div>
-      )}
-
-      {showDiscoverControls && discoverError && (
-        <Alert variant="error" dismissible={false}>
-          {discoverError}
-        </Alert>
-      )}
-
-      <Stack gap={2}>
-        <Label className="text-muted-foreground text-xs">
-          Authorization Endpoint
-        </Label>
-        <Input
-          value={authorizationEndpoint}
-          onChange={onAuthorizationEndpointChange}
-          placeholder="https://login.example.com/authorize"
-        />
-      </Stack>
-
-      <Stack gap={2}>
-        <Label className="text-muted-foreground text-xs">Token endpoint</Label>
-        <Input
-          value={tokenEndpoint}
-          onChange={onTokenEndpointChange}
-          placeholder="https://login.example.com/token"
-        />
-      </Stack>
-
-      <Stack gap={2}>
-        <Label className="text-muted-foreground text-xs">
-          Registration Endpoint (optional)
-        </Label>
-        <Input
-          value={registrationEndpoint}
-          onChange={onRegistrationEndpointChange}
-          placeholder="https://login.example.com/register"
-        />
-        <Text muted small>
-          Used for DCR. Enter it manually when issuer metadata does not
-          advertise one.
-        </Text>
-      </Stack>
-
-      <Stack gap={2}>
-        <Label className="text-muted-foreground text-xs">
-          JWKS URI (optional)
-        </Label>
-        <Input
-          value={jwksUri}
-          onChange={onJwksUriChange}
-          placeholder="https://login.example.com/.well-known/jwks.json"
-        />
-      </Stack>
-
-      {endpointWarnings.length > 0 && (
+      {showProblem && (
         <Alert variant="warning" dismissible={false}>
-          <Stack gap={1}>
-            {endpointWarnings.map((warning) => (
-              <span key={warning}>{warning}</span>
-            ))}
+          <Stack gap={2}>
+            <span>
+              Couldn&apos;t read the endpoints from this issuer, so enter them
+              below. If it publishes them later, they replace what you enter.
+            </span>
+            <span>{problem}</span>
+            {onRetry && (
+              <div>
+                <Button variant="secondary" size="sm" onClick={onRetry}>
+                  <Button.Text>Try again</Button.Text>
+                </Button>
+              </div>
+            )}
           </Stack>
         </Alert>
+      )}
+
+      <EndpointField
+        label="Authorization endpoint"
+        value={authorizationEndpoint}
+        onChange={onAuthorizationEndpointChange}
+        placeholder="https://login.example.com/authorize"
+        disabled={disabled}
+      />
+      <EndpointField
+        label="Token endpoint"
+        value={tokenEndpoint}
+        onChange={onTokenEndpointChange}
+        placeholder="https://login.example.com/token"
+        disabled={disabled}
+      />
+      <EndpointField
+        label="Registration endpoint"
+        optional
+        value={registrationEndpoint}
+        onChange={onRegistrationEndpointChange}
+        placeholder="https://login.example.com/register"
+        disabled={disabled}
+        hint="Lets Speakeasy register an OAuth client automatically. Leave blank if this server doesn't support it."
+      />
+      <EndpointField
+        label="JWKS URI"
+        optional
+        value={jwksUri}
+        onChange={onJwksUriChange}
+        placeholder="https://login.example.com/.well-known/jwks.json"
+        disabled={disabled}
+      />
+    </Stack>
+  );
+}
+
+function EndpointField({
+  label,
+  optional = false,
+  value,
+  onChange,
+  placeholder,
+  disabled,
+  hint,
+}: {
+  label: string;
+  optional?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  disabled: boolean;
+  hint?: string;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <Stack gap={2}>
+      <Label htmlFor={id} className="text-muted-foreground text-xs">
+        {optional && !disabled ? `${label} (optional)` : label}
+      </Label>
+      <Input
+        id={id}
+        value={value}
+        onChange={onChange}
+        placeholder={disabled ? "Not published" : placeholder}
+        disabled={disabled}
+        className={disabled ? "bg-muted" : undefined}
+      />
+      {hint && !disabled && (
+        <Text muted small>
+          {hint}
+        </Text>
       )}
     </Stack>
   );

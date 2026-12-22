@@ -147,6 +147,9 @@ var MethodNames = [14]string{"createIssuer", "listIssuers", "getIssuer", "getIss
 // CreateIssuerPayload is the payload type of the
 // organizationRemoteSessionIssuers service createIssuer method.
 type CreateIssuerPayload struct {
+	// Static secret headers sent only to this Authorization Server's HTTPS origin.
+	// Values are encrypted and never returned.
+	StaticHeaders map[string]string
 	// Owning project id; the project must belong to the caller's organization.
 	// Omit to create an organization-level issuer.
 	ProjectID    *string
@@ -329,9 +332,12 @@ type EMAServiceServer struct {
 // organizationRemoteSessionIssuers service fetchIssuerMetadata method.
 type FetchIssuerMetadataPayload struct {
 	// Issuer URL to fetch metadata for (e.g. https://login.linear.com).
-	Issuer       string
-	SessionToken *string
-	ApikeyToken  *string
+	Issuer string
+	// Static secret headers sent only to the issuer's HTTPS origin during
+	// discovery. They are not saved.
+	StaticHeaders map[string]string
+	SessionToken  *string
+	ApikeyToken   *string
 }
 
 // GetIssuerDeletePreflightPayload is the payload type of the
@@ -545,8 +551,13 @@ type TrustedUserSessionIssuerReference struct {
 // UpdateIssuerPayload is the payload type of the
 // organizationRemoteSessionIssuers service updateIssuer method.
 type UpdateIssuerPayload struct {
-	SessionToken *string
-	ApikeyToken  *string
+	// Replace all static secret headers sent to this Authorization Server's HTTPS
+	// origin. An empty value keeps the one saved under that name while the issuer
+	// URL is unchanged. Send an empty object to clear them. Omit to keep the
+	// existing headers.
+	StaticHeaders map[string]string `json:"static_headers,omitzero"`
+	SessionToken  *string
+	ApikeyToken   *string
 	// The remote_session_issuer id.
 	ID string
 	// Rename the slug.

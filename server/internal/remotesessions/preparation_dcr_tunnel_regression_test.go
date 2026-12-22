@@ -44,6 +44,7 @@ func TestPreparationDCRTunneledSubmission(t *testing.T) {
 			tunnelID := uuid.NullUUID{UUID: uuid.New(), Valid: true}
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				forwards.Add(1)
+				assert.Empty(t, r.Header.Get("X-Access-Key"))
 				assert.Equal(t, tunnelID.UUID.String(), r.Header.Get(wire.HeaderTunnelID))
 				assert.Equal(t, "forward-token", r.Header.Get(wire.HeaderTunnelForwardToken))
 				assert.Equal(t, http.MethodPost, r.Method)
@@ -70,8 +71,10 @@ func TestPreparationDCRTunneledSubmission(t *testing.T) {
 			require.NoError(t, routes.Publish(t.Context(), tunnelID.UUID.String(), gateway.URL, time.Minute))
 			s := newPreparationDCRTestService(t, policy)
 			s.tunnels = tunnelrouting.NewHTTPClient(routes, "forward-token", policy, nil)
+			headers, err := newIssuerHeaders("https://issuer.invalid", map[string]string{"X-Access-Key": "test-value"})
+			require.NoError(t, err)
 			// An unresolvable issuer hostname ensures direct egress cannot pass.
-			response, state := s.submitPreparationDCRWithTunnel(t.Context(), PreparationInput{Scopes: []string{"read"}}, "https://issuer.invalid/register", "client_secret_basic", preparationDCRInteractiveGrants, nil, tunnelID)
+			response, state := s.submitPreparationDCRWithTunnel(t.Context(), PreparationInput{Scopes: []string{"read"}}, "https://issuer.invalid/register", "client_secret_basic", preparationDCRInteractiveGrants, nil, tunnelID, headers)
 			require.Equal(t, tc.state, state)
 			if state == "ready" {
 				require.Equal(t, "tunnel-client", response.ClientID)
@@ -95,7 +98,7 @@ func TestPreparationDCRTunneledSubmissionFailsClosed(t *testing.T) {
 	for _, tunnels := range []*tunnelrouting.HTTPClient{nil, tunnelrouting.NewHTTPClient(route.NewRouteTable(), "forward-token", policy, nil)} {
 		s := newPreparationDCRTestService(t, policy)
 		s.tunnels = tunnels
-		_, state := s.submitPreparationDCRWithTunnel(t.Context(), PreparationInput{}, endpoint.URL, "client_secret_basic", preparationDCRInteractiveGrants, nil, uuid.NullUUID{UUID: uuid.New(), Valid: true})
+		_, state := s.submitPreparationDCRWithTunnel(t.Context(), PreparationInput{}, endpoint.URL, "client_secret_basic", preparationDCRInteractiveGrants, nil, uuid.NullUUID{UUID: uuid.New(), Valid: true}, issuerHeaders{})
 		require.Equal(t, "indeterminate", state)
 	}
 	require.Zero(t, direct.Load(), "missing tunnel transport or route must never fall back to direct egress")

@@ -20,6 +20,9 @@ type RemoteSessionIssuer struct {
 	Slug string
 	// Issuer URL; matches the iss claim.
 	Issuer string
+	// Names of the static headers configured for this Authorization Server.
+	// Returned on create, update and get; values are never returned.
+	StaticHeaderNames []string
 	// Optional display name; null when unset.
 	Name *string
 	// Optional logo asset id; null when unset.
@@ -109,6 +112,14 @@ type RemoteSessionIssuer struct {
 	// Whether the issuer accepts the RFC 8707 resource parameter, as an operator
 	// stated it. Null when unset; false omits the parameter on every grant.
 	ResourceIndicatorSupported *bool
+	// Whether the endpoints come from the issuer's published metadata. When true,
+	// Speakeasy re-reads them automatically and replaces any other value. False
+	// when the metadata has not been read yet or could not be used, so the
+	// endpoints are the ones an operator entered.
+	EndpointsFromMetadata *bool
+	// Why the issuer's metadata could not be read on the latest attempt. Null when
+	// that attempt succeeded or none was made.
+	MetadataLastError *string
 	// The organization's EMA provider order for this issuer's vendor. Returned by
 	// organizationRemoteSessionIssuers.getIssuer only.
 	EmaProviders *EMAProviderOrder

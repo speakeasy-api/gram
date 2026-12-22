@@ -5,10 +5,10 @@
 import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 import {
-  FetchIssuerMetadataRequestBody,
-  FetchIssuerMetadataRequestBody$Outbound,
-  FetchIssuerMetadataRequestBody$outboundSchema,
-} from "../components/fetchissuermetadatarequestbody.js";
+  FetchGlobalIssuerMetadataRequestBody,
+  FetchGlobalIssuerMetadataRequestBody$Outbound,
+  FetchGlobalIssuerMetadataRequestBody$outboundSchema,
+} from "../components/fetchglobalissuermetadatarequestbody.js";
 
 export type FetchGlobalRemoteSessionIssuerMetadataSecurity = {
   sessionHeaderGramSession?: string | undefined;
@@ -19,7 +19,7 @@ export type FetchGlobalRemoteSessionIssuerMetadataRequest = {
    * Session header
    */
   gramSession?: string | undefined;
-  fetchIssuerMetadataRequestBody: FetchIssuerMetadataRequestBody;
+  fetchGlobalIssuerMetadataRequestBody: FetchGlobalIssuerMetadataRequestBody;
 };
 
 /** @internal */
@@ -57,7 +57,8 @@ export function fetchGlobalRemoteSessionIssuerMetadataSecurityToJSON(
 /** @internal */
 export type FetchGlobalRemoteSessionIssuerMetadataRequest$Outbound = {
   "Gram-Session"?: string | undefined;
-  FetchIssuerMetadataRequestBody: FetchIssuerMetadataRequestBody$Outbound;
+  FetchGlobalIssuerMetadataRequestBody:
+    FetchGlobalIssuerMetadataRequestBody$Outbound;
 };
 
 /** @internal */
@@ -68,13 +69,14 @@ export const FetchGlobalRemoteSessionIssuerMetadataRequest$outboundSchema:
   > = z.pipe(
     z.object({
       gramSession: z.optional(z.string()),
-      fetchIssuerMetadataRequestBody:
-        FetchIssuerMetadataRequestBody$outboundSchema,
+      fetchGlobalIssuerMetadataRequestBody:
+        FetchGlobalIssuerMetadataRequestBody$outboundSchema,
     }),
     z.transform((v) => {
       return remap$(v, {
         gramSession: "Gram-Session",
-        fetchIssuerMetadataRequestBody: "FetchIssuerMetadataRequestBody",
+        fetchGlobalIssuerMetadataRequestBody:
+          "FetchGlobalIssuerMetadataRequestBody",
       });
     }),
   );

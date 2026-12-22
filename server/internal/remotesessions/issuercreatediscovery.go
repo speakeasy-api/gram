@@ -33,7 +33,7 @@ const defaultCreateDiscoveryBudget = 5 * time.Second
 // on-use refresh captures the metadata later. An unstamped row never keeps the
 // submitted grant profiles, since nothing vetted them. Columns the form omitted
 // are filled from the document, as the on-use reprojection would.
-func (s *Service) recordCreateDiscovery(ctx context.Context, logger *slog.Logger, tunnelID uuid.NullUUID, params *repo.CreateRemoteSessionIssuerParams, now time.Time) {
+func (s *Service) recordCreateDiscovery(ctx context.Context, logger *slog.Logger, tunnelID uuid.NullUUID, params *repo.CreateRemoteSessionIssuerParams, now time.Time, values map[string]string) {
 	if params.AuthorizationGrantProfilesSupported == nil {
 		return
 	}
@@ -50,15 +50,32 @@ func (s *Service) recordCreateDiscovery(ctx context.Context, logger *slog.Logger
 	ctx, cancel := context.WithTimeout(ctx, s.createDiscoveryBudget)
 	defer cancel()
 
-	tunnel, err := issuerTunnelTransport(s.tunnels, tunnelID)
+	headers, err := newIssuerHeaders(params.Issuer, values)
+	if err != nil {
+		return
+	}
+	transport, err := issuerTunnelTransport(s.tunnels, tunnelID)
 	if err != nil {
 		logger.WarnContext(ctx, "select create-time issuer discovery transport", attr.SlogError(err))
 		return
 	}
+	keyTransport := transport
+	if transport == nil && len(headers.values) > 0 {
+		keyTransport, err = issuerJWKSClient(s.policy.Client(), headers)
+		if err != nil {
+			logger.WarnContext(ctx, "select create-time issuer key set transport", attr.SlogError(err))
+			return
+		}
+		transport, err = headers.wrap(wellknown.IssuerDiscoveryHTTPClient(s.policy, wellknown.MergedIssuerDiscoveryMode))
+		if err != nil {
+			logger.WarnContext(ctx, "select create-time issuer discovery transport", attr.SlogError(err))
+			return
+		}
+	}
 	discovered, err := wellknown.IssuerDiscoverer{
 		Caller: issuerCreateDiscovery,
 		Mode:   wellknown.MergedIssuerDiscoveryMode,
-		Client: tunnel,
+		Client: transport,
 		Policy: s.policy,
 		Logger: probeLogger,
 	}.Discover(ctx, params.Issuer)
@@ -84,7 +101,7 @@ func (s *Service) recordCreateDiscovery(ctx context.Context, logger *slog.Logger
 		return
 	}
 	// Same key-set gate as refresh; the set itself is fetched again on first use.
-	if _, err := refreshIssuerKeySet(ctx, s.jwksResolver, tunnel, doc.JwksURI, repo.RemoteSessionIssuer{}); err != nil { //nolint:exhaustruct_v5 // No stored key set to reuse on create.
+	if _, err := refreshIssuerKeySet(ctx, s.jwksResolver, keyTransport, doc.JwksURI, repo.RemoteSessionIssuer{}); err != nil { //nolint:exhaustruct_v5 // No stored key set to reuse on create.
 		logger.InfoContext(ctx, "create-time issuer key set validation failed; creating undiscovered", attr.SlogError(err))
 		return
 	}

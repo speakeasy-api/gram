@@ -3,6 +3,7 @@ package remotesessions
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -164,7 +165,7 @@ func validateMigrationScope(source, target repo.RemoteSessionIssuer) error {
 type issuerFieldMismatch struct {
 	// field names the differing issuer field in its wire spelling: issuer,
 	// token_endpoint, authorization_endpoint, oidc, passthrough,
-	// scopes_supported, or tunneled_mcp_server_id.
+	// scopes_supported, static_headers, or tunneled_mcp_server_id.
 	field string
 
 	// sourceValue is the source issuer's value for a scalar field. Nil when the
@@ -415,10 +416,46 @@ type trustedUserSessionIssuerReference struct {
 	slug string
 }
 
+// newIssuerHeaders canonicalizes names and requires a single nonempty value per key.
+func migrationHeadersEqual(source, target issuerHeaders) bool {
+	if source.host != target.host || len(source.values) != len(target.values) {
+		return false
+	}
+	equal := 1
+	for name := range source.values {
+		equal &= subtle.ConstantTimeCompare([]byte(source.values.Get(name)), []byte(target.values.Get(name)))
+	}
+	return equal == 1
+}
+
 // buildMigratePreflight computes every blocker and impact figure for migrating
 // source onto target. The caller has already loaded both issuers scoped to the
 // organization and validated the scope ladder.
-func buildMigratePreflight(ctx context.Context, r *repo.Queries, source, target repo.RemoteSessionIssuer) (migratePreflight, error) {
+func (s *Service) buildMigratePreflight(ctx context.Context, db repo.DBTX, source, target repo.RemoteSessionIssuer) (migratePreflight, error) {
+	r := repo.New(db)
+	// Grants resolve credentials by issuer ID. Compare the effective headers
+	// again on the locked transaction, never copying them to the target.
+	sourceHeaders, err := loadIssuerHeaders(ctx, db, s.secrets, source.ID)
+	if err != nil {
+		return migratePreflight{}, fmt.Errorf("load source issuer headers: %w", err)
+	}
+	targetHeaders, err := loadIssuerHeaders(ctx, db, s.secrets, target.ID)
+	if err != nil {
+		return migratePreflight{}, fmt.Errorf("load target issuer headers: %w", err)
+	}
+	mismatches := endpointMismatches(source, target)
+	if !migrationHeadersEqual(sourceHeaders, targetHeaders) {
+		var mismatch issuerFieldMismatch
+		mismatch.field = "static_headers"
+		if len(sourceHeaders.values) > 0 {
+			mismatch.sourceValue = new("[redacted]")
+		}
+		if len(targetHeaders.values) > 0 {
+			mismatch.targetValue = new("[redacted]")
+		}
+		mismatches = append(mismatches, mismatch)
+	}
+
 	emaCount, err := r.CountActiveEMABindingsForIssuer(ctx, repo.CountActiveEMABindingsForIssuerParams{IssuerID: source.ID, OrganizationID: source.OrganizationID.String, ProjectID: source.ProjectID.UUID})
 	if err != nil {
 		return migratePreflight{}, fmt.Errorf("count identity-chaining bindings: %w", err)
@@ -487,7 +524,7 @@ func buildMigratePreflight(ctx context.Context, r *repo.Queries, source, target 
 		emaBindingCount:               emaCount,
 		clientCount:                   clientCount,
 		mcpServerNames:                names,
-		endpointMismatches:            endpointMismatches(source, target),
+		endpointMismatches:            mismatches,
 		conflictingMcpServerNames:     conflicts,
 		warnings:                      migrationWarnings(source, target),
 		trustedUserSessionIssuerCount: trustedCount,
@@ -532,14 +569,15 @@ func lockIssuersForMigration(ctx context.Context, r *repo.Queries, issuerIDs ...
 // Callers must already hold the advisory locks from lockIssuersForMigration and
 // have re-read both issuers under a row lock, so that the rows validated here
 // cannot change before the transaction commits.
-func runIssuerMigration(ctx context.Context, r *repo.Queries, logger *slog.Logger, source, target repo.RemoteSessionIssuer) (int64, error) {
+func (s *Service) runIssuerMigration(ctx context.Context, db repo.DBTX, logger *slog.Logger, source, target repo.RemoteSessionIssuer) (int64, error) {
+	r := repo.New(db)
 	if err := guardEMABindingsForIssuer(ctx, r, source.OrganizationID.String, source.ProjectID.UUID, source.ID); err != nil {
 		return 0, err
 	}
 
-	preflight, err := buildMigratePreflight(ctx, r, source, target)
+	preflight, err := s.buildMigratePreflight(ctx, db, source, target)
 	if err != nil {
-		return 0, oops.E(oops.CodeUnexpected, err, "build Authorization Server migrate preflight").LogError(ctx, logger)
+		return 0, issuerHeadersError(ctx, logger, err, "build Authorization Server migrate preflight")
 	}
 
 	// Names the fields without their values, unlike the preflight the admin

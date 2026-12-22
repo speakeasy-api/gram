@@ -1,3 +1,4 @@
+import { useIssuerStaticHeaders } from "./IssuerStaticHeaders";
 import { AssetImageUploadField } from "@/components/asset-image-upload-field";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -36,7 +37,10 @@ import {
   deriveNameFromUrl,
   deriveSlugFromUrl,
 } from "../mcp/x/tabs/settings/sections/authentication/issuerFormUtils";
-import { useIssuerDiscovery } from "../mcp/x/tabs/settings/sections/authentication/useIssuerDiscovery";
+import {
+  useAutomaticIssuerDiscovery,
+  useIssuerDiscovery,
+} from "../mcp/x/tabs/settings/sections/authentication/useIssuerDiscovery";
 import { IssuerDuplicateWarning } from "../mcp/x/tabs/settings/sections/authentication/IssuerDuplicateWarning";
 import { useIssuerDuplicatePreflight } from "../mcp/x/tabs/settings/sections/authentication/useIssuerDuplicatePreflight";
 import { buildCreateIssuerForm } from "./issuerSettingsForm";
@@ -101,6 +105,10 @@ export function CreateAuthorizationServerSheet({
     enabled: open,
   });
 
+  // This sheet can create an organization-level issuer, which has no project to
+  // authorize against, so it fetches metadata through the org-scoped endpoint
+  // rather than borrowing the active project's scope.
+  const discovery = useIssuerDiscovery(null, { scope: "organization" });
   const {
     issuerUrl,
     setIssuerUrl,
@@ -113,21 +121,22 @@ export function CreateAuthorizationServerSheet({
     jwksUri,
     setJwksUri,
     discoveredSnapshot,
-    discoverPending,
-    discoverError,
     clearDiscoverError,
-    runDiscover,
-    handleResetEndpoints,
     resetEndpointState,
-    showDiscoverControls,
-    showResetControls,
-    endpointWarnings,
-    // This sheet can create an organization-level issuer, which has no project
-    // to authorize against, so it fetches metadata through the org-scoped
-    // endpoint rather than borrowing the active project's scope.
-  } = useIssuerDiscovery(null, { scope: "organization" });
+    invalidateHeaderDiscovery,
+  } = discovery;
 
+  const headers = useIssuerStaticHeaders({
+    onEdit: invalidateHeaderDiscovery,
+  });
+  const { reset: resetHeaders } = headers;
+  const endpoints = useAutomaticIssuerDiscovery(discovery, {
+    enabled: open,
+    headers: headers.value,
+    headersValid: headers.valid,
+  });
   const createMutation = useCreateOrganizationRemoteSessionIssuerMutation({
+    gcTime: 0,
     onSuccess: async (created) => {
       await invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
         refetchType: "all",
@@ -135,11 +144,6 @@ export function CreateAuthorizationServerSheet({
       toast.success("Authorization Server created");
       onOpenChange(false);
       routes.remoteIdentityProviders.issuerDetail.goTo(created.id);
-    },
-    onError: (error) => {
-      // useMutation surfaces error.message via createMutation.error (shown in
-      // the inline Alert); a console line keeps the stack for debugging.
-      console.error("Create authorization server failed", error);
     },
   });
 
@@ -154,6 +158,7 @@ export function CreateAuthorizationServerSheet({
   // Reset transient state whenever the sheet is reopened so a prior draft never
   // leaks into a new creation.
   useEffect(() => {
+    resetHeaders();
     if (!open) return;
     setProjectId(ORGANIZATIONAL);
     setName("");
@@ -173,11 +178,16 @@ export function CreateAuthorizationServerSheet({
     resetEndpointState,
     clearDiscoverError,
     resetCreateMutation,
+    resetHeaders,
   ]);
 
   const submittable = useMemo(
-    () => !!slug.trim() && !!issuerUrl.trim(),
-    [slug, issuerUrl],
+    () =>
+      !!slug.trim() &&
+      !!issuerUrl.trim() &&
+      headers.valid &&
+      !endpoints.checking,
+    [slug, issuerUrl, headers.valid, endpoints.checking],
   );
 
   const handleSubmit = () => {
@@ -185,6 +195,7 @@ export function CreateAuthorizationServerSheet({
     createMutation.mutate({
       request: {
         createIssuerRequestBody: {
+          staticHeaders: headers.value,
           projectId: projectId === ORGANIZATIONAL ? undefined : projectId,
           ...buildCreateIssuerForm({
             name,
@@ -257,6 +268,7 @@ export function CreateAuthorizationServerSheet({
                 />
               }
               onIssuerUrlChange={(value) => {
+                if (value.trim() !== issuerUrl.trim()) resetHeaders();
                 setIssuerUrl(value);
                 // Any edit invalidates the last blur, so a warning cannot
                 // outlive the URL it describes.
@@ -271,7 +283,7 @@ export function CreateAuthorizationServerSheet({
                   if (derivedName) setName(derivedName);
                 }
                 // When the URL diverges from a settled discovery the endpoints
-                // are stale; reset them so the operator re-runs Discover.
+                // are stale; reset them until discovery answers for the new one.
                 if (
                   discoveredSnapshot &&
                   value.trim() !== discoveredSnapshot.url
@@ -339,25 +351,20 @@ export function CreateAuthorizationServerSheet({
               </Text>
             </Stack>
 
+            {issuerUrl.trim() && headers.fields}
             <EndpointsFields
-              issuerUrl={issuerUrl}
               authorizationEndpoint={authorizationEndpoint}
               tokenEndpoint={tokenEndpoint}
               registrationEndpoint={registrationEndpoint}
               jwksUri={jwksUri}
-              endpointWarnings={endpointWarnings}
-              discoverPending={discoverPending}
-              discoverError={discoverError}
-              showDiscoverControls={showDiscoverControls}
-              showResetControls={showResetControls}
+              checking={endpoints.checking}
+              fromMetadata={endpoints.fromMetadata}
+              problem={endpoints.problem}
+              onRetry={endpoints.retry}
               onAuthorizationEndpointChange={setAuthorizationEndpoint}
               onTokenEndpointChange={setTokenEndpoint}
               onRegistrationEndpointChange={setRegistrationEndpoint}
               onJwksUriChange={setJwksUri}
-              onDiscover={() => {
-                runDiscover(issuerUrl);
-              }}
-              onResetEndpoints={handleResetEndpoints}
             />
           </Stack>
 

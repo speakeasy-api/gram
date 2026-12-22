@@ -13,8 +13,28 @@ export type ProxyRegisteredClient = {
   clientSecretExpiresAt: string | null;
 };
 
+// The proxy resolves project issuers and the organization issuers every
+// project shares. Platform issuers have neither ID and never carry headers.
+// Project issuers may lack an organization ID. The proxy accepts only one
+// routing ID, so a tunneled issuer sends its tunnel instead.
+export function directRegistrationIssuerId(
+  issuer:
+    | {
+        id: string;
+        projectId?: string;
+        organizationId?: string;
+        tunneledMcpServerId?: string;
+      }
+    | undefined,
+): string | undefined {
+  if (!issuer || issuer.tunneledMcpServerId) return undefined;
+  return issuer.projectId || issuer.organizationId ? issuer.id : undefined;
+}
+
 export type ProxyRegisterUpstreamClientInput = {
   registrationEndpoint: string;
+  /** Saved project or organization issuer whose registration endpoint is being used. */
+  remoteSessionIssuerId?: string;
   scope?: string;
   tokenEndpointAuthMethod?: string;
   tunneledMcpServerId?: string;
@@ -46,6 +66,8 @@ export async function proxyRegisterOutboundClient(
   }
   if (input.tunneledMcpServerId !== undefined) {
     body.tunneled_mcp_server_id = input.tunneledMcpServerId;
+  } else if (input.remoteSessionIssuerId !== undefined) {
+    body.remote_session_issuer_id = input.remoteSessionIssuerId;
   }
 
   const response = await authedFetch("/oauth/proxy-register", {

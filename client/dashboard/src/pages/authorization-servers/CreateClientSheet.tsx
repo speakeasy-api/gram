@@ -33,6 +33,7 @@ import { useIsPlatformAdmin, useOrganization } from "@/contexts/Auth";
 import { useFetcher } from "@/contexts/Fetcher";
 import { useSdkClient } from "@/contexts/Sdk";
 import {
+  directRegistrationIssuerId,
   proxyRegisterOutboundClient,
   registrationProvenance,
 } from "@/lib/proxyRegisterOutboundClient";
@@ -284,6 +285,11 @@ export function CreateClientSheet({
           tokenEndpointAuthMethod: tokenEndpointAuthMethod || undefined,
           tunneledMcpServerId: issuer.tunneledMcpServerId,
           projectSlug: issuerProjectSlug,
+          // A project issuer resolves only in its own project.
+          remoteSessionIssuerId:
+            issuerProjectSlug || !issuer.projectId
+              ? directRegistrationIssuerId(issuer)
+              : undefined,
         });
         const narrowedDcrMethod = narrowTokenEndpointAuthMethod(
           registered.tokenEndpointAuthMethod,

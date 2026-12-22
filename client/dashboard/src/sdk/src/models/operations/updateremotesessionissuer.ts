@@ -5,10 +5,10 @@
 import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 import {
-  UpdateRemoteSessionIssuerForm,
-  UpdateRemoteSessionIssuerForm$Outbound,
-  UpdateRemoteSessionIssuerForm$outboundSchema,
-} from "../components/updateremotesessionissuerform.js";
+  UpdateIssuerRequestBody,
+  UpdateIssuerRequestBody$Outbound,
+  UpdateIssuerRequestBody$outboundSchema,
+} from "../components/updateissuerrequestbody.js";
 
 export type UpdateRemoteSessionIssuerSecurityOption1 = {
   projectSlugHeaderGramProject: string;
@@ -38,7 +38,7 @@ export type UpdateRemoteSessionIssuerRequest = {
    * project header
    */
   gramProject?: string | undefined;
-  updateRemoteSessionIssuerForm: UpdateRemoteSessionIssuerForm;
+  updateIssuerRequestBody: UpdateIssuerRequestBody;
 };
 
 /** @internal */
@@ -153,7 +153,7 @@ export type UpdateRemoteSessionIssuerRequest$Outbound = {
   "Gram-Session"?: string | undefined;
   "Gram-Key"?: string | undefined;
   "Gram-Project"?: string | undefined;
-  UpdateRemoteSessionIssuerForm: UpdateRemoteSessionIssuerForm$Outbound;
+  UpdateIssuerRequestBody: UpdateIssuerRequestBody$Outbound;
 };
 
 /** @internal */
@@ -165,14 +165,14 @@ export const UpdateRemoteSessionIssuerRequest$outboundSchema: z.ZodMiniType<
     gramSession: z.optional(z.string()),
     gramKey: z.optional(z.string()),
     gramProject: z.optional(z.string()),
-    updateRemoteSessionIssuerForm: UpdateRemoteSessionIssuerForm$outboundSchema,
+    updateIssuerRequestBody: UpdateIssuerRequestBody$outboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {
       gramSession: "Gram-Session",
       gramKey: "Gram-Key",
       gramProject: "Gram-Project",
-      updateRemoteSessionIssuerForm: "UpdateRemoteSessionIssuerForm",
+      updateIssuerRequestBody: "UpdateIssuerRequestBody",
     });
   }),
 );

@@ -19,7 +19,20 @@ func BuildRemoteSessionIssuerView(row repo.RemoteSessionIssuer) *types.RemoteSes
 		organizationID = row.OrganizationID.String
 	}
 
+	// An error stands only while it is newer than the last successful read. One
+	// kept with a retry URL is transient, so the endpoints still follow the metadata.
+	errorStands := row.MetadataLastErrorAt.Valid && (!row.MetadataFetchedAt.Valid || row.MetadataLastErrorAt.Time.After(row.MetadataFetchedAt.Time))
+	transient := errorStands && conv.FromPGTextOrEmpty[string](row.MetadataLastErrorUrl) != ""
+	endpointsFromMetadata := row.MetadataFetchedAt.Valid && (!errorStands || transient)
+	var metadataLastError *string
+	if errorStands {
+		metadataLastError = conv.FromPGText[string](row.MetadataLastError)
+	}
+
 	return &types.RemoteSessionIssuer{
+		EndpointsFromMetadata:               &endpointsFromMetadata,
+		MetadataLastError:                   metadataLastError,
+		StaticHeaderNames:                   nil,
 		ID:                                  row.ID.String(),
 		ProjectID:                           projectID,
 		OrganizationID:                      organizationID,

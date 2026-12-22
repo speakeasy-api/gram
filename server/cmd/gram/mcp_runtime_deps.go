@@ -68,7 +68,7 @@ func newMCPRemoteSessionDependencies(logger *slog.Logger, tracerProvider trace.T
 		return nil, fmt.Errorf("initialize remote session id token key resolver: %w", err)
 	}
 	verifier := remotesessions.NewIDTokenVerifier(idTokenKeys)
-	refresher := remotesessions.NewIssuerMetadataRefresher(logger, meterProvider, db, guardianPolicy, tunnels, auditLogger)
+	refresher := remotesessions.NewIssuerMetadataRefresher(logger, meterProvider, db, guardianPolicy, tunnels, auditLogger, orgEncryption.ClientSecrets(logger, enc))
 	enricher := remotesessions.NewSessionEnricher(logger, enc, guardianPolicy, idTokenKeys,
 		ratelimit.New(ratelimit.NewRedisStore(redisClient), "remote_session_enrichment", remotesessions.EnrichmentRate, ratelimit.WithMetrics(meterProvider)), tunnels, refresher)
 	sharedCache := cache.NewRedisCacheAdapter(redisClient)

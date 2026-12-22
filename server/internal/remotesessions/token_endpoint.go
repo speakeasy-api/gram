@@ -147,6 +147,16 @@ func (m *ChallengeManager) clientTokenEndpoint(ctx context.Context, client repo.
 	})
 }
 
+// Only stored issuers reached directly can supply request headers. A draft
+// registration and a tunnel both keep their existing transport unchanged.
+func directIssuerHeaders(ctx context.Context, db repo.DBTX, secrets *clientsecrets.Secrets, issuerID uuid.UUID, tunnelID uuid.NullUUID) (issuerHeaders, error) {
+	if issuerID == uuid.Nil || tunnelID.Valid {
+		var none issuerHeaders
+		return none, nil
+	}
+	return loadIssuerHeaders(ctx, db, secrets, issuerID)
+}
+
 // BindTokenEndpoint binds a stored registration to its issuer's token endpoint.
 // A registration that cannot authenticate, including one whose stored secret
 // does not decrypt, is ErrTokenEndpointConfiguration. A secret that cannot be
@@ -179,7 +189,18 @@ func (m *ChallengeManager) BindTokenEndpoint(ctx context.Context, reg TokenEndpo
 		return nil, ErrTokenEndpointConfiguration
 	}
 
-	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, reg.TunneledMcpServerID)
+	var headers issuerHeaders
+	if m.db != nil {
+		headers, err = directIssuerHeaders(ctx, m.db, m.secrets, reg.IssuerID, reg.TunneledMcpServerID)
+		switch {
+		case orgencryption.IsUnreadable(err):
+			return nil, ErrTokenEndpointConfiguration
+		case err != nil:
+			return nil, fmt.Errorf("load token endpoint headers: %w", err)
+		}
+	}
+
+	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, reg.TunneledMcpServerID, headers)
 	if err != nil {
 		return nil, ErrTokenEndpointConfiguration
 	}

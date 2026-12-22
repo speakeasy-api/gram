@@ -150,7 +150,7 @@ export function createWizardServices(client: GramClient): WizardServices {
         client,
       ).mutationFn({
         request: {
-          createRemoteSessionIssuerForm: {
+          createRemoteSessionIssuerRequestBody: {
             slug,
             issuer: issuerUrl,
             authorizationEndpoint:

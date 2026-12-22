@@ -11611,7 +11611,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/FetchIssuerMetadataRequestBody'
+                            $ref: '#/components/schemas/FetchGlobalIssuerMetadataRequestBody'
                 required: true
             responses:
                 "200":
@@ -20059,7 +20059,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/FetchIssuerMetadataRequestBody'
+                            $ref: '#/components/schemas/FetchGlobalIssuerMetadataRequestBody'
                 required: true
             responses:
                 "200":
@@ -62094,7 +62094,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/UpdateRemoteSessionIssuerForm'
+                            $ref: '#/components/schemas/UpdateIssuerRequestBody'
                 required: true
             responses:
                 "200":
@@ -72788,7 +72788,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/CreateRemoteSessionIssuerForm'
+                            $ref: '#/components/schemas/CreateRemoteSessionIssuerRequestBody'
                 required: true
             responses:
                 "200":
@@ -73586,7 +73586,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/UpdateRemoteSessionIssuerForm'
+                            $ref: '#/components/schemas/UpdateIssuerRequestBody'
                 required: true
             responses:
                 "200":
@@ -117626,6 +117626,11 @@ components:
                 slug:
                     type: string
                     description: Project-unique slug.
+                static_headers:
+                    type: object
+                    description: Static secret headers sent only to this Authorization Server's HTTPS origin. Values are encrypted and never returned.
+                    additionalProperties:
+                        type: string
                 token_endpoint:
                     type: string
                     description: The Authorization Server's token endpoint.
@@ -118405,6 +118410,138 @@ components:
                     type: string
                     description: OpenID Connect userinfo endpoint. Discovered from the issuer metadata document; rejected unless an absolute https URL, or http on loopback.
             description: Form for creating a remote_session_issuer.
+            required:
+                - slug
+                - issuer
+        CreateRemoteSessionIssuerRequestBody:
+            type: object
+            properties:
+                authorization_endpoint:
+                    type: string
+                    description: The Authorization Server's authorization endpoint.
+                authorization_grant_profiles_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Advertised grant profiles; metadata evidence is not client authorization or user access.
+                authorization_response_iss_parameter_supported:
+                    type: boolean
+                    description: Whether the issuer includes the RFC 9207 iss parameter in authorization responses. Omitting the field stores null ("not captured").
+                backchannel_logout_supported:
+                    type: boolean
+                    description: Whether the issuer supports OpenID Connect Back-Channel Logout. Omitting the field stores null ("not captured").
+                claims_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Claims the issuer can return in ID tokens and from userinfo. Omitting the field stores null ("not captured"), distinct from an empty array ("the issuer advertises none").
+                client_id_metadata_document_supported:
+                    type: boolean
+                    description: When true, the issuer accepts a Client ID Metadata Document URL as client_id (OAuth CIMD draft). Discovered from the issuer metadata document and used to pre-flight outbound CIMD. Default false.
+                client_setup_documentation_url:
+                    type: string
+                    description: URL of OAuth client setup documentation shown when creating clients. Manually set, not RFC 8414; rejected unless an absolute http(s) URL.
+                code_challenge_methods_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: PKCE code challenge methods advertised by the issuer (RFC 8414 code_challenge_methods_supported). Omitting the field stores null ("not captured"), distinct from an empty array ("the issuer advertises no methods").
+                grant_types_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Grant types advertised by the issuer.
+                id_token_signing_alg_values_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: JWS algorithms the issuer signs ID tokens with. Omitting the field stores null ("not captured"), distinct from an empty array ("the issuer advertises none").
+                introspection_endpoint:
+                    type: string
+                    description: RFC 7662 token introspection endpoint. Discovered from the issuer metadata document; rejected unless an absolute https URL, or http on loopback.
+                introspection_endpoint_auth_methods_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Client authentication methods the introspection endpoint accepts. Omitting the field stores null ("not captured"), distinct from an empty array ("the issuer advertises none").
+                issuer:
+                    type: string
+                    description: Issuer URL; matches the iss claim.
+                jwks_uri:
+                    type: string
+                    description: The Authorization Server's JWKS URI.
+                logo_asset_id:
+                    type: string
+                    description: Optional logo asset id.
+                    format: uuid
+                name:
+                    type: string
+                    description: Optional display name. Stored NULL when empty; clients fall back to the issuer URL/slug.
+                oidc:
+                    type: boolean
+                    description: When true, may unlock OIDC-aware behaviour. Default false.
+                omit_scope_fallback:
+                    type: boolean
+                    description: 'When true, a login that would otherwise request the authorization server''s whole scopes_supported omits the scope parameter so the server applies its default. Omit to leave it unset: such a login requests the provider''s whole scopes_supported.'
+                op_policy_uri:
+                    type: string
+                    description: RFC 8414 op_policy_uri; the issuer's client data-usage policy. Discovered from the issuer metadata document; rejected unless an absolute http(s) URL.
+                op_tos_uri:
+                    type: string
+                    description: RFC 8414 op_tos_uri; the issuer's terms of service. Discovered from the issuer metadata document; rejected unless an absolute http(s) URL.
+                passthrough:
+                    type: boolean
+                    description: When true, the MCP client registers and transacts directly with this issuer. Default false.
+                registration_endpoint:
+                    type: string
+                    description: The Authorization Server's RFC 7591 registration endpoint; absent for issuers without DCR.
+                resource_indicator_supported:
+                    type: boolean
+                    description: 'Whether the issuer accepts the RFC 8707 resource parameter. Omit to leave it unset: the parameter is then sent, and a login or refresh the issuer answers with invalid_target is retried once without it. Set false to never send it.'
+                response_types_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Response types advertised by the issuer.
+                revocation_endpoint:
+                    type: string
+                    description: The Authorization Server's RFC 7009 revocation endpoint; absent for issuers that advertise none.
+                scope_override:
+                    type: array
+                    items:
+                        type: string
+                    description: Operator-pinned scope request. When set, it is sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Omit or send an empty array to leave it unset.
+                scopes_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Scopes advertised by the issuer.
+                service_documentation:
+                    type: string
+                    description: RFC 8414 service_documentation; developer documentation for the issuer. Discovered from the issuer metadata document; rejected unless an absolute http(s) URL.
+                slug:
+                    type: string
+                    description: Project-unique slug.
+                static_headers:
+                    type: object
+                    description: Static secret headers sent only to this Authorization Server's HTTPS origin. Values are encrypted and never returned.
+                    additionalProperties:
+                        type: string
+                token_endpoint:
+                    type: string
+                    description: The Authorization Server's token endpoint.
+                token_endpoint_auth_methods_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Token endpoint auth methods advertised by the issuer.
+                tunneled_mcp_server_id:
+                    type: string
+                    description: Route this issuer's OAuth endpoint calls through an MCP tunnel in the same project. Platform admins only.
+                    format: uuid
+                userinfo_endpoint:
+                    type: string
+                    description: OpenID Connect userinfo endpoint. Discovered from the issuer metadata document; rejected unless an absolute https URL, or http on loopback.
             required:
                 - slug
                 - issuer
@@ -122675,6 +122812,14 @@ components:
                     description: A short url-friendly label that uniquely identifies a resource.
                     pattern: ^[a-z0-9_-]{1,128}$
                     maxLength: 40
+        FetchGlobalIssuerMetadataRequestBody:
+            type: object
+            properties:
+                issuer:
+                    type: string
+                    description: Issuer URL to fetch metadata for (e.g. https://login.linear.com).
+            required:
+                - issuer
         FetchImageFromURLForm:
             type: object
             properties:
@@ -122703,6 +122848,11 @@ components:
                 issuer:
                     type: string
                     description: Issuer URL to fetch metadata for (e.g. https://login.linear.com).
+                static_headers:
+                    type: object
+                    description: Static secret headers sent only to the issuer's HTTPS origin during discovery. They are not saved.
+                    additionalProperties:
+                        type: string
             required:
                 - issuer
         FetchOpenAPIv3FromURLForm:
@@ -136866,6 +137016,9 @@ components:
                     format: date-time
                 ema_providers:
                     $ref: '#/components/schemas/EMAProviderOrder'
+                endpoints_from_metadata:
+                    type: boolean
+                    description: Whether the endpoints come from the issuer's published metadata. When true, Speakeasy re-reads them automatically and replaces any other value. False when the metadata has not been read yet or could not be used, so the endpoints are the ones an operator entered.
                 grant_types_supported:
                     type: array
                     items:
@@ -136905,6 +137058,9 @@ components:
                     type: string
                     description: Optional logo asset id; null when unset.
                     format: uuid
+                metadata_last_error:
+                    type: string
+                    description: Why the issuer's metadata could not be read on the latest attempt. Null when that attempt succeeded or none was made.
                 name:
                     type: string
                     description: Optional display name; null when unset.
@@ -136957,6 +137113,11 @@ components:
                 slug:
                     type: string
                     description: Project-unique slug.
+                static_header_names:
+                    type: array
+                    items:
+                        type: string
+                    description: Names of the static headers configured for this Authorization Server. Returned on create, update and get; values are never returned.
                 token_endpoint:
                     type: string
                     description: The Authorization Server's token endpoint.
@@ -150237,6 +150398,133 @@ components:
             required:
                 - invitation_id
                 - role_id
+        UpdateIssuerRequestBody:
+            type: object
+            properties:
+                authorization_endpoint:
+                    type: string
+                    description: The Authorization Server's authorization endpoint.
+                authorization_grant_profiles_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Advertised grant profiles; metadata evidence is not client authorization or user access.
+                authorization_response_iss_parameter_supported:
+                    type: boolean
+                    description: Whether the issuer includes the RFC 9207 iss parameter in authorization responses. Omitting the field leaves the stored value unchanged.
+                backchannel_logout_supported:
+                    type: boolean
+                    description: Whether the issuer supports OpenID Connect Back-Channel Logout. Omitting the field leaves the stored value unchanged.
+                claims_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Claims the issuer can return in ID tokens and from userinfo. Omitting the field leaves the stored value unchanged; an empty array records that the issuer advertises none.
+                client_id_metadata_document_supported:
+                    type: boolean
+                    description: Whether the issuer accepts a Client ID Metadata Document URL as client_id (OAuth CIMD draft).
+                client_setup_documentation_url:
+                    type: string
+                    description: Set or clear the URL of OAuth client setup documentation shown when creating clients. An empty string clears it to NULL; any other value must be an absolute http(s) URL.
+                code_challenge_methods_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: PKCE code challenge methods advertised by the issuer (RFC 8414 code_challenge_methods_supported). Omitting the field leaves the stored value unchanged; an empty array records that the issuer advertises no methods.
+                grant_types_supported:
+                    type: array
+                    items:
+                        type: string
+                id:
+                    type: string
+                    description: The remote_session_issuer id.
+                    format: uuid
+                id_token_signing_alg_values_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: JWS algorithms the issuer signs ID tokens with. Omitting the field leaves the stored value unchanged; an empty array records that the issuer advertises none.
+                introspection_endpoint:
+                    type: string
+                    description: Set or clear the RFC 7662 token introspection endpoint. An empty string clears it to NULL; any other value must be an absolute https URL, or http on loopback.
+                introspection_endpoint_auth_methods_supported:
+                    type: array
+                    items:
+                        type: string
+                    description: Client authentication methods the introspection endpoint accepts. Omitting the field leaves the stored value unchanged; an empty array records that the issuer advertises none.
+                issuer:
+                    type: string
+                    description: Issuer URL; matches the iss claim.
+                jwks_uri:
+                    type: string
+                    description: The Authorization Server's JWKS URI.
+                logo_asset_id:
+                    type: string
+                    description: Set or clear the logo asset id. An empty string clears it to NULL; any other value must be a uuid.
+                name:
+                    type: string
+                    description: Set or clear the display name. An empty string clears it to NULL.
+                oidc:
+                    type: boolean
+                omit_scope_fallback:
+                    type: boolean
+                    description: When true, a login that would otherwise request the authorization server's whole scopes_supported omits the scope parameter so the server applies its default. Omit or send null to keep the stored value; false restores the default.
+                op_policy_uri:
+                    type: string
+                    description: Set or clear RFC 8414 op_policy_uri. An empty string clears it to NULL; any other value must be an absolute http(s) URL.
+                op_tos_uri:
+                    type: string
+                    description: Set or clear RFC 8414 op_tos_uri. An empty string clears it to NULL; any other value must be an absolute http(s) URL.
+                passthrough:
+                    type: boolean
+                registration_endpoint:
+                    type: string
+                    description: The Authorization Server's RFC 7591 registration endpoint.
+                resource_indicator_supported:
+                    type: boolean
+                    description: Whether the issuer accepts the RFC 8707 resource parameter. Omitting the field leaves the stored value unchanged.
+                response_types_supported:
+                    type: array
+                    items:
+                        type: string
+                revocation_endpoint:
+                    type: string
+                    description: The Authorization Server's RFC 7009 revocation endpoint.
+                scope_override:
+                    type: array
+                    items:
+                        type: string
+                    description: Set or clear the operator-pinned scope request. Omitting the field (or sending null) leaves the stored value unchanged; an empty array clears it.
+                scopes_supported:
+                    type: array
+                    items:
+                        type: string
+                service_documentation:
+                    type: string
+                    description: Set or clear RFC 8414 service_documentation. An empty string clears it to NULL; any other value must be an absolute http(s) URL.
+                slug:
+                    type: string
+                    description: Rename the slug.
+                static_headers:
+                    type: object
+                    description: Replace all static secret headers sent to this Authorization Server's HTTPS origin. An empty value keeps the one saved under that name while the issuer URL is unchanged. Send an empty object to clear them. Omit to keep the existing headers.
+                    additionalProperties:
+                        type: string
+                token_endpoint:
+                    type: string
+                    description: The Authorization Server's token endpoint.
+                token_endpoint_auth_methods_supported:
+                    type: array
+                    items:
+                        type: string
+                tunneled_mcp_server_id:
+                    type: string
+                    description: Set or clear this issuer's MCP tunnel binding. Omission keeps the binding; an empty string clears it; any other value must be a tunneled MCP server in the same project. Platform admins only.
+                userinfo_endpoint:
+                    type: string
+                    description: Set or clear the OpenID Connect userinfo endpoint. An empty string clears it to NULL; any other value must be an absolute https URL, or http on loopback.
+            required:
+                - id
         UpdateJSONWebKeySetForm:
             type: object
             properties:

@@ -316,6 +316,15 @@ func (m *ChallengeManager) verifyFederatedIdentity(ctx context.Context, p *Feder
 	return m.verifyFederatedIdentityMode(ctx, p, tok, code, nonce, "", doer, false)
 }
 
+// The token transport was authorized for a different endpoint. Resolve
+// current credentials for each direct key fetch, preserving tunnel routing.
+func (m *ChallengeManager) federatedKeyTransport(p *FederatedProvider, transport httpDoer) httpDoer {
+	if p.issuer.TunneledMcpServerID.Valid || m.db == nil {
+		return transport
+	}
+	return directKeySetClient{db: m.db, secrets: m.secrets, issuerID: p.issuer.ID, policy: m.policy}
+}
+
 func (m *ChallengeManager) verifyFederatedIdentityMode(ctx context.Context, p *FederatedProvider, tok tokenResponse, code, nonce, subject string, doer httpDoer, refresh bool) (*FederatedIdentity, error) {
 	if tok.IDToken == "" || (!refresh && nonce == "") || m.idTokens == nil {
 		return nil, ErrFederatedIdentity
@@ -361,7 +370,7 @@ func (m *ChallengeManager) verifyFederatedIdentityMode(ctx context.Context, p *F
 	if refresh {
 		verificationNonce = ""
 	}
-	identity, err := m.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{issuer: p.issuer.Issuer, clientID: p.client.ClientID, jwksURI: p.metadata.JwksURI, issuerID: p.issuer.ID, tunneledMcpServerID: p.issuer.TunneledMcpServerID, transport: doer, signingAlgs: p.metadata.IDTokenSigningAlgValuesSupported, nonce: verificationNonce, subject: subject})
+	identity, err := m.idTokens.Verify(ctx, tok.IDToken, IDTokenExpectation{issuer: p.issuer.Issuer, clientID: p.client.ClientID, jwksURI: p.metadata.JwksURI, issuerID: p.issuer.ID, tunneledMcpServerID: p.issuer.TunneledMcpServerID, transport: m.federatedKeyTransport(p, doer), signingAlgs: p.metadata.IDTokenSigningAlgValuesSupported, nonce: verificationNonce, subject: subject})
 	if err != nil {
 		// Keep dependency failures distinguishable without exposing upstream URLs,
 		// bodies, or claims. Missing/mismatched keys and bad signatures are not
@@ -524,7 +533,17 @@ func (m *ChallengeManager) federatedTokenClient(ctx context.Context, p *Federate
 	if err != nil {
 		return nil, TokenEndpointClientAuth{}, ErrFederatedConfiguration
 	}
-	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, p.issuer.TunneledMcpServerID)
+	var headers issuerHeaders
+	if m.db != nil {
+		headers, err = directIssuerHeaders(ctx, m.db, m.secrets, p.issuer.ID, p.issuer.TunneledMcpServerID)
+		switch {
+		case orgencryption.IsUnreadable(err):
+			return nil, TokenEndpointClientAuth{}, ErrFederatedConfiguration
+		case err != nil:
+			return nil, TokenEndpointClientAuth{}, fmt.Errorf("%w: load federated issuer headers: %w", ErrFederatedUnavailable, err)
+		}
+	}
+	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, p.issuer.TunneledMcpServerID, headers)
 	if err != nil {
 		return nil, TokenEndpointClientAuth{}, ErrFederatedConfiguration
 	}

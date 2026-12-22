@@ -2275,6 +2275,9 @@ type CreateGlobalIssuerResponseBody struct {
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// Issuer URL; matches the iss claim.
 	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
+	// Names of the static headers configured for this Authorization Server.
+	// Returned on create, update and get; values are never returned.
+	StaticHeaderNames []string `form:"static_header_names,omitempty" json:"static_header_names,omitempty" xml:"static_header_names,omitempty"`
 	// Optional display name; null when unset.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// Optional logo asset id; null when unset.
@@ -2364,6 +2367,14 @@ type CreateGlobalIssuerResponseBody struct {
 	// Whether the issuer accepts the RFC 8707 resource parameter, as an operator
 	// stated it. Null when unset; false omits the parameter on every grant.
 	ResourceIndicatorSupported *bool `form:"resource_indicator_supported,omitempty" json:"resource_indicator_supported,omitempty" xml:"resource_indicator_supported,omitempty"`
+	// Whether the endpoints come from the issuer's published metadata. When true,
+	// Speakeasy re-reads them automatically and replaces any other value. False
+	// when the metadata has not been read yet or could not be used, so the
+	// endpoints are the ones an operator entered.
+	EndpointsFromMetadata *bool `form:"endpoints_from_metadata,omitempty" json:"endpoints_from_metadata,omitempty" xml:"endpoints_from_metadata,omitempty"`
+	// Why the issuer's metadata could not be read on the latest attempt. Null when
+	// that attempt succeeded or none was made.
+	MetadataLastError *string `form:"metadata_last_error,omitempty" json:"metadata_last_error,omitempty" xml:"metadata_last_error,omitempty"`
 	// The organization's EMA provider order for this issuer's vendor. Returned by
 	// organizationRemoteSessionIssuers.getIssuer only.
 	EmaProviders *EMAProviderOrderResponseBody `form:"ema_providers,omitempty" json:"ema_providers,omitempty" xml:"ema_providers,omitempty"`
@@ -2426,6 +2437,9 @@ type UpdateGlobalIssuerResponseBody struct {
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// Issuer URL; matches the iss claim.
 	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
+	// Names of the static headers configured for this Authorization Server.
+	// Returned on create, update and get; values are never returned.
+	StaticHeaderNames []string `form:"static_header_names,omitempty" json:"static_header_names,omitempty" xml:"static_header_names,omitempty"`
 	// Optional display name; null when unset.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// Optional logo asset id; null when unset.
@@ -2515,6 +2529,14 @@ type UpdateGlobalIssuerResponseBody struct {
 	// Whether the issuer accepts the RFC 8707 resource parameter, as an operator
 	// stated it. Null when unset; false omits the parameter on every grant.
 	ResourceIndicatorSupported *bool `form:"resource_indicator_supported,omitempty" json:"resource_indicator_supported,omitempty" xml:"resource_indicator_supported,omitempty"`
+	// Whether the endpoints come from the issuer's published metadata. When true,
+	// Speakeasy re-reads them automatically and replaces any other value. False
+	// when the metadata has not been read yet or could not be used, so the
+	// endpoints are the ones an operator entered.
+	EndpointsFromMetadata *bool `form:"endpoints_from_metadata,omitempty" json:"endpoints_from_metadata,omitempty" xml:"endpoints_from_metadata,omitempty"`
+	// Why the issuer's metadata could not be read on the latest attempt. Null when
+	// that attempt succeeded or none was made.
+	MetadataLastError *string `form:"metadata_last_error,omitempty" json:"metadata_last_error,omitempty" xml:"metadata_last_error,omitempty"`
 	// The organization's EMA provider order for this issuer's vendor. Returned by
 	// organizationRemoteSessionIssuers.getIssuer only.
 	EmaProviders *EMAProviderOrderResponseBody `form:"ema_providers,omitempty" json:"ema_providers,omitempty" xml:"ema_providers,omitempty"`
@@ -38387,6 +38409,9 @@ type RemoteSessionIssuerResponseBody struct {
 	Slug string `form:"slug" json:"slug" xml:"slug"`
 	// Issuer URL; matches the iss claim.
 	Issuer string `form:"issuer" json:"issuer" xml:"issuer"`
+	// Names of the static headers configured for this Authorization Server.
+	// Returned on create, update and get; values are never returned.
+	StaticHeaderNames []string `form:"static_header_names,omitempty" json:"static_header_names,omitempty" xml:"static_header_names,omitempty"`
 	// Optional display name; null when unset.
 	Name *string `form:"name,omitempty" json:"name,omitempty" xml:"name,omitempty"`
 	// Optional logo asset id; null when unset.
@@ -38476,6 +38501,14 @@ type RemoteSessionIssuerResponseBody struct {
 	// Whether the issuer accepts the RFC 8707 resource parameter, as an operator
 	// stated it. Null when unset; false omits the parameter on every grant.
 	ResourceIndicatorSupported *bool `form:"resource_indicator_supported,omitempty" json:"resource_indicator_supported,omitempty" xml:"resource_indicator_supported,omitempty"`
+	// Whether the endpoints come from the issuer's published metadata. When true,
+	// Speakeasy re-reads them automatically and replaces any other value. False
+	// when the metadata has not been read yet or could not be used, so the
+	// endpoints are the ones an operator entered.
+	EndpointsFromMetadata *bool `form:"endpoints_from_metadata,omitempty" json:"endpoints_from_metadata,omitempty" xml:"endpoints_from_metadata,omitempty"`
+	// Why the issuer's metadata could not be read on the latest attempt. Null when
+	// that attempt succeeded or none was made.
+	MetadataLastError *string `form:"metadata_last_error,omitempty" json:"metadata_last_error,omitempty" xml:"metadata_last_error,omitempty"`
 	// The organization's EMA provider order for this issuer's vendor. Returned by
 	// organizationRemoteSessionIssuers.getIssuer only.
 	EmaProviders *EMAProviderOrderResponseBody `form:"ema_providers,omitempty" json:"ema_providers,omitempty" xml:"ema_providers,omitempty"`
@@ -41548,8 +41581,16 @@ func NewCreateGlobalIssuerResponseBody(res *types.RemoteSessionIssuer) *CreateGl
 		AuthorizationResponseIssParameterSupported: res.AuthorizationResponseIssParameterSupported,
 		OmitScopeFallback:                          res.OmitScopeFallback,
 		ResourceIndicatorSupported:                 res.ResourceIndicatorSupported,
+		EndpointsFromMetadata:                      res.EndpointsFromMetadata,
+		MetadataLastError:                          res.MetadataLastError,
 		CreatedAt:                                  res.CreatedAt,
 		UpdatedAt:                                  res.UpdatedAt,
+	}
+	if res.StaticHeaderNames != nil {
+		body.StaticHeaderNames = make([]string, len(res.StaticHeaderNames))
+		for i, val := range res.StaticHeaderNames {
+			body.StaticHeaderNames[i] = val
+		}
 	}
 	if res.ScopesSupported != nil {
 		body.ScopesSupported = make([]string, len(res.ScopesSupported))
@@ -41705,8 +41746,16 @@ func NewUpdateGlobalIssuerResponseBody(res *types.RemoteSessionIssuer) *UpdateGl
 		AuthorizationResponseIssParameterSupported: res.AuthorizationResponseIssParameterSupported,
 		OmitScopeFallback:                          res.OmitScopeFallback,
 		ResourceIndicatorSupported:                 res.ResourceIndicatorSupported,
+		EndpointsFromMetadata:                      res.EndpointsFromMetadata,
+		MetadataLastError:                          res.MetadataLastError,
 		CreatedAt:                                  res.CreatedAt,
 		UpdatedAt:                                  res.UpdatedAt,
+	}
+	if res.StaticHeaderNames != nil {
+		body.StaticHeaderNames = make([]string, len(res.StaticHeaderNames))
+		for i, val := range res.StaticHeaderNames {
+			body.StaticHeaderNames[i] = val
+		}
 	}
 	if res.ScopesSupported != nil {
 		body.ScopesSupported = make([]string, len(res.ScopesSupported))

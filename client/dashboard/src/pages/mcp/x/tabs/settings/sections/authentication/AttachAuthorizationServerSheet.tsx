@@ -26,12 +26,13 @@ import {
   DEFAULT_USER_SESSION_LIMITS,
 } from "@/lib/externalMcpUserSessions";
 import {
+  directRegistrationIssuerId,
   proxyRegisterOutboundClient,
   registrationProvenance,
 } from "@/lib/proxyRegisterOutboundClient";
 import { deriveRemoteSessionIssuerNameFromUrl } from "@/lib/sources";
 import { remoteSessionClientDisplayName } from "@/pages/authorization-servers/clientDisplay";
-import type { CreateRemoteSessionIssuerForm } from "@gram/client/models/components/createremotesessionissuerform.js";
+import type { CreateRemoteSessionIssuerRequestBody } from "@gram/client/models/components/createremotesessionissuerrequestbody.js";
 import type { CreateRemoteSessionClientFormTokenEndpointAuthMethod } from "@gram/client/models/components/createremotesessionclientform.js";
 import type { RemoteSessionClient } from "@gram/client/models/components/remotesessionclient.js";
 import type { RemoteSessionIssuer } from "@gram/client/models/components/remotesessionissuer.js";
@@ -74,7 +75,11 @@ import { selectExistingClient } from "./selectExistingClient";
 import { useAllRemoteSessionClients } from "@/lib/authorization-servers";
 import { AuthorizationServerSelect } from "./AuthorizationServerSelect";
 import { StartingClientFields } from "./StartingClientFields";
-import { useIssuerDiscovery } from "./useIssuerDiscovery";
+import { useIssuerStaticHeaders } from "@/pages/authorization-servers/IssuerStaticHeaders";
+import {
+  useAutomaticIssuerDiscovery,
+  useIssuerDiscovery,
+} from "./useIssuerDiscovery";
 import { IssuerDuplicateWarning } from "./IssuerDuplicateWarning";
 import {
   useIssuerDuplicatePreflight,
@@ -182,10 +187,17 @@ export function AttachAuthorizationServerSheet({
   const [slugDirty, setSlugDirty] = useState(false);
 
   // Issuer URL + 4 endpoint fields + discovery state live in the shared
-  // hook. The hook seeds from `null` here — the Attach sheet starts blank
-  // and the "Start With Discovered Configuration" path triggers an explicit
-  // runDiscover below.
+  // hook. The hook seeds from `null` here — the Attach sheet starts blank.
   const discovery = useIssuerDiscovery(null);
+  const headers = useIssuerStaticHeaders({
+    onEdit: discovery.invalidateHeaderDiscovery,
+  });
+  const { reset: resetHeaders } = headers;
+  const endpoints = useAutomaticIssuerDiscovery(discovery, {
+    enabled: open && mode === "new",
+    headers: headers.value,
+    headersValid: headers.valid,
+  });
   const {
     issuerUrl,
     setIssuerUrl,
@@ -198,15 +210,8 @@ export function AttachAuthorizationServerSheet({
     jwksUri,
     setJwksUri,
     discoveredSnapshot,
-    discoverPending,
-    discoverError,
     clearDiscoverError,
-    runDiscover,
-    handleResetEndpoints,
     resetEndpointState,
-    showDiscoverControls,
-    showResetControls,
-    endpointWarnings,
   } = discovery;
 
   const [clientId, setClientId] = useState("");
@@ -376,9 +381,10 @@ export function AttachAuthorizationServerSheet({
 
       const parsedScopes = parseScopes(scopeOverride);
       const trimmedAudience = audienceOverride.trim();
-      let createProvider: CreateRemoteSessionIssuerForm | undefined;
+      let createProvider: CreateRemoteSessionIssuerRequestBody | undefined;
       if (mode === "new") {
         createProvider = {
+          staticHeaders: headers.value,
           slug: slug.trim(),
           issuer: issuerUrl.trim(),
           name: name.trim() || undefined,
@@ -433,7 +439,7 @@ export function AttachAuthorizationServerSheet({
         resolvedIssuer = selectedIssuer;
       } else {
         const created = await client.remoteSessionIssuers.create({
-          createRemoteSessionIssuerForm: createProvider!,
+          createRemoteSessionIssuerRequestBody: createProvider!,
         });
         remoteIssuerId = created.id;
         resolvedIssuer = created;
@@ -505,6 +511,7 @@ export function AttachAuthorizationServerSheet({
         };
         if (clientType === "dcr") {
           const registered = await proxyRegisterOutboundClient(authedFetch, {
+            remoteSessionIssuerId: directRegistrationIssuerId(resolvedIssuer),
             registrationEndpoint: resolvedIssuer?.registrationEndpoint ?? "",
             // RFC 7591 §2: scope is a space-separated string at registration
             // time. Only forward if the operator typed an override.
@@ -582,14 +589,6 @@ export function AttachAuthorizationServerSheet({
       }
       onOpenChange(false);
     },
-    onError: (error) => {
-      // Backend Create messages aren't always actionable (e.g. the generic
-      // "create remote session issuer" fallback) but specific ones like
-      // "an identity provider with slug already exists" or 4xx validation
-      // errors absolutely are — useMutation surfaces error.message via
-      // attachMutation.error so we only need to log here.
-      console.error("Attach authorization server failed", error);
-    },
   });
 
   const submitting = attachMutation.isPending;
@@ -614,6 +613,7 @@ export function AttachAuthorizationServerSheet({
     setName(deriveRemoteSessionIssuerNameFromUrl(initialIssuerUrl ?? "") ?? "");
     setNameDirty(false);
     setLogoAssetId("");
+    resetHeaders();
     setIssuerUrl(initialIssuerUrl ?? "");
     resetEndpointState();
     clearDiscoverError();
@@ -641,15 +641,8 @@ export function AttachAuthorizationServerSheet({
     resetEndpointState,
     clearDiscoverError,
     resetAttachMutation,
+    resetHeaders,
   ]);
-
-  // Auto-run discovery when the sheet opens with a seeded URL (came in via
-  // "Start With Discovered Configuration"). Manual configure leaves this to the
-  // explicit "Discover" button in the Endpoints section.
-  useEffect(() => {
-    if (!open || !initialIssuerUrl) return;
-    runDiscover(initialIssuerUrl);
-  }, [open, initialIssuerUrl, runDiscover]);
 
   // When discovery completes, auto-select the best supported auth method.
   // Preference: client_secret_basic > client_secret_post > none.
@@ -741,7 +734,12 @@ export function AttachAuthorizationServerSheet({
       // Held until the pick's record loads: submit needs its registration
       // metadata, and a failed lookup must not attach without it.
       if (!selectedIssuer) return false;
-    } else if (!slug.trim() || !issuerUrl.trim()) {
+    } else if (
+      !slug.trim() ||
+      !issuerUrl.trim() ||
+      !headers.valid ||
+      endpoints.checking
+    ) {
       return false;
     }
     // Session client: a reviewed copy of a stored one, or the from-scratch
@@ -757,6 +755,8 @@ export function AttachAuthorizationServerSheet({
   }, [
     mode,
     selectedIssuer,
+    headers.valid,
+    endpoints.checking,
     slug,
     issuerUrl,
     effectiveClientMode,
@@ -897,14 +897,14 @@ export function AttachAuthorizationServerSheet({
                       />
                     }
                     onIssuerUrlChange={(value) => {
+                      if (value.trim() !== issuerUrl.trim()) resetHeaders();
                       setIssuerUrl(value);
                       // Any edit invalidates the last blur, so the warning cannot
                       // outlive the URL it describes and "Use existing" cannot
                       // adopt a record for a URL no longer in the field.
                       setSettledIssuerUrl("");
                       // A stale error from a previous URL would be misleading once
-                      // the operator starts typing a new target; clear it so the
-                      // next Discover click starts fresh.
+                      // the operator starts typing a new target.
                       clearDiscoverError();
                       // Auto-derive the slug from the hostname while the operator
                       // hasn't customized it. We swallow URL parse failures so the
@@ -923,8 +923,8 @@ export function AttachAuthorizationServerSheet({
                       // When the URL diverges from a settled discovery, every
                       // downstream field (endpoints, credentials, scope/audience,
                       // DCR-vs-manual decision) was tied to that prior URL and is
-                      // now stale. Reset the form so the operator runs Discover
-                      // again against the new target and gets a coherent state.
+                      // now stale. Reset the form until discovery answers for
+                      // the new one.
                       if (
                         discoveredSnapshot &&
                         value.trim() !== discoveredSnapshot.url
@@ -984,25 +984,21 @@ export function AttachAuthorizationServerSheet({
                     description="Shown beside this Authorization Server in the dashboard and on the connect consent page."
                   />
 
+                  {issuerUrl.trim() && headers.fields}
+
                   <EndpointsFields
-                    issuerUrl={issuerUrl}
                     authorizationEndpoint={authorizationEndpoint}
                     tokenEndpoint={tokenEndpoint}
                     registrationEndpoint={registrationEndpoint}
                     jwksUri={jwksUri}
-                    endpointWarnings={endpointWarnings}
-                    discoverPending={discoverPending}
-                    discoverError={discoverError}
-                    showDiscoverControls={showDiscoverControls}
-                    showResetControls={showResetControls}
+                    checking={endpoints.checking}
+                    fromMetadata={endpoints.fromMetadata}
+                    problem={endpoints.problem}
+                    onRetry={endpoints.retry}
                     onAuthorizationEndpointChange={setAuthorizationEndpoint}
                     onTokenEndpointChange={setTokenEndpoint}
                     onRegistrationEndpointChange={setRegistrationEndpoint}
                     onJwksUriChange={setJwksUri}
-                    onDiscover={() => {
-                      runDiscover(issuerUrl);
-                    }}
-                    onResetEndpoints={handleResetEndpoints}
                   />
                 </Stack>
               )}

@@ -1,4 +1,5 @@
 import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import { FieldError } from "@/components/ui/Field";
 import { Label } from "@/components/ui/Label";
@@ -400,7 +401,7 @@ export function PersonalSignInFields({
                 : undefined
             }
           />
-          {detectedInUse ? null : (
+          {detectedInUse || f.discoveryRetry ? null : (
             <Text muted small className="block">
               Not listed? Add it in{" "}
               <Link
@@ -411,6 +412,34 @@ export function PersonalSignInFields({
               </Link>
               , then come back.
             </Text>
+          )}
+          {f.discoveryRetry && (
+            <Text small className="break-all">
+              To discover {f.discoveryRetry.issuer}, enter the headers this
+              Authorization Server requires.
+            </Text>
+          )}
+          {f.staticHeaderFields}
+          {f.discoveryRetry && (
+            <>
+              {f.discoveryRetry.failed && (
+                <p role="alert">
+                  Discovery failed. Check the headers and try again.
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={f.discoveryRetry.disabled}
+                onClick={f.discoveryRetry.run}
+              >
+                <Button.Text>
+                  {f.discoveryRetry.pending
+                    ? "Discovering…"
+                    : "Discover with headers"}
+                </Button.Text>
+              </Button>
+            </>
           )}
           {f.issuer || (detected.state === "new" && detected.inUse) ? (
             <>

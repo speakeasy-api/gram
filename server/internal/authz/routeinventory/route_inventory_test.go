@@ -56,8 +56,6 @@ var keyRoutesWithoutCheck = map[string]string{
 	"hooks.skillFeedback":      hooksIngestPerMethod,
 	"hooks.uploadSkillContent": hooksIngestPerMethod,
 
-	"remoteSessionIssuers.fetchRemoteSessionIssuerMetadata": slugReadPerMethod,
-
 	"litellm.ingest": hooksIngestPerMethod,
 	"litellm.traces": hooksIngestPerMethod,
 	"otel.logs":      hooksIngestPerMethod,
@@ -66,7 +64,6 @@ var keyRoutesWithoutCheck = map[string]string{
 }
 
 const (
-	slugReadPerMethod    = "project:read is checked when the project slug is resolved, on a branch this service picks per method"
 	hooksIngestPerMethod = "org:hooks_ingest is checked in key authentication once the project slug is resolved, on a branch this service picks per method"
 	deviceAgentOwnUser   = "device agent: reads or writes only the data of the user the key acts for"
 )

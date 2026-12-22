@@ -20,6 +20,7 @@ var _ = Service("remoteSessionIssuers", func() {
 
 		Payload(func() {
 			Attribute("issuer", String, "Issuer URL to fetch metadata for (e.g. https://login.linear.com).")
+			Attribute("static_headers", MapOf(String, String), "Static secret headers sent only to the issuer's HTTPS origin during discovery. They are not saved.")
 			Required("issuer")
 			security.SessionPayload()
 			security.ByKeyPayload()
@@ -74,6 +75,7 @@ var _ = Service("remoteSessionIssuers", func() {
 
 		Payload(func() {
 			Extend(CreateRemoteSessionIssuerForm)
+			Attribute("static_headers", MapOf(String, String), "Static secret headers sent only to this Authorization Server's HTTPS origin. Values are encrypted and never returned.")
 			security.SessionPayload()
 			security.ByKeyPayload()
 			security.ProjectPayload()
@@ -99,6 +101,10 @@ var _ = Service("remoteSessionIssuers", func() {
 
 		Payload(func() {
 			Extend(UpdateRemoteSessionIssuerForm)
+			Attribute("static_headers", MapOf(String, String), "Replace all static secret headers sent to this Authorization Server's HTTPS origin. An empty value keeps the one saved under that name while the issuer URL is unchanged. Send an empty object to clear them. Omit to keep the existing headers.", func() {
+				// An explicit empty map clears the headers; only a nil map omits the patch.
+				Meta("struct:tag:json", "static_headers,omitzero")
+			})
 			security.SessionPayload()
 			security.ByKeyPayload()
 			security.ProjectPayload()
@@ -274,6 +280,7 @@ var _ = Service("organizationRemoteSessionIssuers", func() {
 
 		Payload(func() {
 			Extend(CreateRemoteSessionIssuerForm)
+			Attribute("static_headers", MapOf(String, String), "Static secret headers sent only to this Authorization Server's HTTPS origin. Values are encrypted and never returned.")
 			Attribute("project_id", String, "Owning project id; the project must belong to the caller's organization. Omit to create an organization-level issuer.", func() {
 				Format(FormatUUID)
 			})
@@ -413,6 +420,10 @@ var _ = Service("organizationRemoteSessionIssuers", func() {
 
 		Payload(func() {
 			Extend(UpdateRemoteSessionIssuerForm)
+			Attribute("static_headers", MapOf(String, String), "Replace all static secret headers sent to this Authorization Server's HTTPS origin. An empty value keeps the one saved under that name while the issuer URL is unchanged. Send an empty object to clear them. Omit to keep the existing headers.", func() {
+				// An explicit empty map clears the headers; only a nil map omits the patch.
+				Meta("struct:tag:json", "static_headers,omitzero")
+			})
 			security.SessionPayload()
 			security.ByKeyPayload()
 		})
@@ -602,6 +613,7 @@ var _ = Service("organizationRemoteSessionIssuers", func() {
 
 		Payload(func() {
 			Attribute("issuer", String, "Issuer URL to fetch metadata for (e.g. https://login.linear.com).")
+			Attribute("static_headers", MapOf(String, String), "Static secret headers sent only to the issuer's HTTPS origin during discovery. They are not saved.")
 			Required("issuer")
 			security.SessionPayload()
 			security.ByKeyPayload()
@@ -757,6 +769,7 @@ var RemoteSessionIssuer = Type("RemoteSessionIssuer", func() {
 	Attribute("organization_id", String, "The owning organization id. Empty for legacy rows not yet backfilled.")
 	Attribute("slug", String, "Project-unique slug.")
 	Attribute("issuer", String, "Issuer URL; matches the iss claim.")
+	Attribute("static_header_names", ArrayOf(String), "Names of the static headers configured for this Authorization Server. Returned on create, update and get; values are never returned.")
 	Attribute("name", String, "Optional display name; null when unset.")
 	Attribute("logo_asset_id", String, "Optional logo asset id; null when unset.", func() {
 		Format(FormatUUID)
@@ -803,6 +816,8 @@ var RemoteSessionIssuer = Type("RemoteSessionIssuer", func() {
 	nullableCapability("scope_override", "Operator-pinned scope request, sent verbatim on the authorize redirect to the Authorization Server in place of the resolved scope set. Null when unset.")
 	Attribute("omit_scope_fallback", Boolean, "When true, a login that would otherwise request the authorization server's whole scopes_supported omits the scope parameter so the server applies its default. Null when unset.")
 	Attribute("resource_indicator_supported", Boolean, "Whether the issuer accepts the RFC 8707 resource parameter, as an operator stated it. Null when unset; false omits the parameter on every grant.")
+	Attribute("endpoints_from_metadata", Boolean, "Whether the endpoints come from the issuer's published metadata. When true, Speakeasy re-reads them automatically and replaces any other value. False when the metadata has not been read yet or could not be used, so the endpoints are the ones an operator entered.")
+	Attribute("metadata_last_error", String, "Why the issuer's metadata could not be read on the latest attempt. Null when that attempt succeeded or none was made.")
 	Attribute("ema_providers", shared.EMAProviderOrder, "The organization's EMA provider order for this issuer's vendor. Returned by organizationRemoteSessionIssuers.getIssuer only.")
 	Attribute("created_at", String, func() {
 		Format(FormatDateTime)

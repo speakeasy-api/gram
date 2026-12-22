@@ -252,8 +252,9 @@ type syntheticLoginOptions struct {
 	resourceIndicatorSupported pgtype.Bool
 	resource                   string
 	// issuerURL is the stored issuer URL; empty uses the fixture default.
-	issuerURL     string
-	callbackQuery func(url.Values)
+	issuerURL          string
+	staticIssuerHeader bool
+	callbackQuery      func(url.Values)
 	// issuerMetadata is the discovery document stored on the issuer row.
 	issuerMetadata []byte
 	// globalIssuer creates the issuer in the platform catalog (no project, no
@@ -507,7 +508,13 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 	require.True(t, ok)
 	require.NotNil(t, authCtx.ProjectID)
 
-	tokenServer := httptest.NewServer(tokenHandler)
+	var tokenServer *httptest.Server
+	if options.staticIssuerHeader {
+		tokenServer = httptest.NewTLSServer(tokenHandler)
+		options.issuerURL = conv.Default(options.issuerURL, tokenServer.URL)
+	} else {
+		tokenServer = httptest.NewServer(tokenHandler)
+	}
 	t.Cleanup(tokenServer.Close)
 
 	enc := testenv.NewEncryptionClient(t)
@@ -530,6 +537,10 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 	if options.enrichment != nil {
 		trusted.AddCert(options.enrichment.cert)
 		userinfoEndpoint, introspectionEndpoint = options.enrichment.userinfoURL, options.enrichment.introspectionURL
+		if options.staticIssuerHeader {
+			// An issuer with headers serves every endpoint from its own host.
+			userinfoEndpoint, introspectionEndpoint = tokenServer.URL+"/userinfo", tokenServer.URL+"/introspect"
+		}
 	}
 	policy, err := guardian.NewUnsafePolicy(tracerProvider, []string{}, guardian.WithTLSRootCAs(trusted))
 	require.NoError(t, err)
@@ -552,7 +563,7 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 	}
 	if options.issuerMetadataRefresh {
 		issuerMetadataReader = sdkmetric.NewManualReader()
-		issuerMetadata = remotesessions.NewIssuerMetadataRefresher(logger, sdkmetric.NewMeterProvider(sdkmetric.WithReader(issuerMetadataReader)), ti.conn, policy, options.tunnels, audit.NewLogger())
+		issuerMetadata = remotesessions.NewIssuerMetadataRefresher(logger, sdkmetric.NewMeterProvider(sdkmetric.WithReader(issuerMetadataReader)), ti.conn, policy, options.tunnels, audit.NewLogger(), clientsecretstest.New(t, ti.conn, testenv.NewEncryptionClient(t)))
 		t.Cleanup(issuerMetadata.Shutdown)
 		managerOptions = append(managerOptions, remotesessions.WithIssuerMetadataRefresher(issuerMetadata))
 		refreshOptions = append(refreshOptions, remotesessions.WithRefreshIssuerMetadataRefresher(issuerMetadata))
@@ -650,6 +661,9 @@ func driveSyntheticLogin(t *testing.T, slugSuffix string, tokenHandler http.Hand
 		Metadata:                   options.issuerMetadata,
 	})
 	require.NoError(t, err)
+	if options.staticIssuerHeader {
+		seedStaticIssuerHeader(t, ctx, ti.conn, issuer)
+	}
 	if options.omitScopeFallback {
 		n, err := testrepo.New(ti.conn).SetRemoteSessionIssuerOmitScopeFallbackFixture(ctx, testrepo.SetRemoteSessionIssuerOmitScopeFallbackFixtureParams{OmitScopeFallback: pgtype.Bool{Bool: true, Valid: true}, ID: issuer.ID, ProjectID: issuerProject, OrganizationID: issuerOrganization})
 		require.NoError(t, err)

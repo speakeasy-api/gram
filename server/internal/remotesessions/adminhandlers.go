@@ -180,7 +180,7 @@ func (s *Service) createGlobalIssuer(ctx context.Context, payload *adminrsgen.Cr
 		MetadataLastError:                          "",
 		MetadataLastErrorUrl:                       "",
 	}
-	s.recordCreateDiscovery(ctx, logger, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, &params, time.Now())
+	s.recordCreateDiscovery(ctx, logger, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, &params, time.Now(), nil)
 
 	dbtx := callerTx
 	if dbtx == nil {
@@ -686,7 +686,7 @@ func (s *Service) RefreshGlobalIssuerMetadata(ctx context.Context, payload *admi
 		return nil, oops.E(oops.CodeUnexpected, err, "get global Authorization Server").LogError(ctx, logger)
 	}
 
-	params, warnings, err := refreshIssuerMetadata(ctx, logger, s.policy, s.jwksResolver, s.tunnels, existing)
+	params, warnings, err := refreshIssuerMetadata(ctx, logger, s.policy, s.jwksResolver, s.tunnels, existing, issuerHeaders{host: "", values: nil})
 	if err != nil {
 		return nil, s.recordIssuerDiscoveryFailure(ctx, logger, existing, err)
 	}
@@ -913,9 +913,9 @@ func (s *Service) GetGlobalIssuerMigratePreflight(ctx context.Context, payload *
 		return nil, err
 	}
 
-	preflight, err := buildMigratePreflight(ctx, r, source, target)
+	preflight, err := s.buildMigratePreflight(ctx, s.db, source, target)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "build Authorization Server migrate preflight").LogError(ctx, logger)
+		return nil, issuerHeadersError(ctx, logger, err, "build Authorization Server migrate preflight")
 	}
 
 	// Reported so the dialog can say that a successful migration is effectively
@@ -1005,7 +1005,7 @@ func (s *Service) MigrateToGlobalIssuer(ctx context.Context, payload *adminrsgen
 		return nil, err
 	}
 
-	clientsMigrated, err := runIssuerMigration(ctx, txRepo, logger, source, target)
+	clientsMigrated, err := s.runIssuerMigration(ctx, dbtx, logger, source, target)
 	if err != nil {
 		return nil, err
 	}

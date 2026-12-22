@@ -11,6 +11,7 @@ import (
 
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients"
+	remoterepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/upstreamtokens"
 	usersessionsrepo "github.com/speakeasy-api/gram/server/internal/usersessions/repo"
 )
@@ -720,6 +721,19 @@ func (s *seeder) seedServersEMAWiki(ctx context.Context) error {
 		OrgID:     org,
 	}); err != nil {
 		return fmt.Errorf("insert demo acme wiki vendor issuer: %w", err)
+	}
+	// Keep the inert routing example on the disabled, reserved .example service.
+	sealed, err := s.enc.ClientSecrets.SealIssuerHeader(ctx, s.tx, org, []byte("demo-workspace"))
+	if err != nil {
+		return fmt.Errorf("seal demo wiki issuer header: %w", err)
+	}
+	if err := remoterepo.New(s.tx).InsertIssuerHeader(ctx, remoterepo.InsertIssuerHeaderParams{
+		RemoteSessionIssuerID: s.det("ema-vendor-wiki"),
+		IssuerUrl:             "https://auth.acme-wiki.example",
+		Name:                  "X-Workspace",
+		ValueOrgEncrypted:     sealed,
+	}); err != nil {
+		return fmt.Errorf("insert demo wiki issuer header: %w", err)
 	}
 	if err := s.q.ServersInsertEMAWikiVendorClient(ctx, repo.ServersInsertEMAWikiVendorClientParams{
 		ID:        s.det("ema-client-wiki"),

@@ -11,6 +11,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/demoseed/fixture/fixtureauth"
 	"github.com/speakeasy-api/gram/server/internal/demoseed/repo"
 	platformtoolscore "github.com/speakeasy-api/gram/server/internal/platformtools/core"
+	remoterepo "github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 
 	"github.com/speakeasy-api/gram/tunnel/jwks"
 )
@@ -50,6 +51,14 @@ func (s *seeder) postflightIdentity(ctx context.Context) error {
 	jamfIssuer := s.det("remote-identity-provider-jamf-pro")
 	jamfClient := s.det("remote-identity-client-jamf-pro")
 	linearRemoteIssuer := s.det("remote-identity-provider-linear")
+
+	headers, err := remoterepo.New(s.tx).ListIssuerHeaders(ctx, s.det("ema-vendor-wiki"))
+	if err != nil {
+		return fmt.Errorf("list demo wiki issuer headers: %w", err)
+	}
+	if len(headers) != 1 || headers[0].Name != "X-Workspace" || headers[0].IssuerUrl != "https://auth.acme-wiki.example" {
+		return errors.New("demo seed postflight: expected one workspace header bound to the wiki issuer")
+	}
 
 	byOrg := func(f func(context.Context, string) (int64, error)) func(context.Context) (int64, error) {
 		return func(ctx context.Context) (int64, error) { return f(ctx, org) }

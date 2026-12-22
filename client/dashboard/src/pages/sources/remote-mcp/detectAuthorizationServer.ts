@@ -20,7 +20,11 @@ import type { RemoteSessionIssuerDraft } from "@gram/client/models/components/re
 export type DetectedAuthorizationServer =
   | { kind: "existing"; issuer: RemoteSessionIssuer }
   | { kind: "new"; draft: RemoteSessionIssuerDraft }
-  | { kind: "unavailable"; reason: DetectionFailure };
+  | {
+      kind: "unavailable";
+      reason: DetectionFailure;
+      advertisedIssuer?: string;
+    };
 
 export type DetectionFailure =
   /** The server advertises no OAuth protected-resource metadata. */
@@ -143,15 +147,42 @@ async function resolveAuthorizationServer(
     }
   }
 
+  return discoverIssuerDraft(
+    client,
+    authorizationServer,
+    undefined,
+    options,
+    requireRegistrationEndpoint,
+  );
+}
+
+// Retry only the exact issuer shown to the operator. Never send temporary
+// credentials to other servers in the protected resource's advertised list.
+export async function discoverIssuerDraft(
+  client: Gram,
+  authorizationServer: string,
+  staticHeaders?: Record<string, string>,
+  options?: RequestOptions,
+  requireRegistrationEndpoint = false,
+): Promise<DetectedAuthorizationServer> {
   let draft: RemoteSessionIssuerDraft;
   try {
     draft = await client.remoteSessionIssuers.fetchMetadata(
-      { fetchIssuerMetadataRequestBody: { issuer: authorizationServer } },
+      {
+        fetchIssuerMetadataRequestBody: {
+          issuer: authorizationServer,
+          staticHeaders,
+        },
+      },
       undefined,
       options,
     );
   } catch {
-    return { kind: "unavailable", reason: "metadata_failed" };
+    return {
+      kind: "unavailable",
+      reason: "metadata_failed",
+      advertisedIssuer: authorizationServer,
+    };
   }
   // RFC 8414 requires the document to name the issuer it was fetched for. A
   // mismatch means the resource pointed at one authorization server and got

@@ -243,7 +243,7 @@ func TestIssuerDiscoveryPartialSuccessPreservesStatusAndFreshEvidence(t *testing
 					AuthorizationGrantProfilesSupported: []string{"stale-profile"},
 					Metadata:                            []byte(fmt.Sprintf(`{"issuer":%q,"authorization_grant_profiles_supported":["stale-profile"],"grant_types_supported":["stale-grant"],"registration_endpoint":"https://stale.example/register"}`, server.URL)),
 				}
-				params, warnings, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, stored)
+				params, warnings, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, stored, issuerHeaders{})
 				require.Error(t, err)
 				message, transient := discoveryFailureMessage(err)
 				require.True(t, transient)

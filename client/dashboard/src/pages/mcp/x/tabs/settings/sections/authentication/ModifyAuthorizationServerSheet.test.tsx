@@ -18,6 +18,10 @@ import { ModifyAuthorizationServerSheet } from "./ModifyAuthorizationServerSheet
 const sdk = vi.hoisted(() => ({
   updateIssuer: vi.fn(async () => ({})),
   updateClient: vi.fn(async () => ({})),
+  refreshMetadata: vi.fn(async () => ({})),
+  fetchMetadata: vi.fn(async () => {
+    throw new Error("no metadata");
+  }),
   invalidateClient: vi.fn(async () => undefined),
   servers: vi.fn(() => ({
     isFetching: false,
@@ -76,7 +80,11 @@ vi.mock("@/pages/authorization-servers/clientAlerts", () => ({
 }));
 vi.mock("@/contexts/Sdk", () => ({
   useSdkClient: () => ({
-    remoteSessionIssuers: { update: sdk.updateIssuer },
+    remoteSessionIssuers: {
+      update: sdk.updateIssuer,
+      refreshMetadata: sdk.refreshMetadata,
+      fetchMetadata: sdk.fetchMetadata,
+    },
     remoteSessionClients: { update: sdk.updateClient },
   }),
 }));
@@ -343,34 +351,40 @@ it("writes the client without waiting on a stalled issuer refresh", async () => 
   fireEvent.change(screen.getByLabelText("Rotate client secret"), {
     target: { value: "replacement" },
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Save for all affected servers" }),
-  );
+  await saveOnceChecked();
   await waitFor(() => expect(sdk.updateClient).toHaveBeenCalledOnce());
-  expect(invalidate).toHaveBeenCalled();
+  await waitFor(() => expect(invalidate).toHaveBeenCalled());
+  expect(sdk.refreshMetadata).toHaveBeenCalledWith({
+    riskIDRequestBody: { id: "issuer-1" },
+  });
   expect(sdk.updateIssuer).toHaveBeenCalledOnce();
 });
 
 it("reports a partial save and avoids writing the same URLs again on retry", async () => {
-  const logError = vi
-    .spyOn(console, "error")
-    .mockImplementation(() => undefined);
   sdk.updateClient.mockRejectedValueOnce(new Error("Client update failed"));
-  renderSheet();
+  renderGrantProfileSheet({ staticHeaderNames: ["X-Proxy"] });
   fireEvent.change(screen.getByLabelText("Issuer URL"), {
     target: { value: "https://changed.example.com" },
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Save for all affected servers" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove X-Proxy" }));
+  await saveOnceChecked();
   expect(
     await screen.findByText(/Authorization Server changes were saved/),
   ).toBeTruthy();
+  expect(screen.queryByDisplayValue("X-Proxy")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
   await waitFor(() => expect(sdk.updateClient).toHaveBeenCalledTimes(2));
   expect(sdk.updateIssuer).toHaveBeenCalledOnce();
-  logError.mockRestore();
 });
+
+// A changed issuer URL is looked up before it can be saved.
+async function saveOnceChecked() {
+  const save = screen.getByRole("button", { name: /^Save/ });
+  await waitFor(() => expect(save).toHaveProperty("disabled", false), {
+    timeout: 3000,
+  });
+  fireEvent.click(save);
+}
 
 function renderSheet(
   props: Partial<ComponentProps<typeof ModifyAuthorizationServerSheet>> = {},
@@ -404,7 +418,9 @@ function renderSheet(
 
 const ID_JAG_PROFILE = "urn:ietf:params:oauth:grant-profile:id-jag";
 
-function renderGrantProfileSheet() {
+function renderGrantProfileSheet(
+  issuerOverrides: Partial<RemoteSessionIssuer> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -427,6 +443,8 @@ function renderGrantProfileSheet() {
             tokenEndpoint: "https://idp.example.com/token",
             authorizationGrantProfilesSupported: [ID_JAG_PROFILE],
             clientIdMetadataDocumentSupported: false,
+            projectId: "project-1",
+            ...issuerOverrides,
           } as RemoteSessionIssuer
         }
       />
@@ -575,7 +593,7 @@ describe("ModifyAuthorizationServerSheet", () => {
       screen.getByRole("combobox", { name: "Client assertion audience" }),
       { target: { value: AuthAudienceFormat.TokenEndpoint } },
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await saveOnceChecked();
 
     await waitFor(() =>
       expect(sdk.updateClient).toHaveBeenCalledWith({
@@ -589,22 +607,97 @@ describe("ModifyAuthorizationServerSheet", () => {
     );
   });
 
+  it("rotates project issuer headers even when no other fields change", async () => {
+    renderGrantProfileSheet({ staticHeaderNames: ["X-Proxy"] });
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    expect(screen.getByDisplayValue("X-Proxy")).toBeTruthy();
+    const save = screen.getByRole("button", { name: /^Save/ });
+    const input = screen.getByLabelText("Value for X-Proxy");
+    expect(input).toHaveProperty("value", "");
+    fireEvent.change(input, { target: { value: "replacement" } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(sdk.updateIssuer).toHaveBeenCalledWith({
+        updateIssuerRequestBody: expect.objectContaining({
+          staticHeaders: { "X-Proxy": "replacement" },
+          authorizationGrantProfilesSupported: undefined,
+        }),
+      }),
+    );
+  });
+
+  it("drops pending secrets when the issuer URL changes and requires explicit clearing", async () => {
+    renderGrantProfileSheet({ staticHeaderNames: ["X-Proxy"] });
+    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    fireEvent.change(screen.getByLabelText("Value for X-Proxy"), {
+      target: { value: "replacement" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Issuer URL" }), {
+      target: { value: "https://other.example.com" },
+    });
+    expect(screen.queryByDisplayValue("replacement")).toBeNull();
+    expect(
+      screen.getByText(/Enter the value for “X-Proxy” again/),
+    ).toBeTruthy();
+    const save = screen.getByRole("button", { name: /^Save/ });
+    expect(save).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "Remove X-Proxy" }));
+    await saveOnceChecked();
+    await waitFor(() =>
+      expect(sdk.updateIssuer).toHaveBeenCalledWith({
+        updateIssuerRequestBody: expect.objectContaining({
+          issuer: "https://other.example.com",
+          staticHeaders: {},
+        }),
+      }),
+    );
+  });
+
+  it.each([{ projectId: "" }, { tunneledMcpServerId: "tunnel" }])(
+    "hides static headers for a non-project or tunneled issuer (%o)",
+    (overrides) => {
+      renderGrantProfileSheet(overrides);
+      expect(screen.queryByRole("button", { name: "Advanced" })).toBeNull();
+    },
+  );
+
   it("clears grant profiles when the issuer URL changes without rediscovery", async () => {
     renderGrantProfileSheet();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Issuer URL" }), {
       target: { value: "https://other.example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await saveOnceChecked();
 
     await waitFor(() =>
       expect(sdk.updateIssuer).toHaveBeenCalledWith({
-        updateRemoteSessionIssuerForm: expect.objectContaining({
+        updateIssuerRequestBody: expect.objectContaining({
           issuer: "https://other.example.com",
           authorizationGrantProfilesSupported: [],
         }),
       }),
     );
+  });
+
+  it("brings the saved endpoints back when the issuer URL is changed back", async () => {
+    renderGrantProfileSheet();
+    const url = screen.getByRole("textbox", { name: "Issuer URL" });
+    fireEvent.change(url, { target: { value: "https://idp.example.co" } });
+    fireEvent.change(url, { target: { value: "https://idp.example.com" } });
+    const save = screen.getByRole("button", { name: /^Save/ });
+    fireEvent.change(screen.getByPlaceholderText("My Authorization Server"), {
+      target: { value: "Renamed" },
+    });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(sdk.updateIssuer).toHaveBeenCalledWith({
+        updateIssuerRequestBody: expect.objectContaining({
+          authorizationEndpoint: "https://idp.example.com/authorize",
+          tokenEndpoint: "https://idp.example.com/token",
+        }),
+      }),
+    );
+    expect(sdk.fetchMetadata).not.toHaveBeenCalled();
   });
 
   it("keeps saved grant profiles on an unrelated save", async () => {
@@ -616,11 +709,12 @@ describe("ModifyAuthorizationServerSheet", () => {
 
     await waitFor(() =>
       expect(sdk.updateIssuer).toHaveBeenCalledWith({
-        updateRemoteSessionIssuerForm: expect.objectContaining({
+        updateIssuerRequestBody: expect.objectContaining({
           authorizationGrantProfilesSupported: [ID_JAG_PROFILE],
         }),
       }),
     );
+    expect(sdk.refreshMetadata).not.toHaveBeenCalled();
   });
 
   it("preserves an omitted private_key_jwt audience format on an unrelated save", async () => {

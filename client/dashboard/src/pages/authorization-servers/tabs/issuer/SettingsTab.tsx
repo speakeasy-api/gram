@@ -1,3 +1,4 @@
+import { useIssuerStaticHeaders } from "../../IssuerStaticHeaders";
 import { useIsSupportSession } from "@/hooks/useIsSupportSession";
 import { AssetImageUploadField } from "@/components/asset-image-upload-field";
 import { RequireScope } from "@/components/require-scope";
@@ -8,12 +9,14 @@ import { Switch } from "@/components/ui/Switch";
 import { Text } from "@/components/ui/Text";
 import { ScopeMultiSelect } from "@/lib/authorization-servers";
 import { useRoutes } from "@/routes";
+import type { UpdateIssuerRequestBody } from "@gram/client/models/components/updateissuerrequestbody.js";
 import type { RemoteSessionIssuer } from "@gram/client/models/components/remotesessionissuer.js";
 import { invalidateAllOrganizationRemoteSessionIssuer } from "@gram/client/react-query/organizationRemoteSessionIssuer.js";
 import { invalidateAllOrganizationRemoteSessionIssuers } from "@gram/client/react-query/organizationRemoteSessionIssuers.js";
 import { useRefreshOrganizationRemoteSessionIssuerMetadataMutation } from "@gram/client/react-query/refreshOrganizationRemoteSessionIssuerMetadata.js";
 import { useUpdateOrganizationRemoteSessionIssuerMutation } from "@gram/client/react-query/updateOrganizationRemoteSessionIssuer.js";
 import { Alert } from "@/components/ui/Alert";
+import { FooterSaveButton } from "@/components/detail/settings-section";
 import { Button } from "@/components/ui/Button";
 import { ExistingIssuerLink } from "../../ExistingIssuerLink";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,7 +26,10 @@ import {
   EndpointsFields,
   IssuerUrlField,
 } from "../../../mcp/x/tabs/settings/sections/authentication/IssuerFormFields";
-import { useIssuerDiscovery } from "../../../mcp/x/tabs/settings/sections/authentication/useIssuerDiscovery";
+import {
+  useAutomaticIssuerDiscovery,
+  useIssuerDiscovery,
+} from "../../../mcp/x/tabs/settings/sections/authentication/useIssuerDiscovery";
 import { IssuerDuplicateWarning } from "../../../mcp/x/tabs/settings/sections/authentication/IssuerDuplicateWarning";
 import { useIssuerDuplicatePreflight } from "../../../mcp/x/tabs/settings/sections/authentication/useIssuerDuplicatePreflight";
 import { DeleteIssuerDialog } from "../../AuthorizationServers";
@@ -31,6 +37,8 @@ import { issuerDisplayName } from "../../issuerDisplay";
 import { SettingsField, SettingsSection } from "../../issuerSettingsFields";
 import { buildUpdateIssuerForm } from "../../issuerSettingsForm";
 import { IssuerTunnelSelector } from "./IssuerTunnelSelector";
+
+type Section = "identity" | "configuration" | "scopes" | "clientSetup";
 
 export function SettingsTab({
   issuer,
@@ -42,7 +50,7 @@ export function SettingsTab({
   const [name, setName] = useState(issuer.name ?? "");
   // Seeded from the saved issuer like name: buildUpdateIssuerForm always sends
   // this field and reads "" as "clear to NULL", so starting from anything but
-  // the stored value would wipe the logo on the next unrelated save.
+  // the stored value would wipe the logo when the name or slug is saved.
   const [logoAssetId, setLogoAssetId] = useState(issuer.logoAssetId ?? "");
   // Save is held while a logo upload is in flight: submitting mid-upload
   // would persist the pre-upload value and silently drop the picked logo.
@@ -73,30 +81,9 @@ export function SettingsTab({
   const isSupportSession = useIsSupportSession();
   const hasOrgAdminScope = !isSupportSession && hasAnyScope(["org:admin"]);
 
-  // Issuer URL + endpoints + RFC 8414 discovery live in the shared hook, seeded
-  // from the saved issuer so Discover/Reset work against the current values.
-  const {
-    issuerUrl,
-    setIssuerUrl,
-    authorizationEndpoint,
-    setAuthorizationEndpoint,
-    tokenEndpoint,
-    setTokenEndpoint,
-    registrationEndpoint,
-    setRegistrationEndpoint,
-    jwksUri,
-    setJwksUri,
-    discoveredSnapshot,
-    discoverPending,
-    discoverError,
-    clearDiscoverError,
-    runDiscover,
-    handleResetEndpoints,
-    resetEndpointState,
-    showDiscoverControls,
-    showResetControls,
-    endpointWarnings,
-  } = useIssuerDiscovery(
+  // Issuer URL + endpoints + discovery live in the shared hook, seeded from the
+  // saved issuer.
+  const discovery = useIssuerDiscovery(
     {
       issuerUrl: issuer.issuer,
       authorizationEndpoint: issuer.authorizationEndpoint ?? "",
@@ -131,38 +118,103 @@ export function SettingsTab({
       authorizationResponseIssParameterSupported:
         issuer.authorizationResponseIssParameterSupported ?? null,
     },
-    // Seed the saved values into the fields but not a discovery snapshot, so the
-    // Discover control is available against the existing issuer URL. This tab
-    // edits organization-level issuers too, which have no project to authorize
+    // Seed the saved values but not a discovery snapshot, so a save sends
+    // discovered metadata only after a new discovery. This tab edits
+    // organization-level issuers too, which have no project to authorize
     // against, so metadata is fetched through the org-scoped endpoint.
     { seedSnapshot: false, scope: "organization" },
   );
+  const {
+    issuerUrl,
+    setIssuerUrl,
+    authorizationEndpoint,
+    setAuthorizationEndpoint,
+    tokenEndpoint,
+    setTokenEndpoint,
+    registrationEndpoint,
+    setRegistrationEndpoint,
+    jwksUri,
+    setJwksUri,
+    discoveredSnapshot,
+    clearDiscoverError,
+    resetEndpointState,
+    invalidateHeaderDiscovery,
+  } = discovery;
 
-  const update = useUpdateOrganizationRemoteSessionIssuerMutation({
-    onSuccess: async () => {
-      await invalidateAllOrganizationRemoteSessionIssuer(queryClient, {
+  const headers = useIssuerStaticHeaders({
+    savedNames: issuer.staticHeaderNames,
+    savedUrl: issuer.issuer,
+    issuerUrl,
+    onEdit: invalidateHeaderDiscovery,
+  });
+  // The section the current or last save came from, so its error shows there.
+  const [savingSection, setSavingSection] = useState<Section>();
+  // A discovery can change metadata that has no field, so an unsaved one counts
+  // as an edit even when every endpoint still matches.
+  const [savedSnapshot, setSavedSnapshot] =
+    useState<typeof discoveredSnapshot>(null);
+  const invalidateIssuer = () =>
+    Promise.all([
+      invalidateAllOrganizationRemoteSessionIssuer(queryClient, {
         refetchType: "all",
-      });
-      setOmitScopeFallback(undefined);
+      }),
+      invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
+        refetchType: "all",
+      }),
+    ]);
+  // Runs after each save of the connection settings, with the saved headers.
+  const rereadMetadata =
+    useRefreshOrganizationRemoteSessionIssuerMetadataMutation({
+      onSuccess: ({ issuer: updated }) => {
+        // The fields are seeded on mount only, so refetching alone would leave
+        // them showing the old endpoints.
+        setAuthorizationEndpoint(updated.authorizationEndpoint ?? "");
+        setTokenEndpoint(updated.tokenEndpoint ?? "");
+        setRegistrationEndpoint(updated.registrationEndpoint ?? "");
+        setJwksUri(updated.jwksUri ?? "");
+      },
+      onError: (error) => {
+        // An issuer without metadata fails every time, and the Endpoints
+        // section already says so. Only losing it is news.
+        if (!issuer.endpointsFromMetadata) return;
+        toast.warning("Saved, but the endpoints couldn't be re-read", {
+          description: error instanceof Error ? error.message : undefined,
+        });
+      },
+      onSettled: invalidateIssuer,
+    });
+  const update = useUpdateOrganizationRemoteSessionIssuerMutation({
+    gcTime: 0,
+    onSuccess: async () => {
+      // Only the saved section's drafts are settled; the others stay as typed.
+      if (savingSection === "configuration") {
+        headers.reset();
+        setSavedSnapshot(discoveredSnapshot);
+      }
+      await invalidateIssuer();
+      if (savingSection === "configuration") {
+        rereadMetadata.mutate({
+          request: { riskIDRequestBody: { id: issuer.id } },
+        });
+      }
+      if (savingSection === "scopes") setOmitScopeFallback(undefined);
       toast.success("Authorization Server updated");
-    },
-    onError: (error) => {
-      console.error("Update authorization server failed", error);
     },
   });
 
-  // Which of the two rediscovery controls applies comes down to which URL would
-  // be discovered against. Refresh sends the issuer id and the server reads the
-  // stored URL; Discover sends whatever is currently typed. So while the field
-  // still matches what is saved they would do the same thing, and Refresh is
-  // the better of the two: one click, only RFC 8414-derived columns, audited,
-  // and it refuses a document that names a different authorization server.
-  //
-  // Once the field diverges, Refresh is not merely worse but wrong — it would
-  // discover the old URL, and the server would abort on the mismatch anyway.
-  // Repointing a provider is exactly what Discover-then-Save is for, so the two
-  // swap rather than sit side by side.
   const issuerUrlMatchesSaved = issuerUrl.trim() === issuer.issuer;
+  // Discovery goes through the org-scoped endpoint, which requires org:admin,
+  // but this page admits org:read.
+  const endpoints = useAutomaticIssuerDiscovery(discovery, {
+    enabled: hasOrgAdminScope,
+    headers: headers.value,
+    headersValid: headers.valid,
+    saved: {
+      issuerUrl: issuer.issuer,
+      endpointsFromMetadata: issuer.endpointsFromMetadata,
+      metadataLastError: issuer.metadataLastError,
+    },
+  });
 
   // Repointing a provider can duplicate an existing one just as creating it
   // can, so the same preflight runs here. It is gated on the URL having
@@ -183,79 +235,139 @@ export function SettingsTab({
     excludeId: issuer.id,
   });
 
-  const refreshMetadata =
-    useRefreshOrganizationRemoteSessionIssuerMetadataMutation({
-      onSuccess: async (result) => {
-        // The tab is keyed on the issuer id, which never changes, and the
-        // discovery hook seeds its fields on mount only. Invalidating alone
-        // would refresh the cache while leaving these inputs showing the old
-        // endpoints, so the discovered values are pushed in directly. Only
-        // these four are touched, leaving unsaved name/slug edits intact.
-        setAuthorizationEndpoint(result.issuer.authorizationEndpoint ?? "");
-        setTokenEndpoint(result.issuer.tokenEndpoint ?? "");
-        setRegistrationEndpoint(result.issuer.registrationEndpoint ?? "");
-        setJwksUri(result.issuer.jwksUri ?? "");
-
-        await Promise.all([
-          invalidateAllOrganizationRemoteSessionIssuer(queryClient, {
-            refetchType: "all",
-          }),
-          invalidateAllOrganizationRemoteSessionIssuers(queryClient, {
-            refetchType: "all",
-          }),
-        ]);
-
-        if (result.discoveryWarnings.length > 0) {
-          toast.warning("Refreshed with warnings", {
-            description: result.discoveryWarnings.join(" "),
-          });
-          return;
-        }
-        toast.success("Discoverable metadata refreshed");
-      },
-      onError: (error) => {
-        toast.error(
-          error instanceof Error ? error.message : "Failed to refresh metadata",
-        );
-      },
-    });
-
   const saveError = update.error
     ? update.error instanceof Error && update.error.message
       ? update.error.message
       : "An unexpected error occurred. Please try again."
     : null;
 
-  const handleSave = () => {
-    if (isSupportSession) return;
-    update.mutate({
-      request: {
-        updateRemoteSessionIssuerForm: buildUpdateIssuerForm({
-          id: issuer.id,
-          name,
-          logoAssetId,
-          slug,
-          clientSetupDocumentationUrl,
-          issuerUrl,
-          authorizationEndpoint,
-          tokenEndpoint,
-          registrationEndpoint,
-          jwksUri,
-          discoveredSnapshot,
-          savedIssuerUrl: issuer.issuer,
-          scopeOverride,
-          omitScopeFallback:
-            omitScopeFallback !== undefined &&
-            omitScopeFallback !== (issuer.omitScopeFallback ?? false)
-              ? omitScopeFallback
-              : undefined,
-          tunneledMcpServerId:
-            isPlatformAdmin && issuer.projectId
-              ? tunneledMcpServerId
-              : undefined,
-        }),
+  const tunnelConflict =
+    !!tunneledMcpServerId &&
+    (headers.value
+      ? Object.keys(headers.value).length > 0
+      : !!issuer.staticHeaderNames?.length);
+  const headersValid = headers.valid && !tunnelConflict;
+  const omitScopeFallbackChanged =
+    omitScopeFallback !== undefined &&
+    omitScopeFallback !== (issuer.omitScopeFallback ?? false);
+  const canSetTunnel = isPlatformAdmin && !!issuer.projectId;
+
+  const {
+    id,
+    name: nameField,
+    logoAssetId: logoField,
+    slug: slugField,
+    clientSetupDocumentationUrl: clientSetupField,
+    scopeOverride: scopeOverrideField,
+    omitScopeFallback: omitScopeFallbackField,
+    ...configurationFields
+  } = buildUpdateIssuerForm({
+    id: issuer.id,
+    name,
+    logoAssetId,
+    slug,
+    clientSetupDocumentationUrl,
+    issuerUrl,
+    authorizationEndpoint,
+    tokenEndpoint,
+    registrationEndpoint,
+    jwksUri,
+    discoveredSnapshot,
+    savedIssuerUrl: issuer.issuer,
+    scopeOverride,
+    omitScopeFallback: omitScopeFallbackChanged ? omitScopeFallback : undefined,
+    tunneledMcpServerId: canSetTunnel ? tunneledMcpServerId : undefined,
+  });
+
+  // The server leaves omitted fields alone, so each section sends only its own
+  // and unsaved edits elsewhere on the page are not saved along with it.
+  const sections = {
+    identity: {
+      label: "Save Authorization Server",
+      form: { id, name: nameField, logoAssetId: logoField, slug: slugField },
+      changed:
+        nameField !== (issuer.name ?? "") ||
+        logoField !== (issuer.logoAssetId ?? "") ||
+        slugField !== issuer.slug,
+      // Saving mid-upload would drop the picked logo.
+      valid: !logoUploading,
+    },
+    configuration: {
+      label: "Save issuer configuration",
+      form: { id, ...configurationFields, staticHeaders: headers.value },
+      changed:
+        !issuerUrlMatchesSaved ||
+        headers.changed ||
+        discoveredSnapshot !== savedSnapshot ||
+        configurationFields.authorizationEndpoint !==
+          (issuer.authorizationEndpoint ?? "") ||
+        configurationFields.tokenEndpoint !== (issuer.tokenEndpoint ?? "") ||
+        configurationFields.registrationEndpoint !==
+          (issuer.registrationEndpoint ?? "") ||
+        configurationFields.jwksUri !== (issuer.jwksUri ?? "") ||
+        (canSetTunnel &&
+          tunneledMcpServerId !== (issuer.tunneledMcpServerId ?? "")),
+      valid: headersValid && !endpoints.checking,
+    },
+    scopes: {
+      label: "Save scopes",
+      form: {
+        id,
+        scopeOverride: scopeOverrideField,
+        omitScopeFallback: omitScopeFallbackField,
       },
-    });
+      changed:
+        omitScopeFallbackChanged ||
+        JSON.stringify(scopeOverrideField) !==
+          JSON.stringify(issuer.scopeOverride ?? []),
+      valid: true,
+    },
+    clientSetup: {
+      label: "Save client setup",
+      form: { id, clientSetupDocumentationUrl: clientSetupField },
+      changed: clientSetupField !== (issuer.clientSetupDocumentationUrl ?? ""),
+      valid: true,
+    },
+  } satisfies Record<
+    Section,
+    {
+      label: string;
+      form: UpdateIssuerRequestBody;
+      changed: boolean;
+      valid: boolean;
+    }
+  >;
+
+  const saveFooter = (section: Section) => {
+    const { label, form, changed, valid } = sections[section];
+    return (
+      <>
+        {saveError && savingSection === section && (
+          <Alert variant="error" dismissible={false}>
+            {saveError}
+          </Alert>
+        )}
+        <div className="flex justify-end">
+          <RequireScope scope="org:admin" level="component" disallowSupport>
+            <FooterSaveButton
+              aria-label={label}
+              pending={update.isPending && savingSection === section}
+              disabled={
+                !changed ||
+                !valid ||
+                update.isPending ||
+                rereadMetadata.isPending
+              }
+              onClick={() => {
+                if (isSupportSession) return;
+                setSavingSection(section);
+                update.mutate({ request: { updateIssuerRequestBody: form } });
+              }}
+            />
+          </RequireScope>
+        </div>
+      </>
+    );
   };
 
   return (
@@ -272,19 +384,14 @@ export function SettingsTab({
           onChange={setLogoAssetId}
           onUploadingChange={setLogoUploading}
           canEdit={hasOrgAdminScope}
-          description="Shown beside this Authorization Server in the dashboard and on the connect consent page. Saved with your other changes."
+          description="Shown beside this Authorization Server in the dashboard and on the connect consent page. Applied when you save."
         />
+        {saveFooter("identity")}
       </SettingsSection>
-
-      <IssuerTunnelSelector
-        projectId={issuer.projectId}
-        value={tunneledMcpServerId}
-        onChange={setTunneledMcpServerId}
-      />
 
       <SettingsSection
         title="Issuer configuration"
-        description="The Authorization Server. Refresh to re-read its RFC 8414 metadata, or change the issuer URL and run discovery to point it somewhere else."
+        description="Where Speakeasy sends people to sign in."
       >
         <IssuerUrlField
           issuerUrl={issuerUrl}
@@ -297,79 +404,61 @@ export function SettingsTab({
             />
           }
           onIssuerUrlChange={(value) => {
+            if (value.trim() !== issuerUrl.trim()) headers.reset();
             setIssuerUrl(value);
             // Any edit invalidates the last blur, so a warning cannot outlive
             // the URL it describes.
             setSettledIssuerUrl("");
             clearDiscoverError();
-            // The endpoint fields belong to the settled URL — the saved issuer,
-            // or the last discovery if one ran. Once the typed URL diverges
-            // they describe the wrong provider, and Save would submit the old
-            // provider's endpoints under the new URL. Clear them so the
-            // operator re-runs Discover or types values for the new provider.
-            const settledUrl = discoveredSnapshot?.url ?? issuer.issuer;
-            if (value.trim() !== settledUrl) {
-              resetEndpointState();
-            }
+            if (value.trim() === issuerUrl.trim()) return;
+            // The endpoints belong to the previous URL. Clear them until
+            // discovery answers for the new one, or put the saved ones back.
+            resetEndpointState(
+              value.trim() === issuer.issuer
+                ? {
+                    authorizationEndpoint: issuer.authorizationEndpoint ?? "",
+                    tokenEndpoint: issuer.tokenEndpoint ?? "",
+                    registrationEndpoint: issuer.registrationEndpoint ?? "",
+                    jwksUri: issuer.jwksUri ?? "",
+                    discoveredSnapshot: savedSnapshot,
+                  }
+                : undefined,
+            );
           }}
         />
         <EndpointsFields
-          issuerUrl={issuerUrl}
           authorizationEndpoint={authorizationEndpoint}
           tokenEndpoint={tokenEndpoint}
           registrationEndpoint={registrationEndpoint}
           jwksUri={jwksUri}
-          endpointWarnings={endpointWarnings}
-          discoverPending={discoverPending}
-          discoverError={discoverError}
-          // Two gates. Discovery here goes through the org-scoped endpoint,
-          // which requires org:admin, but this page admits org:read — hide the
-          // control rather than leave a button that can only produce a
-          // permission error, matching how Save and Delete below are gated.
-          // And Discover only earns its place once the URL has been edited;
-          // until then Refresh Discoverable Metadata below does the same job
-          // better.
-          showDiscoverControls={
-            showDiscoverControls && hasOrgAdminScope && !issuerUrlMatchesSaved
-          }
-          showResetControls={showResetControls}
+          checking={endpoints.checking || rereadMetadata.isPending}
+          fromMetadata={endpoints.fromMetadata}
+          problem={endpoints.problem}
+          onRetry={endpoints.retry}
           onAuthorizationEndpointChange={setAuthorizationEndpoint}
           onTokenEndpointChange={setTokenEndpoint}
           onRegistrationEndpointChange={setRegistrationEndpoint}
           onJwksUriChange={setJwksUri}
-          onDiscover={() => {
-            runDiscover(issuerUrl);
-          }}
-          onResetEndpoints={handleResetEndpoints}
         />
-        {hasOrgAdminScope && issuerUrlMatchesSaved && (
-          <div className="flex flex-col gap-1.5">
-            <div>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  refreshMetadata.mutate({
-                    request: { riskIDRequestBody: { id: issuer.id } },
-                  })
-                }
-                // Also blocked while Save runs: a save built from pre-refresh
-                // fields finishing after the refresh would silently undo it.
-                disabled={refreshMetadata.isPending || update.isPending}
-              >
-                <Button.Text>
-                  {refreshMetadata.isPending
-                    ? "Refreshing…"
-                    : "Refresh Discoverable Metadata"}
-                </Button.Text>
-              </Button>
+        <IssuerTunnelSelector
+          projectId={issuer.projectId}
+          value={tunneledMcpServerId}
+          onChange={setTunneledMcpServerId}
+        />
+        {hasOrgAdminScope &&
+          (!tunneledMcpServerId ||
+            !!issuer.staticHeaderNames?.length ||
+            headers.changed) && (
+            <div className="space-y-2">
+              {headers.fields}
+              {tunnelConflict && (
+                <Text small>
+                  Remove the headers before connecting a tunnel.
+                </Text>
+              )}
             </div>
-            <Text small muted>
-              Re-reads this Authorization Server's RFC 8414 metadata and saves
-              the endpoints and advertised capabilities immediately. Your other
-              changes on this page are not saved.
-            </Text>
-          </div>
-        )}
+          )}
+        {saveFooter("configuration")}
       </SettingsSection>
 
       <SettingsSection
@@ -414,6 +503,7 @@ export function SettingsTab({
             without a scope.
           </Text>
         </div>
+        {saveFooter("scopes")}
       </SettingsSection>
 
       <SettingsSection
@@ -425,28 +515,8 @@ export function SettingsTab({
           value={clientSetupDocumentationUrl}
           onChange={setClientSetupDocumentationUrl}
         />
+        {saveFooter("clientSetup")}
       </SettingsSection>
-
-      {saveError && (
-        <Alert variant="error" dismissible={false}>
-          {saveError}
-        </Alert>
-      )}
-
-      <div>
-        <RequireScope scope="org:admin" level="component" disallowSupport>
-          <Button
-            onClick={handleSave}
-            disabled={
-              update.isPending || refreshMetadata.isPending || logoUploading
-            }
-          >
-            <Button.Text>
-              {update.isPending ? "Saving…" : "Save changes"}
-            </Button.Text>
-          </Button>
-        </RequireScope>
-      </div>
 
       <div className="border-destructive/30 flex flex-col gap-2 border p-4">
         <Text className="font-medium">Danger zone</Text>

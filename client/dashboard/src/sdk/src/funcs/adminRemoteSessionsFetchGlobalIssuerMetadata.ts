@@ -106,9 +106,11 @@ async function $do(
     return [parsed, { status: "invalid" }];
   }
   const payload = parsed.value;
-  const body = encodeJSON("body", payload.FetchIssuerMetadataRequestBody, {
-    explode: true,
-  });
+  const body = encodeJSON(
+    "body",
+    payload.FetchGlobalIssuerMetadataRequestBody,
+    { explode: true },
+  );
 
   const path = pathToFunc(
     "/rpc/adminRemoteSessions.fetchGlobalIssuerMetadata",

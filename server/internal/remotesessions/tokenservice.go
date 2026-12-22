@@ -1541,13 +1541,20 @@ func (s *RefreshService) refreshSessionTokens(
 		AssertionAudience:     assertionAudience,
 		AssertionSigner:       s.assertions,
 	}
+	headers, err := directIssuerHeaders(postCtx, s.db, s.secrets, client.RemoteSessionIssuerID, client.TunneledMcpServerID)
+	switch {
+	case orgencryption.IsUnreadable(err):
+		return zero, noToken, newTokenRefreshError("the Authorization Server's static headers could not be read; check the issuer's configuration", err, refreshRemedyAdministrator)
+	case err != nil:
+		return zero, noToken, newTokenRefreshError("Could not load Authorization Server headers.", err, refreshRemedyRetry)
+	}
 	// Opening secrets and keys can block. A grant past its local lifetime is
 	// never presented; once the POST starts, its answer is kept as usual so a
 	// rotated refresh token is not lost.
 	if !sendBy.IsZero() && !time.Now().Before(sendBy) {
 		return zero, noToken, errScheduledGrantIneligible
 	}
-	tok, err := s.postRefreshGrant(postCtx, client, form, clientAuth)
+	tok, err := s.postRefreshGrant(postCtx, client, form, clientAuth, headers)
 	if refreshErr, ok := errors.AsType[*TokenRefreshError](err); ok && sendResource && refreshErr.invalidTarget() {
 		// RFC 8707 invalid_target rejects this resource; the grant itself may
 		// still refresh without it, as the login did.
@@ -1558,7 +1565,7 @@ func (s *RefreshService) refreshSessionTokens(
 			attr.SlogError(err),
 		)
 		form.Del("resource")
-		tok, err = s.postRefreshGrant(postCtx, client, form, clientAuth)
+		tok, err = s.postRefreshGrant(postCtx, client, form, clientAuth, headers)
 	}
 	if err != nil {
 		return zero, noToken, err
@@ -1688,12 +1695,16 @@ func (s *RefreshService) restateIdentity(
 	var identity *UpstreamIdentity
 	interfaces := map[string]interfaceRecord{}
 	var access jwtAccessTokenResult
+	directKeys := directKeySetClient{
+		db: s.db, secrets: s.secrets, policy: s.policy,
+		issuerID: client.RemoteSessionIssuerID,
+	}
 	idTokenRejected := storedInterfaceRecords(sess.Enrichment)[IdentitySourceIDToken].Status == interfaceStatusRejected
 	// A bound issuer's key set is only readable over its tunnel, so without one
 	// this token cannot be verified at all. Treated like an issuer that
 	// publishes no key set — skipped, not rejected and not fetched over direct
 	// egress — so the steps below still run and the stored identity stands.
-	idTokenTransport, transportErr := issuerTunnelTransport(s.tunnels, client.TunneledMcpServerID)
+	idTokenTransport, transportErr := directKeys.transport(s.tunnels, client.TunneledMcpServerID)
 	if transportErr != nil {
 		logIdentityFailure(ctx, s.logger, "refresh id token not verified; key set transport unavailable", transportErr, attrs...)
 	}
@@ -1732,6 +1743,7 @@ func (s *RefreshService) restateIdentity(
 	needsScope := !tok.ScopeReported()
 	if s.enricher != nil && !idTokenRejected && (needsIdentity || needsScope) {
 		target := enrichmentTargetFromClient(client, "", s.secrets)
+		target.directKeys = directKeys
 		target.resource = conv.FromPGTextOrEmpty[string](sess.Resource)
 		access = s.enricher.jwtAccessToken(ctx, target, tok.AccessToken)
 		s.enricher.rejectJWTForOtherSubject(ctx, target, &access, previousSubject)
@@ -1789,6 +1801,7 @@ func (s *RefreshService) postRefreshGrant(
 	client remotesessions_repo.GetRemoteSessionClientWithIssuerByIDRow,
 	form url.Values,
 	clientAuth TokenEndpointClientAuth,
+	headers issuerHeaders,
 ) (tokenResponse, error) {
 	var zero tokenResponse
 
@@ -1800,7 +1813,7 @@ func (s *RefreshService) postRefreshGrant(
 		return zero, fmt.Errorf("new refresh request: %w", err)
 	}
 
-	doer, err := upstreamHTTPDoer(noRedirectClient(s.policy.PooledClient()), s.tunnels, client.TunneledMcpServerID)
+	doer, err := upstreamHTTPDoer(noRedirectClient(s.policy.PooledClient()), s.tunnels, client.TunneledMcpServerID, headers)
 	if err != nil {
 		return zero, newTokenRefreshError("the tunnel transport for this Authorization Server is unavailable", fmt.Errorf("%w: %w", errRefreshTunnelTransport, err), refreshRemedyRetry)
 	}

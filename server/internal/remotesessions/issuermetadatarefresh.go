@@ -32,6 +32,7 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oauthwire"
 	"github.com/speakeasy-api/gram/server/internal/oops"
+	"github.com/speakeasy-api/gram/server/internal/remotesessions/clientsecrets"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/remotesessionmetrics"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
 	"github.com/speakeasy-api/gram/server/internal/urn"
@@ -181,6 +182,8 @@ func lastIssuerMetadataVisit(use IssuerMetadataUse) (bool, time.Time) {
 
 // IssuerMetadataRefresher keeps RFC 8414 issuer metadata fresh by refreshing an issuer when a session flow uses it.
 type IssuerMetadataRefresher struct {
+	// secrets opens the static headers an issuer requires.
+	secrets      *clientsecrets.Secrets
 	logger       *slog.Logger
 	db           *pgxpool.Pool
 	policy       *guardian.Policy
@@ -202,8 +205,9 @@ type IssuerMetadataRefresher struct {
 }
 
 // NewIssuerMetadataRefresher wires the on-use refresh. Two replicas may refresh one issuer at once; the row lock and timestamp compare in apply keep the writes consistent, so the duplicate costs one fetch.
-func NewIssuerMetadataRefresher(logger *slog.Logger, meterProvider metric.MeterProvider, db *pgxpool.Pool, policy *guardian.Policy, tunnels *tunnelrouting.HTTPClient, auditLogger *audit.Logger) *IssuerMetadataRefresher {
+func NewIssuerMetadataRefresher(logger *slog.Logger, meterProvider metric.MeterProvider, db *pgxpool.Pool, policy *guardian.Policy, tunnels *tunnelrouting.HTTPClient, auditLogger *audit.Logger, secrets *clientsecrets.Secrets) *IssuerMetadataRefresher {
 	return &IssuerMetadataRefresher{
+		secrets:      secrets,
 		logger:       logger.With(attr.SlogComponent("remotesessions_issuer_metadata_refresh")),
 		db:           db,
 		policy:       policy,
@@ -426,7 +430,11 @@ func (r *IssuerMetadataRefresher) reproject(ctx context.Context, existing repo.R
 func (r *IssuerMetadataRefresher) refresh(ctx context.Context, existing repo.RemoteSessionIssuer, reason remotesessionmetrics.IssuerMetadataRefreshReason) (remotesessionmetrics.IssuerMetadataRefreshOutcome, error) {
 	logger := r.logger.With(attr.SlogRemoteSessionIssuerID(existing.ID.String()), attr.SlogOAuthIssuer(existing.Issuer), attr.SlogOAuthIssuerMetadataRefreshReason(reason))
 
-	params, _, err := refreshIssuerMetadata(ctx, r.logger, r.policy, r.jwksResolver, r.tunnels, existing)
+	headers, err := directIssuerHeaders(ctx, r.db, r.secrets, existing.ID, existing.TunneledMcpServerID)
+	if err != nil {
+		return r.record(ctx, existing.Issuer, reason, remotesessionmetrics.IssuerMetadataRefreshOutcomeTransientFailure), err
+	}
+	params, _, err := refreshIssuerMetadata(ctx, r.logger, r.policy, r.jwksResolver, r.tunnels, existing, headers)
 	if err != nil {
 		msg, _ := discoveryFailureMessage(err)
 		retryURL := discoveryRetryURL(err)
@@ -664,13 +672,15 @@ func (r *IssuerMetadataRefresher) apply(ctx context.Context, logger *slog.Logger
 	return success, nil
 }
 
-// issuerViewChanged ignores write and JWKS-cache freshness timestamps. A
-// refresh can move those without changing issuer configuration or capabilities.
+// issuerViewChanged ignores write and JWKS-cache freshness timestamps and the
+// last read error. A refresh can move those without changing issuer
+// configuration or capabilities.
 func issuerViewChanged(before, after *types.RemoteSessionIssuer) bool {
 	b, a := *before, *after
 	b.UpdatedAt, a.UpdatedAt = "", ""
 	b.JwksFetchedAt, a.JwksFetchedAt = nil, nil
 	b.JwksCacheExpiresAt, a.JwksCacheExpiresAt = nil, nil
+	b.MetadataLastError, a.MetadataLastError = nil, nil
 	return !reflect.DeepEqual(b, a)
 }
 

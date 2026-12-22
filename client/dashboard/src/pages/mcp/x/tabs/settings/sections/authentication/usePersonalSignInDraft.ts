@@ -1,7 +1,9 @@
+import { useIssuerStaticHeaders } from "@/pages/authorization-servers/IssuerStaticHeaders";
 import { useIsPlatformAdmin } from "@/contexts/Auth";
 import { useFetcher } from "@/contexts/Fetcher";
 import { useProjectSlugForRequests, useSdkClient } from "@/contexts/Sdk";
 import {
+  directRegistrationIssuerId,
   proxyRegisterOutboundClient,
   registrationProvenance,
 } from "@/lib/proxyRegisterOutboundClient";
@@ -18,12 +20,13 @@ import {
 } from "@/lib/sources";
 import {
   detectAuthorizationServer,
+  discoverIssuerDraft,
   issuerFormFromDraft,
 } from "@/pages/sources/remote-mcp/detectAuthorizationServer";
 import type { RemoteSessionIssuerDraft } from "@gram/client/models/components/remotesessionissuerdraft.js";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateAllRemoteSessionIssuers } from "@gram/client/react-query/remoteSessionIssuers.js";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   availableClientTypes,
   type ClientType,
@@ -72,6 +75,14 @@ export type PersonalSignInDraft = {
 };
 
 type PersonalSignInFieldsState = {
+  staticHeaderFields: ReactNode;
+  discoveryRetry: {
+    issuer: string;
+    pending: boolean;
+    failed: boolean;
+    disabled: boolean;
+    run: () => void;
+  } | null;
   source: PersonalSignInSource;
   setSource: (source: PersonalSignInSource) => void;
   signIns: ReturnType<typeof useSignInChoices>;
@@ -170,15 +181,41 @@ export function usePersonalSignInDraft({
   const detectedIssuerId =
     detection.data?.kind === "existing" ? detection.data.issuer.id : "";
   const effectiveIssuerId = issuerId || detectedIssuerId;
-  // Never from a result being refreshed: another sheet may have added that
-  // authorization server since it was read.
-  const pendingIssuer: RemoteSessionIssuerDraft | undefined =
-    source === "scratch" &&
-    !issuerId &&
-    !detection.isFetching &&
+  const detectedUrl =
     detection.data?.kind === "new"
-      ? detection.data.draft
-      : undefined;
+      ? detection.data.draft.issuer
+      : detection.data?.kind === "unavailable"
+        ? detection.data.advertisedIssuer
+        : undefined;
+  // Temporary credentials belong to this form, never to the shared detection query.
+  const retry = useMutation({
+    gcTime: 0,
+    mutationFn: ({
+      url,
+      staticHeaders,
+    }: {
+      url: string;
+      staticHeaders?: Record<string, string>;
+    }) => discoverIssuerDraft(sdk, url, staticHeaders),
+  });
+  const headers = useIssuerStaticHeaders({
+    savedUrl: detectedUrl,
+    // Discovery was refused, so headers are the next thing to try.
+    expanded: detection.data?.kind === "unavailable",
+    onEdit: retry.reset,
+  });
+  const editingDetected =
+    source === "scratch" && !issuerId && !detection.isFetching;
+  const retried = retry.variables?.url === detectedUrl ? retry.data : undefined;
+  const draft =
+    retried?.kind === "new" && headers.changed
+      ? retried.draft
+      : !headers.changed && detection.data?.kind === "new"
+        ? detection.data.draft
+        : undefined;
+  const pendingIssuer: RemoteSessionIssuerDraft | undefined = editingDetected
+    ? draft
+    : undefined;
 
   const issuerQuery = useRemoteSessionIssuer(
     { id: effectiveIssuerId },
@@ -221,6 +258,8 @@ export function usePersonalSignInDraft({
       : (clientTypes[0] ?? "manual");
 
   const clearForm = () => {
+    retry.reset();
+    headers.reset();
     setClientId("");
     setClientSecret("");
     setAuthMethod("");
@@ -262,6 +301,8 @@ export function usePersonalSignInDraft({
       !issuerId && detection.isFetching
         ? "Checking which Authorization Server this server uses."
         : "Choose the Authorization Server people sign in with.";
+  } else if (pendingIssuer && !headers.valid) {
+    problem = "Complete or remove the static headers.";
   } else if (clientType === "manual" && !clientId.trim()) {
     problem = "Enter the client ID.";
   }
@@ -331,13 +372,17 @@ export function usePersonalSignInDraft({
     let target = issuer;
     if (!target && pendingIssuer) {
       target = await sdk.remoteSessionIssuers.create({
-        createRemoteSessionIssuerForm: issuerFormFromDraft(
-          pendingIssuer,
-          readableServiceNameFromUrl(pendingIssuer.issuer) ??
-            (deriveRemoteSessionIssuerNameFromUrl(pendingIssuer.issuer) ||
-              "mcp"),
-        ),
+        createRemoteSessionIssuerRequestBody: {
+          staticHeaders: headers.value,
+          ...issuerFormFromDraft(
+            pendingIssuer,
+            readableServiceNameFromUrl(pendingIssuer.issuer) ??
+              (deriveRemoteSessionIssuerNameFromUrl(pendingIssuer.issuer) ||
+                "mcp"),
+          ),
+        },
       });
+      headers.reset();
       // A retry after a later step fails uses the server just added. It
       // stays if a later step fails: it is reusable, and the next attempt
       // preselects it.
@@ -358,6 +403,7 @@ export function usePersonalSignInDraft({
     }
     if (clientType === "dcr") {
       const registered = await proxyRegisterOutboundClient(authedFetch, {
+        remoteSessionIssuerId: directRegistrationIssuerId(target),
         registrationEndpoint: target.registrationEndpoint ?? "",
         // RFC 7591 §2: scope is a space-separated string at registration.
         scope: scope.length > 0 ? scope.join(" ") : undefined,
@@ -394,6 +440,22 @@ export function usePersonalSignInDraft({
     signature,
     create,
     fields: {
+      staticHeaderFields:
+        editingDetected && detectedUrl ? headers.fields : null,
+      discoveryRetry:
+        editingDetected && detectedUrl && !pendingIssuer
+          ? {
+              issuer: detectedUrl,
+              pending: retry.isPending,
+              failed: retried?.kind === "unavailable" || retry.isError,
+              disabled: !headers.valid || !headers.changed || retry.isPending,
+              run: () =>
+                retry.mutate({
+                  url: detectedUrl,
+                  staticHeaders: headers.value,
+                }),
+            }
+          : null,
       source,
       setSource: (next) => {
         if (next === source) return;
@@ -452,13 +514,12 @@ export function usePersonalSignInDraft({
                     detection.data.issuer.issuer,
                   inUse: effectiveIssuerId === detection.data.issuer.id,
                 }
-              : detection.data?.kind === "new"
+              : draft
                 ? {
                     state: "new",
-                    issuer: detection.data.draft.issuer,
+                    issuer: draft.issuer,
                     serviceName:
-                      readableServiceNameFromUrl(detection.data.draft.issuer) ??
-                      detection.data.draft.issuer,
+                      readableServiceNameFromUrl(draft.issuer) ?? draft.issuer,
                     // In use until someone picks another: still so once this
                     // form has added it, and while detection is refreshed.
                     inUse: !issuerId || issuerId === addedIssuerId,

@@ -43,14 +43,17 @@ type keySetRouter interface {
 	keySetRoute() string
 }
 
-// upstreamHTTPDoer picks the transport from the issuer's persisted binding.
-func upstreamHTTPDoer(direct httpDoer, tunnels *tunnelrouting.HTTPClient, tunneledMcpServerID uuid.NullUUID) (httpDoer, error) {
+// upstreamHTTPDoer picks the transport from the issuer's persisted binding and
+// adds the issuer's static headers to direct requests. headers is required so
+// that no call to a saved issuer can leave them out by accident; pass the zero
+// value only when there is no saved issuer.
+func upstreamHTTPDoer(direct httpDoer, tunnels *tunnelrouting.HTTPClient, tunneledMcpServerID uuid.NullUUID, headers issuerHeaders) (httpDoer, error) {
 	tunnel, err := issuerTunnelTransport(tunnels, tunneledMcpServerID)
 	if err != nil {
 		return nil, err
 	}
 	if tunnel == nil {
-		return direct, nil
+		return headers.wrap(direct)
 	}
 	return tunnel, nil
 }

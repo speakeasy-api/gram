@@ -714,12 +714,17 @@ func (c *IdentityCommit) register(ctx context.Context, reg Registration) (Regist
 			return reg, fmt.Errorf("check client secret key before registration: %w", err)
 		}
 	}
-	response, err := RegisterDynamicClient(ctx, c.committer.policy, c.committer.tunnels, c.committer.origins.ForClient(callbackBaseURL), ProxyRegisterRequest{
+	headers, err := directIssuerHeaders(ctx, c.committer.db, c.committer.secrets, c.provider.ID, c.provider.TunneledMcpServerID)
+	if err != nil {
+		return reg, fmt.Errorf("load registration headers: %w", err)
+	}
+	response, err := registerDynamicClient(ctx, c.committer.policy, c.committer.tunnels, c.committer.origins.ForClient(callbackBaseURL), ProxyRegisterRequest{
+		RemoteSessionIssuerID:   nil,
 		RegistrationEndpoint:    endpoint,
 		TunneledMcpServerID:     conv.PtrEmpty(tunnelBindingID(c.provider.TunneledMcpServerID)),
 		Scope:                   conv.PtrEmpty(strings.Join(c.registrationScope(policy), " ")),
 		TokenEndpointAuthMethod: policy.TokenEndpointAuthMethod,
-	}, c.committer.telemetry)
+	}, c.committer.telemetry, headers)
 	if err != nil {
 		// The caller going away is not a registration outcome.
 		if errors.Is(err, context.Canceled) {

@@ -402,11 +402,15 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 		return zero, ErrIssuerHasNoRegistrationEndpoint
 	}
 
+	headers, err := directIssuerHeaders(ctx, conn, r.secrets, current.RemoteSessionIssuerID, row.IssuerTunneledMcpServerID)
+	if err != nil {
+		return zero, fmt.Errorf("load registration headers: %w", err)
+	}
 	if params.ConfirmUpstreamRejection {
 		if err := revalidateRotationSnapshot(ctx, q, row); err != nil {
 			return zero, err
 		}
-		recognized, err := r.upstreamRecognizesClient(ctx, conn, row)
+		recognized, err := r.upstreamRecognizesClient(ctx, conn, row, headers)
 		if err != nil {
 			return zero, fmt.Errorf("probe issuer for client registration: %w", err)
 		}
@@ -447,12 +451,13 @@ func (r *ClientRotator) Rotate(ctx context.Context, params RotateClientRegistrat
 	// the rotator's own system path: it re-registers a client an administrator
 	// already authorized, at the endpoint the issuer row already carries, so
 	// it does not widen who can create a tunnel binding.
-	registered, err := RegisterDynamicClient(ctx, r.policy, r.tunnels, r.origins.ForClient(current.CallbackBaseUrl), ProxyRegisterRequest{
+	registered, err := registerDynamicClient(ctx, r.policy, r.tunnels, r.origins.ForClient(current.CallbackBaseUrl), ProxyRegisterRequest{
+		RemoteSessionIssuerID:   nil,
 		RegistrationEndpoint:    endpoint,
 		Scope:                   conv.PtrEmpty(strings.Join(rotationRegistrationScope(row, params.RegistrationScope), " ")),
 		TokenEndpointAuthMethod: conv.PtrEmpty(current.TokenEndpointAuthMethod.String),
 		TunneledMcpServerID:     conv.PtrEmpty(tunnelBindingID(row.IssuerTunneledMcpServerID)),
-	}, r.registrationTelemetry)
+	}, r.registrationTelemetry, headers)
 	if err != nil {
 		return zero, fmt.Errorf("re-register client with issuer: %w", err)
 	}
@@ -686,7 +691,7 @@ func (r *ClientRotator) awaitRotation(ctx context.Context, clientID uuid.UUID, s
 // already gone, leaving the client reconnecting with the dead client_id until
 // its next rejection; so an issuer having a bad minute neither rotates nor
 // exonerates the client.
-func (r *ClientRotator) upstreamRecognizesClient(ctx context.Context, db repo.DBTX, row repo.GetRemoteSessionClientForRotationRow) (bool, error) {
+func (r *ClientRotator) upstreamRecognizesClient(ctx context.Context, db repo.DBTX, row repo.GetRemoteSessionClientForRotationRow, headers issuerHeaders) (bool, error) {
 	client := row.RemoteSessionClient
 	tokenEndpoint := row.IssuerTokenEndpoint.String
 	if tokenEndpoint == "" {
@@ -729,7 +734,7 @@ func (r *ClientRotator) upstreamRecognizesClient(ctx context.Context, db repo.DB
 	if err != nil {
 		return false, fmt.Errorf("build probe request: %w", err)
 	}
-	doer, err := upstreamHTTPDoer(noRedirectClient(r.policy.Client()), r.tunnels, row.IssuerTunneledMcpServerID)
+	doer, err := upstreamHTTPDoer(noRedirectClient(r.policy.Client()), r.tunnels, row.IssuerTunneledMcpServerID, headers)
 	if err != nil {
 		return false, fmt.Errorf("select probe transport: %w", err)
 	}

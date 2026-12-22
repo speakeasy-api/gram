@@ -419,7 +419,7 @@ trackedFiles:
   src/models/components/enrollorganizationencryptionrequestbody.ts: {}
   src/models/components/extendtrialrequestbody.ts: {}
   src/models/components/externalcredentialsummary.ts: {}
-  src/models/components/fetchissuermetadatarequestbody.ts: {}
+  src/models/components/fetchglobalissuermetadatarequestbody.ts: {}
   src/models/components/finalizeorganizationencryptionrequestbody.ts: {}
   src/models/components/gcpiamcredential.ts: {}
   src/models/components/getregistrypromotioncandidaterequestbody.ts: {}

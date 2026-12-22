@@ -780,7 +780,7 @@ remoteSessionClients.unlinkEMA | session+project, key(producer)+project | Requir
 remoteSessionClients.updateRemoteSessionClient | session+project, key(producer)+project | RequireOrgAdminMutation, project:write
 remoteSessionIssuers.createRemoteSessionIssuer | session+project, key(producer)+project | project:write
 remoteSessionIssuers.deleteRemoteSessionIssuer | session+project, key(producer)+project | project:write
-remoteSessionIssuers.fetchRemoteSessionIssuerMetadata | session+project, key(producer)+project | none
+remoteSessionIssuers.fetchRemoteSessionIssuerMetadata | session+project, key(producer)+project | project:write
 remoteSessionIssuers.getRemoteSessionIssuer | session+project, key(producer)+project | project:read
 remoteSessionIssuers.getRemoteSessionIssuerDuplicatePreflight | session+project, key(producer)+project | project:read
 remoteSessionIssuers.listRemoteSessionIssuers | session+project, key(producer)+project | project:read

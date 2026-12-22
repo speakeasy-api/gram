@@ -2361,16 +2361,6 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the Client is misconfigured").LogError(ctx, logger), oauthui.ReasonSignInSetup))
 	}
 
-	// The exchange rides the issuer's binding as it stands now, like every other
-	// back-channel call. Nothing snapshots the transport at redirect time: only
-	// a platform admin can move a binding, so a change landing mid-flow is an
-	// operator repointing the issuer, and the route this exchange takes is
-	// whichever one they chose.
-	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, clientRow.TunneledMcpServerID)
-	if err != nil {
-		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
-		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the Authorization Server's tunnel transport is unavailable").LogError(ctx, logger), oauthui.ReasonInternal))
-	}
 	audience := conv.FromPGTextOrEmpty[string](client.Audience)
 	assertionIssuer := state.AssertionIssuer
 	if authMethod == TokenEndpointAuthMethodPrivateKeyJWT && assertionIssuer == "" {
@@ -2395,6 +2385,22 @@ func (m *ChallengeManager) CompleteRemoteLogin(r *http.Request) (_ RemoteLoginRe
 	if err := m.tokens.RequireUsable(ctx, nil, conv.ToPGTextEmpty(sessionOrganization)); err != nil {
 		t.Refuse(ctx, mcpconnectionattempts.CodeTransientFailure)
 		return none, oops.E(oops.CodeUnavailable, err, "the session's tokens cannot be stored right now; try signing in again shortly").LogError(ctx, logger)
+	}
+	headers, err := directIssuerHeaders(ctx, m.db, m.secrets, client.RemoteSessionIssuerID, clientRow.TunneledMcpServerID)
+	if err != nil {
+		t.Refuse(ctx, mcpconnectionattempts.CodeTransientFailure)
+		return none, oops.E(oops.CodeUnavailable, err, "Could not load Authorization Server headers.").LogError(ctx, logger)
+	}
+
+	// The exchange rides the issuer's binding as it stands now, like every other
+	// back-channel call. Nothing snapshots the transport at redirect time: only
+	// a platform admin can move a binding, so a change landing mid-flow is an
+	// operator repointing the issuer, and the route this exchange takes is
+	// whichever one they chose.
+	doer, err := upstreamHTTPDoer(noRedirectClient(m.policy.PooledClient()), m.tunnels, clientRow.TunneledMcpServerID, headers)
+	if err != nil {
+		t.Refuse(ctx, mcpconnectionattempts.CodeInternalError)
+		return none, fmt.Errorf("complete remote login: %w", oops.WithBrowserReason(oops.E(oops.CodeUnauthorized, err, "the Authorization Server's tunnel transport is unavailable").LogError(ctx, logger), oauthui.ReasonInternal))
 	}
 	tok, err := m.exchangeCode(ctx, doer, state, TokenEndpointClientAuth{
 		Method:                authMethod,
@@ -3225,6 +3231,10 @@ func (m *ChallengeManager) identityFromExchange(ctx context.Context, logger *slo
 		logIdentityFailure(ctx, logger, "session stored without identity", fmt.Errorf("load issuer for identity capture: %w", err), attr.SlogRemoteSessionClientID(clientRowID.String()))
 		return nil, nil, noAccess
 	}
+	directKeys := directKeySetClient{
+		db: m.db, secrets: m.secrets, policy: m.policy,
+		issuerID: issuer.RemoteSessionIssuerID,
+	}
 	var selected *UpstreamIdentity
 	// An issuer with no published key set cannot have its tokens verified;
 	// that is a configuration state, not an event worth a warning per grant.
@@ -3234,7 +3244,7 @@ func (m *ChallengeManager) identityFromExchange(ctx context.Context, logger *slo
 		// back to direct egress would read a key set from whatever answers on
 		// the public internet at the same URL, so this stores no identity
 		// rather than trusting one the tunnel never vouched for.
-		transport, terr := issuerTunnelTransport(m.tunnels, issuer.TunneledMcpServerID)
+		transport, terr := directKeys.transport(m.tunnels, issuer.TunneledMcpServerID)
 		if terr != nil {
 			logIdentityFailure(ctx, logger, "id token not verified; key set transport unavailable", terr, attr.SlogRemoteSessionClientID(clientRowID.String()))
 			return nil, nil, noAccess
@@ -3267,6 +3277,7 @@ func (m *ChallengeManager) identityFromExchange(ctx context.Context, logger *slo
 		}
 	}
 	target := enrichmentTargetFromClient(issuer, organizationID, m.secrets)
+	target.directKeys = directKeys
 	target.resource = resource
 	interfaces := map[string]interfaceRecord{}
 	if selected == nil {

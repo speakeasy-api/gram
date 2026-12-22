@@ -1602,51 +1602,99 @@ describe("AddCredentialSheet", () => {
       ).toBeTruthy();
     });
 
-    it("adds it on save when the project does not have it yet", async () => {
-      mocks.clientPages = [];
-      advertise("https://auth.example.com");
-      mocks.getIssuer.mockRejectedValue(
-        Object.assign(new Error("not found"), { statusCode: 404 }),
-      );
-      mocks.fetchMetadata.mockResolvedValue({
-        issuer: "https://auth.example.com",
-        authorizationEndpoint: "https://auth.example.com/authorize",
-        tokenEndpoint: "https://auth.example.com/token",
-        clientIdMetadataDocumentSupported: true,
-      });
-      mocks.createIssuer.mockResolvedValue({
-        id: "added",
-        issuer: "https://auth.example.com",
-      });
-      mocks.createDocumentSignIn.mockResolvedValue({
-        id: "new-sign-in",
-        clientId: "https://app.example.com/cimd",
-        projectId: "project-1",
-      });
-      renderSheet();
-      choosePersonal();
+    it.each([false, true])(
+      "discovers with draft headers before saving (initial metadata denied: %s)",
+      async (denied) => {
+        mocks.clientPages = [];
+        advertise("https://auth.example.com");
+        mocks.getIssuer.mockRejectedValue(
+          Object.assign(new Error("not found"), { statusCode: 404 }),
+        );
+        if (denied)
+          mocks.fetchMetadata.mockRejectedValueOnce(new Error("Access denied"));
+        mocks.fetchMetadata.mockResolvedValue({
+          issuer: "https://auth.example.com",
+          authorizationEndpoint: "https://auth.example.com/authorize",
+          tokenEndpoint: "https://auth.example.com/token",
+          clientIdMetadataDocumentSupported: true,
+        });
+        mocks.createIssuer.mockResolvedValue({
+          id: "added",
+          issuer: "https://auth.example.com",
+        });
+        mocks.createDocumentSignIn.mockResolvedValue({
+          id: "new-sign-in",
+          clientId: "https://app.example.com/cimd",
+          projectId: "project-1",
+        });
+        renderSheet();
+        choosePersonal();
 
-      expect(
-        await screen.findByText(
-          /Example isn't set up yet, so it's added to Authorization Servers when you save/,
-        ),
-      ).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Add credential" }));
+        const advanced = await screen.findByRole("button", {
+          name: "Advanced",
+        });
+        // Refused discovery opens it; otherwise headers stay folded away.
+        expect(advanced.getAttribute("aria-expanded")).toBe(String(denied));
+        if (!denied) fireEvent.click(advanced);
+        for (const [name, value] of [
+          ["CF-Access-Client-Id", "service-id"],
+          ["CF-Access-Client-Secret", "service-secret"],
+        ] as const) {
+          fireEvent.click(screen.getByRole("button", { name: "Add header" }));
+          fireEvent.change(screen.getAllByLabelText("Header name").at(-1)!, {
+            target: { value: name },
+          });
+          fireEvent.change(screen.getByLabelText(`Value for ${name}`), {
+            target: { value },
+          });
+        }
+        expect(
+          screen.getByText(/To discover https:\/\/auth.example.com/),
+        ).toBeTruthy();
+        expect(mocks.fetchMetadata).toHaveBeenCalledOnce();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Discover with headers" }),
+        );
+        expect(
+          await screen.findByText(
+            /Example isn't set up yet, so it's added to Authorization Servers when you save/,
+          ),
+        ).toBeTruthy();
+        expect(mocks.fetchMetadata).toHaveBeenLastCalledWith(
+          {
+            fetchIssuerMetadataRequestBody: {
+              issuer: "https://auth.example.com",
+              staticHeaders: {
+                "CF-Access-Client-Id": "service-id",
+                "CF-Access-Client-Secret": "service-secret",
+              },
+            },
+          },
+          undefined,
+          undefined,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Add credential" }));
 
-      await waitFor(() => expect(mocks.createIssuer).toHaveBeenCalledOnce());
-      expect(
-        mocks.createIssuer.mock.calls[0]![0].createRemoteSessionIssuerForm,
-      ).toMatchObject({
-        issuer: "https://auth.example.com",
-        authorizationEndpoint: "https://auth.example.com/authorize",
-        tokenEndpoint: "https://auth.example.com/token",
-      });
-      await waitFor(() =>
-        expect(mocks.createDocumentSignIn).toHaveBeenCalledWith({
-          createCimdForm: { remoteSessionIssuerId: "added" },
-        }),
-      );
-    });
+        await waitFor(() => expect(mocks.createIssuer).toHaveBeenCalledOnce());
+        expect(
+          mocks.createIssuer.mock.calls[0]![0]
+            .createRemoteSessionIssuerRequestBody,
+        ).toMatchObject({
+          staticHeaders: {
+            "CF-Access-Client-Id": "service-id",
+            "CF-Access-Client-Secret": "service-secret",
+          },
+          issuer: "https://auth.example.com",
+          authorizationEndpoint: "https://auth.example.com/authorize",
+          tokenEndpoint: "https://auth.example.com/token",
+        });
+        await waitFor(() =>
+          expect(mocks.createDocumentSignIn).toHaveBeenCalledWith({
+            createCimdForm: { remoteSessionIssuerId: "added" },
+          }),
+        );
+      },
+    );
 
     it("refuses metadata that names a different issuer", async () => {
       mocks.clientPages = [];

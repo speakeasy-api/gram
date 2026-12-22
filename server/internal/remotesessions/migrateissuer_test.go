@@ -520,3 +520,59 @@ func TestGetIssuerMigratePreflight_RBACForbidden(t *testing.T) {
 	require.Error(t, err)
 	requireOopsCode(t, err, oops.CodeForbidden)
 }
+
+func TestMigrateIssuer_StaticHeaders(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	auth, ok := contextvalues.GetAuthContext(ctx)
+	require.True(t, ok)
+	payload := newIssuerPayload("mig-header-source")
+	payload.StaticHeaders = map[string]string{"X-Test": "source-secret"}
+	source, err := ti.service.CreateRemoteSessionIssuer(ctx, payload)
+	require.NoError(t, err)
+	target := seedOrgLevelRemoteIssuer(t, ctx, ti.conn, auth.ActiveOrganizationID, "mig-header-target").String()
+	preflight := migratePreflightPayload(source.ID, target)
+	result, err := ti.service.GetIssuerMigratePreflight(ctx, preflight)
+	require.NoError(t, err)
+	require.False(t, result.CanMigrate)
+	require.Equal(t, []string{"static_headers"}, mismatchedFields(result.EndpointMismatches))
+	require.Equal(t, "[redacted]", *result.EndpointMismatches[0].SourceValue)
+	require.Nil(t, result.EndpointMismatches[0].TargetValue)
+
+	setTarget := func(value string) {
+		t.Helper()
+		_, err := ti.service.UpdateIssuer(ctx, &orgissuersgen.UpdateIssuerPayload{ID: target, StaticHeaders: map[string]string{"x-test": value}})
+		require.NoError(t, err)
+	}
+	setTarget("source-secret")
+	result, err = ti.service.GetIssuerMigratePreflight(ctx, preflight)
+	require.NoError(t, err)
+	require.True(t, result.CanMigrate)
+
+	// Changing credentials after a clean preflight must block the actual move.
+	setTarget("target-secret")
+	_, err = ti.service.MigrateIssuer(ctx, migratePayload(source.ID, target))
+	requireOopsCode(t, err, oops.CodeConflict)
+	require.NotContains(t, err.Error(), "source-secret")
+	require.NotContains(t, err.Error(), "target-secret")
+	setTarget("source-secret")
+	_, err = ti.service.MigrateIssuer(ctx, migratePayload(source.ID, target))
+	require.NoError(t, err)
+}
+
+func TestMigrateToGlobalIssuer_StaticHeaders(t *testing.T) {
+	t.Parallel()
+	ctx, ti := newTestService(t)
+	payload := newIssuerPayload("mig-platform-header-source")
+	payload.StaticHeaders = map[string]string{"X-Test": "source-secret"}
+	source, err := ti.service.CreateRemoteSessionIssuer(ctx, payload)
+	require.NoError(t, err)
+	target := seedIssuerWithEndpoints(t, ctx, ti.conn, pgtype.Text{}, "mig-platform-header-target", payload.Issuer, *payload.AuthorizationEndpoint, *payload.TokenEndpoint).String()
+	admin := withAdmin(t, ctx)
+	result, err := ti.service.GetGlobalIssuerMigratePreflight(admin, platformPreflightPayload(source.ID, target))
+	require.NoError(t, err)
+	require.False(t, result.CanMigrate)
+	require.Equal(t, []string{"static_headers"}, mismatchedFields(result.EndpointMismatches))
+	_, err = ti.service.MigrateToGlobalIssuer(admin, platformMigratePayload(source.ID, target))
+	requireOopsCode(t, err, oops.CodeConflict)
+}

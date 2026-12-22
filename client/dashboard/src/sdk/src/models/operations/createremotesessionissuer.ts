@@ -5,10 +5,10 @@
 import * as z from "zod/v4-mini";
 import { remap as remap$ } from "../../lib/primitives.js";
 import {
-  CreateRemoteSessionIssuerForm,
-  CreateRemoteSessionIssuerForm$Outbound,
-  CreateRemoteSessionIssuerForm$outboundSchema,
-} from "../components/createremotesessionissuerform.js";
+  CreateRemoteSessionIssuerRequestBody,
+  CreateRemoteSessionIssuerRequestBody$Outbound,
+  CreateRemoteSessionIssuerRequestBody$outboundSchema,
+} from "../components/createremotesessionissuerrequestbody.js";
 
 export type CreateRemoteSessionIssuerSecurityOption1 = {
   projectSlugHeaderGramProject: string;
@@ -38,7 +38,7 @@ export type CreateRemoteSessionIssuerRequest = {
    * project header
    */
   gramProject?: string | undefined;
-  createRemoteSessionIssuerForm: CreateRemoteSessionIssuerForm;
+  createRemoteSessionIssuerRequestBody: CreateRemoteSessionIssuerRequestBody;
 };
 
 /** @internal */
@@ -153,7 +153,8 @@ export type CreateRemoteSessionIssuerRequest$Outbound = {
   "Gram-Session"?: string | undefined;
   "Gram-Key"?: string | undefined;
   "Gram-Project"?: string | undefined;
-  CreateRemoteSessionIssuerForm: CreateRemoteSessionIssuerForm$Outbound;
+  CreateRemoteSessionIssuerRequestBody:
+    CreateRemoteSessionIssuerRequestBody$Outbound;
 };
 
 /** @internal */
@@ -165,14 +166,16 @@ export const CreateRemoteSessionIssuerRequest$outboundSchema: z.ZodMiniType<
     gramSession: z.optional(z.string()),
     gramKey: z.optional(z.string()),
     gramProject: z.optional(z.string()),
-    createRemoteSessionIssuerForm: CreateRemoteSessionIssuerForm$outboundSchema,
+    createRemoteSessionIssuerRequestBody:
+      CreateRemoteSessionIssuerRequestBody$outboundSchema,
   }),
   z.transform((v) => {
     return remap$(v, {
       gramSession: "Gram-Session",
       gramKey: "Gram-Key",
       gramProject: "Gram-Project",
-      createRemoteSessionIssuerForm: "CreateRemoteSessionIssuerForm",
+      createRemoteSessionIssuerRequestBody:
+        "CreateRemoteSessionIssuerRequestBody",
     });
   }),
 );

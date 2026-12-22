@@ -98,15 +98,20 @@ func (s *Service) FetchRemoteSessionIssuerMetadata(ctx context.Context, payload 
 		return nil, oops.C(oops.CodeUnauthorized)
 	}
 
-	// No project:read/write check: this handler never reads or writes any
-	// project-owned data, it only fetches and reflects back the caller-supplied
-	// issuer's own public RFC 8414 discovery document (nothing persisted, see
-	// the doc comment above). There is no project resource here to gate.
+	// Public discovery reads no project data. Sending operator-supplied
+	// secrets requires the same scope as configuring them.
 	logger := s.logger.With(attr.SlogProjectID(authCtx.ProjectID.String()))
 
-	// Only surrounding operator-entered whitespace is a supported input convenience.
-	// Paths, escaping, case, ports, and trailing slashes are issuer identity.
-	issuerURL := strings.TrimSpace(payload.Issuer)
+	if len(payload.StaticHeaders) > 0 {
+		if err := s.authz.Require(ctx, authz.Project(authz.ProjectIDOf(*authCtx.ProjectID)).Write()); err != nil {
+			return nil, err
+		}
+	}
+	return s.fetchIssuerDraft(ctx, logger, payload.Issuer, payload.StaticHeaders)
+}
+
+func (s *Service) fetchIssuerDraft(ctx context.Context, logger *slog.Logger, rawIssuer string, values map[string]string) (*types.RemoteSessionIssuerDraft, error) {
+	issuerURL := strings.TrimSpace(rawIssuer)
 	if issuerURL == "" {
 		return nil, oops.E(oops.CodeBadRequest, nil, "issuer is required").LogError(ctx, logger)
 	}
@@ -115,10 +120,21 @@ func (s *Service) FetchRemoteSessionIssuerMetadata(ctx context.Context, payload 
 		return nil, oops.E(oops.CodeBadRequest, nil, "invalid issuer url").LogError(ctx, logger)
 	}
 
+	var client httpDoer
+	if len(values) > 0 {
+		headers, err := newIssuerHeaders(issuerURL, values)
+		if err != nil {
+			return nil, oops.E(oops.CodeBadRequest, err, "%s", err.Error()).LogWarn(ctx, logger)
+		}
+		client, err = headers.wrap(wellknown.IssuerDiscoveryHTTPClient(s.policy, wellknown.MergedIssuerDiscoveryMode))
+		if err != nil {
+			return nil, oops.E(oops.CodeUnexpected, err, "prepare Authorization Server discovery").LogError(ctx, logger)
+		}
+	}
 	discovered, err := wellknown.IssuerDiscoverer{
 		Caller: issuerDraftDiscovery,
 		Mode:   wellknown.MergedIssuerDiscoveryMode,
-		Client: nil,
+		Client: client,
 		Policy: s.policy,
 		Logger: logger,
 	}.Discover(ctx, issuerURL)
@@ -174,7 +190,11 @@ func (s *Service) RefreshRemoteSessionIssuerMetadata(ctx context.Context, payloa
 		return nil, oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 	}
 
-	params, warnings, err := refreshIssuerMetadata(ctx, logger, s.policy, s.jwksResolver, s.tunnels, existing)
+	headers, err := directIssuerHeaders(ctx, s.db, s.secrets, existing.ID, existing.TunneledMcpServerID)
+	if err != nil {
+		return nil, issuerHeadersError(ctx, logger, err, "load issuer headers")
+	}
+	params, warnings, err := refreshIssuerMetadata(ctx, logger, s.policy, s.jwksResolver, s.tunnels, existing, headers)
 	if err != nil {
 		return nil, s.recordIssuerDiscoveryFailure(ctx, logger, existing, err)
 	}
@@ -357,10 +377,13 @@ func (s *Service) CreateRemoteSessionIssuer(ctx context.Context, payload *gen.Cr
 		MetadataLastError:                          "",
 		MetadataLastErrorUrl:                       "",
 	}
+	if err := validateIssuerStaticHeaders(params.Issuer, tunnelID.Valid, payload.StaticHeaders); err != nil {
+		return nil, err
+	}
 	if err := s.preflightCreateDiscoverySlug(ctx, logger, &params); err != nil {
 		return nil, err
 	}
-	s.recordCreateDiscovery(ctx, logger, tunnelID, &params, time.Now())
+	s.recordCreateDiscovery(ctx, logger, tunnelID, &params, time.Now(), payload.StaticHeaders)
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -376,6 +399,11 @@ func (s *Service) CreateRemoteSessionIssuer(ctx context.Context, payload *gen.Cr
 			return nil, oops.E(oops.CodeConflict, err, "an issuer with this slug already exists").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "create Authorization Server").LogError(ctx, logger)
+	}
+
+	view := mv.BuildRemoteSessionIssuerView(issuer)
+	if err := s.saveIssuerStaticHeaders(ctx, dbtx, issuer, payload.StaticHeaders, view); err != nil {
+		return nil, err
 	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerCreate(ctx, dbtx, audit.LogRemoteSessionIssuerCreateEvent{
@@ -396,7 +424,7 @@ func (s *Service) CreateRemoteSessionIssuer(ctx context.Context, payload *gen.Cr
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	return mv.BuildRemoteSessionIssuerView(issuer), nil
+	return view, nil
 }
 
 // resolveIssuerByPrecedence picks the single issuer a project should use out of
@@ -540,7 +568,12 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 		return nil, oops.E(oops.CodeUnexpected, err, "get Authorization Server").LogError(ctx, logger)
 	}
 
-	beforeView := mv.BuildRemoteSessionIssuerView(existing)
+	// Read names under the issuer lock before changing the URL: the header
+	// query intentionally excludes credentials bound to a different URL.
+	beforeView, err := issuerViewWithHeaderNames(ctx, txRepo, existing)
+	if err != nil {
+		return nil, err
+	}
 
 	updated, err := txRepo.UpdateRemoteSessionIssuer(ctx, repo.UpdateRemoteSessionIssuerParams{
 		Slug:                                conv.PtrToPGText(payload.Slug),
@@ -597,6 +630,9 @@ func (s *Service) UpdateRemoteSessionIssuer(ctx context.Context, payload *gen.Up
 	}
 
 	afterView := mv.BuildRemoteSessionIssuerView(updated)
+	if err := s.updateIssuerStaticHeaders(ctx, dbtx, updated, payload.StaticHeaders, beforeView, afterView); err != nil {
+		return nil, err
+	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerUpdate(ctx, dbtx, audit.LogRemoteSessionIssuerUpdateEvent{
 		OrganizationID:         authCtx.ActiveOrganizationID,
@@ -771,7 +807,7 @@ func (s *Service) GetRemoteSessionIssuer(ctx context.Context, payload *gen.GetRe
 		}
 	}
 
-	return mv.BuildRemoteSessionIssuerView(issuer), nil
+	return issuerViewWithHeaderNames(ctx, repo.New(s.db), issuer)
 }
 
 // GetRemoteSessionIssuerDuplicatePreflight reports the issuers this project can
@@ -1056,4 +1092,119 @@ func issuerBindingConfigurationChanged(before, after repo.RemoteSessionIssuer) b
 		before.UserinfoEndpoint.String != after.UserinfoEndpoint.String ||
 		before.IntrospectionEndpoint.String != after.IntrospectionEndpoint.String ||
 		before.TunneledMcpServerID != after.TunneledMcpServerID
+}
+
+func validateIssuerStaticHeaders(issuerURL string, tunneled bool, values map[string]string) error {
+	if len(values) == 0 {
+		return nil
+	}
+	if tunneled {
+		return oops.E(oops.CodeBadRequest, nil, "Static headers cannot be used with an MCP tunnel.")
+	}
+	if _, err := newIssuerHeaders(issuerURL, values); err != nil {
+		return oops.E(oops.CodeBadRequest, err, "%s", err.Error())
+	}
+	return nil
+}
+
+// issuerViewWithHeaderNames is for authorized detail reads and audit snapshots.
+// List responses omit the names to avoid a lookup per issuer. Never decrypt here.
+func issuerViewWithHeaderNames(ctx context.Context, q *repo.Queries, issuer repo.RemoteSessionIssuer) (*types.RemoteSessionIssuer, error) {
+	view := mv.BuildRemoteSessionIssuerView(issuer)
+	if issuer.OrganizationID.Valid || issuer.ProjectID.Valid {
+		if err := populateIssuerHeaderNames(ctx, q, issuer.ID, view); err != nil {
+			return nil, err
+		}
+	}
+	return view, nil
+}
+
+func populateIssuerHeaderNames(ctx context.Context, q *repo.Queries, id uuid.UUID, view *types.RemoteSessionIssuer) error {
+	rows, err := q.ListIssuerHeaders(ctx, id)
+	if err != nil {
+		return oops.E(oops.CodeUnexpected, err, "list Authorization Server header names")
+	}
+	view.StaticHeaderNames = nil
+	for _, row := range rows {
+		view.StaticHeaderNames = append(view.StaticHeaderNames, row.Name)
+	}
+	return nil
+}
+
+// The issuer write, header replacement and audit entry share a transaction.
+// The caller validates the patch before discovery or any credential write.
+func (s *Service) saveIssuerStaticHeaders(ctx context.Context, tx pgx.Tx, issuer repo.RemoteSessionIssuer, values map[string]string, view *types.RemoteSessionIssuer) error {
+	if values == nil {
+		return nil
+	}
+	if !issuer.OrganizationID.Valid && !issuer.ProjectID.Valid {
+		return oops.E(oops.CodeBadRequest, nil, "Platform Authorization Servers do not support static headers.")
+	}
+	if len(values) > 0 {
+		if problem := issuerHostProblem(issuer.Issuer, savedIssuerEndpoints(issuer)); problem != "" {
+			return oops.E(oops.CodeBadRequest, nil, "%s", problem)
+		}
+	}
+	organizationID, err := lifecycleOrganization(ctx, repo.New(tx), issuer.OrganizationID.String, issuer.ProjectID.UUID)
+	if err != nil {
+		return err
+	}
+	if err := replaceIssuerHeaders(ctx, tx, s.secrets, organizationID, issuer.ID, issuer.Issuer, values); err != nil {
+		return issuerHeadersError(ctx, s.logger, err, "save Authorization Server headers")
+	}
+	return populateIssuerHeaderNames(ctx, repo.New(tx), issuer.ID, view)
+}
+
+// A saved credential must not follow an issuer URL or transport change. A
+// caller can clear the headers or supply fresh values for the new URL.
+func (s *Service) updateIssuerStaticHeaders(ctx context.Context, tx pgx.Tx, updated repo.RemoteSessionIssuer, values map[string]string, before, after *types.RemoteSessionIssuer) error {
+	if values == nil {
+		if len(before.StaticHeaderNames) > 0 && (before.Issuer != updated.Issuer || updated.TunneledMcpServerID.Valid) {
+			return oops.E(oops.CodeConflict, nil, "Clear or replace the static headers before changing the issuer URL. Clear them before binding an MCP tunnel.")
+		}
+		if len(before.StaticHeaderNames) > 0 {
+			if problem := issuerHostProblem(updated.Issuer, savedIssuerEndpoints(updated)); problem != "" {
+				return oops.E(oops.CodeBadRequest, nil, "%s", problem)
+			}
+		}
+		after.StaticHeaderNames = before.StaticHeaderNames
+		return nil
+	}
+	values, err := s.keepSavedIssuerHeaders(ctx, tx, updated.ID, values)
+	if err != nil {
+		return err
+	}
+	if err := validateIssuerStaticHeaders(updated.Issuer, updated.TunneledMcpServerID.Valid, values); err != nil {
+		return err
+	}
+	return s.saveIssuerStaticHeaders(ctx, tx, updated, values, after)
+}
+
+// keepSavedIssuerHeaders fills each empty value with the one saved under that
+// name, so one header can change without entering the others again. Saved
+// values load only for the issuer URL they were saved with, so none follows
+// the issuer to a new URL.
+func (s *Service) keepSavedIssuerHeaders(ctx context.Context, tx pgx.Tx, issuerID uuid.UUID, values map[string]string) (map[string]string, error) {
+	keepsAny := false
+	for _, value := range values {
+		keepsAny = keepsAny || value == ""
+	}
+	if !keepsAny {
+		return values, nil
+	}
+	saved, err := loadIssuerHeaders(ctx, tx, s.secrets, issuerID)
+	if err != nil {
+		return nil, issuerHeadersError(ctx, s.logger, err, "load saved Authorization Server headers")
+	}
+	filled := make(map[string]string, len(values))
+	for name, value := range values {
+		if value == "" {
+			value = saved.values.Get(name)
+		}
+		if value == "" {
+			return nil, oops.E(oops.CodeBadRequest, nil, "Enter a value for every static header that has none saved for this issuer URL.")
+		}
+		filled[name] = value
+	}
+	return filled, nil
 }

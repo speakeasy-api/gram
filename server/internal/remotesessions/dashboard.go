@@ -114,7 +114,7 @@ func (s *Service) CommitServerIdentityConfiguration(ctx context.Context, payload
 		return nil, identityOopsError(err, "check identity configuration").LogError(ctx, logger)
 	}
 	if plan.Provider.create != nil {
-		s.recordCreateDiscovery(ctx, logger, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, plan.Provider.create, time.Now())
+		s.recordCreateDiscovery(ctx, logger, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, plan.Provider.create, time.Now(), nil)
 	}
 	reg, err := commit.Register(ctx)
 	if err != nil {

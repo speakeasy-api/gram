@@ -145,17 +145,28 @@ func discoveryFailureMessage(err error) (msg string, transient bool) {
 //
 // logger receives the discovery probe records, which name only the issuer
 // host; it must not already carry the full issuer URL.
-func refreshIssuerMetadata(ctx context.Context, logger *slog.Logger, policy *guardian.Policy, resolver *jwks.Resolver, tunnels *tunnelrouting.HTTPClient, issuer repo.RemoteSessionIssuer) (repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams, []string, error) {
+func refreshIssuerMetadata(ctx context.Context, logger *slog.Logger, policy *guardian.Policy, resolver *jwks.Resolver, tunnels *tunnelrouting.HTTPClient, issuer repo.RemoteSessionIssuer, headers issuerHeaders) (repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams, []string, error) {
 	var zero repo.UpdateRemoteSessionIssuerDiscoveredMetadataParams
 
-	tunnel, err := issuerTunnelTransport(tunnels, issuer.TunneledMcpServerID)
+	transport, err := issuerTunnelTransport(tunnels, issuer.TunneledMcpServerID)
 	if err != nil {
 		return zero, nil, fmt.Errorf("discover issuer metadata: %w", wellknown.NewIssuerDiscoveryError(issuer.Issuer, wellknown.MergedIssuerDiscoveryMode, fmt.Errorf("select issuer discovery transport: %w", err)))
+	}
+	keyTransport := transport
+	if transport == nil && len(headers.values) > 0 {
+		keyTransport, err = issuerJWKSClient(policy.Client(), headers)
+		if err != nil {
+			return zero, nil, err
+		}
+		transport, err = headers.wrap(wellknown.IssuerDiscoveryHTTPClient(policy, wellknown.MergedIssuerDiscoveryMode))
+		if err != nil {
+			return zero, nil, err
+		}
 	}
 	discovered, err := wellknown.IssuerDiscoverer{
 		Caller: issuerRefreshDiscovery,
 		Mode:   wellknown.MergedIssuerDiscoveryMode,
-		Client: tunnel,
+		Client: transport,
 		Policy: policy,
 		Logger: logger,
 	}.Discover(ctx, issuer.Issuer)
@@ -172,6 +183,11 @@ func refreshIssuerMetadata(ctx context.Context, logger *slog.Logger, policy *gua
 	if err := vetDiscoveredDocument(doc, issuer.Issuer); err != nil {
 		return zero, nil, err
 	}
+	if len(headers.values) > 0 {
+		if problem := issuerHostProblem(issuer.Issuer, discoveredIssuerEndpoints(doc)); problem != "" {
+			return zero, nil, &wellknown.UntrustedIssuerDocumentError{Reason: problem}
+		}
+	}
 
 	// Persist only evidence read during this discovery. Metadata stores the
 	// merged document, not the individual candidates or member provenance.
@@ -183,7 +199,7 @@ func refreshIssuerMetadata(ctx context.Context, logger *slog.Logger, policy *gua
 	// advertised it. An issuer inside a customer network publishes its
 	// jwks_uri there too, and a direct fetch of it would fail every refresh
 	// and stamp a last-error on a provider that is working.
-	keySet, err := refreshIssuerKeySet(ctx, resolver, tunnel, doc.JwksURI, issuer)
+	keySet, err := refreshIssuerKeySet(ctx, resolver, keyTransport, doc.JwksURI, issuer)
 	if err != nil {
 		return zero, nil, err
 	}
@@ -198,7 +214,7 @@ type refreshedIssuerKeySet struct {
 	etag      string
 }
 
-func refreshIssuerKeySet(ctx context.Context, resolver *jwks.Resolver, tunnel httpDoer, jwksURI string, issuer repo.RemoteSessionIssuer) (refreshedIssuerKeySet, error) {
+func refreshIssuerKeySet(ctx context.Context, resolver *jwks.Resolver, transport httpDoer, jwksURI string, issuer repo.RemoteSessionIssuer) (refreshedIssuerKeySet, error) {
 	var zero refreshedIssuerKeySet
 	if jwksURI == "" {
 		return zero, nil
@@ -208,8 +224,8 @@ func refreshIssuerKeySet(ctx context.Context, resolver *jwks.Resolver, tunnel ht
 	if err != nil {
 		return zero, &wellknown.UntrustedIssuerDocumentError{Reason: fmt.Sprintf("metadata document advertises an invalid jwks_uri: %v", err)}
 	}
-	if tunnel != nil {
-		source = source.WithTransport(tunnel)
+	if transport != nil {
+		source = source.WithTransport(transport)
 	}
 
 	cache := jwks.CacheState{Document: nil, ETag: "", ExpiresAt: time.Time{}, RefreshedAt: time.Time{}, LastErrorAt: time.Time{}, LastError: "", Revision: ""}

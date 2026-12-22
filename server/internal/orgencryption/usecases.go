@@ -19,7 +19,8 @@ const (
 
 	// UseCaseOAuthClientSecrets is the use case for the client secrets of
 	// outbound session clients, the OAuth clients Speakeasy uses for outbound
-	// sign-in. Every organization is in org_kms for it: see AlwaysOrgKMS.
+	// sign-in, and for the static header values of their authorization
+	// servers. Every organization is in org_kms for it: see AlwaysOrgKMS.
 	// Global clients, which belong to no organization, keep their secret
 	// under the platform key outside this use case.
 	UseCaseOAuthClientSecrets UseCase = "oauth-client-secrets" //nolint:gosec // G101: a use case name, not a credential

@@ -102,9 +102,11 @@ async function $do(
     return [parsed, { status: "invalid" }];
   }
   const payload = parsed.value;
-  const body = encodeJSON("body", payload.CreateRemoteSessionIssuerForm, {
-    explode: true,
-  });
+  const body = encodeJSON(
+    "body",
+    payload.CreateRemoteSessionIssuerRequestBody,
+    { explode: true },
+  );
 
   const path = pathToFunc("/rpc/remoteSessionIssuers.create")();
 

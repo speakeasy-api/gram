@@ -59,6 +59,28 @@ describe("proxyRegisterOutboundClient", () => {
     });
   });
 
+  it("selects the saved project issuer without sending its secrets", async () => {
+    const authedFetch: AuthedFetch = vi.fn(async () =>
+      jsonResponse({ client_id: "abc" }),
+    );
+    const registrationEndpoint = "https://idp.example/register";
+    await proxyRegisterOutboundClient(authedFetch, {
+      registrationEndpoint,
+      remoteSessionIssuerId: "issuer-1",
+      projectSlug: "project-one",
+    });
+
+    const [, init] = vi.mocked(authedFetch).mock.calls[0]!;
+    if (typeof init.body !== "string") {
+      throw new Error("expected a JSON request body");
+    }
+    expect(JSON.parse(init.body)).toEqual({
+      registration_endpoint: registrationEndpoint,
+      remote_session_issuer_id: "issuer-1",
+    });
+    expect(init.headers).toMatchObject({ "gram-project": "project-one" });
+  });
+
   it("forwards the issuer tunnel binding for registration", async () => {
     const authedFetch: AuthedFetch = vi.fn(async () =>
       jsonResponse({ client_id: "abc" }),
@@ -66,6 +88,7 @@ describe("proxyRegisterOutboundClient", () => {
 
     await proxyRegisterOutboundClient(authedFetch, {
       registrationEndpoint: "https://idp.example/register",
+      remoteSessionIssuerId: "issuer-1",
       tunneledMcpServerId: "019c001e-b43d-7000-8000-000000000001",
       projectSlug: "private-network",
     });
@@ -76,7 +99,8 @@ describe("proxyRegisterOutboundClient", () => {
     if (typeof init.body !== "string") {
       throw new Error("expected a JSON request body");
     }
-    expect(JSON.parse(init.body)).toMatchObject({
+    expect(JSON.parse(init.body)).toEqual({
+      registration_endpoint: "https://idp.example/register",
       tunneled_mcp_server_id: "019c001e-b43d-7000-8000-000000000001",
     });
     expect(init.headers).toMatchObject({

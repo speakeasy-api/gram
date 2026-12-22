@@ -21,7 +21,6 @@ import (
 	"github.com/speakeasy-api/gram/server/internal/issuerurl"
 	"github.com/speakeasy-api/gram/server/internal/mv"
 	"github.com/speakeasy-api/gram/server/internal/o11y"
-	"github.com/speakeasy-api/gram/server/internal/oauth/wellknown"
 	"github.com/speakeasy-api/gram/server/internal/oops"
 	projectsrepo "github.com/speakeasy-api/gram/server/internal/projects/repo"
 	"github.com/speakeasy-api/gram/server/internal/remotesessions/repo"
@@ -170,10 +169,13 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orgissuersgen.Creat
 		MetadataLastError:                          "",
 		MetadataLastErrorUrl:                       "",
 	}
+	if err := validateIssuerStaticHeaders(params.Issuer, tunnelID.Valid, payload.StaticHeaders); err != nil {
+		return nil, err
+	}
 	if err := s.preflightCreateDiscoverySlug(ctx, logger, &params); err != nil {
 		return nil, err
 	}
-	s.recordCreateDiscovery(ctx, logger, tunnelID, &params, time.Now())
+	s.recordCreateDiscovery(ctx, logger, tunnelID, &params, time.Now(), payload.StaticHeaders)
 
 	dbtx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -189,6 +191,11 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orgissuersgen.Creat
 			return nil, oops.E(oops.CodeConflict, err, "an issuer with this slug already exists").LogError(ctx, logger)
 		}
 		return nil, oops.E(oops.CodeUnexpected, err, "create organization admin Authorization Server").LogError(ctx, logger)
+	}
+
+	view := mv.BuildRemoteSessionIssuerView(issuer)
+	if err := s.saveIssuerStaticHeaders(ctx, dbtx, issuer, payload.StaticHeaders, view); err != nil {
+		return nil, err
 	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerCreate(ctx, dbtx, audit.LogRemoteSessionIssuerCreateEvent{
@@ -209,7 +216,7 @@ func (s *Service) CreateIssuer(ctx context.Context, payload *orgissuersgen.Creat
 		return nil, oops.E(oops.CodeUnexpected, err, "commit transaction").LogError(ctx, logger)
 	}
 
-	return mv.BuildRemoteSessionIssuerView(issuer), nil
+	return view, nil
 }
 
 // ListIssuers lists every remote_session_issuer in the caller's
@@ -299,7 +306,10 @@ func (s *Service) GetIssuer(ctx context.Context, payload *orgissuersgen.GetIssue
 		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 
-	view := mv.BuildRemoteSessionIssuerView(issuer)
+	view, err := issuerViewWithHeaderNames(ctx, repo.New(s.db), issuer)
+	if err != nil {
+		return nil, err
+	}
 	if vendor, err := NormalizeVendorIssuer(issuer.Issuer); err == nil {
 		view.EmaProviders, err = s.emaProvidersView(ctx, logger, repo.New(s.db), authCtx.ActiveOrganizationID, vendor)
 		if err != nil {
@@ -572,7 +582,12 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 		}
 	}
 
-	beforeView := mv.BuildRemoteSessionIssuerView(existing)
+	// Read names under the issuer lock before changing the URL: the header
+	// query intentionally excludes credentials bound to a different URL.
+	beforeView, err := issuerViewWithHeaderNames(ctx, txRepo, existing)
+	if err != nil {
+		return nil, err
+	}
 
 	updated, err := txRepo.UpdateOrganizationRemoteSessionIssuer(ctx, repo.UpdateOrganizationRemoteSessionIssuerParams{
 		Slug:                                conv.PtrToPGText(payload.Slug),
@@ -642,6 +657,9 @@ func (s *Service) UpdateIssuer(ctx context.Context, payload *orgissuersgen.Updat
 	}
 
 	afterView := mv.BuildRemoteSessionIssuerView(updated)
+	if err := s.updateIssuerStaticHeaders(ctx, dbtx, updated, payload.StaticHeaders, beforeView, afterView); err != nil {
+		return nil, err
+	}
 
 	if err := s.auditLogger.LogRemoteSessionIssuerUpdate(ctx, dbtx, audit.LogRemoteSessionIssuerUpdateEvent{
 		OrganizationID:         authCtx.ActiveOrganizationID,
@@ -683,36 +701,11 @@ func (s *Service) FetchIssuerMetadata(ctx context.Context, payload *orgissuersge
 
 	logger := s.logger.With(attr.SlogOrganizationID(authCtx.ActiveOrganizationID))
 
-	// Unlike the project tier, which leaves its stateless fetch ungated because
-	// there is no project resource to gate, this one is gated: every other
-	// method on this service requires org:admin, and the surface it feeds — the
-	// org-admin create sheet — is behind that scope already. Gating costs
-	// nothing here and keeps the service's authorization uniform.
 	if err := s.authz.Require(ctx, authz.Org(authz.OrgIDFrom(authCtx.ActiveOrganizationID)).Admin()); err != nil {
 		return nil, err
 	}
 
-	issuerURL := strings.TrimSpace(payload.Issuer)
-	if issuerURL == "" {
-		return nil, oops.E(oops.CodeBadRequest, nil, "issuer is required").LogError(ctx, logger)
-	}
-
-	if !urls.IsAbsoluteHTTP(issuerURL) {
-		return nil, oops.E(oops.CodeBadRequest, nil, "invalid issuer url").LogError(ctx, logger)
-	}
-
-	discovered, err := wellknown.IssuerDiscoverer{
-		Caller: issuerDraftDiscovery,
-		Mode:   wellknown.MergedIssuerDiscoveryMode,
-		Client: nil,
-		Policy: s.policy,
-		Logger: logger,
-	}.Discover(ctx, issuerURL)
-	if err != nil {
-		return nil, mapDiscoveryError(ctx, logger, err, oops.CodeBadRequest)
-	}
-
-	return buildIssuerDraft(discovered.Document, issuerURL, discovered.Warnings), nil
+	return s.fetchIssuerDraft(ctx, logger, payload.Issuer, payload.StaticHeaders)
 }
 
 // RefreshIssuerMetadata re-reads an existing issuer's RFC 8414 metadata
@@ -760,7 +753,11 @@ func (s *Service) RefreshIssuerMetadata(ctx context.Context, payload *orgissuers
 		return nil, oops.E(oops.CodeUnexpected, err, "get organization admin Authorization Server").LogError(ctx, logger)
 	}
 
-	params, warnings, err := refreshIssuerMetadata(ctx, logger, s.policy, s.jwksResolver, s.tunnels, existing)
+	headers, err := directIssuerHeaders(ctx, s.db, s.secrets, existing.ID, existing.TunneledMcpServerID)
+	if err != nil {
+		return nil, issuerHeadersError(ctx, logger, err, "load issuer headers")
+	}
+	params, warnings, err := refreshIssuerMetadata(ctx, logger, s.policy, s.jwksResolver, s.tunnels, existing, headers)
 	if err != nil {
 		return nil, s.recordIssuerDiscoveryFailure(ctx, logger, existing, err)
 	}
@@ -1216,9 +1213,9 @@ func (s *Service) GetIssuerMigratePreflight(ctx context.Context, payload *orgiss
 		return nil, err
 	}
 
-	preflight, err := buildMigratePreflight(ctx, r, source, target)
+	preflight, err := s.buildMigratePreflight(ctx, s.db, source, target)
 	if err != nil {
-		return nil, oops.E(oops.CodeUnexpected, err, "build Authorization Server migrate preflight").LogError(ctx, logger)
+		return nil, issuerHeadersError(ctx, logger, err, "build Authorization Server migrate preflight")
 	}
 
 	return &orgissuersgen.OrganizationIssuerMigratePreflight{
@@ -1300,7 +1297,7 @@ func (s *Service) MigrateIssuer(ctx context.Context, payload *orgissuersgen.Migr
 		return nil, err
 	}
 
-	clientsMigrated, err := runIssuerMigration(ctx, txRepo, logger, source, target)
+	clientsMigrated, err := s.runIssuerMigration(ctx, dbtx, logger, source, target)
 	if err != nil {
 		return nil, err
 	}

@@ -289,6 +289,10 @@ func (s *Service) prepareIdentityChaining(ctx context.Context, in PreparationInp
 		if err := s.secrets.RequireUsable(ctx, tx, clientsecrets.OwnerOf(conv.ToPGText(b.OrganizationID), conv.ToNullUUID(b.ProjectID))); err != nil {
 			return nil, oops.E(oops.CodeUnavailable, err, "the client secret could not be stored right now; try again shortly")
 		}
+		headers, err := directIssuerHeaders(ctx, tx, s.secrets, issuer.ID, issuer.TunneledMcpServerID)
+		if err != nil {
+			return nil, oops.E(oops.CodeUnavailable, err, "load registration headers")
+		}
 		// Only mutate the returned binding once the request can be persisted.
 		before := b
 		if changed {
@@ -312,7 +316,7 @@ func (s *Service) prepareIdentityChaining(ctx context.Context, in PreparationInp
 		// The authorized durable claim owns completion. Do not reauthorize after
 		// submission: losing permission then must not discard returned credentials
 		// or make an externally completed registration replayable.
-		return s.finishPreparationDCR(ctx, conn, in, b, issuer, method)
+		return s.finishPreparationDCR(ctx, conn, in, b, issuer, method, headers)
 	}
 	// Explicit selection is never inferred from interactive attachments or grants.
 	if in.Mechanism == PreparationMechanismDCR {

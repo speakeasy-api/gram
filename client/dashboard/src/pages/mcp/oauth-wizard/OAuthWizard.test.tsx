@@ -624,7 +624,7 @@ describe("OAuthWizard — happy proxy create", () => {
     // Discovery succeeded with a document that omits the lists; entered scopes are kept.
     expect(
       mocks.createRemoteSessionIssuer.mock.calls[0]![0].request
-        .createRemoteSessionIssuerForm,
+        .createRemoteSessionIssuerRequestBody,
     ).toMatchObject({
       scopesSupported: ["read", "write"],
       grantTypesSupported: [],
@@ -700,7 +700,7 @@ describe("OAuthWizard — proxy create without discovery", () => {
     });
     const form =
       mocks.createRemoteSessionIssuer.mock.calls[0]![0].request
-        .createRemoteSessionIssuerForm;
+        .createRemoteSessionIssuerRequestBody;
     expect(form).toMatchObject({
       scopesSupported: ["read"],
       grantTypesSupported: ["authorization_code", "refresh_token"],

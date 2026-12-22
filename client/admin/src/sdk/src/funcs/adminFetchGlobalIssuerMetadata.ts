@@ -12,9 +12,9 @@ import { safeParse } from "../lib/schemas.js";
 import { RequestOptions } from "../lib/sdks.js";
 import { pathToFunc } from "../lib/url.js";
 import {
-  FetchIssuerMetadataRequestBody,
-  FetchIssuerMetadataRequestBody$outboundSchema,
-} from "../models/components/fetchissuermetadatarequestbody.js";
+  FetchGlobalIssuerMetadataRequestBody,
+  FetchGlobalIssuerMetadataRequestBody$outboundSchema,
+} from "../models/components/fetchglobalissuermetadatarequestbody.js";
 import {
   RemoteSessionIssuerDraft,
   RemoteSessionIssuerDraft$inboundSchema,
@@ -44,7 +44,7 @@ import { Result } from "../types/fp.js";
  */
 export function adminFetchGlobalIssuerMetadata(
   client: GramCore,
-  request: FetchIssuerMetadataRequestBody,
+  request: FetchGlobalIssuerMetadataRequestBody,
   options?: RequestOptions,
 ): APIPromise<
   Result<
@@ -69,7 +69,7 @@ export function adminFetchGlobalIssuerMetadata(
 
 async function $do(
   client: GramCore,
-  request: FetchIssuerMetadataRequestBody,
+  request: FetchGlobalIssuerMetadataRequestBody,
   options?: RequestOptions,
 ): Promise<
   [
@@ -90,7 +90,8 @@ async function $do(
 > {
   const parsed = safeParse(
     request,
-    (value) => z.parse(FetchIssuerMetadataRequestBody$outboundSchema, value),
+    (value) =>
+      z.parse(FetchGlobalIssuerMetadataRequestBody$outboundSchema, value),
     "Input validation failed",
   );
   if (!parsed.ok) {

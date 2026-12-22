@@ -127,6 +127,10 @@ export type CreateIssuerRequestBody = {
    */
   slug: string;
   /**
+   * Static secret headers sent only to this Authorization Server's HTTPS origin. Values are encrypted and never returned.
+   */
+  staticHeaders?: { [k: string]: string } | undefined;
+  /**
    * The Authorization Server's token endpoint.
    */
   tokenEndpoint?: string | undefined;
@@ -176,6 +180,7 @@ export type CreateIssuerRequestBody$Outbound = {
   scopes_supported?: Array<string> | undefined;
   service_documentation?: string | undefined;
   slug: string;
+  static_headers?: { [k: string]: string } | undefined;
   token_endpoint?: string | undefined;
   token_endpoint_auth_methods_supported?: Array<string> | undefined;
   tunneled_mcp_server_id?: string | undefined;
@@ -218,6 +223,7 @@ export const CreateIssuerRequestBody$outboundSchema: z.ZodMiniType<
     scopesSupported: z.optional(z.array(z.string())),
     serviceDocumentation: z.optional(z.string()),
     slug: z.string(),
+    staticHeaders: z.optional(z.record(z.string(), z.string())),
     tokenEndpoint: z.optional(z.string()),
     tokenEndpointAuthMethodsSupported: z.optional(z.array(z.string())),
     tunneledMcpServerId: z.optional(z.string()),
@@ -254,6 +260,7 @@ export const CreateIssuerRequestBody$outboundSchema: z.ZodMiniType<
       scopeOverride: "scope_override",
       scopesSupported: "scopes_supported",
       serviceDocumentation: "service_documentation",
+      staticHeaders: "static_headers",
       tokenEndpoint: "token_endpoint",
       tokenEndpointAuthMethodsSupported:
         "token_endpoint_auth_methods_supported",

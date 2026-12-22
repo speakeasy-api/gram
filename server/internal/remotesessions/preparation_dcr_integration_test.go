@@ -631,3 +631,29 @@ func TestPreparationDCRIntegration_KeyOutageClaimsNothing(t *testing.T) {
 	require.NotEqual(t, "in_progress", status.State)
 	assertPreparationInteractiveUntouched(t, ctx, ti, interactive, in.UserSessionIssuerID)
 }
+
+func TestPreparationDCRIntegration_HeaderFailureAllowsRetry(t *testing.T) {
+	t.Parallel()
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		posts.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"client_id":"retry-client","client_secret":"retry-secret","token_endpoint_auth_method":"client_secret_basic","grant_types":["urn:ietf:params:oauth:grant-type:jwt-bearer"]}`))
+	}))
+	t.Cleanup(server.Close)
+	ctx, ti, in, _ := preparationDCRFixture(t, server.URL)
+	q := repo.New(ti.conn)
+	require.NoError(t, q.InsertIssuerHeader(ctx, repo.InsertIssuerHeaderParams{
+		RemoteSessionIssuerID: in.RemoteSessionIssuerID, IssuerUrl: "https://idp.example.com",
+		Name: "X-Test", ValueOrgEncrypted: "invalid-ciphertext",
+	}))
+	_, err := ti.service.PrepareIdentityChaining(ctx, in)
+	require.Error(t, err)
+	require.Zero(t, posts.Load())
+	require.NoError(t, q.DeleteIssuerHeaders(ctx, in.RemoteSessionIssuerID))
+	ready, err := restartPreparationService(t, ti).PrepareIdentityChaining(ctx, in)
+	require.NoError(t, err)
+	require.Equal(t, "ready", ready.State)
+	require.EqualValues(t, 1, posts.Load())
+}

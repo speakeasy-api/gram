@@ -332,7 +332,7 @@ func TestPreparationDCRRequestsOnlyAdvertisedGrants(t *testing.T) {
 				_, _ = w.Write([]byte(`{"client_id":"resource-client","client_secret":"test-secret","grant_types":["urn:ietf:params:oauth:grant-type:jwt-bearer"]}`))
 			}))
 			t.Cleanup(server.Close)
-			_, state := newPreparationDCRTestService(t, policy).submitPreparationDCRWithTunnel(t.Context(), PreparationInput{}, server.URL, "client_secret_basic", tc.grants, tc.responseTypes, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
+			_, state := newPreparationDCRTestService(t, policy).submitPreparationDCRWithTunnel(t.Context(), PreparationInput{}, server.URL, "client_secret_basic", tc.grants, tc.responseTypes, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, issuerHeaders{})
 			require.Equal(t, "ready", state)
 		})
 	}

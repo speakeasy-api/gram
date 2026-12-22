@@ -37,10 +37,13 @@ vi.mock("@/contexts/Sdk", () => ({
     organizationRemoteSessionClients: { duplicate: duplicateClient },
   }),
 }));
-vi.mock("@/lib/proxyRegisterOutboundClient", () => ({
-  proxyRegisterOutboundClient: (...args: unknown[]) => proxyRegister(...args),
-  registrationProvenance: () => ({}),
-}));
+vi.mock(
+  import("@/lib/proxyRegisterOutboundClient"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    proxyRegisterOutboundClient: (...args: unknown[]) => proxyRegister(...args),
+  }),
+);
 vi.mock("@gram/client/react-query/organizationRemoteSessionClient.js", () => ({
   useOrganizationRemoteSessionClient: ({ id }: { id: string }) => loadCopy(id),
 }));
@@ -116,6 +119,7 @@ function issuer(overrides: Partial<RemoteSessionIssuer> = {}) {
     id: "issuer-1",
     name: "Example IdP",
     projectId: "project-1",
+    organizationId: "org-1",
     ...overrides,
   } as RemoteSessionIssuer;
 }
@@ -201,6 +205,7 @@ describe("DuplicateClientFlow", () => {
       expect.anything(),
       expect.objectContaining({
         registrationEndpoint: "https://idp.example.com/register",
+        remoteSessionIssuerId: "issuer-1",
         scope: "read write",
         tokenEndpointAuthMethod: "client_secret_basic",
         projectSlug: "project-one",
@@ -214,6 +219,23 @@ describe("DuplicateClientFlow", () => {
         tokenEndpointAuthMethod: "client_secret_post",
       },
     });
+  });
+
+  it("registers against an organization issuer with its saved headers", async () => {
+    renderFlow(
+      source(),
+      issuer({
+        projectId: "",
+        registrationEndpoint: "https://idp.example.com/register",
+      }),
+    );
+    fireEvent.click(screen.getByText("Register a new client"));
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+
+    await waitFor(() => expect(duplicateClient).toHaveBeenCalled());
+    expect(proxyRegister.mock.calls[0]![1].remoteSessionIssuerId).toBe(
+      "issuer-1",
+    );
   });
 
   it("does not offer a new registration for a client metadata document client", () => {

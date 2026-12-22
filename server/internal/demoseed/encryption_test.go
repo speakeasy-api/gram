@@ -87,7 +87,7 @@ func countClientSecretsUnderPlatformKey(ctx context.Context, t *testing.T, db *p
 	return n
 }
 
-// The seed stores every OAuth value of the tenant under the organization's
+// The seed stores client secrets and session tokens under the organization's
 // key, which its first write creates, and value stores built afresh over the
 // same database open them. A reseed reuses the organization's key and data
 // keys.
@@ -99,7 +99,22 @@ func TestSeedStoresOAuthValuesUnderTheOrganizationKey(t *testing.T) {
 	require.NoError(t, err)
 	spec := DefaultSpec()
 
-	seedPostgresWith(ctx, t, db, spec, testEncryption(t, db, testenv.NewEncryptionClient(t)))
+	platform := testenv.NewEncryptionClient(t)
+	seedPostgresWith(ctx, t, db, spec, testEncryption(t, db, platform))
+	s := &seeder{spec: spec}
+	remote := remotesessionsrepo.New(db)
+	issuer, err := remote.GetRemoteSessionIssuerByIDProjectOwned(ctx, remotesessionsrepo.GetRemoteSessionIssuerByIDProjectOwnedParams{
+		ID:        s.det("ema-vendor-wiki"),
+		ProjectID: uuid.NullUUID{UUID: s.projectID(), Valid: true},
+	})
+	require.NoError(t, err)
+	headers, err := remote.ListIssuerHeaders(ctx, issuer.ID)
+	require.NoError(t, err)
+	require.Len(t, headers, 1)
+	require.Equal(t, issuer.Issuer, headers[0].IssuerUrl)
+	value, err := testEncryption(t, db, platform).ClientSecrets.OpenIssuerHeader(ctx, db, headers[0].OrganizationID, headers[0].ValueOrgEncrypted)
+	require.NoError(t, err)
+	require.Equal(t, "demo-workspace", value)
 
 	q := orgrepo.New(db)
 	config, err := q.GetOrganizationEncryptionConfig(ctx, spec.OrgID)

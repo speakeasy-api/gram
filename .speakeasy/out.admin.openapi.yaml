@@ -11398,7 +11398,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FetchIssuerMetadataRequestBody'
+              $ref: '#/components/schemas/FetchGlobalIssuerMetadataRequestBody'
         required: true
       responses:
         "200":
@@ -19387,7 +19387,7 @@ components:
         - name
         - created_at
         - updated_at
-    FetchIssuerMetadataRequestBody:
+    FetchGlobalIssuerMetadataRequestBody:
       type: object
       properties:
         issuer:
@@ -20063,6 +20063,9 @@ components:
           format: date-time
         ema_providers:
           $ref: '#/components/schemas/EMAProviderOrder'
+        endpoints_from_metadata:
+          type: boolean
+          description: Whether the endpoints come from the issuer's published metadata. When true, Speakeasy re-reads them automatically and replaces any other value. False when the metadata has not been read yet or could not be used, so the endpoints are the ones an operator entered.
         grant_types_supported:
           type: array
           items:
@@ -20104,6 +20107,9 @@ components:
           type: string
           description: Optional logo asset id; null when unset.
           format: uuid
+        metadata_last_error:
+          type: string
+          description: Why the issuer's metadata could not be read on the latest attempt. Null when that attempt succeeded or none was made.
         name:
           type: string
           description: Optional display name; null when unset.
@@ -20157,6 +20163,11 @@ components:
         slug:
           type: string
           description: Project-unique slug.
+        static_header_names:
+          type: array
+          items:
+            type: string
+          description: Names of the static headers configured for this Authorization Server. Returned on create, update and get; values are never returned.
         token_endpoint:
           type: string
           description: The Authorization Server's token endpoint.

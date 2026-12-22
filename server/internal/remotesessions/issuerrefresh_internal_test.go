@@ -29,7 +29,7 @@ func TestRefreshIssuerMetadataRequiresConfiguredTunnelTransport(t *testing.T) {
 	}
 	policy := guardian.NewDefaultPolicy(testenv.NewTracerProvider(t))
 
-	_, _, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, issuer)
+	_, _, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, issuer, issuerHeaders{})
 	require.ErrorContains(t, err, "select issuer discovery transport: tunnel transport is not configured")
 }
 

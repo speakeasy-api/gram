@@ -11,7 +11,7 @@ import { GramCore } from "../core.js";
 import { adminFetchGlobalIssuerMetadata } from "../funcs/adminFetchGlobalIssuerMetadata.js";
 import { combineSignals } from "../lib/primitives.js";
 import { RequestOptions } from "../lib/sdks.js";
-import { FetchIssuerMetadataRequestBody } from "../models/components/fetchissuermetadatarequestbody.js";
+import { FetchGlobalIssuerMetadataRequestBody } from "../models/components/fetchglobalissuermetadatarequestbody.js";
 import { RemoteSessionIssuerDraft } from "../models/components/remotesessionissuerdraft.js";
 import { GramError } from "../models/errors/gramerror.js";
 import {
@@ -29,7 +29,7 @@ import { useGramContext } from "./_context.js";
 import { MutationHookOptions } from "./_types.js";
 
 export type AdminFetchGlobalIssuerMetadataMutationVariables = {
-  request: FetchIssuerMetadataRequestBody;
+  request: FetchGlobalIssuerMetadataRequestBody;
   options?: RequestOptions;
 };
 

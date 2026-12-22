@@ -2018,8 +2018,16 @@ func unmarshalRemoteSessionIssuerResponseBodyToTypesRemoteSessionIssuer(v *Remot
 		AuthorizationResponseIssParameterSupported: v.AuthorizationResponseIssParameterSupported,
 		OmitScopeFallback:                          v.OmitScopeFallback,
 		ResourceIndicatorSupported:                 v.ResourceIndicatorSupported,
+		EndpointsFromMetadata:                      v.EndpointsFromMetadata,
+		MetadataLastError:                          v.MetadataLastError,
 		CreatedAt:                                  *v.CreatedAt,
 		UpdatedAt:                                  *v.UpdatedAt,
+	}
+	if v.StaticHeaderNames != nil {
+		res.StaticHeaderNames = make([]string, len(v.StaticHeaderNames))
+		for i, val := range v.StaticHeaderNames {
+			res.StaticHeaderNames[i] = val
+		}
 	}
 	if v.ScopesSupported != nil {
 		res.ScopesSupported = make([]string, len(v.ScopesSupported))

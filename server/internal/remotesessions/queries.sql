@@ -604,6 +604,42 @@ WHERE id = @id
   AND deleted IS FALSE
 RETURNING *;
 
+-- name: ListIssuerHeaders :many
+-- Callers resolve the authorized issuer before loading its headers. Never
+-- share credentials between issuer records, even if their URLs match.
+-- organization_id is whose key opens the values: a project issuer stored
+-- without its organization takes its project's.
+SELECT h.name, h.value_org_encrypted, h.issuer_url,
+       COALESCE(i.organization_id, p.organization_id, '')::text AS organization_id
+FROM remote_session_issuer_headers AS h
+JOIN remote_session_issuers AS i ON i.id = h.remote_session_issuer_id
+LEFT JOIN projects AS p ON p.id = i.project_id
+WHERE h.remote_session_issuer_id = @remote_session_issuer_id
+  AND i.deleted IS FALSE
+  AND i.issuer = h.issuer_url
+ORDER BY h.name;
+
+-- name: ListIssuerHeadersIncludingDeleted :many
+-- ListIssuerHeaders for upstream revocation only, which runs after the client
+-- or issuer it addresses may have been soft-deleted.
+SELECT h.name, h.value_org_encrypted, h.issuer_url,
+       COALESCE(i.organization_id, p.organization_id, '')::text AS organization_id
+FROM remote_session_issuer_headers AS h
+JOIN remote_session_issuers AS i ON i.id = h.remote_session_issuer_id
+LEFT JOIN projects AS p ON p.id = i.project_id
+WHERE h.remote_session_issuer_id = @remote_session_issuer_id
+  AND i.issuer = h.issuer_url
+ORDER BY h.name;
+
+-- name: DeleteIssuerHeaders :exec
+DELETE FROM remote_session_issuer_headers
+WHERE remote_session_issuer_id = @remote_session_issuer_id;
+
+-- name: InsertIssuerHeader :exec
+-- orgencryption:unfenced oauth-client-secrets is always in org_kms, so no transition moves under a write
+INSERT INTO remote_session_issuer_headers (remote_session_issuer_id, name, value_org_encrypted, issuer_url)
+VALUES (@remote_session_issuer_id, @name, @value_org_encrypted, @issuer_url);
+
 -- name: DeleteRemoteSessionIssuer :one
 WITH deleted_parent AS (
 UPDATE remote_session_issuers

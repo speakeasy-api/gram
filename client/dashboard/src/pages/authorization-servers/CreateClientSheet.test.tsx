@@ -134,6 +134,46 @@ afterEach(() => {
 });
 
 describe("CreateClientSheet", () => {
+  it("registers against a legacy project issuer without an organization ID", async () => {
+    renderSheet(
+      tunneledIssuer({
+        organizationId: "",
+        tunneledMcpServerId: undefined,
+        registrationEndpoint: "https://idp.example.com/register",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() =>
+      expect(proxyRegister).toHaveBeenCalledWith(
+        expect.any(Function),
+        expect.objectContaining({
+          remoteSessionIssuerId: "issuer-1",
+          projectSlug: "project-one",
+        }),
+      ),
+    );
+  });
+
+  it("registers against an organization issuer with its saved headers", async () => {
+    renderSheet(
+      tunneledIssuer({
+        projectId: "",
+        organizationId: "org-1",
+        tunneledMcpServerId: undefined,
+        registrationEndpoint: "https://idp.example.com/register",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() =>
+      expect(proxyRegister).toHaveBeenCalledWith(
+        expect.any(Function),
+        expect.objectContaining({ remoteSessionIssuerId: "issuer-1" }),
+      ),
+    );
+  });
+
   it("resolves the tunnel project synchronously before a platform admin submits DCR", async () => {
     isPlatformAdmin.mockReturnValue(true);
     renderSheet(tunneledIssuer());
@@ -145,6 +185,7 @@ describe("CreateClientSheet", () => {
       expect(proxyRegister).toHaveBeenCalledWith(
         expect.any(Function),
         expect.objectContaining({
+          remoteSessionIssuerId: undefined,
           tunneledMcpServerId: "tunnel-1",
           projectSlug: "project-one",
         }),

@@ -2907,6 +2907,16 @@ func (q *Queries) DeleteGlobalRemoteSessionIssuer(ctx context.Context, id uuid.U
 	return i, err
 }
 
+const deleteIssuerHeaders = `-- name: DeleteIssuerHeaders :exec
+DELETE FROM remote_session_issuer_headers
+WHERE remote_session_issuer_id = $1
+`
+
+func (q *Queries) DeleteIssuerHeaders(ctx context.Context, remoteSessionIssuerID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteIssuerHeaders, remoteSessionIssuerID)
+	return err
+}
+
 const deleteOrganizationRemoteSessionClient = `-- name: DeleteOrganizationRemoteSessionClient :one
 UPDATE remote_session_clients AS c
 SET deleted_at = clock_timestamp()
@@ -8641,6 +8651,29 @@ func (q *Queries) InsertEMAProvider(ctx context.Context, arg InsertEMAProviderPa
 	return err
 }
 
+const insertIssuerHeader = `-- name: InsertIssuerHeader :exec
+INSERT INTO remote_session_issuer_headers (remote_session_issuer_id, name, value_org_encrypted, issuer_url)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertIssuerHeaderParams struct {
+	RemoteSessionIssuerID uuid.UUID
+	Name                  string
+	ValueOrgEncrypted     string
+	IssuerUrl             string
+}
+
+// orgencryption:unfenced oauth-client-secrets is always in org_kms, so no transition moves under a write
+func (q *Queries) InsertIssuerHeader(ctx context.Context, arg InsertIssuerHeaderParams) error {
+	_, err := q.db.Exec(ctx, insertIssuerHeader,
+		arg.RemoteSessionIssuerID,
+		arg.Name,
+		arg.ValueOrgEncrypted,
+		arg.IssuerUrl,
+	)
+	return err
+}
+
 const insertTrustedDelegationObservationFixture = `-- name: InsertTrustedDelegationObservationFixture :exec
 INSERT INTO trusted_issuer_sessions (
     organization_id, remote_session_client_id, subject_urn, credential_config_hash,
@@ -10211,6 +10244,99 @@ func (q *Queries) ListIdentityReplacementTargets(ctx context.Context, arg ListId
 			&i.Name,
 			&i.Slug,
 			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIssuerHeaders = `-- name: ListIssuerHeaders :many
+SELECT h.name, h.value_org_encrypted, h.issuer_url,
+       COALESCE(i.organization_id, p.organization_id, '')::text AS organization_id
+FROM remote_session_issuer_headers AS h
+JOIN remote_session_issuers AS i ON i.id = h.remote_session_issuer_id
+LEFT JOIN projects AS p ON p.id = i.project_id
+WHERE h.remote_session_issuer_id = $1
+  AND i.deleted IS FALSE
+  AND i.issuer = h.issuer_url
+ORDER BY h.name
+`
+
+type ListIssuerHeadersRow struct {
+	Name              string
+	ValueOrgEncrypted string
+	IssuerUrl         string
+	OrganizationID    string
+}
+
+// Callers resolve the authorized issuer before loading its headers. Never
+// share credentials between issuer records, even if their URLs match.
+// organization_id is whose key opens the values: a project issuer stored
+// without its organization takes its project's.
+func (q *Queries) ListIssuerHeaders(ctx context.Context, remoteSessionIssuerID uuid.UUID) ([]ListIssuerHeadersRow, error) {
+	rows, err := q.db.Query(ctx, listIssuerHeaders, remoteSessionIssuerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIssuerHeadersRow
+	for rows.Next() {
+		var i ListIssuerHeadersRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.ValueOrgEncrypted,
+			&i.IssuerUrl,
+			&i.OrganizationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIssuerHeadersIncludingDeleted = `-- name: ListIssuerHeadersIncludingDeleted :many
+SELECT h.name, h.value_org_encrypted, h.issuer_url,
+       COALESCE(i.organization_id, p.organization_id, '')::text AS organization_id
+FROM remote_session_issuer_headers AS h
+JOIN remote_session_issuers AS i ON i.id = h.remote_session_issuer_id
+LEFT JOIN projects AS p ON p.id = i.project_id
+WHERE h.remote_session_issuer_id = $1
+  AND i.issuer = h.issuer_url
+ORDER BY h.name
+`
+
+type ListIssuerHeadersIncludingDeletedRow struct {
+	Name              string
+	ValueOrgEncrypted string
+	IssuerUrl         string
+	OrganizationID    string
+}
+
+// ListIssuerHeaders for upstream revocation only, which runs after the client
+// or issuer it addresses may have been soft-deleted.
+func (q *Queries) ListIssuerHeadersIncludingDeleted(ctx context.Context, remoteSessionIssuerID uuid.UUID) ([]ListIssuerHeadersIncludingDeletedRow, error) {
+	rows, err := q.db.Query(ctx, listIssuerHeadersIncludingDeleted, remoteSessionIssuerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIssuerHeadersIncludingDeletedRow
+	for rows.Next() {
+		var i ListIssuerHeadersIncludingDeletedRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.ValueOrgEncrypted,
+			&i.IssuerUrl,
+			&i.OrganizationID,
 		); err != nil {
 			return nil, err
 		}

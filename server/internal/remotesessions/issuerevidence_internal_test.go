@@ -33,7 +33,7 @@ func TestIssuerPartialRefreshRejectsIncompleteEvidence(t *testing.T) {
 		t.Run(storedIssuer, func(t *testing.T) {
 			t.Parallel()
 			issuer := repo.RemoteSessionIssuer{Issuer: upstream.URL, Metadata: []byte(`{"issuer":"` + storedIssuer + `","token_endpoint":"https://old.example.com/token","claims_supported":["email"],"authorization_grant_profiles_supported":["urn:ietf:params:oauth:grant-profile:id-jag"]}`)}
-			params, warnings, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, issuer)
+			params, warnings, err := refreshIssuerMetadata(t.Context(), testenv.NewLogger(t), policy, nil, nil, issuer, issuerHeaders{})
 			require.Error(t, err)
 			message, transient := discoveryFailureMessage(err)
 			require.True(t, transient)

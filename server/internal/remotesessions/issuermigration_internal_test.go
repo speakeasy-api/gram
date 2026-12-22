@@ -346,3 +346,20 @@ func TestIssuerURLsCanonicallyEqual_UnparseableIsOnlyEqualToItself(t *testing.T)
 	require.False(t, issuerURLsCanonicallyEqual("not a url", "https://idp.example.com"))
 	require.False(t, issuerURLsCanonicallyEqual("", "https://idp.example.com"))
 }
+
+func TestMigrationHeadersEqual(t *testing.T) {
+	t.Parallel()
+	headers := func(name, value string) issuerHeaders {
+		t.Helper()
+		h, err := newIssuerHeaders("https://idp.example.com", map[string]string{name: value})
+		require.NoError(t, err)
+		return h
+	}
+	source := headers("X-Test", "secret")
+	require.True(t, migrationHeadersEqual(source, headers("x-test", "secret")))
+	require.False(t, migrationHeadersEqual(source, headers("X-Test", "changed")))
+	require.False(t, migrationHeadersEqual(source, headers("X-Other", "secret")))
+	require.False(t, migrationHeadersEqual(source, issuerHeaders{}))
+	require.False(t, migrationHeadersEqual(issuerHeaders{}, source))
+	require.True(t, migrationHeadersEqual(issuerHeaders{}, issuerHeaders{}))
+}

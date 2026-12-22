@@ -1,6 +1,6 @@
 import { useSdkClient } from "@/contexts/Sdk";
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   discoveredFromDraft,
   type DiscoveredEndpoints,
@@ -8,8 +8,7 @@ import {
 
 // Initial form values for the Issuer URL + endpoint fields. Pass `null` for
 // the Attach sheet (everything starts blank); pass the loaded record's values
-// in the Modify sheet so the snapshot is seeded and the Reset/Discover slot
-// behaves consistently against saved state.
+// in the Modify sheet so the snapshot is seeded with the saved state.
 export type UseIssuerDiscoveryInitial = {
   issuerUrl: string;
   authorizationEndpoint: string;
@@ -56,21 +55,17 @@ type UseIssuerDiscoveryScope = "project" | "organization" | "platform";
 // Options controlling how `initial` seeds the hook.
 export type UseIssuerDiscoveryOptions = {
   // When false, seed the field values from `initial` but NOT the discovered
-  // snapshot, so the Discover control stays available against the seeded URL.
-  // The issuer Settings tab uses this to let operators re-run discovery on an
-  // already-saved issuer. Defaults to true (Modify sheet behavior: seed the
-  // snapshot so Reset works and Discover only appears once the URL changes).
+  // snapshot, so a save sends discovered metadata only after a new discovery.
+  // Defaults to true.
   seedSnapshot?: boolean;
   // Defaults to "project" — the sheets that predate the organization-scoped
   // endpoint all live inside a project.
   scope?: UseIssuerDiscoveryScope;
 };
 
-// Encapsulates the Issuer URL + 4 endpoint state, RFC 8414 metadata
-// snapshot, discovery RPC call, Discover/Reset slot derivations, and the
-// endpoint-validation warnings. Used by both AttachAuthorizationServerSheet
-// and ModifyAuthorizationServerSheet — those sheets compose their own
-// slug / credentials / override state on top.
+// Encapsulates the Issuer URL + 4 endpoint state, the metadata snapshot, and the
+// discovery RPC call. useAutomaticIssuerDiscovery decides when to run it. The
+// forms compose their own slug / credentials / override state on top.
 function useIssuerDiscoveryImpl(
   initial: UseIssuerDiscoveryInitial,
   options?: UseIssuerDiscoveryOptions,
@@ -134,8 +129,17 @@ function useIssuerDiscoveryImpl(
     );
   const [discoverRan, setDiscoverRan] = useState(false);
 
+  const headerRevision = useRef(0);
   const discoverMutation = useMutation({
-    mutationFn: async (url: string): Promise<DiscoveredEndpoints> => {
+    gcTime: 0,
+    mutationFn: async ({
+      url,
+      staticHeaders,
+    }: {
+      url: string;
+      revision: number;
+      staticHeaders?: Record<string, string>;
+    }): Promise<DiscoveredEndpoints> => {
       // Returned from the switch rather than assigned in it so the union stays
       // exhaustive: a fourth scope becomes a compile error here instead of
       // silently falling through to the project endpoint.
@@ -143,21 +147,22 @@ function useIssuerDiscoveryImpl(
         switch (scope) {
           case "platform":
             return client.adminRemoteSessions.fetchGlobalIssuerMetadata({
-              fetchIssuerMetadataRequestBody: { issuer: url },
+              fetchGlobalIssuerMetadataRequestBody: { issuer: url },
             });
           case "organization":
             return client.organizationRemoteSessionIssuers.fetchMetadata({
-              fetchIssuerMetadataRequestBody: { issuer: url },
+              fetchIssuerMetadataRequestBody: { issuer: url, staticHeaders },
             });
           case "project":
             return client.remoteSessionIssuers.fetchMetadata({
-              fetchIssuerMetadataRequestBody: { issuer: url },
+              fetchIssuerMetadataRequestBody: { issuer: url, staticHeaders },
             });
         }
       };
       return discoveredFromDraft(url, await fetchDraft());
     },
-    onSuccess: (snapshot) => {
+    onSuccess: (snapshot, { revision }) => {
+      if (revision !== headerRevision.current) return;
       // Discard a stale discovery whose URL no longer matches the field so we
       // never apply one issuer's endpoints to another's URL.
       if (snapshot.url !== issuerUrlRef.current.trim()) return;
@@ -168,9 +173,11 @@ function useIssuerDiscoveryImpl(
       setDiscoveredSnapshot(snapshot);
       setDiscoverRan(true);
     },
+    // Replaces the default error toast: the Endpoints section shows the reason,
+    // and nobody asked for this lookup.
+    onError: () => {},
   });
 
-  const discoverPending = discoverMutation.isPending;
   const discoverError = discoverMutation.error
     ? discoverMutation.error instanceof Error
       ? discoverMutation.error.message
@@ -181,87 +188,83 @@ function useIssuerDiscoveryImpl(
     resetDiscoverMutation();
   }, [resetDiscoverMutation]);
 
-  const urlMatchesLastDiscovery =
-    discoveredSnapshot != null && issuerUrl.trim() === discoveredSnapshot.url;
-  const showDiscoverControls = !urlMatchesLastDiscovery;
-
-  const endpointsDivergeFromSnapshot = useMemo(() => {
-    if (!discoveredSnapshot) return false;
-    const fields: ReadonlyArray<readonly [string, string]> = [
-      [discoveredSnapshot.authorizationEndpoint, authorizationEndpoint],
-      [discoveredSnapshot.tokenEndpoint, tokenEndpoint],
-      [discoveredSnapshot.registrationEndpoint, registrationEndpoint],
-      [discoveredSnapshot.jwksUri, jwksUri],
-    ];
-    return fields.some(([snap, current]) => snap !== "" && current !== snap);
-  }, [
-    discoveredSnapshot,
-    authorizationEndpoint,
-    tokenEndpoint,
-    registrationEndpoint,
-    jwksUri,
-  ]);
-
-  const showResetControls =
-    !showDiscoverControls && endpointsDivergeFromSnapshot;
-
-  const endpointWarnings = useMemo(() => {
-    if (!discoverRan) return [];
-    const warnings: string[] = [];
-    if (!authorizationEndpoint.trim()) {
-      warnings.push("Authorization endpoint not advertised by the issuer.");
-    }
-    if (!tokenEndpoint.trim()) {
-      warnings.push("Token endpoint not advertised by the issuer.");
-    }
-    return warnings;
-  }, [discoverRan, authorizationEndpoint, tokenEndpoint]);
+  // Whether the endpoints in the form were read from the metadata of the URL in
+  // the form. A document missing either endpoint can't be used for sign-in and
+  // is never saved by a refresh, so those stay for the operator to fill in.
+  const readMetadata =
+    discoverRan && discoveredSnapshot?.url === issuerUrl.trim();
+  const endpointsDiscovered =
+    readMetadata &&
+    !!discoveredSnapshot.authorizationEndpoint &&
+    !!discoveredSnapshot.tokenEndpoint;
+  const discoverProblem =
+    readMetadata && !endpointsDiscovered
+      ? "The metadata doesn't list both an authorization and a token endpoint."
+      : discoverError;
 
   const { mutate: triggerDiscover } = discoverMutation;
   const runDiscover = useCallback(
-    (url: string) => {
+    (url: string, staticHeaders?: Record<string, string>) => {
       const trimmed = url.trim();
       if (!trimmed) return;
-      triggerDiscover(trimmed);
+      triggerDiscover({
+        url: trimmed,
+        staticHeaders,
+        revision: headerRevision.current,
+      });
     },
     [triggerDiscover],
   );
 
-  // Restore only the fields discovery actually returned. User additions to
-  // fields discovery left empty stay untouched.
-  const handleResetEndpoints = useCallback(() => {
-    if (!discoveredSnapshot) return;
-    if (discoveredSnapshot.authorizationEndpoint) {
-      setAuthorizationEndpoint(discoveredSnapshot.authorizationEndpoint);
-    }
-    if (discoveredSnapshot.tokenEndpoint) {
-      setTokenEndpoint(discoveredSnapshot.tokenEndpoint);
-    }
-    if (discoveredSnapshot.registrationEndpoint) {
-      setRegistrationEndpoint(discoveredSnapshot.registrationEndpoint);
-    }
-    if (discoveredSnapshot.jwksUri) {
-      setJwksUri(discoveredSnapshot.jwksUri);
-    }
-  }, [discoveredSnapshot]);
+  // Clears the endpoints and the metadata snapshot when the URL changes, so the
+  // form never shows one issuer's endpoints under another's URL. Pass the saved
+  // values when the URL goes back to the saved one: nothing is looked up there,
+  // so cleared fields would stay blank and a save would wipe the record.
+  const resetEndpointState = useCallback(
+    (
+      saved?: Pick<
+        DiscoveredEndpoints,
+        | "authorizationEndpoint"
+        | "tokenEndpoint"
+        | "registrationEndpoint"
+        | "jwksUri"
+      > & { discoveredSnapshot: DiscoveredEndpoints | null },
+    ) => {
+      setAuthorizationEndpoint(saved?.authorizationEndpoint ?? "");
+      setTokenEndpoint(saved?.tokenEndpoint ?? "");
+      setRegistrationEndpoint(saved?.registrationEndpoint ?? "");
+      setJwksUri(saved?.jwksUri ?? "");
+      setDiscoveredSnapshot(saved?.discoveredSnapshot ?? null);
+      setDiscoverRan(false);
+    },
+    [],
+  );
 
-  // Clears endpoint state + snapshot + discoverRan. Used by the URL-change
-  // cascade in the parent sheets so a divergent URL leaves the form in a
-  // coherent state until the operator re-runs Discover or types values in.
-  const resetEndpointState = useCallback(() => {
-    setAuthorizationEndpoint("");
-    setTokenEndpoint("");
-    setRegistrationEndpoint("");
-    setJwksUri("");
+  function invalidateHeaderDiscovery() {
+    headerRevision.current++;
+    resetDiscoverMutation();
+    // Preserve manual entries and persisted endpoints. Only revert fields
+    // supplied by a discovery against the previous header draft.
+    if (discoverRan && discoveredSnapshot) {
+      const saved = initial?.issuerUrl === issuerUrl.trim() ? initial : null;
+      if (authorizationEndpoint === discoveredSnapshot.authorizationEndpoint)
+        setAuthorizationEndpoint(saved?.authorizationEndpoint ?? "");
+      if (tokenEndpoint === discoveredSnapshot.tokenEndpoint)
+        setTokenEndpoint(saved?.tokenEndpoint ?? "");
+      if (registrationEndpoint === discoveredSnapshot.registrationEndpoint)
+        setRegistrationEndpoint(saved?.registrationEndpoint ?? "");
+      if (jwksUri === discoveredSnapshot.jwksUri)
+        setJwksUri(saved?.jwksUri ?? "");
+    }
     setDiscoveredSnapshot(null);
     setDiscoverRan(false);
-  }, []);
+  }
 
   // Intentionally narrow: setDiscoveredSnapshot and discoverRan stay
   // internal. Parents drive snapshot transitions via runDiscover /
-  // resetEndpointState, and read endpointWarnings rather than discoverRan
-  // directly. Keeping these out of the return type prevents callers from
-  // bypassing the state machine.
+  // resetEndpointState, and read endpointsDiscovered and discoverProblem rather
+  // than discoverRan directly. Keeping these out of the return type prevents
+  // callers from bypassing the state machine.
   return {
     issuerUrl,
     setIssuerUrl,
@@ -274,15 +277,13 @@ function useIssuerDiscoveryImpl(
     jwksUri,
     setJwksUri,
     discoveredSnapshot,
-    discoverPending,
-    discoverError,
+    discoverProblem,
+    discoverPending: discoverMutation.isPending,
     clearDiscoverError,
     runDiscover,
-    handleResetEndpoints,
     resetEndpointState,
-    showDiscoverControls,
-    showResetControls,
-    endpointWarnings,
+    invalidateHeaderDiscovery,
+    endpointsDiscovered,
   };
 }
 
@@ -291,4 +292,90 @@ export function useIssuerDiscovery(
   options?: UseIssuerDiscoveryOptions,
 ): ReturnType<typeof useIssuerDiscoveryImpl> {
   return useIssuerDiscoveryImpl(initial, options);
+}
+
+// Long enough that a URL or header value is rarely read half-typed.
+const DISCOVERY_DELAY_MS = 600;
+
+function isHttpUrl(value: string): boolean {
+  const url = URL.parse(value);
+  return !!url?.hostname && /^https?:$/.test(url.protocol);
+}
+
+/**
+ * Reads an issuer's metadata whenever its URL or headers change, and says
+ * whether the endpoints are the issuer's to set. A refresh replaces endpoints
+ * with the published ones, so they are only editable when none could be read.
+ */
+export function useAutomaticIssuerDiscovery(
+  discovery: ReturnType<typeof useIssuerDiscoveryImpl>,
+  {
+    enabled,
+    headers,
+    headersValid,
+    saved,
+  }: {
+    enabled: boolean;
+    headers?: Record<string, string>;
+    headersValid: boolean;
+    /** Not read here: saving re-reads it with the saved headers. */
+    saved?: {
+      issuerUrl: string;
+      endpointsFromMetadata?: boolean;
+      metadataLastError?: string;
+    };
+  },
+): {
+  /** The answer isn't in yet, so the form shouldn't be submitted. */
+  checking: boolean;
+  /** The endpoints come from the metadata and can't be edited. */
+  fromMetadata: boolean;
+  /** Why the endpoints have to be typed. */
+  problem: string | null;
+  retry: (() => void) | undefined;
+} {
+  const { runDiscover, endpointsDiscovered, discoverProblem, discoverPending } =
+    discovery;
+  const url = discovery.issuerUrl.trim();
+  const isSaved = saved !== undefined && url === saved.issuerUrl.trim();
+  const wanted = enabled && !isSaved && headersValid && isHttpUrl(url);
+  // Header values are compared by content: the object is new on every render.
+  const request = wanted ? JSON.stringify([url, headers]) : null;
+
+  const run = useCallback(() => {
+    if (request === null) return;
+    const [target, values] = JSON.parse(request) as [
+      string,
+      Record<string, string> | null,
+    ];
+    runDiscover(target, values ?? undefined);
+  }, [request, runDiscover]);
+
+  // Runs whenever there is no answer, not only when the request changes: an edit
+  // that leaves the request the same, like a trailing space, also clears it.
+  const checking = wanted && !endpointsDiscovered && !discoverProblem;
+  const unasked = checking && !discoverPending;
+  useEffect(() => {
+    if (!unasked) return;
+    const timer = window.setTimeout(run, DISCOVERY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [run, unasked]);
+
+  if (isSaved) {
+    return {
+      checking: false,
+      fromMetadata: endpointsDiscovered || !!saved.endpointsFromMetadata,
+      problem:
+        endpointsDiscovered || saved.endpointsFromMetadata
+          ? null
+          : (saved.metadataLastError ?? null),
+      retry: undefined,
+    };
+  }
+  return {
+    checking,
+    fromMetadata: endpointsDiscovered,
+    problem: discoverProblem,
+    retry: wanted && discoverProblem ? run : undefined,
+  };
 }

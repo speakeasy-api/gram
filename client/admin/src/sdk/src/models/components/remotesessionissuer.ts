@@ -53,6 +53,10 @@ export type RemoteSessionIssuer = {
    * The EMA providers one vendor authorization server accepts, saved or default. They are stored as an ordered list that identity chaining tries in turn, but each endpoint can use only the provider its sign-in goes through, so the list acts as the set of accepted providers.
    */
   emaProviders?: EMAProviderOrder | undefined;
+  /**
+   * Whether the endpoints come from the issuer's published metadata. When true, Speakeasy re-reads them automatically and replaces any other value. False when the metadata has not been read yet or could not be used, so the endpoints are the ones an operator entered.
+   */
+  endpointsFromMetadata?: boolean | undefined;
   grantTypesSupported?: Array<string> | undefined;
   /**
    * The remote_session_issuer id.
@@ -90,6 +94,10 @@ export type RemoteSessionIssuer = {
    * Optional logo asset id; null when unset.
    */
   logoAssetId?: string | undefined;
+  /**
+   * Why the issuer's metadata could not be read on the latest attempt. Null when that attempt succeeded or none was made.
+   */
+  metadataLastError?: string | undefined;
   /**
    * Optional display name; null when unset.
    */
@@ -149,6 +157,10 @@ export type RemoteSessionIssuer = {
    */
   slug: string;
   /**
+   * Names of the static headers configured for this Authorization Server. Returned on create, update and get; values are never returned.
+   */
+  staticHeaderNames?: Array<string> | undefined;
+  /**
    * The Authorization Server's token endpoint.
    */
   tokenEndpoint?: string | undefined;
@@ -185,6 +197,7 @@ export const RemoteSessionIssuer$inboundSchema: z.ZodMiniType<
       z.transform(v => new Date(v)),
     ),
     ema_providers: z.optional(EMAProviderOrder$inboundSchema),
+    endpoints_from_metadata: z.optional(z.boolean()),
     grant_types_supported: z.optional(z.array(z.string())),
     id: z.string(),
     id_token_signing_alg_values_supported: z.optional(
@@ -203,6 +216,7 @@ export const RemoteSessionIssuer$inboundSchema: z.ZodMiniType<
     ),
     jwks_uri: z.optional(z.string()),
     logo_asset_id: z.optional(z.string()),
+    metadata_last_error: z.optional(z.string()),
     name: z.optional(z.string()),
     oidc: z.boolean(),
     omit_scope_fallback: z.optional(z.boolean()),
@@ -219,6 +233,7 @@ export const RemoteSessionIssuer$inboundSchema: z.ZodMiniType<
     scopes_supported: z.optional(z.array(z.string())),
     service_documentation: z.optional(z.string()),
     slug: z.string(),
+    static_header_names: z.optional(z.array(z.string())),
     token_endpoint: z.optional(z.string()),
     token_endpoint_auth_methods_supported: z.optional(z.array(z.string())),
     tunneled_mcp_server_id: z.optional(z.string()),
@@ -243,6 +258,7 @@ export const RemoteSessionIssuer$inboundSchema: z.ZodMiniType<
       "code_challenge_methods_supported": "codeChallengeMethodsSupported",
       "created_at": "createdAt",
       "ema_providers": "emaProviders",
+      "endpoints_from_metadata": "endpointsFromMetadata",
       "grant_types_supported": "grantTypesSupported",
       "id_token_signing_alg_values_supported":
         "idTokenSigningAlgValuesSupported",
@@ -253,6 +269,7 @@ export const RemoteSessionIssuer$inboundSchema: z.ZodMiniType<
       "jwks_fetched_at": "jwksFetchedAt",
       "jwks_uri": "jwksUri",
       "logo_asset_id": "logoAssetId",
+      "metadata_last_error": "metadataLastError",
       "omit_scope_fallback": "omitScopeFallback",
       "op_policy_uri": "opPolicyUri",
       "op_tos_uri": "opTosUri",
@@ -265,6 +282,7 @@ export const RemoteSessionIssuer$inboundSchema: z.ZodMiniType<
       "scope_override": "scopeOverride",
       "scopes_supported": "scopesSupported",
       "service_documentation": "serviceDocumentation",
+      "static_header_names": "staticHeaderNames",
       "token_endpoint": "tokenEndpoint",
       "token_endpoint_auth_methods_supported":
         "tokenEndpointAuthMethodsSupported",

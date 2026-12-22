@@ -40,6 +40,10 @@ const proxyRegisterMaxBodyBytes int64 = 10 * 1024 * 1024
 var ErrInvalidDynamicClientRegistrationEndpoint = errors.New("invalid dynamic client registration endpoint")
 
 type ProxyRegisterRequest struct {
+	// The dashboard may select a saved project issuer. Its headers are only
+	// available to a registration at that issuer's stored endpoint.
+	RemoteSessionIssuerID *string `json:"remote_session_issuer_id,omitempty"`
+
 	RegistrationEndpoint    string  `json:"registration_endpoint"`
 	Scope                   *string `json:"scope,omitempty"`
 	TokenEndpointAuthMethod *string `json:"token_endpoint_auth_method,omitempty"`
@@ -125,6 +129,11 @@ func parseDynamicClientRegistrationEndpoint(raw string) (*url.URL, error) {
 // callbackOrigin is the origin of the redirect_uri registered for the client.
 // The client row that stores the result must resolve to the same origin.
 func RegisterDynamicClient(ctx context.Context, policy *guardian.Policy, tunnels *tunnelrouting.HTTPClient, callbackOrigin *url.URL, request ProxyRegisterRequest, telemetry registration.Recorder) (ProxyRegisterResponse, error) {
+	var none issuerHeaders
+	return registerDynamicClient(ctx, policy, tunnels, callbackOrigin, request, telemetry, none)
+}
+
+func registerDynamicClient(ctx context.Context, policy *guardian.Policy, tunnels *tunnelrouting.HTTPClient, callbackOrigin *url.URL, request ProxyRegisterRequest, telemetry registration.Recorder, headers issuerHeaders) (ProxyRegisterResponse, error) {
 	if policy == nil || callbackOrigin == nil {
 		return ProxyRegisterResponse{}, fmt.Errorf("dynamic client registration is not configured")
 	}
@@ -188,16 +197,17 @@ func RegisterDynamicClient(ctx context.Context, policy *guardian.Policy, tunnels
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
-	var doer httpDoer = httpClient
+	var tunnel uuid.NullUUID
 	if tunnelID := conv.PtrValOr(request.TunneledMcpServerID, ""); tunnelID != "" {
 		parsed, perr := uuid.Parse(tunnelID)
 		if perr != nil {
 			return ProxyRegisterResponse{}, fmt.Errorf("parse tunneled_mcp_server_id: %w", perr)
 		}
-		doer, err = upstreamHTTPDoer(httpClient, tunnels, uuid.NullUUID{UUID: parsed, Valid: true})
-		if err != nil {
-			return ProxyRegisterResponse{}, fmt.Errorf("select tunnel transport for registration: %w", err)
-		}
+		tunnel = uuid.NullUUID{UUID: parsed, Valid: true}
+	}
+	doer, err := upstreamHTTPDoer(httpClient, tunnels, tunnel, headers)
+	if err != nil {
+		return ProxyRegisterResponse{}, fmt.Errorf("select tunnel transport for registration: %w", err)
 	}
 	resp, err := doer.Do(httpReq)
 	if err != nil {
@@ -267,6 +277,42 @@ func RegisterDynamicClient(ctx context.Context, policy *guardian.Policy, tunnels
 	}, nil
 }
 
+// The proxy accepts a caller-supplied endpoint. An origin match alone is not
+// enough to authorize a POST with a saved issuer's credentials.
+func (s *Service) proxyRegistrationHeaders(ctx context.Context, authCtx *contextvalues.AuthContext, rawID, endpoint string) (issuerHeaders, error) {
+	var none issuerHeaders
+	id, err := uuid.Parse(rawID)
+	if err != nil || id == uuid.Nil {
+		return none, oops.E(oops.CodeBadRequest, err, "Invalid Authorization Server ID.").LogWarn(ctx, s.logger)
+	}
+	// Organization issuers are shared by every project in the organization, so
+	// a project may register against one with its saved headers.
+	issuer, err := repo.New(s.db).GetRemoteSessionIssuerByID(ctx, repo.GetRemoteSessionIssuerByIDParams{
+		ID:                    id,
+		ProjectID:             conv.ToNullUUID(*authCtx.ProjectID),
+		IncludeOrganizational: true,
+		OrganizationID:        conv.ToPGText(authCtx.ActiveOrganizationID),
+		IncludeGlobal:         false,
+	})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && issuer.OrganizationID.Valid && issuer.OrganizationID.String != authCtx.ActiveOrganizationID) {
+		return none, oops.E(oops.CodeNotFound, nil, "Authorization Server not found.").LogWarn(ctx, s.logger)
+	}
+	if err != nil {
+		return none, oops.E(oops.CodeUnexpected, err, "Could not load the Authorization Server.").LogError(ctx, s.logger)
+	}
+	if issuer.TunneledMcpServerID.Valid {
+		return none, oops.E(oops.CodeBadRequest, nil, "This Authorization Server requires an MCP tunnel.").LogWarn(ctx, s.logger)
+	}
+	if !issuer.RegistrationEndpoint.Valid || issuer.RegistrationEndpoint.String != endpoint {
+		return none, oops.E(oops.CodeBadRequest, nil, "Use the registration endpoint saved on the Authorization Server.").LogWarn(ctx, s.logger)
+	}
+	headers, err := loadIssuerHeaders(ctx, s.db, s.secrets, issuer.ID)
+	if err != nil {
+		return none, issuerHeadersError(ctx, s.logger, err, "Could not load Authorization Server headers.")
+	}
+	return headers, nil
+}
+
 // handleProxyRegister performs Dynamic Client Registration against an outbound
 // authorization server on behalf of the dashboard user so the dashboard can wire up
 // remote_session_clients without hitting the upstream's registration_endpoint
@@ -332,6 +378,10 @@ func (s *Service) handleProxyRegister(w http.ResponseWriter, r *http.Request) er
 		return oops.E(oops.CodeBadRequest, err, "invalid JSON in request body").LogError(ctx, s.logger)
 	}
 
+	if req.RemoteSessionIssuerID != nil && req.TunneledMcpServerID != nil {
+		return oops.E(oops.CodeBadRequest, nil, "Choose an Authorization Server or an MCP tunnel, not both.").LogWarn(ctx, s.logger)
+	}
+
 	// Registration through a tunnel sends a request into customer
 	// infrastructure before any client row exists to hang authorization off,
 	// so it stays white-glove: platform admins only and scoped to the active
@@ -366,6 +416,14 @@ func (s *Service) handleProxyRegister(w http.ResponseWriter, r *http.Request) er
 		return proxyRegistrationError(err).LogWarn(ctx, s.logger)
 	}
 
+	var headers issuerHeaders
+	if req.RemoteSessionIssuerID != nil {
+		headers, err = s.proxyRegistrationHeaders(ctx, authCtx, *req.RemoteSessionIssuerID, req.RegistrationEndpoint)
+		if err != nil {
+			return err
+		}
+	}
+
 	// A registration cannot be undone and the dashboard stores its secret in a
 	// separate request, so confirm the secret can be stored first. For an
 	// organization's first client secret this records its transition and
@@ -383,7 +441,7 @@ func (s *Service) handleProxyRegister(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	registered, err := RegisterDynamicClient(ctx, s.policy, s.tunnels, s.origins.ForClient(callbackBaseURL), req, s.registrationTelemetry)
+	registered, err := registerDynamicClient(ctx, s.policy, s.tunnels, s.origins.ForClient(callbackBaseURL), req, s.registrationTelemetry, headers)
 	if err != nil {
 		mapped := proxyRegistrationError(err)
 		if mapped.Code == oops.CodeBadRequest {

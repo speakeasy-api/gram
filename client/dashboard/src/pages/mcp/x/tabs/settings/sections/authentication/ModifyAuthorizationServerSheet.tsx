@@ -56,7 +56,11 @@ import {
   isPrivateKeyJwtAuthMethod,
   parseScopes,
 } from "./issuerFormUtils";
-import { useIssuerDiscovery } from "./useIssuerDiscovery";
+import { useIssuerStaticHeaders } from "@/pages/authorization-servers/IssuerStaticHeaders";
+import {
+  useAutomaticIssuerDiscovery,
+  useIssuerDiscovery,
+} from "./useIssuerDiscovery";
 import { IssuerDuplicateWarning } from "./IssuerDuplicateWarning";
 import { useIssuerDuplicatePreflight } from "./useIssuerDuplicatePreflight";
 import { CONFIG_WRITE_META } from "@/lib/config-write";
@@ -146,6 +150,7 @@ export function ModifyAuthorizationServerSheet({
 
         {open && (
           <ModifyAuthorizationServerSheetBody
+            key={issuer.id}
             issuer={issuer}
             primaryClient={primaryClient}
             isLoadingClient={isLoadingClient}
@@ -238,9 +243,8 @@ function ModifyAuthorizationServerSheetBody({
   });
 
   // Issuer URL + endpoints + discovery state come from the shared hook. The
-  // loaded record seeds the snapshot so the Discover/Reset slot and the
-  // URL-change reset behave the same way the Attach sheet does, just with
-  // saved data as the baseline.
+  // loaded record seeds the snapshot so the URL-change reset behaves the same way
+  // the Attach sheet does, just with saved data as the baseline.
   const discovery = useIssuerDiscovery({
     issuerUrl: issuer.issuer,
     authorizationEndpoint: issuer.authorizationEndpoint ?? "",
@@ -286,15 +290,8 @@ function ModifyAuthorizationServerSheetBody({
     setRegistrationEndpoint,
     setJwksUri,
     discoveredSnapshot,
-    discoverPending,
-    discoverError,
     clearDiscoverError,
-    runDiscover,
-    handleResetEndpoints,
     resetEndpointState,
-    showDiscoverControls,
-    showResetControls,
-    endpointWarnings,
   } = discovery;
 
   // Editable display name, seeded from the saved record. The body remounts on
@@ -359,9 +356,42 @@ function ModifyAuthorizationServerSheetBody({
     discoveredSnapshot,
   };
   const [savedIssuer, setSavedIssuer] = useState(issuerDraft);
-  const issuerChanged = (
-    Object.keys(issuerDraft) as (keyof typeof issuerDraft)[]
-  ).some((key) => issuerDraft[key] !== savedIssuer[key]);
+  const canEditHeaders = !!issuer.projectId && !issuer.tunneledMcpServerId;
+  const [savedHeaderNames, setSavedHeaderNames] = useState(
+    issuer.staticHeaderNames,
+  );
+  const headers = useIssuerStaticHeaders({
+    savedNames: savedHeaderNames,
+    savedUrl: savedIssuer.issuerUrl,
+    issuerUrl,
+    onEdit: discovery.invalidateHeaderDiscovery,
+  });
+  const endpoints = useAutomaticIssuerDiscovery(discovery, {
+    enabled: true,
+    headers: canEditHeaders ? headers.value : undefined,
+    headersValid: !canEditHeaders || headers.valid,
+    saved: {
+      issuerUrl: savedIssuer.issuerUrl,
+      endpointsFromMetadata: issuer.endpointsFromMetadata,
+      metadataLastError: issuer.metadataLastError,
+    },
+  });
+  const issuerChanged =
+    (canEditHeaders && headers.changed) ||
+    (Object.keys(issuerDraft) as (keyof typeof issuerDraft)[]).some(
+      (key) =>
+        (key !== "discoveredSnapshot" || discoveredSnapshot !== null) &&
+        issuerDraft[key] !== savedIssuer[key],
+    );
+  // Name and logo edits don't change how the issuer is reached.
+  const connectionChanged =
+    issuerChanged &&
+    ((canEditHeaders && headers.changed) ||
+      issuerDraft.issuerUrl !== savedIssuer.issuerUrl ||
+      issuerDraft.authorizationEndpoint !== savedIssuer.authorizationEndpoint ||
+      issuerDraft.tokenEndpoint !== savedIssuer.tokenEndpoint ||
+      issuerDraft.registrationEndpoint !== savedIssuer.registrationEndpoint ||
+      issuerDraft.jwksUri !== savedIssuer.jwksUri);
   const clientOnly =
     !issuerChanged &&
     !!primaryClient &&
@@ -406,8 +436,9 @@ function ModifyAuthorizationServerSheetBody({
       // actually clears the saved record — especially registration_endpoint,
       // which is the signal Speakeasy uses for "DCR is supported on this issuer".
       if (issuerChanged) {
-        await client.remoteSessionIssuers.update({
-          updateRemoteSessionIssuerForm: {
+        const updated = await client.remoteSessionIssuers.update({
+          updateIssuerRequestBody: {
+            staticHeaders: canEditHeaders ? headers.value : undefined,
             id: issuer.id,
             issuer: issuerUrl.trim(),
             // Empty string clears the saved display name to NULL, same three-state
@@ -421,9 +452,11 @@ function ModifyAuthorizationServerSheetBody({
             jwksUri: jwksUri.trim(),
             scopesSupported: discoveredSnapshot?.scopesSupported,
             grantTypesSupported: discoveredSnapshot?.grantTypesSupported,
-            // A reset snapshot means a new issuer URL; its profiles are unknown until rediscovery.
+            // A header edit also invalidates discovery. Only clear persisted
+            // profiles when changing issuers without discovering the new one.
             authorizationGrantProfilesSupported:
-              discoveredSnapshot?.authorizationGrantProfilesSupported ?? [],
+              discoveredSnapshot?.authorizationGrantProfilesSupported ??
+              (issuerUrl.trim() === savedIssuer.issuerUrl ? undefined : []),
             responseTypesSupported: discoveredSnapshot?.responseTypesSupported,
             tokenEndpointAuthMethodsSupported:
               discoveredSnapshot?.tokenEndpointAuthMethodsSupported,
@@ -459,16 +492,28 @@ function ModifyAuthorizationServerSheetBody({
           },
         });
 
+        setSavedHeaderNames(updated.staticHeaderNames);
+        headers.reset();
         setSavedIssuer(issuerDraft);
         setIssuerSaved(true);
-        // Refresh even if the client write fails, but never hold that write
-        // behind a refetch of shared settings.
-        void Promise.allSettled([
-          invalidateAllRemoteSessionIssuers(queryClient, {
-            refetchType: "all",
-          }),
-          invalidateAllRemoteSessionIssuer(queryClient, { refetchType: "all" }),
-        ]);
+        // Re-read the metadata with what was just saved. A failure is recorded
+        // on the issuer, which shows it. Refetch even if the client write
+        // fails, but never hold that write behind either.
+        const reread = connectionChanged
+          ? client.remoteSessionIssuers.refreshMetadata({
+              riskIDRequestBody: { id: issuer.id },
+            })
+          : Promise.resolve();
+        void Promise.allSettled([reread]).then(() =>
+          Promise.allSettled([
+            invalidateAllRemoteSessionIssuers(queryClient, {
+              refetchType: "all",
+            }),
+            invalidateAllRemoteSessionIssuer(queryClient, {
+              refetchType: "all",
+            }),
+          ]),
+        );
       }
 
       // Update the remote_session_client overrides. Omit clientSecret when
@@ -509,9 +554,6 @@ function ModifyAuthorizationServerSheetBody({
       ]);
       toast.success("Authorization Server updated");
       onClose();
-    },
-    onError: (error) => {
-      console.error("Modify authorization server failed", error);
     },
   });
 
@@ -568,6 +610,8 @@ function ModifyAuthorizationServerSheetBody({
     !checking &&
     !!primaryClient &&
     issuerUrl.trim().length > 0 &&
+    (!canEditHeaders || headers.valid) &&
+    !endpoints.checking &&
     supportsClientEditing;
 
   const handleSubmit = () => {
@@ -656,6 +700,7 @@ function ModifyAuthorizationServerSheetBody({
             />
           }
           onIssuerUrlChange={(value) => {
+            if (value.trim() !== issuerUrl.trim()) headers.reset();
             setIssuerUrl(value);
             // Any edit invalidates the last blur, so a warning cannot outlive
             // the URL it describes.
@@ -663,15 +708,27 @@ function ModifyAuthorizationServerSheetBody({
             clearDiscoverError();
             // Same reset semantics as Attach: when the URL diverges from the
             // settled state, every downstream field was tied to that prior
-            // URL. Clear them so re-Discover (or manual re-entry) produces a
-            // coherent result. Client credentials and auth method stay with
-            // the existing client record, which the update retains unless
-            // the operator explicitly changes them.
-            if (discoveredSnapshot && value.trim() !== discoveredSnapshot.url) {
+            // URL. Clear them until discovery answers for the new one. Client
+            // credentials and auth method stay with the existing client record,
+            // which the update retains unless the operator explicitly changes
+            // them. Going back to the saved URL brings the saved values back.
+            const settledUrl = discoveredSnapshot?.url ?? savedIssuer.issuerUrl;
+            if (
+              issuerUrl.trim() === settledUrl &&
+              value.trim() !== settledUrl
+            ) {
               resetEndpointState();
               setClientSecret("");
               setScopeOverride("");
               setAudienceOverride("");
+            }
+            if (
+              issuerUrl.trim() !== savedIssuer.issuerUrl &&
+              value.trim() === savedIssuer.issuerUrl
+            ) {
+              resetEndpointState(savedIssuer);
+              setScopeOverride((primaryClient?.scope ?? []).join(", "));
+              setAudienceOverride(primaryClient?.audience ?? "");
             }
           }}
         />
@@ -710,25 +767,21 @@ function ModifyAuthorizationServerSheetBody({
           description="Shown beside this Authorization Server in the dashboard and on the connect consent page. Saved with your other changes."
         />
 
+        {canEditHeaders && headers.fields}
+
         <EndpointsFields
-          issuerUrl={issuerUrl}
           authorizationEndpoint={authorizationEndpoint}
           tokenEndpoint={tokenEndpoint}
           registrationEndpoint={registrationEndpoint}
           jwksUri={jwksUri}
-          endpointWarnings={endpointWarnings}
-          discoverPending={discoverPending}
-          discoverError={discoverError}
-          showDiscoverControls={showDiscoverControls}
-          showResetControls={showResetControls}
+          checking={endpoints.checking}
+          fromMetadata={endpoints.fromMetadata}
+          problem={endpoints.problem}
+          onRetry={endpoints.retry}
           onAuthorizationEndpointChange={setAuthorizationEndpoint}
           onTokenEndpointChange={setTokenEndpoint}
           onRegistrationEndpointChange={setRegistrationEndpoint}
           onJwksUriChange={setJwksUri}
-          onDiscover={() => {
-            runDiscover(issuerUrl);
-          }}
-          onResetEndpoints={handleResetEndpoints}
         />
 
         {primaryClient && (

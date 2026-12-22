@@ -194,6 +194,7 @@ func vendorClientID(ctx context.Context, s *seeder, opts LocalUpstreamOptions, v
 	scope := strings.Join(v.scopes, " ")
 	method := "none"
 	registered, err := remotesessions.RegisterDynamicClient(ctx, opts.Policy, nil, opts.ServerURL, remotesessions.ProxyRegisterRequest{
+		RemoteSessionIssuerID:   nil,
 		RegistrationEndpoint:    v.issuer + "/register",
 		Scope:                   &scope,
 		TokenEndpointAuthMethod: &method,

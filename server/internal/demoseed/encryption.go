@@ -21,12 +21,10 @@ import (
 // present, and the example hosts keep it from ever reaching a provider.
 const demoInertClientSecret = "DEMO-CLIENT-SECRET-NOT-A-SECRET" //nolint:gosec // G101: a fixture placeholder, not a credential
 
-// Encryption stores the seed's OAuth values through the same code the product
-// stores them with, so the seeded organization's values are sealed under its
-// organization key like any other organization's.
+// Encryption mirrors the stores the server uses for each seeded value.
 type Encryption struct {
 	// ClientSecrets stores the client secrets of the seeded outbound session
-	// clients.
+	// clients, and seals the static headers of their authorization servers.
 	ClientSecrets *clientsecrets.Secrets
 
 	// Tokens stores the tokens of the seeded outbound sessions.

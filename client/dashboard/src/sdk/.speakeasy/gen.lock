@@ -1220,6 +1220,7 @@ trackedFiles:
   src/models/components/createprompttemplateresult.ts: {}
   src/models/components/createremotesessionclientform.ts: {}
   src/models/components/createremotesessionissuerform.ts: {}
+  src/models/components/createremotesessionissuerrequestbody.ts: {}
   src/models/components/createrequestbody.ts: {}
   src/models/components/createrequestrequestbody.ts: {}
   src/models/components/createresponsebody.ts: {}
@@ -1369,6 +1370,7 @@ trackedFiles:
   src/models/components/externalmcptool.ts: {}
   src/models/components/externaloauthserver.ts: {}
   src/models/components/externaloauthserverform.ts: {}
+  src/models/components/fetchglobalissuermetadatarequestbody.ts: {}
   src/models/components/fetchimagefromurlform2.ts: {}
   src/models/components/fetchissuermetadatarequestbody.ts: {}
   src/models/components/fetchopenapiv3fromurlform2.ts: {}
@@ -2313,6 +2315,7 @@ trackedFiles:
   src/models/components/updateglobalremotesessionclientform.ts: {}
   src/models/components/updateingressrequestbody.ts: {}
   src/models/components/updateinviterolerequestbody.ts: {}
+  src/models/components/updateissuerrequestbody.ts: {}
   src/models/components/updatejsonwebkeysetrequestbody.ts: {}
   src/models/components/updatekeypolicyrequestbody.ts: {}
   src/models/components/updatemarketplacesettingsrequestbody.ts: {}

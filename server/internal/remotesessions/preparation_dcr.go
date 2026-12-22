@@ -47,7 +47,7 @@ type preparationDCRResponse struct {
 // No response body, client secret or management token becomes a diagnostic;
 // only a rejection's RFC 7591 error and error_description are logged.
 func (s *Service) submitPreparationDCR(ctx context.Context, in PreparationInput, endpoint, method string, grantsSupported []string) (preparationDCRResponse, string) {
-	return s.submitPreparationDCRWithTunnel(ctx, in, endpoint, method, grantsSupported, nil, uuid.NullUUID{UUID: uuid.Nil, Valid: false})
+	return s.submitPreparationDCRWithTunnel(ctx, in, endpoint, method, grantsSupported, nil, uuid.NullUUID{UUID: uuid.Nil, Valid: false}, issuerHeaders{host: "", values: nil})
 }
 
 // preparationDCRGrants always requests JWT bearer and adds the interactive
@@ -64,7 +64,7 @@ func preparationDCRGrants(grantsSupported, responseTypesSupported []string) ([]s
 	return append(grants, oauthwire.GrantTypeJWTBearer), true
 }
 
-func (s *Service) submitPreparationDCRWithTunnel(ctx context.Context, in PreparationInput, endpoint, method string, grantsSupported, responseTypesSupported []string, tunnelID uuid.NullUUID) (preparationDCRResponse, string) {
+func (s *Service) submitPreparationDCRWithTunnel(ctx context.Context, in PreparationInput, endpoint, method string, grantsSupported, responseTypesSupported []string, tunnelID uuid.NullUUID, headers issuerHeaders) (preparationDCRResponse, string) {
 	var result preparationDCRResponse
 	if (method != oauthwire.AuthMethodClientSecretBasic && method != oauthwire.AuthMethodClientSecretPost) || !urls.IsAbsoluteHTTPSOrLoopback(endpoint) {
 		return result, PreparationStateManualSetupRequired
@@ -111,7 +111,7 @@ func (s *Service) submitPreparationDCRWithTunnel(ctx context.Context, in Prepara
 	request.Header.Set("User-Agent", constants.UserAgent)
 	client := s.policy.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	doer, err := upstreamHTTPDoer(client, s.tunnels, tunnelID)
+	doer, err := upstreamHTTPDoer(client, s.tunnels, tunnelID, headers)
 	if err != nil {
 		return result, PreparationStateIndeterminate
 	}
@@ -200,7 +200,7 @@ func validatePreparationDCR(result preparationDCRResponse, requested []string, m
 	}
 	return PreparationStateReady
 }
-func (s *Service) finishPreparationDCR(ctx context.Context, conn *pgxpool.Conn, in PreparationInput, claim repo.RemoteSessionEmaBinding, issuer repo.RemoteSessionIssuer, method string) (result *PreparationResult, returnErr error) {
+func (s *Service) finishPreparationDCR(ctx context.Context, conn *pgxpool.Conn, in PreparationInput, claim repo.RemoteSessionEmaBinding, issuer repo.RemoteSessionIssuer, method string, headers issuerHeaders) (result *PreparationResult, returnErr error) {
 	var emptyClient repo.RemoteSessionClient
 	// Run after completion rollback, with a fresh timeout even if saveCtx expired.
 	// Only this exact pending claim may change: a successful but ambiguously
@@ -221,7 +221,7 @@ func (s *Service) finishPreparationDCR(ctx context.Context, conn *pgxpool.Conn, 
 		result = preparationResult(claim, issuer, emptyClient, PreparationStateIndeterminate)
 	}()
 	// The caller holds the connection-scoped binding lock, not a transaction.
-	response, state := s.submitPreparationDCRWithTunnel(ctx, in, issuer.RegistrationEndpoint.String, method, issuer.GrantTypesSupported, issuer.ResponseTypesSupported, issuer.TunneledMcpServerID)
+	response, state := s.submitPreparationDCRWithTunnel(ctx, in, issuer.RegistrationEndpoint.String, method, issuer.GrantTypesSupported, issuer.ResponseTypesSupported, issuer.TunneledMcpServerID, headers)
 	// Persist an outcome even if the requesting connection has gone away. If this
 	// process dies before commit, the durable claim becomes indeterminate on read.
 	// Do not expire a confirmed provider result while waiting for ordinary
