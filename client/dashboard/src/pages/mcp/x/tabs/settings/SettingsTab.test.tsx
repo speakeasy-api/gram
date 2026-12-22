@@ -28,8 +28,11 @@ vi.mock("./sections/authentication/AuthenticationSection", () => ({
 }));
 vi.mock("./sections/authentication/CredentialsSection", () => ({
   MCP_CREDENTIALS_SECTION_ID: "credentials",
-  CredentialsSection: () => (
-    <h2 data-testid="credentials-section">Credentials</h2>
+  CredentialsSection: ({ advanced }: { advanced?: React.ReactNode }) => (
+    <>
+      <h2 data-testid="credentials-section">Credentials</h2>
+      {advanced}
+    </>
   ),
 }));
 
@@ -43,6 +46,10 @@ vi.mock("@/contexts/Auth", async (importOriginal) => ({
 vi.mock("./sections/authentication/IdentityChainingSection", () => ({
   IDENTITY_CHAINING_SECTION_ID: "identity-chaining",
   IdentityChainingSection: () => <h2>Identity chaining</h2>,
+}));
+vi.mock("./sections/CustomHeadersPanel", () => ({
+  CUSTOM_HEADERS_ID: "custom-headers",
+  CustomHeadersPanel: () => <div data-testid="custom-headers" />,
 }));
 vi.mock("./sections/DangerZoneSection", () => ({
   DangerZoneSection: () => <h2>Danger Zone</h2>,
@@ -369,6 +376,8 @@ describe("SettingsTab typed outbound identity", () => {
       "Danger Zone",
     ]);
     expect(screen.getByTestId("credentials-section")).toBeTruthy();
+    // Under Credentials, not a section of their own.
+    expect(screen.getByTestId("custom-headers")).toBeTruthy();
     expect(screen.queryByTestId("legacy-identity-section")).toBeNull();
     // The legacy anchor resolves to outbound credentials, not inbound sessions.
     const upstream = document.getElementById("authentication");

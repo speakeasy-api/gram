@@ -28,7 +28,7 @@ export type HeaderDraft = {
 };
 
 /** A header name's identity: names match regardless of case, and '_' matches '-'. */
-function headerKey(name: string): string {
+export function headerKey(name: string): string {
   return name.trim().toLowerCase().replaceAll("_", "-");
 }
 
@@ -114,6 +114,46 @@ function isMCPProtocolHeader(key: string): boolean {
   );
 }
 
+/** Why a header cannot be sent under this name, or null when it can. */
+export function reservedNameProblem(name: string): string | null {
+  const key = headerKey(name);
+  if (
+    key === "set-cookie" ||
+    key === "proxy-authorization" ||
+    key === "x-speakeasy-identity" ||
+    isMCPProtocolHeader(key)
+  ) {
+    return `“${name}” is reserved and cannot be sent to the server.`;
+  }
+  return null;
+}
+
+/** Why a header cannot be copied from this caller header, or null. */
+export function callerHeaderProblem(
+  name: string,
+  fromHeader: string,
+): string | null {
+  const from = fromHeader.trim();
+  if (!from) {
+    return `Say which of the caller's headers “${name}” is copied from.`;
+  }
+  const fromKey = headerKey(from);
+  if (
+    DENIED_PASS_THROUGH_SOURCES.has(fromKey) ||
+    isProtectedInboundHeader(fromKey)
+  ) {
+    return `The caller's “${from}” header is never forwarded to the server. Have callers send the value in a header of its own.`;
+  }
+  const key = headerKey(name);
+  if (key === "cookie") {
+    return "Cookie can only hold a stored value.";
+  }
+  if (isProtectedInboundHeader(key)) {
+    return `“${name}” is a Speakeasy header, so it cannot be copied from the caller's request.`;
+  }
+  return null;
+}
+
 /**
  * Why the drafts cannot be saved yet, in words for the administrator, or
  * null when they can.
@@ -132,33 +172,12 @@ export function headerDraftProblem(
     if (generatesAuthorization(clientType) && key === "authorization") {
       return "Sign-in produces the Authorization header, so it cannot be set here.";
     }
-    if (
-      key === "set-cookie" ||
-      key === "proxy-authorization" ||
-      key === "x-speakeasy-identity" ||
-      isMCPProtocolHeader(key)
-    ) {
-      return `“${name}” is reserved and cannot be sent to the server.`;
-    }
-    if (draft.source === "forwarded") {
-      const from = draft.fromHeader.trim();
-      if (!from) {
-        return `Say which of the caller's headers “${name}” is copied from.`;
-      }
-      const fromKey = headerKey(from);
-      if (
-        DENIED_PASS_THROUGH_SOURCES.has(fromKey) ||
-        isProtectedInboundHeader(fromKey)
-      ) {
-        return `The caller's “${from}” header is never forwarded to the server. Have callers send the value in a header of its own.`;
-      }
-      if (key === "cookie") {
-        return "Cookie can only hold a stored value.";
-      }
-      if (isProtectedInboundHeader(key)) {
-        return `“${name}” is a Speakeasy header, so it cannot be copied from the caller's request.`;
-      }
-    }
+    const refused =
+      reservedNameProblem(name) ??
+      (draft.source === "forwarded"
+        ? callerHeaderProblem(name, draft.fromHeader)
+        : null);
+    if (refused) return refused;
     if (draft.source === "stored" && !draft.value && !keepsStoredValue(draft)) {
       return draft.storedName === null
         ? `Enter a value for “${name}”.`

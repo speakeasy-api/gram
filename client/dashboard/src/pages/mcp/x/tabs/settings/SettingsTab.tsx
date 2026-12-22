@@ -58,6 +58,10 @@ import {
   MCP_CREDENTIALS_SECTION_ID,
   CredentialsSection,
 } from "./sections/authentication/CredentialsSection";
+import {
+  CUSTOM_HEADERS_ID,
+  CustomHeadersPanel,
+} from "./sections/CustomHeadersPanel";
 import { DangerZoneSection } from "./sections/DangerZoneSection";
 import { RestartSetupSection } from "./sections/RestartSetupSection";
 import { guidedSetupStatus } from "@/pages/mcp/x/setup/provider-setup";
@@ -103,6 +107,7 @@ const SCROLLABLE_SECTION_IDS: readonly string[] = [
   MCP_SESSIONS_SECTION_ID,
   MCP_UPSTREAM_URL_SECTION_ID,
   MCP_CREDENTIALS_SECTION_ID,
+  CUSTOM_HEADERS_ID,
   MCP_VISIBILITY_SECTION_ID,
   ...SETTINGS_GROUP_IDS,
 ];
@@ -397,6 +402,15 @@ export function SettingsTab({
                     <CredentialsSection
                       key={mcpServer.id}
                       mcpServer={mcpServer}
+                      advanced={
+                        // Servers can share a source; edits discarded on one
+                        // must not show up on the next.
+                        <CustomHeadersPanel
+                          key={`${mcpServer.id}:${remoteMcpServerId}`}
+                          mcpServer={mcpServer}
+                          remoteMcpServerId={remoteMcpServerId}
+                        />
+                      }
                     />
                   </ReadinessIssueFrame>
                 </div>

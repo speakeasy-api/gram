@@ -548,8 +548,8 @@ function InheritedRule({
 
 /**
  * The headers this credential sends. An administrator-created credential
- * owns them, so they are edited and rotated here; a credential copied from
- * this server's identity settings follows those settings.
+ * owns them, so they are edited and rotated here; one created from the
+ * server's own headers holds copies, which are changed on the server.
  */
 function HeadersSection({
   client,
@@ -606,7 +606,7 @@ function HeadersSection({
         <Text muted small className="block">
           {client.authClientSource === "admin"
             ? "Secret values are stored encrypted and never shown. Leave a stored secret empty to keep it."
-            : "This credential follows this server's identity settings above. Change its headers there."}
+            : "Copied from a server's own headers, so they can't be changed here. Change the originals in that server's settings, under Credentials, Advanced."}
         </Text>
       </div>
       <CredentialHeadersEditor

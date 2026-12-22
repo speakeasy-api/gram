@@ -22,7 +22,7 @@ import { useMcpServerAuthentication } from "@gram/client/react-query/mcpServerAu
 import { useUpdateAuthClientMutation } from "@gram/client/react-query/updateAuthClient.js";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Globe, Plus } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AddCredentialSheet } from "./AddCredentialSheet";
 import { AuthClientSheet } from "./AuthClientSheet";
@@ -41,8 +41,11 @@ export const MCP_CREDENTIALS_SECTION_ID = "credentials";
  */
 export function CredentialsSection({
   mcpServer,
+  advanced,
 }: {
   mcpServer: McpServer;
+  /** Rarely needed settings, shown below the credentials. */
+  advanced?: ReactNode;
 }): JSX.Element {
   const { hasScope } = useRBAC();
   const canManage = hasScope("org:admin");
@@ -154,6 +157,7 @@ export function CredentialsSection({
           )}
         </div>
       </SettingsSection.Panel>
+      {advanced}
       {canManage && adding ? (
         <AddCredentialSheet
           mcpServerId={mcpServer.id}
