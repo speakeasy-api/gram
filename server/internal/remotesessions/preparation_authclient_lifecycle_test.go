@@ -88,11 +88,6 @@ func TestPrepareEMA_TypedOwnershipLifecycle(t *testing.T) {
 				require.Empty(t, copies)
 				request.RemoteSessionClientID = conv.ToNullUUID(replacement)
 				require.True(t, governor.Governs(ctx, request))
-			} else {
-				standalone := authclientbackfill.SourceClientID(auth.ActiveOrganizationID, authclientbackfill.SourceKindRemote, source, authclientbackfill.TypeStaticCredential)
-				links, err = q.ListBackfillLinkedServersFixture(ctx, standalone)
-				require.NoError(t, err)
-				require.Empty(t, links, "no credential is derived from the server's headers")
 			}
 		})
 	}

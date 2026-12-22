@@ -232,21 +232,20 @@ func TestRun_AdminDetachedEMAGatewayLinkStaysDetached(t *testing.T) {
 }
 
 // directHeaderChoice seeds a server gated by its own issuer whose source
-// carries the given credential header, and a direct-route choice the backfill
-// maps onto the header client derived from it.
+// carries the given credential header, the header client an earlier release
+// derived from it, and a direct-route choice the backfill maps onto that client.
 func directHeaderChoice(t *testing.T, header string) (f *fixture, gatewayIssuer, server, headerClient, credential uuid.UUID) {
 	t.Helper()
 	f = newFixture(t)
 	gatewayIssuer = f.organizationIssuer()
 	f.gatewaySetting(true)
 	source, server := f.emaSourceAt(gatewayResource, f.sessionIssuer())
-	f.header(source, header, true, secretValue, "")
+	f.staticHeader(source, header)
+	headerClient = f.derivedHeaderClient(header, server)
 	credential = f.interactiveCredential()
 	f.noAuthSelection(credential, server)
 	require.Equal(t, 1, f.run(true).SelectionsMapped)
-	static := f.live(TypeStaticCredential)
-	require.Len(t, static, 1)
-	return f, gatewayIssuer, server, static[0].ID, credential
+	return f, gatewayIssuer, server, headerClient, credential
 }
 
 // requireDirectChoiceKept checks, across reruns, that a gateway-only EMA
@@ -286,19 +285,14 @@ func TestRun_EMAGatewayReachKeepsADirectAuthorizationChoice(t *testing.T) {
 	requireDirectChoiceKept(t, f, server, headerClient, credential)
 }
 
-// Without an Authorization header, a server an EMA client serves directly
-// carries its auxiliary credential headers on that client instead of a
-// standalone header client. One reached only through the gateways keeps the
-// standalone client for its direct route; the EMA client carries copies too.
+// A server without an Authorization header that an EMA client reaches only
+// through the gateways keeps its header client for its direct route.
 func TestRun_EMAGatewayReachKeepsADirectAuxiliaryHeaderChoice(t *testing.T) {
 	t.Parallel()
 	f, gatewayIssuer, server, headerClient, credential := directHeaderChoice(t, "X-Api-Key")
 	clientID, issuerID := f.emaClient()
 	f.binding(gatewayIssuer, issuerID, clientID, gatewayResource, []string{})
 	requireDirectChoiceKept(t, f, server, headerClient, credential)
-	headers := f.headers(f.live(TypeEMA)[0].ID)
-	require.Len(t, headers, 1)
-	require.Equal(t, "X-Api-Key", headers[0].Name)
 }
 
 // A choice made through the gateways, whose credential the gateway issuer
@@ -320,27 +314,6 @@ func TestRun_EMAGatewayReachLeavesAGatewayNoAuthChoiceStale(t *testing.T) {
 	row := f.selection(credential, server)
 	require.True(t, row.NoAuth, "a stale choice is reported, never remapped")
 	require.False(t, row.AuthClientID.Valid)
-}
-
-// A server an EMA client also reaches directly keeps today's behavior: its
-// auxiliary credential headers move onto the EMA client.
-func TestRun_EMADirectAndGatewayReachMovesAuxiliaryHeadersOntoTheEMAClient(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	gatewayIssuer := f.organizationIssuer()
-	f.gatewaySetting(true)
-	direct := f.userSessionIssuer()
-	source, server := f.emaSourceAt(gatewayResource, direct)
-	f.header(source, "X-Api-Key", true, secretValue, "")
-	clientID, issuerID := f.emaClient()
-	f.binding(direct, issuerID, clientID, gatewayResource, []string{})
-	f.binding(gatewayIssuer, issuerID, clientID, gatewayResource, []string{})
-
-	f.run(true)
-	require.Empty(t, f.live(TypeStaticCredential))
-	emaID := f.live(TypeEMA)[0].ID
-	require.Equal(t, []uuid.UUID{emaID}, f.links(server))
-	require.Len(t, f.headers(emaID), 1)
 }
 
 // A binding for another exact resource does not change gateway-only reach:

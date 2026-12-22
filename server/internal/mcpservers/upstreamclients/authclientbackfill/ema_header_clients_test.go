@@ -39,8 +39,11 @@ func TestEMASyncs_RetireDerivedHeaderClients(t *testing.T) {
 					other = f.serverOn(source)
 				}
 				f.staticHeader(source, "X-Api-Key")
-				f.sync(source)
-				derived := SourceClientID(f.orgID, SourceKindRemote, source, TypeStaticCredential)
+				offering := []uuid.UUID{server}
+				if shared {
+					offering = append(offering, other)
+				}
+				derived := f.derivedHeaderClient("X-Api-Key", offering...)
 				require.Equal(t, []uuid.UUID{derived}, f.links(server))
 				copies := f.headers(derived)
 
@@ -80,8 +83,7 @@ func TestSyncEMASources_KeepsADerivedAuthorizationClientWhileItsHeaderExists(t *
 	usi := f.userSessionIssuer()
 	source, server := f.emaSourceAt(gatewayResource, usi)
 	header := f.staticHeader(source, "Authorization")
-	f.sync(source)
-	derived := HeaderClientID(f.orgID, SourceKindRemote, source, header, TypeStaticCredential)
+	derived := f.derivedHeaderClient("Authorization", server)
 	client, issuer := f.emaClient()
 	f.binding(usi, issuer, client, gatewayResource, []string{"read"})
 	ema := EMAClientID(f.orgID, issuer, client, gatewayResource)
@@ -105,8 +107,7 @@ func TestSyncEMARegistrations_GatewayReachKeepsTheDerivedHeaderClient(t *testing
 	f.gatewaySetting(true)
 	source, server := f.emaSourceAt(gatewayResource, f.sessionIssuer())
 	f.staticHeader(source, "X-Api-Key")
-	f.sync(source)
-	derived := SourceClientID(f.orgID, SourceKindRemote, source, TypeStaticCredential)
+	derived := f.derivedHeaderClient("X-Api-Key", server)
 	client, issuer := f.emaClient()
 	f.binding(gatewayIssuer, issuer, client, gatewayResource, []string{})
 
@@ -125,8 +126,7 @@ func TestSyncEMARegistrations_KeepsAdministratorHeaderClients(t *testing.T) {
 	usi := f.userSessionIssuer()
 	source, server := f.emaSourceAt(gatewayResource, usi)
 	f.staticHeader(source, "X-Api-Key")
-	f.sync(source)
-	derived := SourceClientID(f.orgID, SourceKindRemote, source, TypeStaticCredential)
+	derived := f.derivedHeaderClient("X-Api-Key", server)
 	explicit := f.adminHeaderClient(server)
 	elsewhere := f.serverOn(f.source())
 	require.NoError(t, f.q.SeedServerAuthClientLinkFixture(t.Context(), SeedServerAuthClientLinkFixtureParams{ProjectID: f.projectID, OrganizationID: f.orgID, McpServerID: elsewhere, AuthClientID: derived, Source: "admin"}))
@@ -154,8 +154,7 @@ func TestSyncEMARegistrations_KeepsTheDerivedClientWhereEMADoesNotServe(t *testi
 			usi := f.userSessionIssuer()
 			source, server := f.emaSourceAt(gatewayResource, usi)
 			f.staticHeader(source, "X-Api-Key")
-			f.sync(source)
-			derived := SourceClientID(f.orgID, SourceKindRemote, source, TypeStaticCredential)
+			derived := f.derivedHeaderClient("X-Api-Key", server)
 			client, issuer := f.emaClient()
 			f.binding(usi, issuer, client, gatewayResource, []string{"read"})
 			if reason == "conflicting setups" {

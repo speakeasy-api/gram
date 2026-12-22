@@ -199,91 +199,6 @@ func (q *Queries) CreateEMAAuthClient(ctx context.Context, arg CreateEMAAuthClie
 	return auth_client_id, err
 }
 
-const createSourceAuthClient = `-- name: CreateSourceAuthClient :execrows
-INSERT INTO mcp_auth_clients (id, organization_id, project_id, client_type, source, name)
-SELECT $1::uuid, $2::text, src.project_id, $3::text, 'backfill', $4::text
-FROM (
-  SELECT r.project_id
-  FROM remote_mcp_servers AS r
-  WHERE $5::text = 'remote' AND r.id = $6::uuid AND r.deleted IS FALSE
-    AND EXISTS (
-      SELECT 1 FROM remote_mcp_server_headers AS h
-      WHERE h.remote_mcp_server_id = r.id AND h.deleted IS FALSE
-        AND ($7::uuid IS NULL OR (h.id = $7::uuid AND lower(h.name) = 'authorization'))
-        AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-        AND (h.value IS NOT NULL) = ($3::text = 'static_credential')
-    )
-    AND ($7::uuid IS NOT NULL OR NOT EXISTS (
-      SELECT 1 FROM remote_mcp_server_headers AS h
-      WHERE h.remote_mcp_server_id = r.id AND h.deleted IS FALSE
-        AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-        AND (h.value IS NOT NULL) <> ($3::text = 'static_credential')
-    ))
-  UNION ALL
-  SELECT t.project_id
-  FROM tunneled_mcp_servers AS t
-  WHERE $5::text = 'tunneled' AND t.id = $6::uuid AND t.deleted IS FALSE
-    AND EXISTS (
-      SELECT 1 FROM tunneled_mcp_server_headers AS h
-      WHERE h.tunneled_mcp_server_id = t.id AND h.deleted IS FALSE
-        AND ($7::uuid IS NULL OR (h.id = $7::uuid AND lower(h.name) = 'authorization'))
-        AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-        AND (h.value IS NOT NULL) = ($3::text = 'static_credential')
-    )
-    AND ($7::uuid IS NOT NULL OR NOT EXISTS (
-      SELECT 1 FROM tunneled_mcp_server_headers AS h
-      WHERE h.tunneled_mcp_server_id = t.id AND h.deleted IS FALSE
-        AND (lower(h.name) = 'authorization' OR h.value_from_request_header IS NOT NULL OR h.is_secret)
-        AND (h.value IS NOT NULL) <> ($3::text = 'static_credential')
-    ))
-) AS src
-JOIN projects AS p
-  ON p.id = src.project_id
- AND p.organization_id = $2::text
- AND p.deleted IS FALSE
-WHERE $3::text IN ('static_credential', 'pass_through')
-ON CONFLICT (id) DO UPDATE
-SET deleted_at = NULL, updated_at = clock_timestamp()
-WHERE mcp_auth_clients.deleted
-  AND mcp_auth_clients.source = 'backfill'
-  AND mcp_auth_clients.organization_id = EXCLUDED.organization_id
-  AND mcp_auth_clients.project_id IS NOT DISTINCT FROM EXCLUDED.project_id
-  AND mcp_auth_clients.client_type = EXCLUDED.client_type
-`
-
-type CreateSourceAuthClientParams struct {
-	ID             uuid.UUID
-	OrganizationID string
-	ClientType     string
-	Name           string
-	SourceKind     string
-	SourceID       uuid.UUID
-	AnchorHeaderID uuid.NullUUID
-}
-
-// Records the static_credential or pass_through auth client for one source's
-// credential headers under a stable id, conditional on the source and its
-// project still being live in the organization and the source still carrying
-// a credential header of the type: the anchoring Authorization header when one
-// is named, otherwise credential headers all of that type. A client retired
-// earlier is revived. Zero rows
-// means the evidence changed or the client is already live.
-func (q *Queries) CreateSourceAuthClient(ctx context.Context, arg CreateSourceAuthClientParams) (int64, error) {
-	result, err := q.db.Exec(ctx, createSourceAuthClient,
-		arg.ID,
-		arg.OrganizationID,
-		arg.ClientType,
-		arg.Name,
-		arg.SourceKind,
-		arg.SourceID,
-		arg.AnchorHeaderID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteEMABindingFixture = `-- name: DeleteEMABindingFixture :exec
 DELETE FROM remote_session_ema_bindings WHERE id = $1
 `
@@ -345,44 +260,6 @@ func (q *Queries) FindEMAAuthClient(ctx context.Context, arg FindEMAAuthClientPa
 	return i, err
 }
 
-const findOAuthAuthClients = `-- name: FindOAuthAuthClients :many
-SELECT ac.id
-FROM mcp_auth_clients AS ac
-WHERE ac.organization_id = $1::text
-  AND ac.remote_session_client_id = $2::uuid
-  AND ac.client_type IN ('remote_session', 'service_account')
-  AND ac.source = 'backfill'
-  AND ac.deleted IS FALSE
-ORDER BY ac.id
-`
-
-type FindOAuthAuthClientsParams struct {
-	OrganizationID        string
-	RemoteSessionClientID uuid.UUID
-}
-
-// The organization's live backfilled OAuth-backed auth clients for one
-// upstream OAuth client.
-func (q *Queries) FindOAuthAuthClients(ctx context.Context, arg FindOAuthAuthClientsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, findOAuthAuthClients, arg.OrganizationID, arg.RemoteSessionClientID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getAuthClientFixture = `-- name: GetAuthClientFixture :one
 SELECT client_type, deleted FROM mcp_auth_clients WHERE id = $1
 `
@@ -396,33 +273,6 @@ func (q *Queries) GetAuthClientFixture(ctx context.Context, id uuid.UUID) (GetAu
 	row := q.db.QueryRow(ctx, getAuthClientFixture, id)
 	var i GetAuthClientFixtureRow
 	err := row.Scan(&i.ClientType, &i.Deleted)
-	return i, err
-}
-
-const getAuthClientState = `-- name: GetAuthClientState :one
-SELECT ac.id, ac.client_type, ac.deleted
-FROM mcp_auth_clients AS ac
-WHERE ac.id = $1::uuid
-  AND ac.organization_id = $2::text
-  AND ac.source = 'backfill'
-`
-
-type GetAuthClientStateParams struct {
-	ID             uuid.UUID
-	OrganizationID string
-}
-
-type GetAuthClientStateRow struct {
-	ID         uuid.UUID
-	ClientType string
-	Deleted    bool
-}
-
-// A backfilled auth client of the organization by id, deleted or not.
-func (q *Queries) GetAuthClientState(ctx context.Context, arg GetAuthClientStateParams) (GetAuthClientStateRow, error) {
-	row := q.db.QueryRow(ctx, getAuthClientState, arg.ID, arg.OrganizationID)
-	var i GetAuthClientStateRow
-	err := row.Scan(&i.ID, &i.ClientType, &i.Deleted)
 	return i, err
 }
 
@@ -579,107 +429,6 @@ DELETE FROM mcp_server_remote_session_clients WHERE id = $1
 func (q *Queries) HardDeleteAssociationFixture(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, hardDeleteAssociationFixture, id)
 	return err
-}
-
-const insertHeaderCopy = `-- name: InsertHeaderCopy :execrows
-INSERT INTO mcp_auth_client_headers (auth_client_id, organization_id, name, description, is_required, is_secret, value, value_from_request_header)
-SELECT ac.id, ac.organization_id, src.name, src.description, src.is_required, src.is_secret, src.value, src.value_from_request_header
-FROM (
-  SELECT h.name, h.description, h.is_required, h.is_secret, h.value, h.value_from_request_header, r.project_id,
-         'remote'::text AS source_kind, r.id AS source_id
-  FROM remote_mcp_server_headers AS h
-  JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id AND r.deleted IS FALSE
-  WHERE $1::text = 'remote' AND h.id = $2::uuid AND h.deleted IS FALSE
-  UNION ALL
-  SELECT h.name, h.description, h.is_required, h.is_secret, h.value, h.value_from_request_header, t.project_id,
-         'tunneled'::text, t.id
-  FROM tunneled_mcp_server_headers AS h
-  JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id AND t.deleted IS FALSE
-  WHERE $1::text = 'tunneled' AND h.id = $2::uuid AND h.deleted IS FALSE
-) AS src
-JOIN projects AS p ON p.id = src.project_id AND p.organization_id = $3::text AND p.deleted IS FALSE
-JOIN mcp_auth_clients AS ac
-  ON ac.id = $4::uuid
- AND ac.organization_id = p.organization_id
- AND ac.source = 'backfill'
- AND ac.deleted IS FALSE
- AND (ac.project_id IS NULL OR ac.project_id = src.project_id)
-WHERE TRUE
-  AND ($5::uuid IS NULL OR NOT EXISTS (
-    SELECT 1
-    FROM mcp_server_remote_session_clients AS a
-    JOIN mcp_servers AS s2 ON s2.id = a.mcp_server_id AND s2.project_id = a.project_id AND s2.deleted IS FALSE
-    WHERE a.organization_id = $3::text
-      AND a.remote_session_client_id = $5::uuid
-      AND a.deleted IS FALSE
-      AND NOT COALESCE(
-        (src.source_kind = 'remote' AND s2.remote_mcp_server_id = src.source_id)
-        OR (src.source_kind = 'tunneled' AND s2.tunneled_mcp_server_id = src.source_id),
-        FALSE
-      )
-  ))
-  AND ($6::uuid IS NULL OR (
-    EXISTS (
-      SELECT 1
-      FROM mcp_server_auth_clients AS l
-      JOIN mcp_servers AS s3 ON s3.id = l.mcp_server_id AND s3.project_id = l.project_id AND s3.deleted IS FALSE
-      WHERE l.auth_client_id = $6::uuid
-        AND l.organization_id = $3::text
-        AND l.deleted IS FALSE
-        AND s3.project_id = src.project_id
-        AND COALESCE(
-          (src.source_kind = 'remote' AND s3.remote_mcp_server_id = src.source_id)
-          OR (src.source_kind = 'tunneled' AND s3.tunneled_mcp_server_id = src.source_id),
-          FALSE
-        )
-    )
-    AND NOT EXISTS (
-      SELECT 1
-      FROM mcp_server_auth_clients AS l
-      JOIN mcp_servers AS s3 ON s3.id = l.mcp_server_id AND s3.project_id = l.project_id AND s3.deleted IS FALSE
-      WHERE l.auth_client_id = $6::uuid
-        AND l.organization_id = $3::text
-        AND l.deleted IS FALSE
-        AND NOT COALESCE(
-          s3.project_id = src.project_id
-          AND ((src.source_kind = 'remote' AND s3.remote_mcp_server_id = src.source_id)
-               OR (src.source_kind = 'tunneled' AND s3.tunneled_mcp_server_id = src.source_id)),
-          FALSE
-        )
-    )
-  ))
-ON CONFLICT (auth_client_id, name) WHERE deleted IS FALSE DO NOTHING
-`
-
-type InsertHeaderCopyParams struct {
-	SrcKind                       string
-	SrcID                         uuid.UUID
-	OrganizationID                string
-	AuthClientID                  uuid.UUID
-	RequiredRemoteSessionClientID uuid.NullUUID
-	RequiredAuthClientID          uuid.NullUUID
-}
-
-// Copies one source credential header onto a live backfilled auth client of
-// the organization as stored, ciphertext included, conditional on the header
-// and its source being live in a live project of the organization, in the
-// auth client's project when the client has one, and, for an upstream OAuth
-// client's auth client or a required auth client, that client still being
-// used on the header's source and only there. Zero rows means the evidence changed or a copy with
-// that name already exists.
-func (q *Queries) InsertHeaderCopy(ctx context.Context, arg InsertHeaderCopyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertHeaderCopy,
-		arg.SrcKind,
-		arg.SrcID,
-		arg.OrganizationID,
-		arg.AuthClientID,
-		arg.RequiredRemoteSessionClientID,
-		arg.RequiredAuthClientID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const isServerLinked = `-- name: IsServerLinked :one
@@ -906,133 +655,6 @@ type LinkEMAServerParams struct {
 // issuer allowed by the server's valid persisted protected resource.
 func (q *Queries) LinkEMAServer(ctx context.Context, arg LinkEMAServerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, linkEMAServer, arg.OrganizationID, arg.AuthClientID, arg.McpServerID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const linkSourceServer = `-- name: LinkSourceServer :execrows
-INSERT INTO mcp_server_auth_clients (project_id, organization_id, mcp_server_id, auth_client_id, client_attachment_scope, source)
-SELECT s.project_id, p.organization_id, s.id, ac.id, ac.attachment_scope, 'backfill'
-FROM mcp_servers AS s
-JOIN projects AS p ON p.id = s.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
-JOIN mcp_auth_clients AS ac
-  ON ac.id = $2::uuid
- AND ac.organization_id = p.organization_id
- AND ac.source = 'backfill'
- AND ac.deleted IS FALSE
- AND (ac.project_id IS NULL OR ac.project_id = s.project_id)
-WHERE s.id = $3::uuid
-  AND s.deleted IS FALSE
-  AND CASE $4::text
-        WHEN 'remote' THEN s.remote_mcp_server_id = $5::uuid
-        WHEN 'tunneled' THEN s.tunneled_mcp_server_id = $5::uuid
-        ELSE FALSE
-      END
-  AND ($6::boolean IS NULL
-       OR $6::boolean = (EXISTS (
-         SELECT 1 FROM mcp_server_remote_session_clients AS a
-         JOIN remote_session_clients AS c
-           ON c.id = a.remote_session_client_id
-          AND c.attachment_scope = a.client_attachment_scope
-          AND c.deleted IS FALSE
-         JOIN remote_session_issuers AS rsi
-           ON rsi.id = c.remote_session_issuer_id
-          AND rsi.deleted IS FALSE
-          AND (rsi.project_id = a.project_id
-               OR (rsi.project_id IS NULL AND rsi.organization_id = a.organization_id)
-               OR (rsi.project_id IS NULL AND rsi.organization_id IS NULL))
-         WHERE a.mcp_server_id = s.id AND a.organization_id = p.organization_id AND a.deleted IS FALSE
-       ) OR EXISTS (
-         SELECT 1 FROM mcp_server_auth_clients AS el
-         JOIN mcp_auth_clients AS ec
-           ON ec.id = el.auth_client_id
-          AND ec.organization_id = el.organization_id
-          AND ec.client_type = 'ema'
-          AND ec.source = 'backfill'
-          AND ec.deleted IS FALSE
-         WHERE el.mcp_server_id = s.id AND el.organization_id = p.organization_id AND el.deleted IS FALSE
-           AND NOT EXISTS (
-             -- Reached only through the gateways: the server's own issuer has no
-             -- ready binding for the client's upstream, so the client cannot serve
-             -- its direct route and leaves that route's configuration alone.
-             SELECT 1
-             FROM mcp_auth_client_emas AS gx
-             JOIN mcp_servers AS gs ON gs.id = el.mcp_server_id
-             WHERE gx.auth_client_id = ec.id
-               AND gx.deleted IS FALSE
-               AND NOT EXISTS (
-                 SELECT 1 FROM remote_session_ema_bindings AS db
-                 WHERE db.organization_id = gx.organization_id
-                   AND db.project_id = gs.project_id
-                   AND db.remote_session_issuer_id = gx.remote_session_issuer_id
-                   AND db.remote_session_client_id = gx.remote_session_client_id
-                   AND db.resource = gx.resource
-                   AND db.state = 'ready'
-                   AND db.user_session_issuer_id = gs.user_session_issuer_id
-               )
-               AND EXISTS (
-                 SELECT 1 FROM remote_session_ema_bindings AS gb
-                 WHERE gb.organization_id = gx.organization_id
-                   AND gb.project_id = gs.project_id
-                   AND gb.remote_session_issuer_id = gx.remote_session_issuer_id
-                   AND gb.remote_session_client_id = gx.remote_session_client_id
-                   AND gb.resource = gx.resource
-                   AND gb.state = 'ready'
-                   AND gb.user_session_issuer_id = (
-                     -- The gateways' issuer, as ListEMABindingServers reads it.
-                     SELECT (array_agg(gi.id))[1]
-                     FROM user_session_issuers AS gi
-                     WHERE gi.organization_id = gb.organization_id
-                       AND gi.project_id IS NULL
-                       AND gi.deleted IS FALSE
-                       AND EXISTS (
-                         SELECT 1 FROM organization_features AS gf
-                         WHERE gf.organization_id = gb.organization_id
-                           AND gf.feature_name = 'organization_gateway_disabled'
-                       )
-                     HAVING count(*) = 1
-                   )
-               )
-           )
-       )))
-  AND NOT EXISTS (
-    -- An administrator detached this client from this server: the backfill
-    -- never links it again.
-    SELECT 1
-    FROM mcp_server_auth_clients AS detached
-    WHERE detached.mcp_server_id = s.id
-      AND detached.auth_client_id = ac.id
-      AND detached.source = 'admin'
-      AND detached.deleted IS TRUE
-  )
-ON CONFLICT (mcp_server_id, auth_client_id) WHERE deleted IS FALSE DO NOTHING
-`
-
-type LinkSourceServerParams struct {
-	OrganizationID   string
-	AuthClientID     uuid.UUID
-	McpServerID      uuid.UUID
-	SourceKind       string
-	SourceID         uuid.UUID
-	RequiredHasOauth pgtype.Bool
-}
-
-// Records that a live server offers a live backfilled auth client,
-// conditional on the server still being backed by the source the decision
-// read and, when required_has_oauth is set, its upstream identity state being
-// the one the decision used: an upstream OAuth association or a live
-// backfilled EMA client.
-func (q *Queries) LinkSourceServer(ctx context.Context, arg LinkSourceServerParams) (int64, error) {
-	result, err := q.db.Exec(ctx, linkSourceServer,
-		arg.OrganizationID,
-		arg.AuthClientID,
-		arg.McpServerID,
-		arg.SourceKind,
-		arg.SourceID,
-		arg.RequiredHasOauth,
-	)
 	if err != nil {
 		return 0, err
 	}
@@ -1703,112 +1325,6 @@ func (q *Queries) ListBackfillLinksOfTypes(ctx context.Context, arg ListBackfill
 	return items, nil
 }
 
-const listCredentialSources = `-- name: ListCredentialSources :many
-WITH creds AS (
-  SELECT 'remote'::text AS source_kind, r.id AS source_id, r.project_id, rh.id AS header_id, rh.name,
-         (rh.value IS NOT NULL) AS is_static,
-         rh.value_from_request_header AS forwarded_from
-  FROM remote_mcp_server_headers AS rh
-  JOIN remote_mcp_servers AS r ON r.id = rh.remote_mcp_server_id AND r.deleted IS FALSE
-  JOIN projects AS p ON p.id = r.project_id AND p.organization_id = $4::text AND p.deleted IS FALSE
-  WHERE rh.deleted IS FALSE
-    AND (lower(rh.name) = 'authorization' OR rh.value_from_request_header IS NOT NULL OR rh.is_secret)
-  UNION ALL
-  SELECT 'tunneled'::text, t.id, t.project_id, th.id, th.name, (th.value IS NOT NULL),
-         th.value_from_request_header
-  FROM tunneled_mcp_server_headers AS th
-  JOIN tunneled_mcp_servers AS t ON t.id = th.tunneled_mcp_server_id AND t.deleted IS FALSE
-  JOIN projects AS p ON p.id = t.project_id AND p.organization_id = $4::text AND p.deleted IS FALSE
-  WHERE th.deleted IS FALSE
-    AND (lower(th.name) = 'authorization' OR th.value_from_request_header IS NOT NULL OR th.is_secret)
-)
-SELECT c.source_kind,
-       c.source_id,
-       c.project_id,
-       COUNT(*) FILTER (WHERE lower(c.name) = 'authorization')::bigint AS authorization_headers,
-       (array_agg(c.header_id ORDER BY c.header_id) FILTER (WHERE lower(c.name) = 'authorization'))[1]::uuid AS authorization_header_id,
-       COALESCE(bool_and(c.is_static) FILTER (WHERE lower(c.name) = 'authorization'), FALSE)::boolean AS authorization_is_static,
-       bool_and(c.is_static)::boolean AS all_static,
-       bool_and(NOT c.is_static)::boolean AS all_forwarded,
-       (COUNT(DISTINCT lower(c.name)) < COUNT(*))::boolean AS has_duplicate_names,
-       -- The proxy decides which of these it refuses (proxy.CheckRemoteHeader).
-       COALESCE(array_agg(DISTINCT c.forwarded_from) FILTER (WHERE c.forwarded_from IS NOT NULL), ARRAY[]::text[])::text[] AS forwarded_sources,
-       array_agg(c.header_id ORDER BY c.header_id)::uuid[] AS header_ids,
-       COALESCE(array_agg(c.header_id ORDER BY c.header_id) FILTER (WHERE lower(c.name) <> 'authorization'), ARRAY[]::uuid[])::uuid[] AS other_header_ids
-FROM creds AS c
-WHERE c.source_id > $1::uuid
-  -- Set to decide one source's headers as they are written.
-  AND ($2::uuid IS NULL OR c.source_id = $2::uuid)
-GROUP BY c.source_kind, c.source_id, c.project_id
-ORDER BY c.source_id
-LIMIT $3::int
-`
-
-type ListCredentialSourcesParams struct {
-	Cursor         uuid.UUID
-	OnlySourceID   uuid.NullUUID
-	PageSize       int32
-	OrganizationID string
-}
-
-type ListCredentialSourcesRow struct {
-	SourceKind            string
-	SourceID              uuid.UUID
-	ProjectID             uuid.UUID
-	AuthorizationHeaders  int64
-	AuthorizationHeaderID uuid.UUID
-	AuthorizationIsStatic bool
-	AllStatic             bool
-	AllForwarded          bool
-	HasDuplicateNames     bool
-	ForwardedSources      []string
-	HeaderIds             []uuid.UUID
-	OtherHeaderIds        []uuid.UUID
-}
-
-// Live remote and tunneled MCP sources in live projects of the organization
-// that carry credential headers, after the cursor. A credential header is an
-// Authorization header, a static header marked secret, or a header forwarded
-// from the request; other static headers stay server headers. Read-only and
-// value-free.
-func (q *Queries) ListCredentialSources(ctx context.Context, arg ListCredentialSourcesParams) ([]ListCredentialSourcesRow, error) {
-	rows, err := q.db.Query(ctx, listCredentialSources,
-		arg.Cursor,
-		arg.OnlySourceID,
-		arg.PageSize,
-		arg.OrganizationID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCredentialSourcesRow
-	for rows.Next() {
-		var i ListCredentialSourcesRow
-		if err := rows.Scan(
-			&i.SourceKind,
-			&i.SourceID,
-			&i.ProjectID,
-			&i.AuthorizationHeaders,
-			&i.AuthorizationHeaderID,
-			&i.AuthorizationIsStatic,
-			&i.AllStatic,
-			&i.AllForwarded,
-			&i.HasDuplicateNames,
-			&i.ForwardedSources,
-			&i.HeaderIds,
-			&i.OtherHeaderIds,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listEMABackfillBindings = `-- name: ListEMABackfillBindings :many
 SELECT b.id AS binding_id,
        b.project_id,
@@ -1850,22 +1366,12 @@ WHERE b.organization_id = $1::text
       AND selected.remote_session_client_id = b.remote_session_client_id
       AND selected.resource = b.resource
   ))
-  AND ($3::uuid IS NULL OR EXISTS (
-    SELECT 1 FROM remote_session_ema_bindings AS selected
-    WHERE selected.project_id = $3::uuid
-      AND selected.organization_id = b.organization_id
-      AND selected.state = 'ready'
-      AND selected.remote_session_issuer_id = b.remote_session_issuer_id
-      AND selected.remote_session_client_id = b.remote_session_client_id
-      AND selected.resource = b.resource
-  ))
 ORDER BY b.id
 `
 
 type ListEMABackfillBindingsParams struct {
 	OrganizationID string
 	OnlyBindingID  uuid.NullUUID
-	OnlyProjectID  uuid.NullUUID
 }
 
 type ListEMABackfillBindingsRow struct {
@@ -1886,7 +1392,7 @@ type ListEMABackfillBindingsRow struct {
 // in_reach reports that the binding's registration and its issuer are live
 // and belong to the binding's project, its organization or the platform.
 func (q *Queries) ListEMABackfillBindings(ctx context.Context, arg ListEMABackfillBindingsParams) ([]ListEMABackfillBindingsRow, error) {
-	rows, err := q.db.Query(ctx, listEMABackfillBindings, arg.OrganizationID, arg.OnlyBindingID, arg.OnlyProjectID)
+	rows, err := q.db.Query(ctx, listEMABackfillBindings, arg.OrganizationID, arg.OnlyBindingID)
 	if err != nil {
 		return nil, err
 	}
@@ -2102,67 +1608,6 @@ func (q *Queries) ListEMAClientLiveServers(ctx context.Context, arg ListEMAClien
 			return nil, err
 		}
 		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEMAClientsOfServers = `-- name: ListEMAClientsOfServers :many
-SELECT ac.id AS auth_client_id,
-       COALESCE(array_agg(DISTINCT ls.id) FILTER (WHERE ls.id IS NOT NULL), ARRAY[]::uuid[])::uuid[] AS mcp_server_ids
-FROM mcp_auth_clients AS ac
-JOIN mcp_server_auth_clients AS named
-  ON named.auth_client_id = ac.id
- AND named.organization_id = ac.organization_id
- AND named.mcp_server_id = ANY($1::uuid[])
-LEFT JOIN mcp_server_auth_clients AS live
-  ON live.auth_client_id = ac.id
- AND live.organization_id = ac.organization_id
- AND live.deleted IS FALSE
-LEFT JOIN mcp_servers AS ls
-  ON ls.id = live.mcp_server_id
- AND ls.project_id = live.project_id
- AND ls.deleted IS FALSE
- AND EXISTS (SELECT 1 FROM projects AS p WHERE p.id = ls.project_id AND p.organization_id = ac.organization_id AND p.deleted IS FALSE)
-WHERE ac.organization_id = $2::text
-  AND ac.client_type = 'ema'
-  AND ac.source = 'backfill'
-  AND ac.deleted IS FALSE
-GROUP BY ac.id
-ORDER BY ac.remote_session_client_id, ac.id
-`
-
-type ListEMAClientsOfServersParams struct {
-	McpServerIds   []uuid.UUID
-	OrganizationID string
-}
-
-type ListEMAClientsOfServersRow struct {
-	AuthClientID uuid.UUID
-	McpServerIds []uuid.UUID
-}
-
-// Every live backfilled EMA client the given servers are linked to, with the
-// live servers that offer it, so the rule that refuses a client shared across
-// sources sees the same evidence as the backfill. The naming link is read
-// deleted ones included, so a server that has just left a source or been
-// deleted still names its clients; an empty server list then means the client
-// serves nothing and carries no source's credentials.
-func (q *Queries) ListEMAClientsOfServers(ctx context.Context, arg ListEMAClientsOfServersParams) ([]ListEMAClientsOfServersRow, error) {
-	rows, err := q.db.Query(ctx, listEMAClientsOfServers, arg.McpServerIds, arg.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListEMAClientsOfServersRow
-	for rows.Next() {
-		var i ListEMAClientsOfServersRow
-		if err := rows.Scan(&i.AuthClientID, &i.McpServerIds); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2457,46 +1902,6 @@ func (q *Queries) ListLiveAuthClientIDsFixture(ctx context.Context, organization
 	return items, nil
 }
 
-const listLiveBackfillClients = `-- name: ListLiveBackfillClients :many
-SELECT ac.id
-FROM mcp_auth_clients AS ac
-WHERE ac.organization_id = $1::text
-  AND ac.id = ANY($2::uuid[])
-  AND ac.source = 'backfill'
-  AND ac.client_type = ANY($3::text[])
-  AND ac.deleted IS FALSE
-ORDER BY ac.id
-`
-
-type ListLiveBackfillClientsParams struct {
-	OrganizationID string
-	AuthClientIds  []uuid.UUID
-	ClientTypes    []string
-}
-
-// The clients among those given, in the organization, that are live
-// backfilled clients of one of the given types. Only those can be retired, so
-// a sync reads the live ones once instead of attempting every derived id.
-func (q *Queries) ListLiveBackfillClients(ctx context.Context, arg ListLiveBackfillClientsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listLiveBackfillClients, arg.OrganizationID, arg.AuthClientIds, arg.ClientTypes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listLiveCredentialClasses = `-- name: ListLiveCredentialClasses :many
 SELECT DISTINCT ON (COALESCE(s.credential_id, s.id))
        COALESCE(s.credential_id, s.id)::uuid AS credential_id,
@@ -2615,122 +2020,6 @@ func (q *Queries) ListLiveProjects(ctx context.Context, organizationID string) (
 	return items, nil
 }
 
-const listOAuthClientSources = `-- name: ListOAuthClientSources :many
-WITH used AS (
-  SELECT a.remote_session_client_id,
-         c.credential_owner,
-         CASE WHEN s.remote_mcp_server_id IS NOT NULL THEN 'remote'
-              WHEN s.tunneled_mcp_server_id IS NOT NULL THEN 'tunneled'
-              ELSE 'none' END AS source_kind,
-         COALESCE(s.remote_mcp_server_id, s.tunneled_mcp_server_id, s.id) AS source_id,
-         s.id AS server_id
-  FROM mcp_server_remote_session_clients AS a
-  JOIN projects AS p ON p.id = a.project_id AND p.organization_id = a.organization_id AND p.deleted IS FALSE
-  JOIN mcp_servers AS s ON s.id = a.mcp_server_id AND s.project_id = a.project_id AND s.deleted IS FALSE
-  JOIN remote_session_clients AS c
-    ON c.id = a.remote_session_client_id
-   AND c.attachment_scope = a.client_attachment_scope
-   AND c.deleted IS FALSE
-  JOIN remote_session_issuers AS rsi
-    ON rsi.id = c.remote_session_issuer_id
-   AND rsi.deleted IS FALSE
-   AND (rsi.project_id = a.project_id
-        OR (rsi.project_id IS NULL AND rsi.organization_id = a.organization_id)
-        OR (rsi.project_id IS NULL AND rsi.organization_id IS NULL))
-  WHERE a.organization_id = $1::text
-    AND a.deleted IS FALSE
-    -- Set to re-decide named clients as a source or its servers are written.
-    -- Every source of a named client is still returned, so the rule that
-    -- refuses a client shared across sources sees the same evidence.
-    AND ($2::uuid[] IS NULL
-         OR a.remote_session_client_id = ANY($2::uuid[]))
-), grouped AS (
-  SELECT remote_session_client_id, credential_owner, source_kind, source_id,
-         array_agg(DISTINCT server_id ORDER BY server_id) AS server_ids
-  FROM used
-  GROUP BY remote_session_client_id, credential_owner, source_kind, source_id
-)
-SELECT g.remote_session_client_id::uuid AS remote_session_client_id,
-       g.credential_owner::text AS credential_owner,
-       g.source_kind::text AS source_kind,
-       g.source_id::uuid AS source_id,
-       g.server_ids::uuid[] AS server_ids,
-       COALESCE(h.ids, ARRAY[]::uuid[])::uuid[] AS header_ids,
-       COALESCE(h.duplicate, FALSE)::boolean AS has_duplicate_names,
-       COALESCE(h.forwarded, ARRAY[]::text[])::text[] AS forwarded_sources
-FROM grouped AS g
-LEFT JOIN LATERAL (
-  SELECT array_agg(x.id ORDER BY x.id) AS ids,
-         COUNT(DISTINCT lower(x.name)) < COUNT(*) AS duplicate,
-         array_agg(DISTINCT x.forwarded) FILTER (WHERE x.forwarded IS NOT NULL) AS forwarded
-  FROM (
-    SELECT h.id, h.name, h.value_from_request_header AS forwarded FROM remote_mcp_server_headers AS h
-    JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id AND r.deleted IS FALSE
-    JOIN projects AS sp ON sp.id = r.project_id AND sp.organization_id = $1::text AND sp.deleted IS FALSE
-    WHERE g.source_kind = 'remote' AND h.remote_mcp_server_id = g.source_id AND h.deleted IS FALSE
-      AND lower(h.name) <> 'authorization' AND (h.value_from_request_header IS NOT NULL OR h.is_secret)
-    UNION ALL
-    SELECT h.id, h.name, h.value_from_request_header FROM tunneled_mcp_server_headers AS h
-    JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id AND t.deleted IS FALSE
-    JOIN projects AS sp ON sp.id = t.project_id AND sp.organization_id = $1::text AND sp.deleted IS FALSE
-    WHERE g.source_kind = 'tunneled' AND h.tunneled_mcp_server_id = g.source_id AND h.deleted IS FALSE
-      AND lower(h.name) <> 'authorization' AND (h.value_from_request_header IS NOT NULL OR h.is_secret)
-  ) AS x
-) AS h ON TRUE
-ORDER BY g.remote_session_client_id, g.source_id
-`
-
-type ListOAuthClientSourcesParams struct {
-	OrganizationID string
-	OnlyClientIds  []uuid.UUID
-}
-
-type ListOAuthClientSourcesRow struct {
-	RemoteSessionClientID uuid.UUID
-	CredentialOwner       string
-	SourceKind            string
-	SourceID              uuid.UUID
-	ServerIds             []uuid.UUID
-	HeaderIds             []uuid.UUID
-	HasDuplicateNames     bool
-	ForwardedSources      []string
-}
-
-// Each upstream OAuth client the organization's live associations name, per
-// source of its associated live servers: those servers, the source's
-// non-Authorization credential headers, and whether two of them differ only
-// in letter case. A server with no remote or tunneled source (hosted,
-// unproxied) is a source of its own with no headers, so a client it shares
-// with another source's servers is never copied onto.
-func (q *Queries) ListOAuthClientSources(ctx context.Context, arg ListOAuthClientSourcesParams) ([]ListOAuthClientSourcesRow, error) {
-	rows, err := q.db.Query(ctx, listOAuthClientSources, arg.OrganizationID, arg.OnlyClientIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListOAuthClientSourcesRow
-	for rows.Next() {
-		var i ListOAuthClientSourcesRow
-		if err := rows.Scan(
-			&i.RemoteSessionClientID,
-			&i.CredentialOwner,
-			&i.SourceKind,
-			&i.SourceID,
-			&i.ServerIds,
-			&i.HeaderIds,
-			&i.HasDuplicateNames,
-			&i.ForwardedSources,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listOAuthClientsOfServers = `-- name: ListOAuthClientsOfServers :many
 SELECT DISTINCT a.remote_session_client_id
 FROM mcp_server_remote_session_clients AS a
@@ -2755,8 +2044,7 @@ type ListOAuthClientsOfServersParams struct {
 
 // Every upstream OAuth client the given servers are associated with, deleted
 // associations and tombstoned servers included, so a server that has just
-// left a source or been deleted still names the clients whose copies have to
-// be re-decided.
+// left a source or been deleted still names its clients.
 func (q *Queries) ListOAuthClientsOfServers(ctx context.Context, arg ListOAuthClientsOfServersParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listOAuthClientsOfServers, arg.OrganizationID, arg.McpServerIds)
 	if err != nil {
@@ -2797,136 +2085,6 @@ func (q *Queries) ListOrganizationIDsForGrants(ctx context.Context) ([]string, e
 			return nil, err
 		}
 		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRemoteSourceHeaderIDs = `-- name: ListRemoteSourceHeaderIDs :many
-SELECT h.id
-FROM remote_mcp_server_headers AS h
-JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id
-JOIN projects AS p ON p.id = r.project_id AND p.organization_id = $1::text
-WHERE h.remote_mcp_server_id = $2::uuid
-ORDER BY h.id
-`
-
-type ListRemoteSourceHeaderIDsParams struct {
-	OrganizationID string
-	SourceID       uuid.UUID
-}
-
-// Every header ever recorded on one remote source of the organization,
-// deleted ones included, so the auth clients derived from any of them can be
-// found by their stable ids.
-func (q *Queries) ListRemoteSourceHeaderIDs(ctx context.Context, arg ListRemoteSourceHeaderIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listRemoteSourceHeaderIDs, arg.OrganizationID, arg.SourceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRemoteSourceServerIDs = `-- name: ListRemoteSourceServerIDs :many
-SELECT s.id
-FROM mcp_servers AS s
-JOIN projects AS p ON p.id = s.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
-WHERE s.remote_mcp_server_id = $2::uuid
-ORDER BY s.id
-`
-
-type ListRemoteSourceServerIDsParams struct {
-	OrganizationID string
-	SourceID       uuid.UUID
-}
-
-// The servers backed by one remote source, tombstoned ones included, so a
-// source whose last server was deleted still names it for the copy pass.
-func (q *Queries) ListRemoteSourceServerIDs(ctx context.Context, arg ListRemoteSourceServerIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listRemoteSourceServerIDs, arg.OrganizationID, arg.SourceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRemoteSourceServers = `-- name: ListRemoteSourceServers :many
-SELECT s.id AS mcp_server_id,
-       s.project_id,
-       EXISTS (
-         SELECT 1 FROM mcp_server_remote_session_clients AS a
-         JOIN remote_session_clients AS c
-           ON c.id = a.remote_session_client_id
-          AND c.attachment_scope = a.client_attachment_scope
-          AND c.deleted IS FALSE
-         JOIN remote_session_issuers AS rsi
-           ON rsi.id = c.remote_session_issuer_id
-          AND rsi.deleted IS FALSE
-          AND (rsi.project_id = a.project_id
-               OR (rsi.project_id IS NULL AND rsi.organization_id = a.organization_id)
-               OR (rsi.project_id IS NULL AND rsi.organization_id IS NULL))
-         WHERE a.mcp_server_id = s.id AND a.organization_id = p.organization_id AND a.deleted IS FALSE
-       )::boolean AS has_oauth
-FROM mcp_servers AS s
-JOIN projects AS p ON p.id = s.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
-WHERE s.remote_mcp_server_id = $2::uuid
-  AND s.deleted IS FALSE
-ORDER BY s.id
-`
-
-type ListRemoteSourceServersParams struct {
-	OrganizationID string
-	SourceID       uuid.UUID
-}
-
-type ListRemoteSourceServersRow struct {
-	McpServerID uuid.UUID
-	ProjectID   uuid.UUID
-	HasOauth    bool
-}
-
-// The live servers of a live project in the organization backed by one remote
-// source, and whether each has a live upstream OAuth client association with
-// a client and issuer in reach, as the OAuth phase decides them.
-func (q *Queries) ListRemoteSourceServers(ctx context.Context, arg ListRemoteSourceServersParams) ([]ListRemoteSourceServersRow, error) {
-	rows, err := q.db.Query(ctx, listRemoteSourceServers, arg.OrganizationID, arg.SourceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRemoteSourceServersRow
-	for rows.Next() {
-		var i ListRemoteSourceServersRow
-		if err := rows.Scan(&i.McpServerID, &i.ProjectID, &i.HasOauth); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3414,29 +2572,8 @@ WITH used AS (
 )
 SELECT g.source_kind::text AS source_kind,
        g.source_id::uuid AS source_id,
-       g.server_ids::uuid[] AS server_ids,
-       COALESCE(h.ids, ARRAY[]::uuid[])::uuid[] AS header_ids,
-       COALESCE(h.duplicate, FALSE)::boolean AS has_duplicate_names,
-       COALESCE(h.forwarded, ARRAY[]::text[])::text[] AS forwarded_sources
+       g.server_ids::uuid[] AS server_ids
 FROM grouped AS g
-LEFT JOIN LATERAL (
-  SELECT array_agg(x.id ORDER BY x.id) AS ids,
-         COUNT(DISTINCT lower(x.name)) < COUNT(*) AS duplicate,
-         array_agg(DISTINCT x.forwarded) FILTER (WHERE x.forwarded IS NOT NULL) AS forwarded
-  FROM (
-    SELECT h.id, h.name, h.value_from_request_header AS forwarded FROM remote_mcp_server_headers AS h
-    JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id AND r.deleted IS FALSE
-    JOIN projects AS sp ON sp.id = r.project_id AND sp.organization_id = $1::text AND sp.deleted IS FALSE
-    WHERE g.source_kind = 'remote' AND h.remote_mcp_server_id = g.source_id AND h.deleted IS FALSE
-      AND lower(h.name) <> 'authorization' AND (h.value_from_request_header IS NOT NULL OR h.is_secret)
-    UNION ALL
-    SELECT h.id, h.name, h.value_from_request_header FROM tunneled_mcp_server_headers AS h
-    JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id AND t.deleted IS FALSE
-    JOIN projects AS sp ON sp.id = t.project_id AND sp.organization_id = $1::text AND sp.deleted IS FALSE
-    WHERE g.source_kind = 'tunneled' AND h.tunneled_mcp_server_id = g.source_id AND h.deleted IS FALSE
-      AND lower(h.name) <> 'authorization' AND (h.value_from_request_header IS NOT NULL OR h.is_secret)
-  ) AS x
-) AS h ON TRUE
 ORDER BY g.source_id
 `
 
@@ -3446,18 +2583,13 @@ type ListServerCredentialSourcesParams struct {
 }
 
 type ListServerCredentialSourcesRow struct {
-	SourceKind        string
-	SourceID          uuid.UUID
-	ServerIds         []uuid.UUID
-	HeaderIds         []uuid.UUID
-	HasDuplicateNames bool
-	ForwardedSources  []string
+	SourceKind string
+	SourceID   uuid.UUID
+	ServerIds  []uuid.UUID
 }
 
 // The sources of the given live servers in the organization, each with those
-// servers, its non-Authorization credential headers, and whether two of them
-// differ only in letter case. A server with no remote or tunneled source is a
-// source of its own with no headers.
+// servers. A server with no remote or tunneled source is a source of its own.
 func (q *Queries) ListServerCredentialSources(ctx context.Context, arg ListServerCredentialSourcesParams) ([]ListServerCredentialSourcesRow, error) {
 	rows, err := q.db.Query(ctx, listServerCredentialSources, arg.OrganizationID, arg.McpServerIds)
 	if err != nil {
@@ -3467,14 +2599,7 @@ func (q *Queries) ListServerCredentialSources(ctx context.Context, arg ListServe
 	var items []ListServerCredentialSourcesRow
 	for rows.Next() {
 		var i ListServerCredentialSourcesRow
-		if err := rows.Scan(
-			&i.SourceKind,
-			&i.SourceID,
-			&i.ServerIds,
-			&i.HeaderIds,
-			&i.HasDuplicateNames,
-			&i.ForwardedSources,
-		); err != nil {
+		if err := rows.Scan(&i.SourceKind, &i.SourceID, &i.ServerIds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3648,134 +2773,6 @@ func (q *Queries) ListStaleBackfillLinks(ctx context.Context, organizationID str
 			return nil, err
 		}
 		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTunneledSourceHeaderIDs = `-- name: ListTunneledSourceHeaderIDs :many
-SELECT h.id
-FROM tunneled_mcp_server_headers AS h
-JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id
-JOIN projects AS p ON p.id = t.project_id AND p.organization_id = $1::text
-WHERE h.tunneled_mcp_server_id = $2::uuid
-ORDER BY h.id
-`
-
-type ListTunneledSourceHeaderIDsParams struct {
-	OrganizationID string
-	SourceID       uuid.UUID
-}
-
-// ListRemoteSourceHeaderIDs for a tunneled source.
-func (q *Queries) ListTunneledSourceHeaderIDs(ctx context.Context, arg ListTunneledSourceHeaderIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listTunneledSourceHeaderIDs, arg.OrganizationID, arg.SourceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTunneledSourceServerIDs = `-- name: ListTunneledSourceServerIDs :many
-SELECT s.id
-FROM mcp_servers AS s
-JOIN projects AS p ON p.id = s.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
-WHERE s.tunneled_mcp_server_id = $2::uuid
-ORDER BY s.id
-`
-
-type ListTunneledSourceServerIDsParams struct {
-	OrganizationID string
-	SourceID       uuid.UUID
-}
-
-// The servers backed by one tunneled source, as ListTunneledSourceServers
-// reads them but without the upstream OAuth state, for the copy pass.
-func (q *Queries) ListTunneledSourceServerIDs(ctx context.Context, arg ListTunneledSourceServerIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listTunneledSourceServerIDs, arg.OrganizationID, arg.SourceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTunneledSourceServers = `-- name: ListTunneledSourceServers :many
-SELECT s.id AS mcp_server_id,
-       s.project_id,
-       EXISTS (
-         SELECT 1 FROM mcp_server_remote_session_clients AS a
-         JOIN remote_session_clients AS c
-           ON c.id = a.remote_session_client_id
-          AND c.attachment_scope = a.client_attachment_scope
-          AND c.deleted IS FALSE
-         JOIN remote_session_issuers AS rsi
-           ON rsi.id = c.remote_session_issuer_id
-          AND rsi.deleted IS FALSE
-          AND (rsi.project_id = a.project_id
-               OR (rsi.project_id IS NULL AND rsi.organization_id = a.organization_id)
-               OR (rsi.project_id IS NULL AND rsi.organization_id IS NULL))
-         WHERE a.mcp_server_id = s.id AND a.organization_id = p.organization_id AND a.deleted IS FALSE
-       )::boolean AS has_oauth
-FROM mcp_servers AS s
-JOIN projects AS p ON p.id = s.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
-WHERE s.tunneled_mcp_server_id = $2::uuid
-  AND s.deleted IS FALSE
-ORDER BY s.id
-`
-
-type ListTunneledSourceServersParams struct {
-	OrganizationID string
-	SourceID       uuid.UUID
-}
-
-type ListTunneledSourceServersRow struct {
-	McpServerID uuid.UUID
-	ProjectID   uuid.UUID
-	HasOauth    bool
-}
-
-// The live servers of a live project in the organization backed by one
-// tunneled source, and whether each has a live upstream OAuth client
-// association with a client and issuer in reach.
-func (q *Queries) ListTunneledSourceServers(ctx context.Context, arg ListTunneledSourceServersParams) ([]ListTunneledSourceServersRow, error) {
-	rows, err := q.db.Query(ctx, listTunneledSourceServers, arg.OrganizationID, arg.SourceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTunneledSourceServersRow
-	for rows.Next() {
-		var i ListTunneledSourceServersRow
-		if err := rows.Scan(&i.McpServerID, &i.ProjectID, &i.HasOauth); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -3971,23 +2968,6 @@ func (q *Queries) LockAttachmentUpstreamIssuer(ctx context.Context, arg LockAtta
 	return err
 }
 
-const lockEMACopyClient = `-- name: LockEMACopyClient :exec
-SELECT ac.id FROM mcp_auth_clients ac
-WHERE ac.id = $1::uuid AND ac.organization_id = $2::text
-FOR UPDATE OF ac
-`
-
-type LockEMACopyClientParams struct {
-	AuthClientID   uuid.UUID
-	OrganizationID string
-}
-
-// Administrator mutations lock the typed client before its links.
-func (q *Queries) LockEMACopyClient(ctx context.Context, arg LockEMACopyClientParams) error {
-	_, err := q.db.Exec(ctx, lockEMACopyClient, arg.AuthClientID, arg.OrganizationID)
-	return err
-}
-
 const lockEMAGatewayReachReader = `-- name: LockEMAGatewayReachReader :exec
 SELECT pg_advisory_xact_lock_shared(hashtextextended('authclient-ema-gateway-reach:' || $1::text, 0))
 `
@@ -4045,53 +3025,6 @@ func (q *Queries) LockEMAProjectScope(ctx context.Context, arg LockEMAProjectSco
 	return err
 }
 
-const lockEMARegistrationForSync = `-- name: LockEMARegistrationForSync :one
-SELECT c.id
-FROM remote_session_clients AS c
-WHERE (EXISTS (
-  SELECT 1 FROM remote_session_ema_bindings AS b
-  JOIN projects AS p ON p.id = b.project_id
-    AND p.organization_id = b.organization_id AND p.deleted IS FALSE
-  WHERE b.id = $1::uuid
-    AND b.organization_id = $2::text
-    AND b.remote_session_client_id = c.id
-    AND (c.project_id = b.project_id
-         OR (c.project_id IS NULL AND c.organization_id = b.organization_id)
-         OR (c.project_id IS NULL AND c.organization_id IS NULL))
-) OR EXISTS (
-  SELECT 1 FROM mcp_auth_clients AS ac
-  WHERE ac.id = $3::uuid
-    AND ac.organization_id = $2::text
-    AND ac.client_type = 'ema'
-    AND ac.remote_session_client_id = c.id
-    AND (c.project_id IS NULL OR EXISTS (
-      SELECT 1 FROM projects AS p WHERE p.id = c.project_id
-        AND p.organization_id = ac.organization_id
-    ))
-    AND (c.project_id IS NOT NULL OR c.organization_id IS NULL
-         OR c.organization_id = ac.organization_id)
-))
-FOR NO KEY UPDATE OF c
-`
-
-type LockEMARegistrationForSyncParams struct {
-	BindingID      uuid.NullUUID
-	OrganizationID string
-	AuthClientID   uuid.NullUUID
-}
-
-// Serialize EMA binding and credential-copy decisions on their registration.
-// The caller must read bindings and links again after taking this lock. Lock
-// strength allows concurrent binding inserts' foreign-key checks to finish.
-// Existing typed clients can lock registrations in deleted projects so stale
-// credential copies can be retired; live-owner queries decide serving reach.
-func (q *Queries) LockEMARegistrationForSync(ctx context.Context, arg LockEMARegistrationForSyncParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, lockEMARegistrationForSync, arg.BindingID, arg.OrganizationID, arg.AuthClientID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const lockOAuthRegistrationSyncScope = `-- name: LockOAuthRegistrationSyncScope :exec
 SELECT pg_advisory_xact_lock(hashtextextended('oauth-authclient-sync:' || $1::text || ':' || registration_id::text, 0))
 FROM unnest($2::uuid[]) AS registration_id
@@ -4134,8 +3067,8 @@ type LockRemoteCredentialSourceParams struct {
 	SourceID       uuid.UUID
 }
 
-// Locks one remote source of the organization, live or deleted, so header
-// syncs for it run one at a time and see each other's writes. The source's
+// Locks one remote source of the organization, live or deleted, so writes
+// to it run one at a time and see each other's changes. The source's
 // own writers take this lock before touching its headers, so the two never
 // wait on each other in opposite order. No row means the source is not the
 // organization's.
@@ -4402,20 +3335,6 @@ func (q *Queries) MapSelectionToAuthClient(ctx context.Context, arg MapSelection
 	return result.RowsAffected(), nil
 }
 
-const moveServerSourceFixture = `-- name: MoveServerSourceFixture :exec
-UPDATE mcp_servers SET remote_mcp_server_id = $1 WHERE id = $2
-`
-
-type MoveServerSourceFixtureParams struct {
-	RemoteMcpServerID uuid.NullUUID
-	ID                uuid.UUID
-}
-
-func (q *Queries) MoveServerSourceFixture(ctx context.Context, arg MoveServerSourceFixtureParams) error {
-	_, err := q.db.Exec(ctx, moveServerSourceFixture, arg.RemoteMcpServerID, arg.ID)
-	return err
-}
-
 const organizationExistsForGrants = `-- name: OrganizationExistsForGrants :one
 SELECT EXISTS (SELECT 1 FROM organization_metadata WHERE id = $1)::boolean
 `
@@ -4425,97 +3344,6 @@ func (q *Queries) OrganizationExistsForGrants(ctx context.Context, organizationI
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const planClientHeaders = `-- name: PlanClientHeaders :many
-WITH desired AS (
-  SELECT h.id AS src_id, 'remote'::text AS src_kind, h.name, lower(h.name) AS lname,
-         h.description, h.is_required, h.is_secret, h.value, h.value_from_request_header
-  FROM remote_mcp_server_headers AS h
-  JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id AND r.deleted IS FALSE
-  JOIN projects AS p ON p.id = r.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
-  WHERE h.id = ANY($2::uuid[]) AND h.deleted IS FALSE
-  UNION ALL
-  SELECT h.id, 'tunneled'::text, h.name, lower(h.name),
-         h.description, h.is_required, h.is_secret, h.value, h.value_from_request_header
-  FROM tunneled_mcp_server_headers AS h
-  JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id AND t.deleted IS FALSE
-  JOIN projects AS p ON p.id = t.project_id AND p.organization_id = $1::text AND p.deleted IS FALSE
-  WHERE h.id = ANY($3::uuid[]) AND h.deleted IS FALSE
-), copies AS (
-  SELECT c.id, c.name, lower(c.name) AS lname, c.description, c.is_required, c.is_secret, c.value, c.value_from_request_header,
-         row_number() OVER (PARTITION BY lower(c.name) ORDER BY (c.name = ANY(SELECT d.name FROM desired AS d)) DESC, c.id) AS rank
-  FROM mcp_auth_client_headers AS c
-  WHERE c.auth_client_id = $4::uuid
-    AND c.organization_id = $1::text
-    AND c.deleted IS FALSE
-)
-SELECT COALESCE(d.src_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS src_id,
-       COALESCE(d.src_kind, '')::text AS src_kind,
-       COALESCE(c.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS copy_id,
-       (c.id IS NOT NULL AND (
-          c.name IS DISTINCT FROM d.name
-          OR c.value IS DISTINCT FROM d.value
-          OR c.value_from_request_header IS DISTINCT FROM d.value_from_request_header
-          OR c.is_secret IS DISTINCT FROM d.is_secret
-          OR c.is_required IS DISTINCT FROM d.is_required
-          OR c.description IS DISTINCT FROM d.description
-       ))::boolean AS differs
-FROM desired AS d
-LEFT JOIN copies AS c ON c.lname = d.lname AND c.rank = 1
-UNION ALL
-SELECT '00000000-0000-0000-0000-000000000000'::uuid, ''::text, c.id, FALSE
-FROM copies AS c
-WHERE c.rank > 1 OR NOT EXISTS (SELECT 1 FROM desired AS d WHERE d.lname = c.lname)
-`
-
-type PlanClientHeadersParams struct {
-	OrganizationID    string
-	RemoteHeaderIds   []uuid.UUID
-	TunneledHeaderIds []uuid.UUID
-	AuthClientID      uuid.UUID
-}
-
-type PlanClientHeadersRow struct {
-	SrcID   uuid.UUID
-	SrcKind string
-	CopyID  uuid.UUID
-	Differs bool
-}
-
-// Compares an auth client's live header copies with the source headers it
-// should carry, by name in any letter case. Each desired header returns the
-// copy it matches, if any, and whether any field differs: values compare as
-// stored, so ciphertext is never decrypted. Copies matching no desired header,
-// and case-variant extras, return with no source to be retired.
-func (q *Queries) PlanClientHeaders(ctx context.Context, arg PlanClientHeadersParams) ([]PlanClientHeadersRow, error) {
-	rows, err := q.db.Query(ctx, planClientHeaders,
-		arg.OrganizationID,
-		arg.RemoteHeaderIds,
-		arg.TunneledHeaderIds,
-		arg.AuthClientID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PlanClientHeadersRow
-	for rows.Next() {
-		var i PlanClientHeadersRow
-		if err := rows.Scan(
-			&i.SrcID,
-			&i.SrcKind,
-			&i.CopyID,
-			&i.Differs,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const probeAttachmentBindingLockFixture = `-- name: ProbeAttachmentBindingLockFixture :one
@@ -4589,15 +3417,6 @@ func (q *Queries) RecordAuthPermissionProvision(ctx context.Context, arg RecordA
 		arg.Selectors,
 		arg.Kind,
 	)
-	return err
-}
-
-const restoreRemoteHeaderFixture = `-- name: RestoreRemoteHeaderFixture :exec
-UPDATE remote_mcp_server_headers SET deleted_at = NULL, updated_at = clock_timestamp() WHERE id = $1
-`
-
-func (q *Queries) RestoreRemoteHeaderFixture(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, restoreRemoteHeaderFixture, id)
 	return err
 }
 
@@ -4706,28 +3525,6 @@ type RetireBackfillLinkParams struct {
 // Soft-deletes one live backfilled server link.
 func (q *Queries) RetireBackfillLink(ctx context.Context, arg RetireBackfillLinkParams) (int64, error) {
 	result, err := q.db.Exec(ctx, retireBackfillLink, arg.ID, arg.OrganizationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const retireHeaderCopy = `-- name: RetireHeaderCopy :execrows
-UPDATE mcp_auth_client_headers
-SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
-WHERE id = $1::uuid
-  AND organization_id = $2::text
-  AND deleted IS FALSE
-`
-
-type RetireHeaderCopyParams struct {
-	CopyID         uuid.UUID
-	OrganizationID string
-}
-
-// Soft-deletes one live header copy of the organization.
-func (q *Queries) RetireHeaderCopy(ctx context.Context, arg RetireHeaderCopyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, retireHeaderCopy, arg.CopyID, arg.OrganizationID)
 	if err != nil {
 		return 0, err
 	}
@@ -5675,21 +4472,6 @@ func (q *Queries) SoftDeleteAssociationFixture(ctx context.Context, id uuid.UUID
 	return err
 }
 
-const softDeleteAssociationOfClientFixture = `-- name: SoftDeleteAssociationOfClientFixture :exec
-UPDATE mcp_server_remote_session_clients SET deleted_at = clock_timestamp()
-WHERE mcp_server_id = $1 AND remote_session_client_id = $2 AND deleted IS FALSE
-`
-
-type SoftDeleteAssociationOfClientFixtureParams struct {
-	McpServerID           uuid.UUID
-	RemoteSessionClientID uuid.UUID
-}
-
-func (q *Queries) SoftDeleteAssociationOfClientFixture(ctx context.Context, arg SoftDeleteAssociationOfClientFixtureParams) error {
-	_, err := q.db.Exec(ctx, softDeleteAssociationOfClientFixture, arg.McpServerID, arg.RemoteSessionClientID)
-	return err
-}
-
 const softDeleteAttachmentUserSessionIssuerFixture = `-- name: SoftDeleteAttachmentUserSessionIssuerFixture :exec
 UPDATE user_session_issuers SET deleted_at = clock_timestamp()
 WHERE id = (SELECT user_session_issuer_id FROM principal_remote_session_bindings WHERE principal_remote_session_bindings.id = $1)
@@ -5858,114 +4640,6 @@ type UpdateEMAScopesParams struct {
 // binding of the organization still naming that upstream with those scopes.
 func (q *Queries) UpdateEMAScopes(ctx context.Context, arg UpdateEMAScopesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateEMAScopes, arg.RequestedScopes, arg.AuthClientID, arg.OrganizationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const updateHeaderCopy = `-- name: UpdateHeaderCopy :execrows
-UPDATE mcp_auth_client_headers AS c
-SET name = src.name,
-    description = src.description,
-    is_required = src.is_required,
-    is_secret = src.is_secret,
-    value = src.value,
-    value_from_request_header = src.value_from_request_header,
-    updated_at = clock_timestamp()
-FROM (
-  SELECT h.name, h.description, h.is_required, h.is_secret, h.value, h.value_from_request_header,
-         'remote'::text AS source_kind, r.id AS source_id, r.project_id
-  FROM remote_mcp_server_headers AS h
-  JOIN remote_mcp_servers AS r ON r.id = h.remote_mcp_server_id AND r.deleted IS FALSE
-  JOIN projects AS sp ON sp.id = r.project_id AND sp.organization_id = $2::text AND sp.deleted IS FALSE
-  WHERE $5::text = 'remote' AND h.id = $6::uuid AND h.deleted IS FALSE
-  UNION ALL
-  SELECT h.name, h.description, h.is_required, h.is_secret, h.value, h.value_from_request_header,
-         'tunneled'::text, t.id, t.project_id
-  FROM tunneled_mcp_server_headers AS h
-  JOIN tunneled_mcp_servers AS t ON t.id = h.tunneled_mcp_server_id AND t.deleted IS FALSE
-  JOIN projects AS sp ON sp.id = t.project_id AND sp.organization_id = $2::text AND sp.deleted IS FALSE
-  WHERE $5::text = 'tunneled' AND h.id = $6::uuid AND h.deleted IS FALSE
-) AS src
-WHERE c.id = $1::uuid
-  AND c.organization_id = $2::text
-  AND c.deleted IS FALSE
-  AND lower(c.name) = lower(src.name)
-  AND EXISTS (
-    SELECT 1 FROM mcp_auth_clients AS ac
-    WHERE ac.id = c.auth_client_id
-      AND ac.organization_id = c.organization_id
-      AND (ac.project_id IS NULL OR ac.project_id = src.project_id)
-  )
-  AND ($3::uuid IS NULL OR NOT EXISTS (
-    SELECT 1
-    FROM mcp_server_remote_session_clients AS a
-    JOIN mcp_servers AS s2 ON s2.id = a.mcp_server_id AND s2.project_id = a.project_id AND s2.deleted IS FALSE
-    WHERE a.organization_id = $2::text
-      AND a.remote_session_client_id = $3::uuid
-      AND a.deleted IS FALSE
-      AND NOT COALESCE(
-        (src.source_kind = 'remote' AND s2.remote_mcp_server_id = src.source_id)
-        OR (src.source_kind = 'tunneled' AND s2.tunneled_mcp_server_id = src.source_id),
-        FALSE
-      )
-  ))
-  AND ($4::uuid IS NULL OR (
-    EXISTS (
-      SELECT 1
-      FROM mcp_server_auth_clients AS l
-      JOIN mcp_servers AS s3 ON s3.id = l.mcp_server_id AND s3.project_id = l.project_id AND s3.deleted IS FALSE
-      WHERE l.auth_client_id = $4::uuid
-        AND l.organization_id = $2::text
-        AND l.deleted IS FALSE
-        AND s3.project_id = src.project_id
-        AND COALESCE(
-          (src.source_kind = 'remote' AND s3.remote_mcp_server_id = src.source_id)
-          OR (src.source_kind = 'tunneled' AND s3.tunneled_mcp_server_id = src.source_id),
-          FALSE
-        )
-    )
-    AND NOT EXISTS (
-      SELECT 1
-      FROM mcp_server_auth_clients AS l
-      JOIN mcp_servers AS s3 ON s3.id = l.mcp_server_id AND s3.project_id = l.project_id AND s3.deleted IS FALSE
-      WHERE l.auth_client_id = $4::uuid
-        AND l.organization_id = $2::text
-        AND l.deleted IS FALSE
-        AND NOT COALESCE(
-          s3.project_id = src.project_id
-          AND ((src.source_kind = 'remote' AND s3.remote_mcp_server_id = src.source_id)
-               OR (src.source_kind = 'tunneled' AND s3.tunneled_mcp_server_id = src.source_id)),
-          FALSE
-        )
-    )
-  ))
-`
-
-type UpdateHeaderCopyParams struct {
-	CopyID                        uuid.UUID
-	OrganizationID                string
-	RequiredRemoteSessionClientID uuid.NullUUID
-	RequiredAuthClientID          uuid.NullUUID
-	SrcKind                       string
-	SrcID                         uuid.UUID
-}
-
-// Brings one live header copy in line with its source header, conditional on
-// the source header still being live and named the same in any letter case,
-// and in the auth client's project when the client has one; with a required
-// upstream OAuth client or auth client, that client still being used on the
-// header's source and only there.
-func (q *Queries) UpdateHeaderCopy(ctx context.Context, arg UpdateHeaderCopyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateHeaderCopy,
-		arg.CopyID,
-		arg.OrganizationID,
-		arg.RequiredRemoteSessionClientID,
-		arg.RequiredAuthClientID,
-		arg.SrcKind,
-		arg.SrcID,
-	)
 	if err != nil {
 		return 0, err
 	}

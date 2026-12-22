@@ -19,20 +19,11 @@ type emaUpstream struct {
 	resource string
 }
 
-// emaTarget is one decided ema client and the servers it is offered by. Its
-// id is nil when a dry run would record it.
-type emaTarget struct {
-	clientID uuid.UUID
-	recorded bool
-	servers  []uuid.UUID
-}
-
-// emaPlan is what the EMA phase decided, for the phases after it: which
-// servers an ema client serves, so their credential headers go onto that
-// client, and the groups whose unmatched servers are warned about last.
+// emaPlan is what the EMA phase decided, for what follows it: which servers an
+// ema client serves, and the groups whose unmatched servers are warned about
+// last.
 type emaPlan struct {
-	targets []emaTarget
-	served  map[uuid.UUID]bool
+	served map[uuid.UUID]bool
 	// direct holds the served servers an ema client serves on their direct
 	// route too, not only through the gateways.
 	direct  map[uuid.UUID]bool
@@ -42,7 +33,7 @@ type emaPlan struct {
 }
 
 func newEMAPlan() *emaPlan {
-	return &emaPlan{targets: nil, served: map[uuid.UUID]bool{}, direct: map[uuid.UUID]bool{}, order: nil, groups: map[emaUpstream][]ListEMABackfillBindingsRow{}, reached: map[emaUpstream][]reachedServer{}}
+	return &emaPlan{served: map[uuid.UUID]bool{}, direct: map[uuid.UUID]bool{}, order: nil, groups: map[emaUpstream][]ListEMABackfillBindingsRow{}, reached: map[emaUpstream][]reachedServer{}}
 }
 
 // reaches reports whether an ema client serves the server. A nil plan, as
@@ -62,10 +53,10 @@ func (p *emaPlan) reachesDirectly(serverID uuid.UUID) bool {
 // bindings into one ema client per upstream, offered by every server the
 // bindings reach as the runtime matches them. The bindings' inbound session
 // issuer is not carried over: it is inbound only. It records its decisions in
-// plan for the header phase and the warnings after it.
+// plan for the warnings after it.
 func runEMA(ctx context.Context, tx pgx.Tx, opts Options, report *Report, want *expected, plan *emaPlan) error {
 	q := New(tx)
-	bindings, err := q.ListEMABackfillBindings(ctx, ListEMABackfillBindingsParams{OrganizationID: opts.OrganizationID, OnlyBindingID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}, OnlyProjectID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}})
+	bindings, err := q.ListEMABackfillBindings(ctx, ListEMABackfillBindingsParams{OrganizationID: opts.OrganizationID, OnlyBindingID: uuid.NullUUID{UUID: uuid.Nil, Valid: false}})
 	if err != nil {
 		return fmt.Errorf("list identity chaining bindings: %w", err)
 	}
@@ -85,8 +76,6 @@ func decideEMABindings(ctx context.Context, tx pgx.Tx, q *Queries, opts Options,
 				ProjectID:             binding.ProjectID,
 				RemoteSessionClientID: binding.RemoteSessionClientID,
 				BindingIDs:            []uuid.UUID{binding.BindingID},
-				SourceIDs:             nil,
-				ServerIDs:             nil,
 				AuthClientID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				Outcome:               OutcomeAmbiguous,
 				Reason:                ReasonRegistrationOutOfReach,
@@ -195,8 +184,6 @@ func reportUnmatchedServers(ctx context.Context, q *Queries, opts Options, key e
 				ProjectID:             row.ProjectID,
 				RemoteSessionClientID: key.clientID,
 				BindingIDs:            ids,
-				SourceIDs:             nil,
-				ServerIDs:             nil,
 				AuthClientID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 				Outcome:               OutcomeWarning,
 				Reason:                ReasonServerNotMatched,
@@ -220,8 +207,6 @@ func decideEMA(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, key ema
 		ProjectID:             first.ProjectID,
 		RemoteSessionClientID: key.clientID,
 		BindingIDs:            ids,
-		SourceIDs:             nil,
-		ServerIDs:             nil,
 		AuthClientID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 		Outcome:               OutcomeExisting,
 		Reason:                "",
@@ -256,13 +241,11 @@ func decideEMA(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, key ema
 			}
 			kept[existing.ID] = true
 			want.race(existing.ID)
-			// The kept client keeps exactly the servers it is linked to, so it
-			// keeps carrying their credential headers and no other server's.
+			// The kept client keeps exactly the servers it is linked to.
 			linked, err := q.ListEMAClientLiveServers(ctx, ListEMAClientLiveServersParams{OrganizationID: opts.OrganizationID, AuthClientID: existing.ID})
 			if err != nil {
 				return fmt.Errorf("list servers of kept ema auth client %s: %w", existing.ID, err)
 			}
-			target := emaTarget{clientID: existing.ID, recorded: true, servers: linked}
 			for _, serverID := range linked {
 				plan.served[serverID] = true
 				// A linked server the bindings reach only through the gateways
@@ -271,7 +254,6 @@ func decideEMA(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, key ema
 				direct, reached := reachedDirectly[serverID]
 				plan.direct[serverID] = plan.direct[serverID] || !reached || direct
 			}
-			plan.targets = append(plan.targets, target)
 		}
 		report.add(result)
 		return nil
@@ -377,13 +359,10 @@ func decideEMA(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, key ema
 		want.clients[clientID] = true
 	}
 	report.add(result)
-	target := emaTarget{clientID: clientID, recorded: live, servers: nil}
 	for _, server := range servers {
-		target.servers = append(target.servers, server.id)
 		plan.served[server.id] = true
 		plan.direct[server.id] = plan.direct[server.id] || server.direct
 	}
-	plan.targets = append(plan.targets, target)
 
 	for _, server := range servers {
 		link := Result{
@@ -394,8 +373,6 @@ func decideEMA(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, key ema
 			ProjectID:             server.projectID,
 			RemoteSessionClientID: key.clientID,
 			BindingIDs:            ids,
-			SourceIDs:             nil,
-			ServerIDs:             nil,
 			AuthClientID:          result.AuthClientID,
 			Outcome:               OutcomeExisting,
 			Reason:                "",

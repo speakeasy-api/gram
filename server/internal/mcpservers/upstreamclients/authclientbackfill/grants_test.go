@@ -281,7 +281,7 @@ func TestRun_KeyPoliciesWaitForEveryClientPhase(t *testing.T) { //nolint:paralle
 	key := f.apiKey(uuid.NullUUID{}, "consumer")
 	original := beforePhase
 	beforePhase = func(name string) error {
-		if name == PhaseHeaders {
+		if name == PhaseEMA {
 			return errors.New("injected")
 		}
 		return nil
@@ -289,7 +289,7 @@ func TestRun_KeyPoliciesWaitForEveryClientPhase(t *testing.T) { //nolint:paralle
 	t.Cleanup(func() { beforePhase = original })
 
 	report := f.run(true)
-	require.Contains(t, report.PhaseErrors, PhaseHeaders)
+	require.Contains(t, report.PhaseErrors, PhaseEMA)
 	require.Zero(t, report.PendingGrantsByKind[GrantAPIKey], "no key policy from a run that missed clients")
 	require.Empty(t, f.grantsOf(urn.NewAPIKeyPrincipal(key)))
 

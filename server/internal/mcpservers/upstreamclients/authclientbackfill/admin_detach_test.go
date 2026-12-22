@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
 	authclientsrepo "github.com/speakeasy-api/gram/server/internal/authclients/repo"
@@ -54,37 +53,6 @@ func TestRun_AdminDetachedOAuthLinkStaysDetached(t *testing.T) {
 	require.Equal(t, []uuid.UUID{authClientID}, f.liveAuthClients(), "the shared client stays live")
 
 	n, err := f.q.LinkAuthClientToServer(t.Context(), LinkAuthClientToServerParams{AuthClientID: authClientID, AssociationID: association, OrganizationID: f.orgID})
-	require.NoError(t, err)
-	require.Zero(t, n, "the write repeats the detach check")
-}
-
-func TestRun_AdminDetachedHeaderLinkStaysDetached(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	source := f.source()
-	first, second := f.serverOn(source), f.serverOn(source)
-	f.staticHeader(source, "Authorization")
-	f.run(true)
-	clients := f.live(TypeStaticCredential)
-	require.Len(t, clients, 1)
-	clientID := clients[0].ID
-
-	f.adminDetach(first, clientID)
-	f.requireDetachHolds()
-
-	require.Empty(t, f.links(first))
-	require.Equal(t, []uuid.UUID{clientID}, f.links(second), "the client's other servers keep it")
-	require.Len(t, f.live(TypeStaticCredential), 1, "the shared client stays live")
-	require.Len(t, f.headers(clientID), 1, "the shared credential stays live")
-
-	n, err := f.q.LinkSourceServer(t.Context(), LinkSourceServerParams{
-		OrganizationID:   f.orgID,
-		AuthClientID:     clientID,
-		McpServerID:      first,
-		SourceKind:       "remote",
-		SourceID:         source,
-		RequiredHasOauth: pgtype.Bool{Bool: false, Valid: false},
-	})
 	require.NoError(t, err)
 	require.Zero(t, n, "the write repeats the detach check")
 }

@@ -33,35 +33,18 @@ func (e *expected) race(clientID uuid.UUID) {
 	e.raced[clientID] = true
 }
 
-// kindOfType is the kind whose phase records a derived client type.
-func kindOfType(clientType string) (Kind, bool) {
-	switch clientType {
-	case TypeStaticCredential, TypePassThrough:
-		return KindHeader, true
-	case TypeEMA:
-		return KindEMA, true
-	default:
-		return "", false
-	}
-}
-
-// reconcileDerived counts, and with Apply retires, backfilled
-// static_credential, pass_through and ema clients the configuration no longer
-// yields, their header copies and EMA details with them, and backfilled links
-// to such clients the configuration no longer yields. Types whose phase
-// failed this run are left alone. It runs after every phase, so a dry run and
-// an apply see the same set. A retired client the configuration still yields
-// is revived by its phase, so its links count as kept.
+// reconcileDerived counts, and with Apply retires, backfilled ema clients the
+// configuration no longer yields, their header copies and EMA details with
+// them, and backfilled links to such clients the configuration no longer
+// yields. They are left alone when the EMA phase failed this run. It runs after
+// every phase, so a dry run and an apply see the same set. A retired client the
+// configuration still yields is revived by its phase, so its links count as
+// kept.
 func reconcileDerived(ctx context.Context, q *Queries, opts Options, report *Report, want *expected, failed map[Kind]bool, startedAt pgtype.Timestamptz) error {
-	var types []string
-	for _, clientType := range []string{TypeStaticCredential, TypePassThrough, TypeEMA} {
-		if kind, _ := kindOfType(clientType); !failed[kind] {
-			types = append(types, clientType)
-		}
-	}
-	if len(types) == 0 {
+	if failed[KindEMA] {
 		return nil
 	}
+	types := []string{TypeEMA}
 	clients, err := q.ListBackfillClientsOfTypes(ctx, ListBackfillClientsOfTypesParams{OrganizationID: opts.OrganizationID, ClientTypes: types})
 	if err != nil {
 		return fmt.Errorf("list derived auth clients: %w", err)
@@ -71,10 +54,9 @@ func reconcileDerived(ctx context.Context, q *Queries, opts Options, report *Rep
 		if want.clients[client.ID] {
 			continue
 		}
-		kind, _ := kindOfType(client.ClientType)
 		retiring[client.ID] = true
 		report.PendingRetiredClients++
-		report.kind(kind).PendingRetirements++
+		report.kind(KindEMA).PendingRetirements++
 		if !opts.Apply {
 			continue
 		}
@@ -89,7 +71,7 @@ func reconcileDerived(ctx context.Context, q *Queries, opts Options, report *Rep
 			want.race(client.ID)
 		}
 		report.ClientsRetired += int(n)
-		report.kind(kind).Retired += int(n)
+		report.kind(KindEMA).Retired += int(n)
 	}
 	links, err := q.ListBackfillLinksOfTypes(ctx, ListBackfillLinksOfTypesParams{OrganizationID: opts.OrganizationID, ClientTypes: types})
 	if err != nil {
@@ -103,9 +85,8 @@ func reconcileDerived(ctx context.Context, q *Queries, opts Options, report *Rep
 		if clientKept && !retiring[link.AuthClientID] && want.links[linkKey{serverID: link.McpServerID, clientID: link.AuthClientID}] {
 			continue
 		}
-		kind, _ := kindOfType(link.ClientType)
 		report.PendingRetiredLinks++
-		report.kind(kind).PendingRetirements++
+		report.kind(KindEMA).PendingRetirements++
 		if !opts.Apply {
 			continue
 		}
@@ -114,7 +95,7 @@ func reconcileDerived(ctx context.Context, q *Queries, opts Options, report *Rep
 			return fmt.Errorf("retire server link %s: %w", link.ID, err)
 		}
 		report.LinksRetired += int(n)
-		report.kind(kind).Retired += int(n)
+		report.kind(KindEMA).Retired += int(n)
 	}
 	return nil
 }

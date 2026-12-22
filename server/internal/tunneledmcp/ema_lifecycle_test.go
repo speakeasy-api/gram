@@ -15,9 +15,9 @@ import (
 )
 
 type tunneledEMAFixture struct {
-	ti                                *testInstance
-	source, server, typed, standalone uuid.UUID
-	resource                          string
+	ti                    *testInstance
+	source, server, typed uuid.UUID
+	resource              string
 }
 
 func prepareTunneledEMA(t *testing.T) (context.Context, tunneledEMAFixture) {
@@ -46,7 +46,7 @@ func prepareTunneledEMA(t *testing.T) (context.Context, tunneledEMAFixture) {
 	tx := testenv.BeginTx(t, ctx, ti.conn)
 	require.NoError(t, backfill.SyncEMABinding(ctx, tx, auth.ActiveOrganizationID, binding))
 	require.NoError(t, tx.Commit(ctx))
-	return ctx, tunneledEMAFixture{ti: ti, source: source, server: server, typed: backfill.EMAClientID(auth.ActiveOrganizationID, issuer, client, resource), standalone: backfill.SourceClientID(auth.ActiveOrganizationID, backfill.SourceKindTunneled, source, backfill.TypeStaticCredential), resource: resource}
+	return ctx, tunneledEMAFixture{ti: ti, source: source, server: server, typed: backfill.EMAClientID(auth.ActiveOrganizationID, issuer, client, resource), resource: resource}
 }
 
 func (f tunneledEMAFixture) assertEMA(t *testing.T, ctx context.Context, live bool) {
@@ -74,17 +74,9 @@ func TestUpdateServer_ReconcilesTunneledEMAResourceReach(t *testing.T) {
 	_, err := f.ti.service.UpdateServer(ctx, &gen.UpdateServerPayload{ID: f.source.String(), ResourceIdentifier: new(f.resource + "/different")})
 	require.NoError(t, err)
 	f.assertEMA(t, ctx, false)
-	// The association that lets the EMA client reach the server also owns
-	// its route as outbound OAuth, so no standalone client takes over.
-	links, err := backfill.New(f.ti.conn).ListBackfillLinkedServersFixture(ctx, f.standalone)
-	require.NoError(t, err)
-	require.Empty(t, links)
 	_, err = f.ti.service.UpdateServer(ctx, &gen.UpdateServerPayload{ID: f.source.String(), ResourceIdentifier: new(f.resource)})
 	require.NoError(t, err)
 	f.assertEMA(t, ctx, true)
-	links, err = backfill.New(f.ti.conn).ListBackfillLinkedServersFixture(ctx, f.standalone)
-	require.NoError(t, err)
-	require.Empty(t, links)
 }
 
 func TestDeleteServer_RetiresTunneledEMAOwnership(t *testing.T) {
@@ -93,7 +85,4 @@ func TestDeleteServer_RetiresTunneledEMAOwnership(t *testing.T) {
 	f.assertEMA(t, ctx, true)
 	require.NoError(t, f.ti.service.DeleteServer(ctx, &gen.DeleteServerPayload{ID: f.source.String()}))
 	f.assertEMA(t, ctx, false)
-	links, err := backfill.New(f.ti.conn).ListBackfillLinkedServersFixture(ctx, f.standalone)
-	require.NoError(t, err)
-	require.Empty(t, links)
 }

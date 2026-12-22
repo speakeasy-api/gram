@@ -1,13 +1,12 @@
 // Package authclientbackfill records a typed auth client for every outbound
 // identity an MCP server is configured with today, and links the server to it.
 // A subject-owned outbound OAuth client becomes a remote_session auth client
-// and a self-owned one a service_account auth client; a source's credential
-// headers a static_credential or pass_through client; and an identity
+// and a self-owned one a service_account auth client; and an identity
 // chaining upstream an ema client. A dry run decides without writing. Every
 // write is conditional on the evidence it was decided from, and a run holds
 // the organization's advisory lock, so a run is idempotent and a concurrent
 // change is skipped rather than overwritten; rerunning picks it up. Each run
-// also retires backfilled clients, links and header copies the configuration
+// also retires backfilled OAuth and ema clients and links the configuration
 // no longer yields, so the records track it. Admin-created records are never
 // retired here. It then names, on each live credential's choice for a server,
 // the one auth client that serves it, admin-created clients included (see
@@ -23,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -64,25 +62,20 @@ func validType(clientType string) bool {
 type Kind string
 
 const (
-	// KindOAuth is a server to outbound OAuth client association, or the
-	// credential headers copied onto an outbound OAuth client's auth client.
+	// KindOAuth is a server to outbound OAuth client association.
 	KindOAuth Kind = "oauth"
-
-	// KindHeader is a source's credential headers, or a server on that source.
-	KindHeader Kind = "header"
 
 	// KindEMA is an identity chaining upstream, or a server it reaches.
 	KindEMA Kind = "ema"
 )
 
 // Kinds lists every kind in report order.
-var Kinds = []Kind{KindOAuth, KindHeader, KindEMA}
+var Kinds = []Kind{KindOAuth, KindEMA}
 
 // Phase names, as reported in PhaseErrors.
 const (
-	PhaseOAuth   = "oauth"
-	PhaseHeaders = "headers"
-	PhaseEMA     = "ema"
+	PhaseOAuth = "oauth"
+	PhaseEMA   = "ema"
 	// PhaseEMAWarnings reports same-origin servers no client covers.
 	PhaseEMAWarnings = "ema_warnings"
 	PhaseReconcile   = "reconcile"
@@ -106,7 +99,7 @@ const (
 	OutcomeAssociated Outcome = "associated"
 
 	// OutcomeUpdated is configuration whose auth client was already recorded
-	// and whose header copies or scopes this run brought up to date.
+	// and whose scopes this run brought up to date.
 	OutcomeUpdated Outcome = "updated"
 
 	// OutcomeAmbiguous is configuration that cannot be recorded without a
@@ -143,36 +136,6 @@ const (
 	// ReasonProjectMismatch is an outbound OAuth client whose recorded auth
 	// client belongs to another project.
 	ReasonProjectMismatch Reason = "project_mismatch"
-
-	// ReasonMultipleAuthorizationHeaders is a source with more than one
-	// Authorization header, differing in letter case.
-	ReasonMultipleAuthorizationHeaders Reason = "multiple_authorization_headers"
-
-	// ReasonDuplicateHeaderNames is a source with credential headers whose
-	// names differ only in letter case.
-	ReasonDuplicateHeaderNames Reason = "duplicate_header_names"
-
-	// ReasonDeniedSource is a source with a header forwarded from a request
-	// header the proxy refuses as a source, such as Authorization, which on
-	// an issuer-gated endpoint carries the caller's Speakeasy session token.
-	// The proxy drops or refuses that header at request time, so no client is
-	// recorded for it.
-	ReasonDeniedSource Reason = "denied_source"
-
-	// ReasonMixedCredentialHeaders is a source with no Authorization header
-	// whose credential headers are partly stored and partly forwarded.
-	ReasonMixedCredentialHeaders Reason = "mixed_credential_headers" // #nosec G101 -- a reason code, not a credential
-
-	// ReasonOAuthClientSharedAcrossSources is an outbound OAuth client used by
-	// servers on more than one source while any of those sources carries
-	// credential headers: copying them onto the shared client would send one
-	// source's credentials from the others' servers.
-	ReasonOAuthClientSharedAcrossSources Reason = "oauth_client_shared_across_sources"
-
-	// ReasonEMAClientSharedAcrossSources is an ema client offered by servers
-	// on more than one source with credential headers, so no one source's
-	// headers can be copied onto it.
-	ReasonEMAClientSharedAcrossSources Reason = "ema_client_shared_across_sources"
 
 	// ReasonConflictingScopes is identity chaining bindings for one upstream
 	// requesting different scopes.
@@ -219,12 +182,6 @@ type Options struct {
 	// it: this package is a dependency of the product features that hold the
 	// flag.
 	TypedOnly bool
-
-	// SkipServerHeaders leaves out the phase that derives auth clients from
-	// servers' own headers and copies those headers onto clients, and leaves
-	// every client derived that way alone. Requests send a server's headers
-	// themselves, so nothing needs the copies.
-	SkipServerHeaders bool
 }
 
 // Result is one decision. Results carry ids only.
@@ -254,14 +211,6 @@ type Result struct {
 	// KindEMA.
 	BindingIDs []uuid.UUID `json:"binding_ids,omitempty"`
 
-	// SourceIDs lists the sources concerned, for an outbound OAuth client
-	// shared across sources.
-	SourceIDs []uuid.UUID `json:"source_ids,omitempty"`
-
-	// ServerIDs lists the servers concerned, for an outbound OAuth client
-	// shared across sources.
-	ServerIDs []uuid.UUID `json:"server_ids,omitempty"`
-
 	// AuthClientID is the auth client recorded, when known.
 	AuthClientID uuid.NullUUID `json:"auth_client_id"`
 
@@ -283,12 +232,10 @@ type KindCounts struct {
 	// PendingLinks counts server links to record, written or not.
 	PendingLinks int `json:"pending_links"`
 
-	// PendingHeaders counts header copies and scope sets to add, update or
-	// retire, written or not.
+	// PendingHeaders counts scope sets to update, written or not.
 	PendingHeaders int `json:"pending_headers"`
 
-	// Written counts auth clients, links, header copies and scope sets
-	// written.
+	// Written counts auth clients, links and scope sets written.
 	Written int `json:"written"`
 
 	// Unresolved counts ambiguous decisions.
@@ -326,8 +273,7 @@ type Report struct {
 	// PendingLinks counts server links to record, written or not.
 	PendingLinks int `json:"pending_links"`
 
-	// PendingHeaders counts header copies and scope sets to add, update or
-	// retire, written or not.
+	// PendingHeaders counts scope sets to update, written or not.
 	PendingHeaders int `json:"pending_headers"`
 
 	// ClientsWritten counts auth clients recorded.
@@ -336,7 +282,7 @@ type Report struct {
 	// LinksWritten counts server links recorded.
 	LinksWritten int `json:"links_written"`
 
-	// HeadersWritten counts header copies and scope sets written.
+	// HeadersWritten counts scope sets written.
 	HeadersWritten int `json:"headers_written"`
 
 	// Gaps counts decisions left without their records.
@@ -679,7 +625,7 @@ func runLocked(ctx context.Context, db TxStarter, opts Options, startedAt pgtype
 // policies written now would be complete. opts is the run's own, so the probe
 // decides choices as the run does.
 func clientsRecorded(ctx context.Context, db TxStarter, opts Options) (Report, error) {
-	return runPhases(ctx, db, Options{OrganizationID: opts.OrganizationID, Apply: false, PageSize: 0, TypedOnly: opts.TypedOnly, SkipServerHeaders: opts.SkipServerHeaders}, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, false)
+	return runPhases(ctx, db, Options{OrganizationID: opts.OrganizationID, Apply: false, PageSize: 0, TypedOnly: opts.TypedOnly}, pgtype.Timestamptz{Time: time.Time{}, InfinityModifier: pgtype.Finite, Valid: false}, false)
 }
 
 // sharedReady reports whether the recorded auth clients and links are current
@@ -698,8 +644,8 @@ func sharedReady(r Report) bool {
 	return r.Mode == "apply" || (r.PendingRetiredClients == 0 && r.PendingRetiredLinks == 0)
 }
 
-// keysReady reports whether the phases before grants left every auth client,
-// link and header copy recorded and current: shared clients are ready, no
+// keysReady reports whether the phases before grants left every auth client
+// and link recorded and current: shared clients are ready, no
 // decision lacks its records, and a dry run has nothing left to write.
 func keysReady(r Report) bool {
 	if !sharedReady(r) || r.Gaps > 0 {
@@ -727,8 +673,6 @@ func runPhases(ctx context.Context, db TxStarter, opts Options, startedAt pgtype
 			}
 			return reconcile(ctx, q, opts, local)
 		}},
-		// EMA before headers, so a server an ema client serves gets its
-		// credential headers on that client.
 		{name: PhaseEMA, kind: KindEMA, run: func(ctx context.Context, tx pgx.Tx, local *Report) error {
 			plan := newEMAPlan()
 			if err := runEMA(ctx, tx, opts, local, want, plan); err != nil {
@@ -736,9 +680,6 @@ func runPhases(ctx context.Context, db TxStarter, opts Options, startedAt pgtype
 			}
 			ema = plan
 			return nil
-		}},
-		{name: PhaseHeaders, kind: KindHeader, run: func(ctx context.Context, tx pgx.Tx, local *Report) error {
-			return runHeaders(ctx, tx, opts, size, local, want, ema)
 		}},
 		{name: PhaseEMAWarnings, kind: "", run: func(ctx context.Context, tx pgx.Tx, local *Report) error {
 			// After every phase that records clients, so a server any of them
@@ -759,11 +700,6 @@ func runPhases(ctx context.Context, db TxStarter, opts Options, startedAt pgtype
 		{name: PhaseSelections, kind: "", run: func(ctx context.Context, tx pgx.Tx, local *Report) error {
 			return runSelections(ctx, New(tx), opts, size, opts.Apply && len(report.PhaseErrors) == 0, local)
 		}},
-	}
-	if opts.SkipServerHeaders {
-		phases = slices.DeleteFunc(phases, func(p phase) bool { return p.name == PhaseHeaders })
-		// Reconciling leaves the clients of a phase that decided nothing alone.
-		failed[KindHeader] = true
 	}
 	if withGrants {
 		phases = append(phases, phase{name: PhaseGrants, kind: "", run: func(ctx context.Context, tx pgx.Tx, local *Report) error {
@@ -906,8 +842,6 @@ func decideAndWrite(ctx context.Context, tx pgx.Tx, q *Queries, opts Options, ro
 		ProjectID:             row.ProjectID,
 		RemoteSessionClientID: row.RemoteSessionClientID,
 		BindingIDs:            nil,
-		SourceIDs:             nil,
-		ServerIDs:             nil,
 		AuthClientID:          uuid.NullUUID{UUID: uuid.Nil, Valid: false},
 		Outcome:               OutcomeExisting,
 		Reason:                "",

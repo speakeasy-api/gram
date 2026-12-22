@@ -123,6 +123,47 @@ func (f *fixture) adminHeaderClient(server uuid.UUID) uuid.UUID {
 	return id
 }
 
+// derivedHeaderClient links to servers the static_credential client an earlier
+// release derived from their source's header, which staticHeader seeds.
+func (f *fixture) derivedHeaderClient(header string, servers ...uuid.UUID) uuid.UUID {
+	f.t.Helper()
+	ctx := f.t.Context()
+	id, err := f.q.SeedAuthClientFixture(ctx, SeedAuthClientFixtureParams{
+		OrganizationID:        f.orgID,
+		ProjectID:             uuid.NullUUID{UUID: f.projectID, Valid: true},
+		ClientType:            TypeStaticCredential,
+		Source:                SourceBackfill,
+		RemoteSessionClientID: uuid.NullUUID{UUID: uuid.Nil, Valid: false},
+	})
+	require.NoError(f.t, err)
+	f.headerCopy(id, header)
+	for _, server := range servers {
+		require.NoError(f.t, f.q.SeedServerAuthClientLinkFixture(ctx, SeedServerAuthClientLinkFixtureParams{
+			ProjectID:      f.projectID,
+			OrganizationID: f.orgID,
+			McpServerID:    server,
+			AuthClientID:   id,
+			Source:         SourceBackfill,
+		}))
+	}
+	return id
+}
+
+// headerCopy seeds the copy of a server header an earlier release left on an
+// auth client.
+func (f *fixture) headerCopy(clientID uuid.UUID, name string) {
+	f.t.Helper()
+	require.NoError(f.t, f.q.SeedAuthClientHeaderFixture(f.t.Context(), SeedAuthClientHeaderFixtureParams{
+		AuthClientID:           clientID,
+		OrganizationID:         f.orgID,
+		Name:                   name,
+		IsRequired:             false,
+		IsSecret:               true,
+		Value:                  pgtype.Text{String: secretValue, Valid: true},
+		ValueFromRequestHeader: pgtype.Text{String: "", Valid: false},
+	}))
+}
+
 func selectionGaps(report Report, outcome SelectionOutcome) []SelectionGap {
 	var out []SelectionGap
 	for _, gap := range report.SelectionGaps {
@@ -178,6 +219,7 @@ func TestRun_NoAuthChoiceNamesTheServersHeaderClient(t *testing.T) {
 	source := f.source()
 	server := f.serverOn(source)
 	f.staticHeader(source, "Authorization")
+	f.derivedHeaderClient("Authorization", server)
 	credential := f.interactiveCredential()
 	f.noAuthSelection(credential, server)
 
@@ -221,6 +263,7 @@ func TestRun_ChoiceSeveralClientsCouldServeIsNeverGuessed(t *testing.T) {
 	source := f.source()
 	server := f.serverOn(source)
 	f.staticHeader(source, "Authorization")
+	f.derivedHeaderClient("Authorization", server)
 	credential := f.interactiveCredential()
 	f.noAuthSelection(credential, server)
 	f.runTypedSelections(true)
@@ -288,6 +331,7 @@ func TestRun_HeaderClientWithoutTheServersHeadersIsNotACandidate(t *testing.T) {
 	source := f.source()
 	server := f.serverOn(source)
 	f.staticHeader(source, "Authorization")
+	f.derivedHeaderClient("Authorization", server)
 	f.runTypedSelections(true)
 	stale := f.adminHeaderClient(server)
 	require.NoError(t, f.q.SeedAuthClientHeaderFixture(t.Context(), SeedAuthClientHeaderFixtureParams{
@@ -354,6 +398,7 @@ func TestRun_MappedHeaderChoiceBesideANewOAuthAssociationIsStale(t *testing.T) {
 	source := f.source()
 	server := f.serverOn(source)
 	f.staticHeader(source, "Authorization")
+	f.derivedHeaderClient("Authorization", server)
 	credential := f.interactiveCredential()
 	f.noAuthSelection(credential, server)
 	require.Equal(t, 1, f.runTypedSelections(true).SelectionsMapped)
@@ -375,6 +420,7 @@ func TestRun_ChoiceIsDecidedAgainUnderLock(t *testing.T) {
 	source := f.source()
 	server := f.serverOn(source)
 	f.staticHeader(source, "Authorization")
+	f.derivedHeaderClient("Authorization", server)
 	f.runTypedSelections(true)
 	second := f.adminHeaderClient(server)
 	require.NoError(t, f.q.SetAuthClientEnabledFixture(t.Context(), SetAuthClientEnabledFixtureParams{Enabled: false, ID: second}))
@@ -658,6 +704,7 @@ func TestReconcileUserSessionSelectionsGroupsAcrossPages(t *testing.T) {
 			source := f.source()
 			ambiguous := f.serverOn(source)
 			f.staticHeader(source, "Authorization")
+			f.derivedHeaderClient("Authorization", ambiguous)
 			f.runTypedSelections(true)
 			f.adminHeaderClient(ambiguous)
 			typed := OAuthClientID(f.orgID, registration, TypeRemoteSession)
@@ -733,8 +780,7 @@ func TestReconcileUserSessionSelectionsGroupsNoAuthAcrossPages(t *testing.T) {
 	source := f.source()
 	server := f.serverOn(source)
 	f.staticHeader(source, "Authorization")
-	f.runTypedSelections(true)
-	typed := f.live(TypeStaticCredential)[0].ID
+	typed := f.derivedHeaderClient("Authorization", server)
 	credentials := make([]uuid.UUID, 0, defaultPageSize+5)
 	for range defaultPageSize + 5 {
 		credential := f.interactiveCredential()

@@ -11,7 +11,6 @@ import (
 	gen "github.com/speakeasy-api/gram/server/gen/remote_mcp"
 	"github.com/speakeasy-api/gram/server/internal/contextvalues"
 	"github.com/speakeasy-api/gram/server/internal/mcpservers/upstreamclients/authclientbackfill"
-	"github.com/speakeasy-api/gram/server/internal/testenv"
 )
 
 // createSourceAndServer provisions a remote source with an MCP server in front
@@ -231,10 +230,22 @@ func TestServerHeaderWrites_AuthorizationEditRetiresADerivedCredentialOnlyUnderE
 
 				// The credential an earlier release derived from the header.
 				headerID := setHeader(t, ctx, ti, sourceID.String(), "Authorization", false)
-				tx := testenv.BeginTx(t, ctx, ti.conn)
-				require.NoError(t, authclientbackfill.SyncRemoteSource(ctx, tx, organizationID, sourceID))
-				require.NoError(t, tx.Commit(ctx))
-				derived := authclientbackfill.HeaderClientID(organizationID, authclientbackfill.SourceKindRemote, sourceID, uuid.MustParse(headerID), authclientbackfill.TypeStaticCredential)
+				derived, err := fixtures.SeedAuthClientFixture(ctx, authclientbackfill.SeedAuthClientFixtureParams{
+					OrganizationID: organizationID,
+					ProjectID:      uuid.NullUUID{UUID: projectID, Valid: true},
+					ClientType:     authclientbackfill.TypeStaticCredential,
+					Source:         authclientbackfill.SourceBackfill,
+				})
+				require.NoError(t, err)
+				for _, server := range []uuid.UUID{serverID, sibling} {
+					require.NoError(t, fixtures.SeedServerAuthClientLinkFixture(ctx, authclientbackfill.SeedServerAuthClientLinkFixtureParams{
+						ProjectID:      projectID,
+						OrganizationID: organizationID,
+						McpServerID:    server,
+						AuthClientID:   derived,
+						Source:         authclientbackfill.SourceBackfill,
+					}))
+				}
 
 				if servedByEMA {
 					seedEMA(t, ctx, fixtures, organizationID, projectID, serverID, created.RemoteMcpServer.URL)
@@ -246,7 +257,7 @@ func TestServerHeaderWrites_AuthorizationEditRetiresADerivedCredentialOnlyUnderE
 				}
 
 				// Saving a new value keeps the header, so the credential stays.
-				_, err := ti.service.UpdateServerHeader(ctx, newUpdateServerHeaderPayload(headerID, "Authorization", func(p *gen.UpdateServerHeaderPayload) {
+				_, err = ti.service.UpdateServerHeader(ctx, newUpdateServerHeaderPayload(headerID, "Authorization", func(p *gen.UpdateServerHeaderPayload) {
 					p.Value, p.IsSecret = new("rotated-secret"), new(true)
 				}))
 				require.NoError(t, err)
