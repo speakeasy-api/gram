@@ -6947,6 +6947,17 @@ type RemoteSessionIssuer struct {
 	Deleted bool
 }
 
+type RemoteSessionIssuerHeader struct {
+	// @access: confidential
+	RemoteSessionIssuerID uuid.UUID
+	// @access: confidential
+	Name string
+	// @access: secret-restricted
+	ValueOrgEncrypted string
+	// @access: restricted
+	IssuerUrl string
+}
+
 type RiskCustomDetectionRule struct {
 	// @access: confidential
 	ID uuid.UUID

@@ -4783,6 +4783,22 @@ WHERE jwks_uri IS NOT NULL AND deleted IS FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS remote_session_issuers_organization_id_id_key
 ON remote_session_issuers (organization_id, id);
 
+-- Keep the URL from configuration time so changing an issuer cannot redirect
+-- its encrypted headers to the new destination. Values are sealed only under the
+-- issuer's organization key, never the platform key.
+CREATE TABLE IF NOT EXISTS remote_session_issuer_headers (
+  remote_session_issuer_id uuid NOT NULL REFERENCES remote_session_issuers (id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK (name <> ''),
+  value_org_encrypted TEXT NOT NULL CHECK (value_org_encrypted <> ''),
+  issuer_url TEXT NOT NULL CHECK (issuer_url <> ''),
+  PRIMARY KEY (remote_session_issuer_id, name)
+);
+
+COMMENT ON COLUMN remote_session_issuer_headers.remote_session_issuer_id IS '@access: confidential';
+COMMENT ON COLUMN remote_session_issuer_headers.name IS '@access: confidential';
+COMMENT ON COLUMN remote_session_issuer_headers.value_org_encrypted IS '@access: secret-restricted';
+COMMENT ON COLUMN remote_session_issuer_headers.issuer_url IS '@access: restricted';
+
 -- Which issuers may supply ID-JAGs for a downstream vendor, and in what order
 -- they are tried, for every remote_session_ema_bindings row that redeems at
 -- that vendor. No live rows for a vendor keeps today's behaviour: the
