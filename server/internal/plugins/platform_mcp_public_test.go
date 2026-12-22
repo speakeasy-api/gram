@@ -111,6 +111,40 @@ func TestPublicPlatformMCPFiles(t *testing.T) {
 	require.Equal(t, "Speakeasy Platform", meta.DisplayName)
 }
 
+func TestPublicPlatformMCPAntigravityPackage(t *testing.T) {
+	t.Parallel()
+
+	files, err := PublicPlatformMCPFiles("https://example.org", "17")
+	require.NoError(t, err)
+	const agy = "antigravity-plugins/speakeasy/"
+	var manifest struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	require.NoError(t, json.Unmarshal(files[agy+"plugin.json"], &manifest))
+	require.Equal(t, "speakeasy", manifest.Name)
+	require.Equal(t, "0."+platformMCPGeneratorVersion+".17", manifest.Version)
+	require.JSONEq(t, `{"mcpServers":{"platform":{"serverUrl":"https://example.org/platform-mcp"}}}`, string(files[agy+"mcp_config.json"]))
+	require.NotEmpty(t, files[agy+"icon.png"])
+	require.Contains(t, string(files["README.md"]), "agy plugin install ./antigravity-plugins/speakeasy")
+
+	for filename, reviewed := range files {
+		relative, ok := strings.CutPrefix(filename, "speakeasy/")
+		if !ok || !strings.HasPrefix(relative, "skills/") {
+			continue
+		}
+		header, body, manifest := strings.Cut(string(reviewed), "\n---\n")
+		if strings.HasSuffix(relative, "/SKILL.md") && manifest && len(body) > 24000 {
+			stub := string(files[agy+relative])
+			require.True(t, strings.HasPrefix(stub, header+"\n---\n"))
+			require.Contains(t, stub, "[workflow](WORKFLOW.md)")
+			require.Less(t, len(stub), 24000)
+			relative = strings.TrimSuffix(relative, "SKILL.md") + "WORKFLOW.md"
+		}
+		require.Equal(t, reviewed, files[agy+relative], relative)
+	}
+}
+
 // The public repository is world-readable, so nothing org-derived or secret may
 // reach it. Rendering with credentials set on the config must not change the
 // output, and no rendered byte may carry a key or an organization identity.
@@ -163,6 +197,7 @@ func TestLocalPlatformMCPFilesTargetsLocalServer(t *testing.T) {
 	files, err := LocalPlatformMCPFiles("http://localhost:8080", marketplaceRepoURL, "42")
 	require.NoError(t, err)
 	require.Contains(t, string(files["speakeasy/.mcp.json"]), "http://localhost:8080/platform-mcp")
+	require.Contains(t, string(files["antigravity-plugins/speakeasy/mcp_config.json"]), "http://localhost:8080/platform-mcp")
 	readme := string(files["README.md"])
 	// Claude Code installs with the quick commands first, then settings turn
 	// auto-update on.
@@ -209,6 +244,7 @@ func TestPublicPlatformMCPFilesShipSignInWorkflow(t *testing.T) {
 	for _, required := range []string{
 		"name: platform-sign-in",
 		"codex mcp login platform",
+		"expand `speakeasy` under Installed, and choose Sign in",
 		"/Applications/Codex.app/Contents/Resources/codex mcp login platform",
 		"codex mcp list",
 		"Never run it without asking",

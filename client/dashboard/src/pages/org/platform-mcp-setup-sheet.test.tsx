@@ -33,6 +33,7 @@ const server = {
 function setup(
   state: PlatformMCPOnboarding = incompleteState,
   serverSettingsHref: string | null = null,
+  client: "claude_code" | "other" = "claude_code",
 ) {
   const onDone = vi.fn();
   const props = {
@@ -41,7 +42,7 @@ function setup(
     state,
     canAdminister: true,
     activeClient: {
-      id: "claude_code" as const,
+      id: client,
       label: "Claude Code",
       description: "Anthropic CLI & IDE agent",
     },
@@ -69,6 +70,11 @@ const skip = () => fireEvent.click(button("Skip this step"));
 afterEach(cleanup);
 
 describe("Platform MCP setup guide", () => {
+  it("counts only the agent picker before direct manual setup", () => {
+    setup(incompleteState, null, "other");
+    expect(screen.getByText("Step 2")).toBeTruthy();
+  });
+
   it("skips every step and finishes", () => {
     const { onDone } = setup();
     expect(button("Next").disabled).toBe(true);

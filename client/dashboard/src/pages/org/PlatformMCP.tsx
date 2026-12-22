@@ -33,6 +33,10 @@ import { CopyButton } from "@/components/ui/CopyButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { FeatureName } from "@gram/client/models/components/setproductfeaturerequestbody.js";
 import { useSearchParams } from "react-router";
+import {
+  ANTIGRAVITY_CLI,
+  supportsPlatformMCPPackages,
+} from "./platform-mcp-cli-clients";
 import { Page } from "@/components/page-layout";
 import {
   PlatformMCPInstallWalkthrough,
@@ -74,6 +78,7 @@ const clients: Array<{
     label: "opencode",
     description: "Open-source terminal coding agent",
   },
+  ANTIGRAVITY_CLI,
   {
     id: "other",
     label: "Other agent",
@@ -275,11 +280,7 @@ function PlatformMCPOnboardingContentInner({
       setSelectedClientID(client.id);
       storeClientID(client.id);
       setAgentPickerOpen(false);
-      if (
-        client.id === "other" ||
-        (!canAdminister &&
-          (client.id === "claude_cowork" || client.id === "cursor"))
-      ) {
+      if (!canChooseInstallMethod(client.id, canAdminister)) {
         setSelectedInstallMethod("manual");
         setSetupSheetOpen(true);
         return;
@@ -483,7 +484,7 @@ function PlatformMCPOnboardingContentInner({
       serverSettingsHref={serverSettingsHref}
       onBackToInstallMethod={() => {
         setSetupSheetOpen(false);
-        if (activeClient.id === "other") {
+        if (!canChooseInstallMethod(activeClient.id, canAdminister)) {
           setAgentPickerOpen(true);
           return;
         }
@@ -970,6 +971,16 @@ function CopyValue({
 
 type PlatformMCPClient = (typeof clients)[number];
 
+function canChooseInstallMethod(
+  client: ClientFamily,
+  canAdminister: boolean,
+): boolean {
+  return (
+    supportsPlatformMCPPackages(client) &&
+    (canAdminister || (client !== "claude_cowork" && client !== "cursor"))
+  );
+}
+
 const SETUP_PRIMER_STEP_COUNT = 2;
 const SETUP_ADMIN_LIFECYCLE_STEP_COUNT = 4;
 
@@ -1025,8 +1036,7 @@ function PlatformMCPAgentPickerBody({
           <p className="text-eyebrow">Step 1</p>
           <h2 className="text-display-xs mt-1 font-thin">Choose an agent</h2>
           <p className="text-muted-foreground mt-2 text-sm">
-            Pick the coding agent you&apos;re setting up. The next step will
-            show the installation methods available for that agent.
+            Pick your agent to see its setup options.
           </p>
           <div className="mt-5 space-y-2">
             {clients.map((client) => (
@@ -1061,10 +1071,7 @@ function PlatformMCPInstallMethodBody({
 }): JSX.Element {
   // No reviewed plugin package is built for an agent we have not certified, so
   // the marketplace route is closed and only the remote MCP config is offered.
-  const supportsPackages =
-    client.id !== "other" &&
-    (canAdminister ||
-      (client.id !== "claude_cowork" && client.id !== "cursor"));
+  const supportsPackages = canChooseInstallMethod(client.id, canAdminister);
   const methods: Array<{
     id: PlatformMCPInstallMethod;
     title: string;
@@ -1077,7 +1084,9 @@ function PlatformMCPInstallMethodBody({
           title: "Install from the Speakeasy marketplace",
           recommended: true,
           description:
-            "Install the reviewed plugin and receive future updates from the public GitHub marketplace.",
+            client.id === "antigravity"
+              ? "Install Platform MCP and the reviewed skills from a local copy of the Speakeasy marketplace."
+              : "Install the reviewed plugin and receive future updates from the public GitHub marketplace.",
         },
         {
           id: "manual",
@@ -1292,7 +1301,10 @@ function PlatformMCPSetupBody({
     return () => window.clearTimeout(timer);
   }, [completionAcknowledgementStep, evidenceStepIndex]);
 
-  const totalStepCount = SETUP_PRIMER_STEP_COUNT + steps.length;
+  const primerStepCount = canChooseInstallMethod(activeClient.id, canAdminister)
+    ? SETUP_PRIMER_STEP_COUNT
+    : 1;
+  const totalStepCount = primerStepCount + steps.length;
   const showServerSetup = !!state.server && !serverWorking;
 
   const stepCompleted = (message: string): JSX.Element => (
@@ -1451,10 +1463,10 @@ function PlatformMCPSetupBody({
       </SheetHeader>
       <div className="flex items-center gap-1.5 px-6 pt-6 pr-14">
         {Array.from({ length: totalStepCount }, (_, index) => {
-          const lifecycleIndex = index - SETUP_PRIMER_STEP_COUNT;
+          const lifecycleIndex = index - primerStepCount;
           const isCurrent = lifecycleIndex === currentStepIndex;
           const isComplete =
-            index < SETUP_PRIMER_STEP_COUNT ||
+            index < primerStepCount ||
             (lifecycleIndex >= 0 && steps[lifecycleIndex]?.complete);
           const canNavigate =
             lifecycleIndex >= 0 && lifecycleIndex <= currentStepIndex;
@@ -1480,13 +1492,13 @@ function PlatformMCPSetupBody({
           );
         })}
         <span className="text-muted-foreground ml-auto text-[11px] tabular-nums">
-          {currentStepIndex + SETUP_PRIMER_STEP_COUNT + 1}/{totalStepCount}
+          {currentStepIndex + primerStepCount + 1}/{totalStepCount}
         </span>
       </div>
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 pt-6 pb-10">
           <p className="text-eyebrow">
-            Step {currentStepIndex + SETUP_PRIMER_STEP_COUNT + 1}
+            Step {currentStepIndex + primerStepCount + 1}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <h2 className="text-display-xs font-thin">{currentStep.title}</h2>

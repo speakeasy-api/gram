@@ -59,7 +59,7 @@ describe("HeadlessContent", () => {
     expect(screen.getByText("Any MCP-capable agent")).toBeTruthy();
   });
 
-  it("still lists the certified agents ahead of it", () => {
+  it("lists the supported agents ahead of it", () => {
     const { container } = render(
       <MemoryRouter>
         <HeadlessContent />
@@ -72,6 +72,7 @@ describe("HeadlessContent", () => {
       "OpenAI Codex",
       "Cursor",
       "opencode",
+      "Antigravity (agy)",
     ]);
   });
 });

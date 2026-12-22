@@ -28,6 +28,7 @@ The sign-in must happen in the client you are running in. A dashboard session, a
   - The user can also open Settings, then MCP servers, and choose Authenticate next to the Platform MCP.
 - **Claude Code:** ask the user to run `/mcp`, select the Platform MCP server, and choose Authenticate.
 - **Cursor:** ask the user to open Cursor Settings, find the Platform MCP server in the MCP list, and choose its sign-in or connect action.
+- **Antigravity (agy):** ask the user to open `/plugin`, expand `speakeasy` under Installed, and choose Sign in.
 - **Any other client:** ask the user to open the client's MCP server settings and authenticate the Platform MCP server there.
 
 In the browser, the user signs in to the Speakeasy AI Control Plane, selects the organization if asked, and approves the connection. All of this happens outside the chat.

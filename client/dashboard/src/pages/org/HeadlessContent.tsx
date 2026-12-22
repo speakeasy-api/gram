@@ -7,6 +7,7 @@ import type { PlatformMCPClientFamily as ClientFamily } from "@/lib/platform-mcp
 import { GramIcon } from "@/components/gram-logo/variants/icon";
 import { ModeSwitchStarfield } from "@/components/mode-switch-starfield";
 import { PlatformMCPOnboardingContent } from "./PlatformMCP";
+import { ANTIGRAVITY_CLI } from "./platform-mcp-cli-clients";
 import { useOrgRoutes } from "@/routes";
 import { useState } from "react";
 
@@ -21,12 +22,18 @@ const AGENTS = [
   { id: "codex" as const, ...AGENT_PROVIDERS.codex },
   { id: "cursor" as const, ...AGENT_PROVIDERS.cursor },
   { id: "opencode" as const, ...AGENT_PROVIDERS.opencode },
+  {
+    id: ANTIGRAVITY_CLI.id,
+    name: ANTIGRAVITY_CLI.label,
+    description: ANTIGRAVITY_CLI.description,
+    iconSource: ANTIGRAVITY_CLI.id,
+  },
   { id: "other" as const, ...AGENT_PROVIDERS.other },
 ];
 
 const STEPS = [
   { index: "01", label: "Pick your agent" },
-  { index: "02", label: "Run one command" },
+  { index: "02", label: "Set up Platform MCP" },
   { index: "03", label: "Approve access" },
 ];
 
@@ -39,6 +46,7 @@ function clientFamilyForAgent(agentID: string): ClientFamily {
     case "codex":
     case "cursor":
     case "opencode":
+    case "antigravity":
       return agentID;
     default:
       return "other";

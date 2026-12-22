@@ -9,6 +9,7 @@ export type PlatformMCPClientFamily =
   | "cursor"
   | "opencode"
   | "vibe"
+  | "antigravity"
   | "other";
 
 /**

@@ -1,7 +1,9 @@
 package plugins
 
 import (
+	"bytes"
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -27,7 +29,7 @@ const (
 )
 
 // PublicPlatformMCPFiles renders the complete file tree of the public
-// speakeasy-api/marketplace repository: the five per-client Platform MCP
+// speakeasy-api/marketplace repository: the per-client Platform MCP
 // package roots plus the Claude, Cursor, and Codex marketplace manifests that
 // advertise them. Unlike the per-organization marketplaces, this tree carries
 // no organization identity and no credentials — the package authenticates
@@ -105,6 +107,62 @@ func platformMCPMarketplaceFiles(serverURL, marketplaceRepoURL, version string, 
 	files["README.md"] = platformMCPMarketplaceReadme(marketplaceRepoURL, mode)
 	files["LICENSE"] = []byte(publicMarketplaceLicense)
 	return files, nil
+}
+
+const platformMCPAntigravityRoot = "antigravity-plugins/" + platformMCPPluginName
+
+// Antigravity loads mcp_config.json alongside plugin.json.
+func generatePlatformMCPAntigravityPackage(files map[string][]byte, cfg GenerateConfig, platformURL string) error {
+	version := platformMCPManifestVersion(cfg)
+	manifests := map[string]any{
+		platformMCPAntigravityRoot + "/plugin.json": map[string]string{
+			"name":        platformMCPPluginName,
+			"version":     version,
+			"description": platformMCPDescription,
+			"logo":        "icon.png",
+		},
+		platformMCPAntigravityRoot + "/mcp_config.json": map[string]any{
+			"mcpServers": map[string]any{platformMCPServerName: map[string]string{"serverUrl": platformURL}},
+		},
+	}
+	for filename, manifest := range manifests {
+		content, err := marshalJSON(manifest)
+		if err != nil {
+			return fmt.Errorf("marshal %s: %w", filename, err)
+		}
+		files[filename] = content
+	}
+	files[platformMCPAntigravityRoot+"/icon.png"] = bytes.Clone(platformMCPClaudeIcon)
+	if err := emitPlatformMCPSkills(files, platformMCPAntigravityRoot); err != nil {
+		return err
+	}
+	return adaptAntigravitySkills(files)
+}
+
+// agy truncates skill bodies at 24,000 bytes. For long workflows, keep the
+// discovery metadata and point to the complete reviewed file in the same
+// directory so relative links and supporting files still work.
+func adaptAntigravitySkills(files map[string][]byte) error {
+	const limit = 24000
+	for filename, content := range files {
+		if len(content) <= limit || !strings.HasPrefix(filename, platformMCPAntigravityRoot+"/skills/") || path.Base(filename) != "SKILL.md" {
+			continue
+		}
+		header, body, ok := bytes.Cut(content, []byte("\n---\n"))
+		if !ok {
+			return fmt.Errorf("missing frontmatter delimiter in %s", filename)
+		}
+		if len(body) <= limit {
+			continue
+		}
+		workflow := path.Join(path.Dir(filename), "WORKFLOW.md")
+		if _, exists := files[workflow]; exists {
+			return fmt.Errorf("reserved Antigravity workflow path already exists: %s", workflow)
+		}
+		files[workflow] = content
+		files[filename] = []byte(string(header) + "\n---\n\nBefore taking any action, read and follow the complete [workflow](WORKFLOW.md) in this skill directory. If you cannot read it in full, stop.\n")
+	}
+	return nil
 }
 
 // publicMarketplaceLicense is MIT: the tree is plugin manifests and skill
@@ -241,6 +299,11 @@ func platformMCPMarketplaceReadme(marketplaceRepoURL string, mode platformMCPMar
 	b.WriteString("```\n")
 	b.WriteString(marketplaceRepoURL + "\n")
 	b.WriteString("```\n\n")
+
+	b.WriteString("## Antigravity (agy)\n\n")
+	b.WriteString("From the root of this repository, run:\n\n```sh\n")
+	b.WriteString("agy plugin install ./" + platformMCPAntigravityRoot + "\n```\n\n")
+	b.WriteString("Start `agy`, open `/plugin`, expand `speakeasy` under Installed, and choose Sign in.\n\n")
 
 	b.WriteString("## Other agents\n\n")
 	b.WriteString("`opencode-plugins/` and `agent-plugins/` carry the same server in the OpenCode and portable ")

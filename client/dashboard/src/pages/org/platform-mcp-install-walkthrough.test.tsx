@@ -21,6 +21,49 @@ const methodButton = (label: string | RegExp) =>
 afterEach(cleanup);
 
 describe("PlatformMCPInstallWalkthrough", () => {
+  it("defaults to the packaged Antigravity install", () => {
+    render(
+      <PlatformMCPInstallWalkthrough
+        initialClient="antigravity"
+        mcpUrl={MCP_URL}
+      />,
+    );
+    expect(methodButton(/Marketplace install/).disabled).toBe(false);
+    expect(
+      screen.getByText(
+        "git clone https://localhost:8080/marketplace/local-platform-mcp-marketplace-000000000000.git marketplace",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "agy plugin install ./marketplace/antigravity-plugins/speakeasy",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/open \/plugin/)).toBeTruthy();
+    expect(screen.queryByText(/MCP only/)).toBeNull();
+  });
+
+  it("checks for an existing agy server and explains manual authentication", () => {
+    render(
+      <PlatformMCPInstallWalkthrough
+        initialClient="antigravity"
+        initialMethod="manual"
+        mcpUrl={MCP_URL}
+      />,
+    );
+    expect(screen.getByText(/Check agy mcp list first/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        `agy mcp add --type http speakeasy-platform '${MCP_URL}'`,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /open \/mcp, select speakeasy-platform, and choose Authenticate/,
+      ),
+    ).toBeTruthy();
+  });
+
   it("offers the other agent only the remote MCP configuration", () => {
     render(
       <PlatformMCPInstallWalkthrough initialClient="other" mcpUrl={MCP_URL} />,

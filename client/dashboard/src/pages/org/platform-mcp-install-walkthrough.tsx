@@ -4,6 +4,10 @@ import { Button } from "@/components/ui/Button";
 import { InstallSteps, type InstallStep } from "@/components/install-steps";
 import { Text } from "@/components/ui/Text";
 import type { PlatformMCPClientFamily as ClientFamily } from "@/lib/platform-mcp-client-choice";
+import {
+  ANTIGRAVITY_CLI,
+  supportsPlatformMCPPackages,
+} from "./platform-mcp-cli-clients";
 import { platformMCPMarketplaceRepoURL } from "./platform-mcp-marketplace";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -39,6 +43,7 @@ const PLATFORM_MCP_INSTALL_CLIENTS: PlatformMCPInstallClient[] = [
     label: "OpenCode",
     description: "Copy the OpenCode package out of the marketplace repository",
   },
+  ANTIGRAVITY_CLI,
   {
     id: "other",
     label: "Other agent",
@@ -64,12 +69,6 @@ const PUBLIC_MARKETPLACE_NAME = "speakeasy";
 // catalog (server/internal/aivendors/registry.go). Cursor registers
 // dynamically unless mcp.json names this URL as a static client ID.
 const CURSOR_CLIENT_ID = "https://cursor.com/oauth/mcp-client.json";
-
-// Whether a reviewed plugin package exists for this agent at all. Both packaged
-// install routes are closed without one, leaving the remote MCP configuration.
-function supportsPackages(client: ClientFamily): boolean {
-  return client !== "other";
-}
 
 type PlatformMCPInstallWalkthroughProps = {
   initialClient: ClientFamily;
@@ -175,6 +174,21 @@ function manualSteps(client: ClientFamily, mcpUrl: string): InstallStep[] {
             "Open a Cursor agent session, ask it to list your Speakeasy projects, and complete AI Control Plane browser authorization when prompted. Restart Cursor first if it does not see Platform MCP.",
         },
       ];
+    case "antigravity":
+      return [
+        {
+          title: "Add Platform MCP from your terminal",
+          description:
+            "Check agy mcp list first. Run this command only if speakeasy-platform is missing. If it already exists, check its URL instead of overwriting your configuration.",
+          code: `agy mcp add --type http ${PLATFORM_MCP_SERVER_NAME} '${mcpUrl}'`,
+          language: "bash",
+        },
+        {
+          title: "Sign in and verify the connection",
+          description:
+            "Start a new agy session, open /mcp, select speakeasy-platform, and choose Authenticate. Sign in in the browser and paste the authorization code into agy when prompted. Then ask agy to list your Speakeasy projects.",
+        },
+      ];
     case "other":
       return [
         {
@@ -231,6 +245,30 @@ function marketplaceSteps(
   onCopy?: () => void,
 ): InstallStep[] {
   const marketplaceURL = platformMCPMarketplaceRepoURL();
+
+  if (client === "antigravity") {
+    return [
+      {
+        title: "Clone the Speakeasy marketplace repository",
+        description:
+          "Run this in your terminal. If you already cloned the repository, update it with git -C marketplace pull --ff-only instead.",
+        code: `git clone ${marketplaceURL} marketplace`,
+        language: "bash",
+      },
+      {
+        title: "Install the Antigravity plugin",
+        description:
+          "Run this from the same directory to install Platform MCP and the reviewed skills. Review the package and confirm the installation when prompted.",
+        code: `agy plugin install ./marketplace/antigravity-plugins/${PLATFORM_MCP_PLUGIN_NAME}`,
+        language: "bash",
+      },
+      {
+        title: "Sign in and verify the connection",
+        description:
+          "Start a new agy session, open /plugin, expand speakeasy under Installed, and choose Sign in. Complete browser authorization, then ask agy to list your Speakeasy projects.",
+      },
+    ];
+  }
 
   if (client === "claude_cowork") {
     return [
@@ -397,7 +435,9 @@ export function PlatformMCPInstallWalkthrough({
   // method stays unreachable for it however the state got there: on an explicit
   // initialMethod, or in the render before the effect below settles. Deriving
   // the method closes both at once instead of guarding each place one is read.
-  const method = supportsPackages(client) ? selectedMethod : "manual";
+  const method = supportsPlatformMCPPackages(client)
+    ? selectedMethod
+    : "manual";
 
   // The public marketplace is always installable, so the preferred route no
   // longer depends on any per-organization package state.
@@ -447,7 +487,7 @@ export function PlatformMCPInstallWalkthrough({
             <Button
               size="sm"
               variant={method === "marketplace" ? "primary" : "secondary"}
-              disabled={!supportsPackages(client)}
+              disabled={!supportsPlatformMCPPackages(client)}
               onClick={() => {
                 explicitMethodRef.current = true;
                 setMethod("marketplace");
@@ -474,7 +514,7 @@ export function PlatformMCPInstallWalkthrough({
           <div>
             <AlertTitle>MCP only—reviewed skills are not installed</AlertTitle>
             <AlertDescription>
-              {supportsPackages(client)
+              {supportsPlatformMCPPackages(client)
                 ? "This recovery route connects only the remote MCP. Use a certified plugin package to install the reviewed catalog workflow skill too."
                 : "This agent has no certified plugin package, so only the remote MCP is connected. Pick a certified agent if you also want the reviewed catalog workflow skill."}
             </AlertDescription>

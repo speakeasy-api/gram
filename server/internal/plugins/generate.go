@@ -471,7 +471,7 @@ const (
 	// the label shown next to every tool call — Claude Code renders
 	// "plugin:speakeasy:platform" — so they read as vendor and surface instead
 	// of repeating "platform-mcp" twice. Cursor and Codex packages keep a
-	// client suffix because all five package roots share one repository.
+	// client suffix because all package roots share one repository.
 	platformMCPPluginName         = "speakeasy"
 	platformMCPDisplayName        = "Speakeasy Platform"
 	platformMCPServerName         = "platform"
@@ -3933,8 +3933,8 @@ echo "✓ Speakeasy observability plugin installed. Restart Codex to activate."
 	return []byte(b.String())
 }
 
-// platformMCPPackages are the Platform MCP plugin's package directories, one
-// per client platform.
+// platformMCPPackages are the package directories also reserved in organization
+// marketplaces. Antigravity is first-party marketplace only.
 var platformMCPPackages = []struct {
 	root     string
 	platform string
@@ -3961,7 +3961,7 @@ func generatePlatformMCPFilesInto(files map[string][]byte, cfg GenerateConfig) e
 			files[path.Join(packageSpec.root, filePath)] = content
 		}
 	}
-	return nil
+	return generatePlatformMCPAntigravityPackage(files, cfg, platformURL.String())
 }
 
 func platformMCPURL(serverURL string) (*url.URL, error) {
