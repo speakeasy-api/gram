@@ -90,7 +90,7 @@ jobs:
       # No caches in this job: it publishes to npm, so nothing it installs
       # may come from a restored cache.
       - name: Setup Mise
-        uses: jdx/mise-action@9149ea85001c7435d5a66bb127d6a1b6227cb0a5 # v5.0.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           minimum_release_age: 1d
           install: true
@@ -287,7 +287,7 @@ jobs:
       # GoReleaser publishes @speakeasy-api/cli with the npm CLI. npm trusted
       # publishing needs npm 11.5.1 or later, which the mise-pinned Node ships.
       - name: Setup Node
-        uses: jdx/mise-action@9149ea85001c7435d5a66bb127d6a1b6227cb0a5 # v5.0.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           minimum_release_age: 1d
           install: true
