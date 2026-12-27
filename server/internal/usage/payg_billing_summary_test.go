@@ -376,3 +376,49 @@ func TestGetPaygBillingSummaryRejectsNonPaygOrganization(t *testing.T) {
 	require.Error(t, err)
 	requireOopsCode(t, err, oops.CodeForbidden)
 }
+
+func TestGetPaygBillingSummaryNonMidnightPeriod(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		first     bool
+		wantSpend string
+	}{
+		{"initial partial day waived", true, "2.000000"},
+		{"later boundary day included", false, "3.000000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ti := newPaygBillingSummaryTestInstance(t)
+			// Keep the same day number in adjacent months.
+			start := time.Date(ti.start.Year(), ti.start.Month(), min(ti.start.Day(), 28), 9, 0, 0, 0, time.UTC)
+			anchor := start
+			if !tc.first {
+				anchor = start.AddDate(0, -1, 0)
+			}
+			_, err := repo.New(ti.db).ActivatePaygBillingMetadata(t.Context(), repo.ActivatePaygBillingMetadataParams{
+				OrganizationID:           ti.orgID,
+				StripeCustomerID:         pgtype.Text{String: "cus_summary", Valid: true},
+				StripeSubscriptionID:     pgtype.Text{String: "sub_summary", Valid: true},
+				StripeBillingCycleAnchor: finiteTimestamptz(anchor),
+				BillingCycleAnchorDay:    int32(anchor.Day()),
+			})
+			require.NoError(t, err)
+			ti.stripe.subscriptionState.BillingCycleAnchor = anchor
+			ti.stripe.subscriptionState.CurrentPeriodStart = start
+			ti.stripe.subscriptionState.CurrentPeriodEnd = start.AddDate(0, 1, 0)
+			insertObservedClaudeAggregateRow(t, ti.clickhouse, ti.projectID.String(), start.Add(-time.Hour), 10)
+			insertObservedClaudeAggregateRow(t, ti.clickhouse, ti.projectID.String(), start, 20)
+			day := start.Truncate(24 * time.Hour)
+			setPaygSummaryKeysCreatedAt(t, ti.db, ti.orgID, day.Add(-time.Hour))
+			upsertPaygSummarySpendForKey(t, ti.db, ti.orgID, openrouter.KeyTypeInternal, day.AddDate(0, 0, 1), "0.000000")
+			upsertPaygSummarySpend(t, ti.db, ti.orgID, day, "1.000000")
+			upsertPaygSummarySpend(t, ti.db, ti.orgID, day.AddDate(0, 0, 1), "2.000000")
+			result, err := ti.service.GetPaygBillingSummaryForOrganization(t.Context(), ti.orgID)
+			require.NoError(t, err)
+			assert.Equal(t, start.Format(time.RFC3339), result.PeriodStart)
+			assert.Equal(t, int64(20), result.TumTokens)
+			assert.Equal(t, tc.wantSpend, result.OtherInferenceSpendUsd)
+		})
+	}
+}

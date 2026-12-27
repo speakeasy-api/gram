@@ -150,14 +150,16 @@ Stripe sandbox validation established these API contracts for
 - `billing_cycle_anchor_config` is not accepted by subscription update.
 - The non-midnight time persists across renewals; it is not just a first stub.
 
-For this route only, verify the redeemed partner subscription's original monthly
-anchor against each invoice, including February/leap-year day clamping. Preserve
-all Stripe invoice timestamps and existing identity checks. Never round persisted
-invoice periods or relax the nonpartner midnight requirement.
+For both redeemed partner subscriptions and manually linked subscriptions with
+non-midnight anchors, verify that both invoice boundaries match the original
+monthly anchor, including February and leap-year clamping. Reject a shifted
+renewal. Verify that pre-anchor windows are acknowledged without settlement.
+Preserve exact Stripe timestamps and identity checks. Subscriptions anchored at
+midnight UTC still require midnight UTC boundaries.
 
-Inference allocation uses completed UTC days with an initial waiver: exclude the
-UTC day containing conversion, then assign each later boundary day to the next
-invoice. For a conversion on December 31 at 13:17 UTC, the first invoice allocates
+For non-midnight anchors, exclude the first partial UTC day from inference
+spend, then assign each later boundary day to the next invoice.
+For a conversion on December 31 at 13:17 UTC, the first invoice allocates
 January 1–30 and the next allocates January 31–February 28 in a leap year. Native
 Stripe meter periods remain December 31 13:17–January 31 13:17 and January 31
 13:17–February 29 13:17 respectively. The day waiver concerns daily inference,

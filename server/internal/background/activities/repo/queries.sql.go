@@ -347,22 +347,35 @@ const countOpenRouterInvoiceSpendGaps = `-- name: CountOpenRouterInvoiceSpendGap
 SELECT COUNT(*)::bigint AS missing_count
 FROM stripe_invoices invoice
 CROSS JOIN LATERAL generate_series(
-  GREATEST(
-          (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp,
-          COALESCE((
-            SELECT ((metadata.stripe_billing_cycle_anchor AT TIME ZONE 'UTC')::date + 1)::timestamp
-            FROM billing_metadata metadata
-            JOIN organization_promotion_applications application
-              ON application.organization_id = metadata.organization_id
-            WHERE metadata.organization_id = invoice.organization_id
-              AND metadata.stripe_customer_id = invoice.stripe_customer_id
-              AND application.stripe_subscription_id = invoice.stripe_subscription_id
-              AND application.redeemed_at IS NOT NULL
-              AND metadata.stripe_billing_cycle_anchor <= invoice.service_period_start
-              AND metadata.stripe_billing_cycle_anchor <> date_trunc('day', metadata.stripe_billing_cycle_anchor, 'UTC')
-          ), (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp)
-        ),
-        (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
+  (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp
+  + CASE WHEN invoice.service_period_start <> date_trunc('day', invoice.service_period_start, 'UTC')
+      AND NOT EXISTS (
+        SELECT 1 FROM stripe_invoices prior
+        WHERE prior.organization_id = invoice.organization_id
+          AND prior.stripe_customer_id = invoice.stripe_customer_id
+          AND prior.stripe_subscription_id = invoice.stripe_subscription_id
+          AND prior.service_period_start < invoice.service_period_start
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM billing_metadata metadata
+        WHERE metadata.organization_id = invoice.organization_id
+          AND metadata.stripe_customer_id = invoice.stripe_customer_id
+          AND (
+            metadata.stripe_subscription_id = invoice.stripe_subscription_id
+            OR (
+              metadata.stripe_subscription_id IS NULL
+              AND EXISTS (
+                SELECT 1 FROM organization_promotion_applications application
+                WHERE application.organization_id = invoice.organization_id
+                  AND application.stripe_subscription_id = invoice.stripe_subscription_id
+                  AND application.redeemed_at IS NOT NULL
+              )
+            )
+          )
+          AND metadata.stripe_billing_cycle_anchor < invoice.service_period_start
+      )
+    THEN interval '1 day' ELSE interval '0 days' END,
+  (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
   interval '1 day'
 ) AS generated(source_timestamp)
 LEFT JOIN openrouter_spend_daily spend
@@ -789,22 +802,35 @@ const getOpenRouterDailySpendRecoveryStartDay = `-- name: GetOpenRouterDailySpen
 SELECT MIN(generated.source_timestamp)::date AS recovery_start_day
 FROM stripe_invoices invoice
 CROSS JOIN LATERAL generate_series(
-  GREATEST(
-          (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp,
-          COALESCE((
-            SELECT ((metadata.stripe_billing_cycle_anchor AT TIME ZONE 'UTC')::date + 1)::timestamp
-            FROM billing_metadata metadata
-            JOIN organization_promotion_applications application
-              ON application.organization_id = metadata.organization_id
-            WHERE metadata.organization_id = invoice.organization_id
-              AND metadata.stripe_customer_id = invoice.stripe_customer_id
-              AND application.stripe_subscription_id = invoice.stripe_subscription_id
-              AND application.redeemed_at IS NOT NULL
-              AND metadata.stripe_billing_cycle_anchor <= invoice.service_period_start
-              AND metadata.stripe_billing_cycle_anchor <> date_trunc('day', metadata.stripe_billing_cycle_anchor, 'UTC')
-          ), (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp)
-        ),
-        (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
+  (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp
+  + CASE WHEN invoice.service_period_start <> date_trunc('day', invoice.service_period_start, 'UTC')
+      AND NOT EXISTS (
+        SELECT 1 FROM stripe_invoices prior
+        WHERE prior.organization_id = invoice.organization_id
+          AND prior.stripe_customer_id = invoice.stripe_customer_id
+          AND prior.stripe_subscription_id = invoice.stripe_subscription_id
+          AND prior.service_period_start < invoice.service_period_start
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM billing_metadata metadata
+        WHERE metadata.organization_id = invoice.organization_id
+          AND metadata.stripe_customer_id = invoice.stripe_customer_id
+          AND (
+            metadata.stripe_subscription_id = invoice.stripe_subscription_id
+            OR (
+              metadata.stripe_subscription_id IS NULL
+              AND EXISTS (
+                SELECT 1 FROM organization_promotion_applications application
+                WHERE application.organization_id = invoice.organization_id
+                  AND application.stripe_subscription_id = invoice.stripe_subscription_id
+                  AND application.redeemed_at IS NOT NULL
+              )
+            )
+          )
+          AND metadata.stripe_billing_cycle_anchor < invoice.service_period_start
+      )
+    THEN interval '1 day' ELSE interval '0 days' END,
+  (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
   interval '1 day'
 ) AS generated(source_timestamp)
 WHERE invoice.organization_id = $1
@@ -843,10 +869,11 @@ type GetOpenRouterDailySpendRecoveryStartDayParams struct {
 	TargetKeyType        string
 }
 
-// Partner conversion retains an immutable non-midnight anchor. All seven invoice
-// day enumerations use the same UTC-day policy: waive the initial conversion
-// day, and assign later boundary days to the following invoice. Keep exact
-// Stripe periods unchanged for identity validation and native metered usage.
+// All seven day enumerations waive the first partial UTC day and assign later
+// boundary days to the following invoice. A prior invoice proves the subscription
+// already started even after cancellation clears the billing anchor. For missing
+// prior invoices, use the active anchor or the retained anchor of a cancelled
+// redeemed partner subscription. Keep exact Stripe periods for native metering.
 // Expand collection to the oldest unresolved invoice day. This heals outages
 // beyond the normal overlap instead of permanently detecting the same gap.
 func (q *Queries) GetOpenRouterDailySpendRecoveryStartDay(ctx context.Context, arg GetOpenRouterDailySpendRecoveryStartDayParams) (pgtype.Date, error) {
@@ -1344,22 +1371,35 @@ SELECT
   , frozen.source_snapshot_usd AS frozen_snapshot_usd
 FROM stripe_invoices invoice
 CROSS JOIN LATERAL generate_series(
-  GREATEST(
-          (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp,
-          COALESCE((
-            SELECT ((metadata.stripe_billing_cycle_anchor AT TIME ZONE 'UTC')::date + 1)::timestamp
-            FROM billing_metadata metadata
-            JOIN organization_promotion_applications application
-              ON application.organization_id = metadata.organization_id
-            WHERE metadata.organization_id = invoice.organization_id
-              AND metadata.stripe_customer_id = invoice.stripe_customer_id
-              AND application.stripe_subscription_id = invoice.stripe_subscription_id
-              AND application.redeemed_at IS NOT NULL
-              AND metadata.stripe_billing_cycle_anchor <= invoice.service_period_start
-              AND metadata.stripe_billing_cycle_anchor <> date_trunc('day', metadata.stripe_billing_cycle_anchor, 'UTC')
-          ), (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp)
-        ),
-        (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
+  (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp
+  + CASE WHEN invoice.service_period_start <> date_trunc('day', invoice.service_period_start, 'UTC')
+      AND NOT EXISTS (
+        SELECT 1 FROM stripe_invoices prior
+        WHERE prior.organization_id = invoice.organization_id
+          AND prior.stripe_customer_id = invoice.stripe_customer_id
+          AND prior.stripe_subscription_id = invoice.stripe_subscription_id
+          AND prior.service_period_start < invoice.service_period_start
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM billing_metadata metadata
+        WHERE metadata.organization_id = invoice.organization_id
+          AND metadata.stripe_customer_id = invoice.stripe_customer_id
+          AND (
+            metadata.stripe_subscription_id = invoice.stripe_subscription_id
+            OR (
+              metadata.stripe_subscription_id IS NULL
+              AND EXISTS (
+                SELECT 1 FROM organization_promotion_applications application
+                WHERE application.organization_id = invoice.organization_id
+                  AND application.stripe_subscription_id = invoice.stripe_subscription_id
+                  AND application.redeemed_at IS NOT NULL
+              )
+            )
+          )
+          AND metadata.stripe_billing_cycle_anchor < invoice.service_period_start
+      )
+    THEN interval '1 day' ELSE interval '0 days' END,
+  (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
   interval '1 day'
 ) AS generated(source_timestamp)
 CROSS JOIN unnest($1::text[]) AS billable(key_type)
@@ -1618,21 +1658,34 @@ WHERE invoice.organization_id IS NOT NULL
     EXISTS (
       SELECT 1
       FROM generate_series(
-        GREATEST(
-          (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp,
-          COALESCE((
-            SELECT ((metadata.stripe_billing_cycle_anchor AT TIME ZONE 'UTC')::date + 1)::timestamp
-            FROM billing_metadata metadata
-            JOIN organization_promotion_applications application
-              ON application.organization_id = metadata.organization_id
-            WHERE metadata.organization_id = invoice.organization_id
-              AND metadata.stripe_customer_id = invoice.stripe_customer_id
-              AND application.stripe_subscription_id = invoice.stripe_subscription_id
-              AND application.redeemed_at IS NOT NULL
-              AND metadata.stripe_billing_cycle_anchor <= invoice.service_period_start
-              AND metadata.stripe_billing_cycle_anchor <> date_trunc('day', metadata.stripe_billing_cycle_anchor, 'UTC')
-          ), (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp)
-        ),
+        (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp
+        + CASE WHEN invoice.service_period_start <> date_trunc('day', invoice.service_period_start, 'UTC')
+            AND NOT EXISTS (
+              SELECT 1 FROM stripe_invoices prior
+              WHERE prior.organization_id = invoice.organization_id
+                AND prior.stripe_customer_id = invoice.stripe_customer_id
+                AND prior.stripe_subscription_id = invoice.stripe_subscription_id
+                AND prior.service_period_start < invoice.service_period_start
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM billing_metadata metadata
+              WHERE metadata.organization_id = invoice.organization_id
+                AND metadata.stripe_customer_id = invoice.stripe_customer_id
+                AND (
+                  metadata.stripe_subscription_id = invoice.stripe_subscription_id
+                  OR (
+                    metadata.stripe_subscription_id IS NULL
+                    AND EXISTS (
+                      SELECT 1 FROM organization_promotion_applications application
+                      WHERE application.organization_id = invoice.organization_id
+                        AND application.stripe_subscription_id = invoice.stripe_subscription_id
+                        AND application.redeemed_at IS NOT NULL
+                    )
+                  )
+                )
+                AND metadata.stripe_billing_cycle_anchor < invoice.service_period_start
+            )
+          THEN interval '1 day' ELSE interval '0 days' END,
         (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
         interval '1 day'
       ) AS generated(source_timestamp)
@@ -1650,21 +1703,34 @@ WHERE invoice.organization_id IS NOT NULL
     OR EXISTS (
       SELECT 1
       FROM generate_series(
-        GREATEST(
-          (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp,
-          COALESCE((
-            SELECT ((metadata.stripe_billing_cycle_anchor AT TIME ZONE 'UTC')::date + 1)::timestamp
-            FROM billing_metadata metadata
-            JOIN organization_promotion_applications application
-              ON application.organization_id = metadata.organization_id
-            WHERE metadata.organization_id = invoice.organization_id
-              AND metadata.stripe_customer_id = invoice.stripe_customer_id
-              AND application.stripe_subscription_id = invoice.stripe_subscription_id
-              AND application.redeemed_at IS NOT NULL
-              AND metadata.stripe_billing_cycle_anchor <= invoice.service_period_start
-              AND metadata.stripe_billing_cycle_anchor <> date_trunc('day', metadata.stripe_billing_cycle_anchor, 'UTC')
-          ), (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp)
-        ),
+        (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp
+        + CASE WHEN invoice.service_period_start <> date_trunc('day', invoice.service_period_start, 'UTC')
+            AND NOT EXISTS (
+              SELECT 1 FROM stripe_invoices prior
+              WHERE prior.organization_id = invoice.organization_id
+                AND prior.stripe_customer_id = invoice.stripe_customer_id
+                AND prior.stripe_subscription_id = invoice.stripe_subscription_id
+                AND prior.service_period_start < invoice.service_period_start
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM billing_metadata metadata
+              WHERE metadata.organization_id = invoice.organization_id
+                AND metadata.stripe_customer_id = invoice.stripe_customer_id
+                AND (
+                  metadata.stripe_subscription_id = invoice.stripe_subscription_id
+                  OR (
+                    metadata.stripe_subscription_id IS NULL
+                    AND EXISTS (
+                      SELECT 1 FROM organization_promotion_applications application
+                      WHERE application.organization_id = invoice.organization_id
+                        AND application.stripe_subscription_id = invoice.stripe_subscription_id
+                        AND application.redeemed_at IS NOT NULL
+                    )
+                  )
+                )
+                AND metadata.stripe_billing_cycle_anchor < invoice.service_period_start
+            )
+          THEN interval '1 day' ELSE interval '0 days' END,
         (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
         interval '1 day'
       ) AS generated(source_timestamp)
@@ -1741,21 +1807,34 @@ WHERE invoice.organization_id = $1
     EXISTS (
       SELECT 1
       FROM generate_series(
-        GREATEST(
-          (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp,
-          COALESCE((
-            SELECT ((metadata.stripe_billing_cycle_anchor AT TIME ZONE 'UTC')::date + 1)::timestamp
-            FROM billing_metadata metadata
-            JOIN organization_promotion_applications application
-              ON application.organization_id = metadata.organization_id
-            WHERE metadata.organization_id = invoice.organization_id
-              AND metadata.stripe_customer_id = invoice.stripe_customer_id
-              AND application.stripe_subscription_id = invoice.stripe_subscription_id
-              AND application.redeemed_at IS NOT NULL
-              AND metadata.stripe_billing_cycle_anchor <= invoice.service_period_start
-              AND metadata.stripe_billing_cycle_anchor <> date_trunc('day', metadata.stripe_billing_cycle_anchor, 'UTC')
-          ), (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp)
-        ),
+        (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp
+        + CASE WHEN invoice.service_period_start <> date_trunc('day', invoice.service_period_start, 'UTC')
+            AND NOT EXISTS (
+              SELECT 1 FROM stripe_invoices prior
+              WHERE prior.organization_id = invoice.organization_id
+                AND prior.stripe_customer_id = invoice.stripe_customer_id
+                AND prior.stripe_subscription_id = invoice.stripe_subscription_id
+                AND prior.service_period_start < invoice.service_period_start
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM billing_metadata metadata
+              WHERE metadata.organization_id = invoice.organization_id
+                AND metadata.stripe_customer_id = invoice.stripe_customer_id
+                AND (
+                  metadata.stripe_subscription_id = invoice.stripe_subscription_id
+                  OR (
+                    metadata.stripe_subscription_id IS NULL
+                    AND EXISTS (
+                      SELECT 1 FROM organization_promotion_applications application
+                      WHERE application.organization_id = invoice.organization_id
+                        AND application.stripe_subscription_id = invoice.stripe_subscription_id
+                        AND application.redeemed_at IS NOT NULL
+                    )
+                  )
+                )
+                AND metadata.stripe_billing_cycle_anchor < invoice.service_period_start
+            )
+          THEN interval '1 day' ELSE interval '0 days' END,
         (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
         interval '1 day'
       ) AS generated(source_timestamp)
@@ -1773,21 +1852,34 @@ WHERE invoice.organization_id = $1
     OR EXISTS (
       SELECT 1
       FROM generate_series(
-        GREATEST(
-          (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp,
-          COALESCE((
-            SELECT ((metadata.stripe_billing_cycle_anchor AT TIME ZONE 'UTC')::date + 1)::timestamp
-            FROM billing_metadata metadata
-            JOIN organization_promotion_applications application
-              ON application.organization_id = metadata.organization_id
-            WHERE metadata.organization_id = invoice.organization_id
-              AND metadata.stripe_customer_id = invoice.stripe_customer_id
-              AND application.stripe_subscription_id = invoice.stripe_subscription_id
-              AND application.redeemed_at IS NOT NULL
-              AND metadata.stripe_billing_cycle_anchor <= invoice.service_period_start
-              AND metadata.stripe_billing_cycle_anchor <> date_trunc('day', metadata.stripe_billing_cycle_anchor, 'UTC')
-          ), (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp)
-        ),
+        (invoice.service_period_start AT TIME ZONE 'UTC')::date::timestamp
+        + CASE WHEN invoice.service_period_start <> date_trunc('day', invoice.service_period_start, 'UTC')
+            AND NOT EXISTS (
+              SELECT 1 FROM stripe_invoices prior
+              WHERE prior.organization_id = invoice.organization_id
+                AND prior.stripe_customer_id = invoice.stripe_customer_id
+                AND prior.stripe_subscription_id = invoice.stripe_subscription_id
+                AND prior.service_period_start < invoice.service_period_start
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM billing_metadata metadata
+              WHERE metadata.organization_id = invoice.organization_id
+                AND metadata.stripe_customer_id = invoice.stripe_customer_id
+                AND (
+                  metadata.stripe_subscription_id = invoice.stripe_subscription_id
+                  OR (
+                    metadata.stripe_subscription_id IS NULL
+                    AND EXISTS (
+                      SELECT 1 FROM organization_promotion_applications application
+                      WHERE application.organization_id = invoice.organization_id
+                        AND application.stripe_subscription_id = invoice.stripe_subscription_id
+                        AND application.redeemed_at IS NOT NULL
+                    )
+                  )
+                )
+                AND metadata.stripe_billing_cycle_anchor < invoice.service_period_start
+            )
+          THEN interval '1 day' ELSE interval '0 days' END,
         (invoice.service_period_end AT TIME ZONE 'UTC')::date::timestamp - interval '1 day',
         interval '1 day'
       ) AS generated(source_timestamp)

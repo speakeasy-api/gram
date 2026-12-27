@@ -700,21 +700,18 @@ func (s *Service) recordStripeInvoice(ctx context.Context, tx pgx.Tx, organizati
 		// period. It carries no usage and must not enter pass-through billing.
 		return false, nil
 	}
-	if invoice.ServicePeriodStart.Before(identity.StripeBillingCycleAnchor.Time.UTC()) {
-		// Checkout can create a zero-dollar free stub before the first paid
-		// midnight. It is intentionally outside pass-through billing.
+	anchor := identity.StripeBillingCycleAnchor.Time.UTC()
+	if invoice.ServicePeriodStart.Before(anchor) {
+		// Pre-anchor windows (including Checkout stubs) are outside monthly
+		// settlement. Acknowledge them even if the invoice spans the anchor:
+		// redelivery cannot turn the window into a full billing period.
 		return false, nil
 	}
 	if invoice.Currency != "usd" {
 		return false, fmt.Errorf("unsupported Stripe invoice currency %q", invoice.Currency)
 	}
-	anchor := identity.StripeBillingCycleAnchor.Time.UTC()
-	if partner && !anchor.Equal(anchor.Truncate(24*time.Hour)) {
-		if !partnerMonthlyPeriod(anchor, invoice.ServicePeriodStart, invoice.ServicePeriodEnd) {
-			return false, errors.New("partner invoice period does not match the immutable monthly billing anchor")
-		}
-	} else if !invoice.ServicePeriodStart.Equal(invoice.ServicePeriodStart.Truncate(24*time.Hour)) || !invoice.ServicePeriodEnd.Equal(invoice.ServicePeriodEnd.Truncate(24*time.Hour)) {
-		return false, errors.New("stripe invoice service period is not UTC-day aligned")
+	if !validStripePeriod(anchor, invoice.ServicePeriodStart, invoice.ServicePeriodEnd) {
+		return false, errors.New("stripe invoice period does not match the stored billing anchor")
 	}
 
 	_, err = q.UpsertStripeInvoice(ctx, repo.UpsertStripeInvoiceParams{

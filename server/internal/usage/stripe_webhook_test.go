@@ -2730,3 +2730,57 @@ func TestStripeCheckoutPendingPaymentCanLaterSucceed(t *testing.T) {
 	require.Equal(t, "subscription_delayed_payment", metadata.StripeSubscriptionID.String)
 	require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
 }
+
+func TestStripeInvoiceNonMidnightMonthlyAnchor(t *testing.T) {
+	t.Parallel()
+	anchor := time.Date(2028, time.January, 31, 9, 15, 0, 0, time.UTC)
+	feb := time.Date(2028, time.February, 29, 9, 15, 0, 0, time.UTC)
+	march := anchor.AddDate(0, 2, 0)
+	for _, tc := range []struct {
+		name       string
+		start, end time.Time
+		status     int
+		recorded   bool
+	}{
+		{"initial stub", anchor.Add(-time.Hour), anchor, http.StatusOK, false},
+		{"crosses anchor", anchor.Add(-time.Hour), feb, http.StatusOK, false},
+		{"first month", anchor, feb, http.StatusOK, true},
+		{"restores day after leap February", feb, march, http.StatusOK, true},
+		{"changed start", feb.Add(time.Second), march, http.StatusInternalServerError, false},
+		{"changed end", feb, march.Add(-time.Hour), http.StatusInternalServerError, false},
+		{"shifted to midnight", feb.Truncate(24 * time.Hour), march.Truncate(24 * time.Hour), http.StatusInternalServerError, false},
+		{"two months", anchor, march, http.StatusInternalServerError, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			service, db := newStripeWebhookService(t, "customer_placeholder", nil)
+			configurePaygInvoiceIdentity(t, service, "subscription_placeholder", anchor)
+			configureInvoiceWebhook(t, service, "event_monthly", &stripeclient.InvoiceState{
+				ID:                 "invoice_monthly",
+				CustomerID:         "customer_placeholder",
+				SubscriptionID:     "subscription_placeholder",
+				Currency:           "usd",
+				BillingReason:      "subscription_cycle",
+				Status:             "draft",
+				ServicePeriodStart: tc.start,
+				ServicePeriodEnd:   tc.end,
+				FinalizedAt:        time.Time{},
+				AmountRemaining:    0,
+			})
+			require.Equal(t, tc.status, serveStripeWebhook(service, "monthly").Code)
+			if tc.status == http.StatusOK {
+				require.Equal(t, 1, stripeWebhookReceiptCount(t, db))
+			} else {
+				require.Zero(t, stripeWebhookReceiptCount(t, db))
+			}
+			rows := stripeInvoices(t, db)
+			if !tc.recorded {
+				require.Empty(t, rows)
+				return
+			}
+			require.Len(t, rows, 1)
+			require.True(t, rows[0].ServicePeriodStart.Time.Equal(tc.start))
+			require.True(t, rows[0].ServicePeriodEnd.Time.Equal(tc.end))
+		})
+	}
+}

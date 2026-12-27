@@ -57,7 +57,7 @@ func (s *Service) GetPaygBillingSummaryForOrganization(ctx context.Context, orga
 		return nil, err
 	}
 
-	_, subscription, err := s.getStripeBillingState(ctx, organizationID)
+	metadata, subscription, err := s.getStripeBillingState(ctx, organizationID)
 	if err != nil {
 		return nil, err
 	}
@@ -68,10 +68,14 @@ func (s *Service) GetPaygBillingSummaryForOrganization(ctx context.Context, orga
 	now := time.Now().UTC()
 	periodStart := subscription.CurrentPeriodStart.UTC()
 	periodEnd := subscription.CurrentPeriodEnd.UTC()
-	if periodStart.IsZero() ||
-		!periodStart.Before(periodEnd) ||
-		!isUTCMidnight(periodStart) ||
-		!isUTCMidnight(periodEnd) ||
+	// Older billing records without an anchor support only midnight periods.
+	var anchor time.Time
+	if metadata.StripeBillingCycleAnchor.Valid {
+		anchor = metadata.StripeBillingCycleAnchor.Time.UTC()
+	}
+	// TUM aggregates are hourly. A partial hour cannot be priced accurately.
+	if !validStripePeriod(anchor, periodStart, periodEnd) ||
+		!periodStart.Equal(periodStart.Truncate(time.Hour)) ||
 		now.Before(periodStart) ||
 		!now.Before(periodEnd) {
 		s.logger.WarnContext(ctx, "live Stripe service period is invalid for PAYG billing summary")
@@ -84,13 +88,19 @@ func (s *Service) GetPaygBillingSummaryForOrganization(ctx context.Context, orga
 	}
 
 	completedBefore := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	// Match settlement: waive only the first partial UTC day. Later boundary
+	// days belong to the period starting that day, even before its anchor hour.
+	spendStart := periodStart.Truncate(24 * time.Hour)
+	if periodStart.Equal(anchor) && !isUTCMidnight(anchor) {
+		spendStart = spendStart.AddDate(0, 0, 1)
+	}
 	costs, err := s.repo.GetPaygBillingSummaryCosts(ctx, repo.GetPaygBillingSummaryCostsParams{
 		TumTokens:        tumTokens,
 		TumUnitPriceUsd:  TUMUnitPriceUSD,
 		OrganizationID:   organizationID,
 		BillableKeyTypes: openrouter.BillableKeyTypeStrings(),
-		PeriodStart:      finiteTimestamptz(periodStart),
-		PeriodEnd:        finiteTimestamptz(periodEnd),
+		PeriodStart:      finiteTimestamptz(spendStart),
+		PeriodEnd:        finiteTimestamptz(periodEnd.Truncate(24 * time.Hour)),
 		CompletedBefore:  finiteTimestamptz(completedBefore),
 	})
 	if err != nil {
@@ -113,11 +123,6 @@ func (s *Service) GetPaygBillingSummaryForOrganization(ctx context.Context, orga
 		RecordedThrough:        recordedThrough,
 		EstimatedTotalUsd:      costs.EstimatedTotalUsd,
 	}, nil
-}
-
-func isUTCMidnight(value time.Time) bool {
-	value = value.UTC()
-	return value.Hour() == 0 && value.Minute() == 0 && value.Second() == 0 && value.Nanosecond() == 0
 }
 
 func (s *Service) getTokensUnderManagementForPeriod(ctx context.Context, organizationID string, periodStart, periodEnd time.Time) (int64, error) {

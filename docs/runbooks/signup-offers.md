@@ -52,21 +52,21 @@ first manual attribution. Explicit staff networking disables remain authoritativ
 
 Stripe resets the billing anchor to the exact trial-ending instant. It rejects
 combining immediate trial termination with an unchanged anchor; subscription
-update does not support `billing_cycle_anchor_config`. Consequently, only verified
-redeemed partner subscriptions may use non-midnight monthly invoice periods.
+update does not support `billing_cycle_anchor_config`. Manually linked subscriptions can also
+have non-midnight anchors. Both paths use the same monthly period validation.
 Exact Stripe timestamps are retained and checked, including monthly day clamping
 for short months. Later changes to the original billing anchor fail closed.
 
 Stripe-native meters retain exact Stripe periods. Daily inference spend uses
-completed UTC days: the initial partial conversion day is waived; each subsequent
+completed UTC days: the first partial day is waived; each subsequent
 boundary day belongs wholly to the following invoice. This assigns each eligible
 full day once without pretending daily aggregates have intraday precision. The
 same day selection applies to recovery, readiness, freezing, and settlement.
 The original partner anchor is retained after cancellation for late settlement.
 Staff subscription reassignment cannot overwrite a redeemed partner's anchor.
 
-This is a partner-only accounting policy, not a change to ordinary trials,
-ordinary midnight invoicing, or an entitlement for unrelated discounts.
+Only a verified partner redemption grants partner benefits. The shared billing
+rules do not change ordinary trials or midnight invoicing.
 
 ### Manual-route MCP assessment
 

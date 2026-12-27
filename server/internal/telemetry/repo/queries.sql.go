@@ -9004,10 +9004,8 @@ type TumDayBucket struct {
 // fleet aggregate whose rows are, by construction, sessions the platform
 // observed (Claude api_request rows require a session and prompt id;
 // Codex/Cursor usage rows are session usage) — retained well beyond the raw
-// telemetry TTL, so historical billing cycles stay computable. Window
-// boundaries are day-granular: the start rounds down to its UTC day and the
-// end is expected to be a UTC day boundary, which billing cycle boundaries
-// always are. Days without usage are omitted.
+// telemetry TTL, so historical billing cycles stay computable. Windows must align to hourly
+// buckets, including when a Stripe period starts after midnight. Days without usage are omitted.
 //
 //nolint:errcheck,wrapcheck // Replicating SQLC syntax which doesn't comply to this lint rule
 func (q *Queries) GetTokensUnderManagementByDay(ctx context.Context, arg GetTokensUnderManagementParams) ([]TumDayBucket, error) {
@@ -9021,6 +9019,7 @@ func (q *Queries) GetTokensUnderManagementByDay(ctx context.Context, arg GetToke
 		"toStartOfDay(time_bucket) AS day_bucket",
 		tumMeasureExpr+" AS tokens",
 	), arg).
+		Where("time_bucket >= fromUnixTimestamp64Nano(?)", arg.StartUnixNano).
 		GroupBy("day_bucket").
 		OrderBy("day_bucket")
 

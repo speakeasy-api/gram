@@ -2,12 +2,15 @@ package usage
 
 import "time"
 
-// partnerMonthlyPeriod validates Stripe's original monthly anchor, including
-// end-of-month clamping. An externally changed anchor is not silently rebucketed.
-func partnerMonthlyPeriod(anchor, start, end time.Time) bool {
+// validStripePeriod preserves UTC-day billing for midnight anchors. Other
+// anchors require an exact monthly period, including end-of-month clamping.
+func validStripePeriod(anchor, start, end time.Time) bool {
 	anchor, start, end = anchor.UTC(), start.UTC(), end.UTC()
-	if start.Before(anchor) || !end.After(start) {
+	if start.IsZero() || start.Before(anchor) || !end.After(start) {
 		return false
+	}
+	if isUTCMidnight(anchor) {
+		return isUTCMidnight(start) && isUTCMidnight(end)
 	}
 	monthIndex := func(t time.Time) int { return t.Year()*12 + int(t.Month()) }
 	if monthIndex(end)-monthIndex(start) != 1 {
@@ -19,4 +22,9 @@ func partnerMonthlyPeriod(anchor, start, end time.Time) bool {
 		return t.Equal(expected)
 	}
 	return boundary(start) && boundary(end)
+}
+
+func isUTCMidnight(value time.Time) bool {
+	value = value.UTC()
+	return value.Hour() == 0 && value.Minute() == 0 && value.Second() == 0 && value.Nanosecond() == 0
 }
